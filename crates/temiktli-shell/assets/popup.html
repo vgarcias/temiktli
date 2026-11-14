@@ -4,22 +4,13 @@
 <meta charset="utf-8">
 <script>/*I18N_JS*/</script>
 <title data-i18n="menu.page_title"></title>
+<style>/*THEME_CSS*/</style>
 <style>
-  :root {
-    --bg: #f6f6f8; --panel: #fff; --fg: #1f2328; --muted: #6b7280; --line: #d8dbe0;
-    --accent: #2563eb; --danger: #b42318; --field: #fff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #1b1d21; --panel: #24272c; --fg: #e6e8eb; --muted: #9aa1ab; --line: #383c43;
-      --accent: #5b8def; --danger: #f97066; --field: #1b1d21;
-    }
-  }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
     background: var(--panel); color: var(--fg); font: 13px/1.4 system-ui, "Segoe UI", sans-serif;
-    border: 1px solid var(--line); border-top: 2px solid var(--accent); overflow: hidden;
+    border: 1px solid var(--line-ctl); overflow: hidden;
   }
   .menu { height: 100%; overflow-y: auto; padding: 10px; }
   .menu[hidden] { display: none; }
@@ -27,22 +18,22 @@
   .menu.compact { padding: 4px; position: relative; overflow: visible; }
   h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   button {
-    font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+    font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line-ctl);
     border-radius: 4px; padding: 3px 8px; cursor: pointer;
   }
   button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { opacity: .4; cursor: default; }
+  button:disabled { color: var(--off); border-color: var(--line); cursor: default; }
   input {
-    font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line);
+    font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line-ctl);
     border-radius: 4px; padding: 3px 6px; width: 100%;
   }
-  input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  input:focus { border-color: var(--accent); }
   .empty { color: var(--muted); }
 
   /* Listas de órdenes y submenús */
   /* Miden lo que ocupa su contenido (no el de la ventana): de eso depende el tamaño que se pide. */
   .list, .sublist { display: flex; flex-direction: column; width: max-content; min-width: 200px; }
-  .sublist { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  .sublist { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px; box-shadow: var(--shadow); }
   .sublist[hidden] { display: none; }
   .item {
     display: flex; align-items: center; gap: 18px; width: 100%; text-align: left; border: 0;
@@ -51,19 +42,32 @@
   .item:hover:not(:disabled), .item.open { background: var(--bg); }
   .item .grow { flex: 1; }
   .item kbd { color: var(--muted); font: 11px system-ui, "Segoe UI", sans-serif; }
-  .item .arrow { color: var(--muted); }
+  /* La flecha de submenú y la marca de opción elegida se dibujan (no son letras): se ven igual en todos los sistemas. */
+  .item .arrow { flex: none; width: 6px; height: 6px; margin-right: 2px; border: solid var(--muted);
+                 border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+  .item:focus-visible { outline-offset: -2px; }
+  body:focus-visible { outline: none; }
   .item::before { content: ""; width: 12px; flex: none; }
-  .sublist .item.on::before { content: "✓"; color: var(--accent); }
+  .sublist .item.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
+                              border-width: 0 0 1.75px 1.75px; transform: rotate(-45deg); }
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
+
+  /* Ayuda: atajos de teclado, solo para leer */
+  .keyrow { display: flex; align-items: center; gap: 24px; padding: 4px 10px 4px 22px; white-space: nowrap; }
+  .keyrow .grow { flex: 1; }
+  .keyrow kbd { color: var(--muted); font: 11px system-ui, "Segoe UI", sans-serif; }
 
   /* Snippets */
   .group-label { color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 8px 10px 2px; }
-  .item .del { color: var(--muted); padding: 0 6px; border-radius: 3px; }
-  .item .del:hover { color: var(--danger); }
-  .item .del.armed { color: var(--danger); font-size: 11px; }
+  /* Un snippet propio lleva al lado su botón de borrar (un botón de verdad: se alcanza con Tab). */
+  .snip { display: flex; align-items: stretch; }
+  .snip .item { flex: 1; width: auto; }
+  .del { flex: none; min-width: 24px; border: 0; background: none; color: var(--muted); padding: 0 7px; border-radius: 3px; }
+  .del:hover:not(:disabled) { color: var(--danger); }
+  .del.armed { color: var(--danger); font-size: 11px; }
   .snipform { display: flex; gap: 4px; padding: 6px 10px; }
   .snipform input { flex: 1; min-width: 0; }
-  .item.disabled { opacity: .45; cursor: default; }
+  .item.disabled { color: var(--off); cursor: default; }
 
   /* Insertar etiquetas: cada categoría abre un submenú con sus etiquetas, una por fila (como Vista).
      Las filas son algo más bajas para que categorías largas como Formato quepan en la ventana. */
@@ -76,7 +80,7 @@
   .sitereplace { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-bottom: 12px; }
   .sitereplace input { min-width: 0; }
   .sitefind .opt { padding: 3px 6px; min-width: 26px; }
-  .sitefind .opt[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .sitefind .opt[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   #scount { font-size: 11px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   #scount.err { color: var(--danger); }
   .results { max-height: calc(100vh - 200px); overflow: auto; }
@@ -88,13 +92,11 @@
   .results .hit:hover { background: var(--bg); }
   .results .ln { color: var(--muted); min-width: 3ch; text-align: right; flex: none; }
   .results .tx { white-space: pre; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .results mark { background: #ffe066; color: #1f2328; border-radius: 2px; }
+  .results mark { background: var(--mark); color: var(--mark-fg); border-radius: 2px; }
 
   /* Revisión */
   .auto { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
   .auto input { width: auto; margin: 0; }
-  #cleanhtml, #indenthtml, #minifyhtml { display: block; margin-top: 4px; }
-  #cleanhtml { margin-top: 8px; }
   #rsummary { margin: 12px 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
   .issues { max-height: calc(100vh - 140px); overflow: auto; }
   .issue { display: grid; grid-template-columns: 16px 1fr; gap: 6px; border-radius: 3px; padding: 4px 2px; align-items: start; }
@@ -103,17 +105,19 @@
   .issue .go { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 0; font: inherit; color: var(--fg); }
   .issue .go:disabled { cursor: default; opacity: 1; }
   .issue .fix { margin-top: 6px; font-size: 12px; padding: 2px 9px; border-color: var(--accent); color: var(--accent); }
-  .issue .fix:hover:not(:disabled) { background: var(--accent); color: #fff; }
-  .issues.stale .issue { opacity: .6; }
-  .issue .ic { font-weight: 700; text-align: center; }
+  .issue .fix:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+  .issues.stale .issue, .issues.stale .issue .go { color: var(--disabled); }
+  .issue .ic { display: block; width: 14px; height: 14px; margin-top: 2px; }
+  .issue .ic svg { display: block; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5;
+                   stroke-linecap: round; stroke-linejoin: round; }
   .issue.error .ic { color: var(--danger); }
-  .issue.warning .ic { color: #b7791f; }
+  .issue.warning .ic { color: var(--warn); }
   .issue.info .ic { color: var(--accent); }
   .issue .msg { font-size: 12px; line-height: 1.35; }
   .issue .tag { color: var(--muted); font: 11px ui-monospace, Consolas, monospace; display: block; }
 </style>
 </head>
-<body>
+<body tabindex="-1">
 <div class="menu compact" id="m-file" hidden>
   <div class="list">
     <button class="item" data-msg="Open"><span class="grow" data-i18n="menu.file.open"></span><kbd>Ctrl+O</kbd></button>
@@ -131,6 +135,11 @@
     <div class="rule"></div>
     <button class="item" data-msg="Undo" id="i-undo"><span class="grow" data-i18n="menu.edit.undo"></span><kbd>Ctrl+Z</kbd></button>
     <button class="item" data-msg="Redo" id="i-redo"><span class="grow" data-i18n="menu.edit.redo"></span><kbd>Ctrl+Y</kbd></button>
+    <div class="rule"></div>
+    <!-- Órdenes que reescriben el código del documento (antes estaban en Revisión, que solo comprueba). -->
+    <button class="item" data-msg="CleanHtml" id="cleanhtml" data-i18n-title="menu.review.clean_title"><span class="grow" data-i18n="menu.review.clean"></span></button>
+    <button class="item" data-msg="IndentHtml" id="indenthtml" data-i18n-title="menu.review.indent_title"><span class="grow" data-i18n="menu.review.indent"></span></button>
+    <button class="item" data-msg="MinifyHtml" id="minifyhtml" data-i18n-title="menu.review.minify_title"><span class="grow" data-i18n="menu.review.minify"></span></button>
   </div>
 </div>
 
@@ -142,10 +151,10 @@
 
 <div class="menu compact" id="m-view" hidden>
   <div class="list">
-    <button class="item sub" data-sub="viewport"><span class="grow" data-i18n="menu.view.viewport"></span><span class="arrow">▸</span></button>
-    <button class="item sub" data-sub="layout"><span class="grow" data-i18n="menu.view.layout"></span><span class="arrow">▸</span></button>
-    <button class="item sub" data-sub="theme"><span class="grow" data-i18n="menu.view.theme"></span><span class="arrow">▸</span></button>
-    <button class="item sub" data-sub="language"><span class="grow" data-i18n="menu.view.language"></span><span class="arrow">▸</span></button>
+    <button class="item sub" data-sub="viewport"><span class="grow" data-i18n="menu.view.viewport"></span><span class="arrow"></span></button>
+    <button class="item sub" data-sub="layout"><span class="grow" data-i18n="menu.view.layout"></span><span class="arrow"></span></button>
+    <button class="item sub" data-sub="theme"><span class="grow" data-i18n="menu.view.theme"></span><span class="arrow"></span></button>
+    <button class="item sub" data-sub="language"><span class="grow" data-i18n="menu.view.language"></span><span class="arrow"></span></button>
   </div>
   <div class="sublist" id="sub-viewport" hidden data-i18n-title="menu.view.viewport_title">
     <button class="item" data-value=""><span class="grow" data-i18n="menu.view.viewport_full"></span></button>
@@ -180,7 +189,7 @@
     <input id="sr" data-i18n-placeholder="menu.search.replace_placeholder" spellcheck="false">
     <button id="srall" data-i18n="menu.search.replace_all" data-i18n-title="menu.search.replace_all_title"></button>
   </div>
-  <div id="scount" class="empty"></div>
+  <div id="scount" class="empty" role="status"></div>
   <div id="sresults" class="results"></div>
 </div>
 
@@ -190,11 +199,12 @@
   <label class="auto" data-i18n-title="menu.review.auto_title">
     <input type="checkbox" id="autorev" checked> <span data-i18n="menu.review.auto"></span>
   </label>
-  <button id="cleanhtml" data-i18n="menu.review.clean" data-i18n-title="menu.review.clean_title"></button>
-  <button id="indenthtml" data-i18n="menu.review.indent" data-i18n-title="menu.review.indent_title"></button>
-  <button id="minifyhtml" data-i18n="menu.review.minify" data-i18n-title="menu.review.minify_title"></button>
-  <div id="rsummary" class="empty"></div>
+  <div id="rsummary" class="empty" role="status"></div>
   <div id="rlist" class="issues"></div>
+</div>
+
+<div class="menu compact" id="m-help" hidden>
+  <div class="list" id="help-list" tabindex="0"></div>
 </div>
 
 <script>
@@ -212,6 +222,30 @@
     const e = Object.assign(document.createElement(tag), props || {});
     kids.forEach((k) => e.append(k));
     return e;
+  }
+
+  // Los atajos se escriben con el nombre de las teclas en el idioma activo y, en un Mac, con sus símbolos.
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  const CTRL = t('keys.ctrl'), SHIFT = t('keys.shift');
+  const keys = (text) => {
+    text = text.split('Ctrl+').join(CTRL + '+');
+    if (!MAC) return text;
+    return text.split(CTRL + '+').join('⌘').split(SHIFT + '+').join('⇧').split('Alt+').join('⌥');
+  };
+  document.querySelectorAll('.item kbd').forEach((k) => { if (!/^\d+$/.test(k.textContent)) k.textContent = keys(k.textContent); });
+  // Los botones de un solo signo (Aa, .*) y los campos se nombran con su descripción.
+  document.querySelectorAll('button[title]:not(.item)').forEach((b) => { if (b.textContent.trim().length <= 2) b.setAttribute('aria-label', b.title); });
+  document.querySelectorAll('input[placeholder]').forEach((i) => i.setAttribute('aria-label', i.placeholder));
+
+  // Papeles para los lectores de pantalla: cada lista es un menú y cada opción, una orden.
+  function roles(root) {
+    root.querySelectorAll('.list, .sublist').forEach((m) => { if (m.id !== 'help-list') m.setAttribute('role', 'menu'); });
+    root.querySelectorAll('.item').forEach((b) => {
+      const choice = b.dataset.value !== undefined;
+      b.setAttribute('role', choice ? 'menuitemradio' : 'menuitem');
+      if (b.classList.contains('sub')) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', String(b.classList.contains('open'))); }
+      if (b.classList.contains('disabled')) b.setAttribute('aria-disabled', 'true');
+    });
   }
 
   let state = null;      // último estado de la aplicación (para activar o desactivar órdenes)
@@ -258,7 +292,11 @@
     const menu = $(menuId);
     const nested = name && /^(t\d+)g\d+$/.exec(name);
     const chain = !name ? [] : nested ? [nested[1], name] : [name];
-    menu.querySelectorAll('.item.sub').forEach((b) => b.classList.toggle('open', chain.includes(b.dataset.sub)));
+    menu.querySelectorAll('.item.sub').forEach((b) => {
+      const open = chain.includes(b.dataset.sub);
+      b.classList.toggle('open', open);
+      b.setAttribute('aria-expanded', String(open));
+    });
     menu.querySelectorAll('.sublist').forEach((s) => { s.hidden = !chain.some((n) => s.id === 'sub-' + n); });
 
     // Cada submenú, a la derecha del anterior y a la altura de la opción que lo abrió. Si así se
@@ -295,7 +333,7 @@
     const menu = $('m-tags');
     const list = el('div', { className: 'list' });
     const entry = (name, id) => {
-      const item = el('button', { className: 'item sub' }, el('span', { className: 'grow', textContent: name }), el('span', { className: 'arrow', textContent: '▸' }));
+      const item = el('button', { className: 'item sub' }, el('span', { className: 'grow', textContent: name }), el('span', { className: 'arrow' }));
       item.dataset.sub = id;
       return item;
     };
@@ -338,7 +376,10 @@
       language: state.language,
     };
     for (const [name, value] of Object.entries(now)) {
-      $('sub-' + name).querySelectorAll('.item').forEach((b) => b.classList.toggle('on', b.dataset.value === value));
+      $('sub-' + name).querySelectorAll('.item').forEach((b) => {
+        b.classList.toggle('on', b.dataset.value === value);
+        b.setAttribute('aria-checked', String(b.dataset.value === value));
+      });
     }
   }
 
@@ -359,7 +400,7 @@
         const item = el('button', { className: 'item', title: t('menu.snippets.insert_title') },
           el('span', { className: 'grow', textContent: s.name }));
         if (!s.builtin) {
-          const del = el('span', { className: 'del', textContent: '×', title: t('menu.snippets.delete_title') });
+          const del = el('button', { className: 'del', textContent: '×', title: t('menu.snippets.delete_title'), ariaLabel: t('menu.snippets.delete_title') + ': ' + s.name });
           del.addEventListener('click', (e) => {
             e.stopPropagation();
             if (armedDelete !== index) {
@@ -371,13 +412,15 @@
                 if (armedDelete !== index) return;
                 armedDelete = null;
                 if (!document.querySelector('.snipform')) renderSnippets();   // sin pisar un nombre a medias
-              }, 2500);
+              }, 4000);
             } else {
               armedDelete = null;
               send({ type: 'DeleteSnippet', index });
             }
           });
-          item.append(del);
+          item.addEventListener('click', () => { close(); send({ type: 'InsertSnippet', index }); });
+          list.append(el('div', { className: 'snip' }, item, del));
+          return;
         }
         item.addEventListener('click', () => { close(); send({ type: 'InsertSnippet', index }); });
         list.append(item);
@@ -387,6 +430,7 @@
     section(t('menu.snippets.builtin'), indexed.filter((x) => x.s.builtin));
     section(t('menu.snippets.mine'), indexed.filter((x) => !x.s.builtin));
     list.append(el('div', { className: 'rule' }), saveRow());
+    roles(list);
     report();
   }
 
@@ -505,7 +549,12 @@
 
   // ---------- Revisión: validación y accesibilidad ----------
   // Icono, clase CSS y clave del plural (`units.error_one` / `units.error_other`…) de cada gravedad.
-  const SEVERITY = { error: ['✖', 'error', 'units.error'], warning: ['▲', 'warning', 'units.warning'], info: ['ℹ', 'info', 'units.info'] };
+  const ICON = (d) => '<svg viewBox="0 0 14 14" aria-hidden="true">' + d + '</svg>';
+  const SEVERITY = {
+    error: [ICON('<circle cx="7" cy="7" r="5.5"/><path d="M5 5l4 4M9 5l-4 4"/>'), 'error', 'units.error'],
+    warning: [ICON('<path d="M7 1.8 12.8 12H1.2Z"/><path d="M7 5.8v3M7 10.4v.1"/>'), 'warning', 'units.warning'],
+    info: [ICON('<circle cx="7" cy="7" r="5.5"/><path d="M7 6.5V10M7 4.2v.1"/>'), 'info', 'units.info'],
+  };
 
   function renderReview(data, stale) {
     const list = $('rlist'), summary = $('rsummary');
@@ -540,7 +589,10 @@
         fix.addEventListener('click', () => send({ type: 'FixIssue', index }));
         body.append(fix);
       }
-      row.append(el('span', { className: 'ic', textContent: icon }), body);
+      // La gravedad no va solo en el color: el icono cambia de forma y el lector de pantalla la oye.
+      const ic = el('span', { className: 'ic', title: tn(SEVERITY[i.severity][2], 1).replace(/^\d+\s*/, '') });
+      ic.innerHTML = icon;
+      row.append(ic, body);
       list.append(row);
     });
   }
@@ -560,12 +612,35 @@
     send({ type: 'Review' });
   });
 
-  $('cleanhtml').addEventListener('click', () => send({ type: 'CleanHtml' }));
-  $('indenthtml').addEventListener('click', () => send({ type: 'IndentHtml' }));
-  $('minifyhtml').addEventListener('click', () => send({ type: 'MinifyHtml' }));
+
+  // ---------- Ayuda: los atajos de teclado, agrupados por dónde actúan ----------
+  (function buildHelp() {
+    const list = $('help-list');
+    const plain = (label) => label.replace(/…$/, '');
+    const group = (title, rows) => {
+      list.append(el('div', { className: 'group-label', textContent: title }));
+      rows.forEach(([label, combo]) => list.append(el('div', { className: 'keyrow' },
+        el('span', { className: 'grow', textContent: plain(label) }), el('kbd', { textContent: keys(combo) }))));
+    };
+    group(t('menu.help.general'), [
+      [t('menu.file.open'), 'Ctrl+O'], [t('menu.file.save'), 'Ctrl+S'], [t('menu.file.save_as'), t('keys.save_as')],
+      [t('menu.edit.undo'), 'Ctrl+Z'], [t('menu.edit.redo'), 'Ctrl+Y'],
+    ]);
+    group(t('menu.help.canvas'), [
+      [t('menu.edit.copy'), 'Ctrl+C'], [t('menu.edit.paste'), 'Ctrl+V'], [t('panel.props.delete'), t('keys.delete')],
+      [t('menu.help.select_parent'), 'Alt+↑'], [t('menu.help.select_child'), 'Alt+↓'], [t('menu.help.select_sibling'), 'Alt+← →'],
+      [t('menu.help.move'), 'Alt+' + SHIFT + '+← ↑ ↓ →'],
+    ]);
+    group(t('menu.help.code'), [
+      [t('menu.help.find'), 'Ctrl+F'], [t('menu.help.replace'), 'Ctrl+H'], [t('menu.help.next_match'), 'F3'],
+      [t('menu.help.complete'), 'Ctrl+' + t('keys.space')], [t('menu.help.outdent'), SHIFT + '+Tab'],
+      [t('menu.help.leave_editor'), t('keys.esc') + ' · Tab'],
+    ]);
+    group(t('panel.files.title'), [[t('panel.files.rename'), 'F2'], [t('panel.files.delete'), t('keys.delete')]]);
+  })();
 
   // ---------- Abrir, medir y cerrar ----------
-  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review'];
+  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help'];
 
   // Los menús de órdenes miden lo que necesitan (con el submenú abierto, si lo hay) y se
   // lo dicen a Rust para que ajuste la ventana. Buscar y Revisión tienen tamaño fijo.
@@ -605,6 +680,7 @@
       if (name === 'view' || name === 'tags') showSub('m-' + name, null);
       if (name === 'snippets') { armedDelete = null; renderSnippets(); }
       if (name === 'search') { $('sq').focus(); $('sq').select(); }
+      else if (name === 'help') $('help-list').focus();
       else document.body.focus();
       refreshCommands();
       markChoices();
@@ -639,11 +715,55 @@
     },
   };
 
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+  // Con el teclado: flechas arriba y abajo recorren las órdenes, derecha entra en un submenú,
+  // izquierda vuelve, Enter o Espacio ejecutan (son botones) y Esc cierra.
+  const options = (box) => [...box.querySelectorAll(':scope > .item, :scope > .snip > .item')].filter((n) => !n.disabled);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); send({ type: 'CloseMenu', refocus: true }); return; }
+    if (!current || current === 'search' || current === 'review' || current === 'help') return;
+    if (e.target.tagName === 'INPUT') return;
+    const menu = $('m-' + current);
+    const active = document.activeElement;
+    const inside = active && menu.contains(active) ? active.closest('.list, .sublist') : null;
+    const box = inside || menu.querySelector('.list');
+    const items = options(box);
+    if (!items.length) return;
+    const i = items.indexOf(active);
+    let to = null;
+    if (e.key === 'ArrowDown') to = items[(i + 1) % items.length];
+    else if (e.key === 'ArrowUp') to = items[(i <= 0 ? items.length : i) - 1];
+    else if (e.key === 'Home') to = items[0];
+    else if (e.key === 'End') to = items[items.length - 1];
+    else if (e.key === 'ArrowRight' && i >= 0 && active.classList.contains('sub')) {
+      showSub('m-' + current, active.dataset.sub);
+      to = options($('sub-' + active.dataset.sub))[0];
+    } else if (e.key === 'ArrowLeft' && box.classList.contains('sublist')) {
+      to = menu.querySelector('.item.sub[data-sub="' + box.id.slice(4) + '"]');
+      const parent = to && to.closest('.sublist');
+      showSub('m-' + current, parent ? parent.id.slice(4) : null);
+    } else if (e.key === 'Delete' && i >= 0 && active.parentElement.matches('.snip')) {
+      active.parentElement.querySelector('.del').click();
+    } else return;
+    e.preventDefault();
+    if (to) to.focus();
+  });
   // Hacer clic en otra parte de la ventana quita el foco a este menú: se cierra. Se espera un
   // instante por si el foco vuelve enseguida (p. ej. al hacer clic dentro de él).
   window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) close(); }, 150));
 
+  $('help-list').setAttribute('aria-label', t('toolbar.help'));
+  // Guardar y deshacer funcionan también con un menú abierto (se cierra y se ejecuta la orden).
+  document.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    const typing = e.target.tagName === 'INPUT';
+    let msg = null;
+    if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
+    else if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
+    else if (!typing && mod && k === 'y') msg = 'Redo';
+    if (msg) { e.preventDefault(); close(); send({ type: msg }); }
+  });
+  roles(document);
   send({ type: 'Ready' });
   // Rust empieza con la revisión automática activada: se le dice lo que eligió la última vez.
   send({ type: 'SetAutoReview', on: autoReview });

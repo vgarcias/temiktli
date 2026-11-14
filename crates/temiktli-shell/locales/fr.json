@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "space": "Espace",
     "ctrl": "Ctrl",
     "shift": "Maj",
     "delete": "Suppr",
@@ -24,6 +25,7 @@
   },
 
   "toolbar": {
+    "help": "Aide",
     "page_title": "Barre de menus",
     "file": "Fichier",
     "edit": "Édition",
@@ -41,6 +43,21 @@
   },
 
   "menu": {
+    "help": {
+      "general": "Général",
+      "canvas": "Canevas",
+      "code": "Code",
+      "select_parent": "Sélectionner l'élément parent",
+      "select_child": "Sélectionner le premier enfant",
+      "select_sibling": "Sélectionner l'élément frère précédent ou suivant",
+      "move": "Déplacer l'élément",
+      "find": "Rechercher",
+      "replace": "Remplacer",
+      "next_match": "Occurrence suivante",
+      "complete": "Saisie semi-automatique",
+      "outdent": "Retirer l'indentation",
+      "leave_editor": "Quitter l'éditeur"
+    },
     "page_title": "Menu",
     "file": {
       "open": "Ouvrir…",
@@ -163,9 +180,14 @@
     "page_title": "Panneau",
     "insert": {
       "title": "Insérer",
-      "tag_title": "Insérer <{tag}>"
+      "tag_title": "Insérer <{tag}>",
+      "hint": "Insérer après l'élément sélectionné",
+      "more": "Plus de balises",
+      "less": "Moins de balises"
     },
     "props": {
+      "delete_disabled": "Cet élément ne peut pas être supprimé",
+      "hint": "Double-cliquez sur un texte pour le modifier. Faites glisser l'étiquette bleue de l'élément pour le déplacer.",
       "title": "Propriétés",
       "empty": "Cliquez sur un élément du canevas.",
       "crumb_current": "Élément sélectionné",
@@ -183,6 +205,7 @@
       "delete": "Supprimer l'élément"
     },
     "files": {
+      "unsupported": "Temiktli n'ouvre pas ce type de fichier",
       "title": "Fichiers",
       "no_folder": "Enregistrez le document pour voir les fichiers de son dossier.",
       "empty_folder": "Le dossier est vide.",
@@ -216,6 +239,7 @@
   },
 
   "code": {
+    "editor_label": "Code source. Tab indente : pour quitter l'éditeur, appuyez sur Échap puis sur Tab.",
     "page_title": "Code",
     "tab_main": "Code",
     "tab_document_title": "Document HTML",

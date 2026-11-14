@@ -62,12 +62,12 @@
     overlay.setAttribute('data-tk-overlay', '');
     overlay.style.cssText =
       'position:absolute;pointer-events:none;z-index:2147483647;display:none;' +
-      'outline:2px solid #3b82f6;background:rgba(59,130,246,.12);';
+      'outline:2px solid #0968c6;background:rgba(9,104,198,.12);';
     label = document.createElement('span');
     // La pestaña azul es el asa para arrastrar el elemento (el recuadro sigue sin recibir clics).
     label.style.cssText =
       'position:absolute;left:-2px;bottom:100%;margin-bottom:2px;padding:1px 6px;' +
-      'font:11px/16px system-ui,sans-serif;color:#fff;background:#3b82f6;white-space:nowrap;' +
+      'font:11px/16px system-ui,sans-serif;color:#fff;background:#0968c6;white-space:nowrap;' +
       'pointer-events:auto;cursor:grab;user-select:none;-webkit-user-select:none;';
     label.title = t('canvas.drag_handle_title');
     label.addEventListener('mousedown', startDrag, true);
@@ -108,7 +108,7 @@
     // Barra vertical como el cursor de un procesador de textos. Blanca con `difference`:
     // se ve negra sobre fondo claro y blanca sobre fondo oscuro.
     markEl.style.cssText =
-      'position:absolute;pointer-events:none;z-index:2147483646;display:none;width:1px;' +
+      'position:absolute;pointer-events:none;z-index:2147483646;display:none;width:2px;' +
       'background:#fff;mix-blend-mode:difference;';
     try {
       markEl.animate(
@@ -176,6 +176,13 @@
     o.style.top = r.top + window.scrollY + 'px';
     o.style.width = r.width + 'px';
     o.style.height = r.height + 'px';
+    // La pestaña va encima del recuadro; si el elemento empieza en lo alto de la página no hay
+    // sitio (quedaría fuera, sin poder verla ni arrastrar): entonces va dentro, en su esquina.
+    const inside = r.top + window.scrollY < 22;
+    label.style.bottom = inside ? 'auto' : '100%';
+    label.style.top = inside ? '0' : 'auto';
+    label.style.left = inside ? '0' : '-2px';
+    label.style.marginBottom = inside ? '0' : '2px';
     label.textContent = box.el === el ? describe(el) : t('canvas.no_box', { element: describe(el), container: describe(box.el) });
   }
 
@@ -363,7 +370,7 @@
   // Mientras se arrastra se enciende solo el borde de los elementos que enmarcan el hueco donde
   // caería: el anterior y el siguiente (o el propio contenedor, si se suelta dentro de uno vacío).
   const GUIDE_CSS =
-    '[data-tk-hover]{outline:1px dashed #3b82f6!important;outline-offset:-1px!important}';
+    '[data-tk-hover]{outline:1px dashed #0968c6!important;outline-offset:-1px!important}';
   let guides = null;
   let lit = [];
 
@@ -402,8 +409,8 @@
     const on = drag && drag.active;
     document.documentElement.style.cursor = !on ? '' : dropOk ? 'grabbing' : 'not-allowed';
     if (drag && drag.ghost) {
-      drag.ghost.style.background = dropOk ? '#3b82f6' : '#dc2626';
-      drag.ghost.textContent = (dropOk || !dropWhy ? '' : '⛔ ') + drag.name + (dropOk || !dropWhy ? '' : ' — ' + dropWhy);
+      drag.ghost.style.background = dropOk ? '#0968c6' : '#dc2626';
+      drag.ghost.textContent = drag.name + (dropOk || !dropWhy ? '' : ' — ' + dropWhy);
     }
   }
 
@@ -447,7 +454,7 @@
       g.setAttribute('data-tk-overlay', '');
       g.style.cssText =
         'position:fixed;pointer-events:none;z-index:2147483647;padding:1px 8px;border-radius:3px;' +
-        'font:11px/16px system-ui,sans-serif;color:#fff;background:#3b82f6;white-space:nowrap;' +
+        'font:11px/16px system-ui,sans-serif;color:#fff;background:#0968c6;white-space:nowrap;' +
         'box-shadow:0 2px 8px rgba(0,0,0,.35);opacity:.92;';
       document.documentElement.appendChild(g);
       drag.ghost = g;
@@ -552,6 +559,40 @@
       else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
       return; // el resto, incluido Ctrl+Z, es del campo de texto
     }
+    // Un campo de la propia página con el foco se queda con sus teclas: Supr o Ctrl+V dentro de un
+    // <input> del documento no deben borrar ni pegar elementos.
+    const field = e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+    if (field && !e.target.hasAttribute('data-tk-overlay')) return;
+    // Alt + flechas mueven la selección por el árbol del documento: arriba al padre, abajo al
+    // primer hijo, izquierda y derecha al hermano anterior y siguiente (solo elementos con caja).
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')) {
+      const cur = selected === null ? null : byId(selected);
+      const ok = (n) => n && n.hasAttribute && n.hasAttribute('data-tk-id') && hasBox(n);
+      const walk = (n, next) => { while (n && !ok(n)) n = next(n); return n; };
+      // Con Mayús se mueve el elemento, no la selección: arriba y abajo lo cambian de sitio entre
+      // sus hermanos, izquierda lo saca detrás de su padre y derecha lo mete en el hermano anterior.
+      // Rust valida el destino igual que al arrastrar y avisa si no se puede.
+      if (e.shiftKey) {
+        e.preventDefault();
+        if (!cur) return;
+        const prev = walk(cur.previousElementSibling, (n) => n.previousElementSibling);
+        const next = walk(cur.nextElementSibling, (n) => n.nextElementSibling);
+        const parent = walk(cur.parentElement, (n) => n.parentElement);
+        const move = e.key === 'ArrowUp' ? [prev, 'before'] : e.key === 'ArrowDown' ? [next, 'after']
+          : e.key === 'ArrowLeft' ? [parent, 'after'] : [prev, 'inside'];
+        if (move[0]) send({ type: 'MoveElement', id: idOf(cur), target: idOf(move[0]), place: move[1] });
+        return;
+      }
+      let to = null;
+      if (!cur) to = walk(document.body, (n) => n.firstElementChild);
+      else if (e.key === 'ArrowUp') to = walk(cur.parentElement, (n) => n.parentElement);
+      else if (e.key === 'ArrowDown') to = walk(cur.firstElementChild, (n) => n.nextElementSibling);
+      else if (e.key === 'ArrowLeft') to = walk(cur.previousElementSibling, (n) => n.previousElementSibling);
+      else to = walk(cur.nextElementSibling, (n) => n.nextElementSibling);
+      e.preventDefault();
+      if (to) { send({ type: 'Select', id: idOf(to) }); to.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     let msg = null;
@@ -562,7 +603,7 @@
     else if (mod && k === 'v') msg = 'Paste';
     else if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (mod && k === 'o') msg = 'Open';
-    else if (e.key === 'Delete') msg = 'Delete';
+    else if (e.key === 'Delete' || e.key === 'Backspace') msg = 'Delete';
     if (msg) { e.preventDefault(); send({ type: msg }); }
   }, true);
 

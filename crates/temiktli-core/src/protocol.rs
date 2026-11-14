@@ -81,8 +81,12 @@ pub enum FromWebview {
     /// La barra de herramientas abre un menú desplegable (`insert`, `view`, `search` o
     /// `review`) bajo el botón cuyo borde izquierdo está en `x` (píxeles lógicos).
     OpenMenu { name: String, x: f64 },
-    /// Cierra el menú desplegable.
-    CloseMenu,
+    /// Cierra el menú desplegable. `refocus` (lo manda Esc) pide devolver el foco del teclado al
+    /// botón de la barra que lo abrió; un clic en otra parte no lo pide: el foco ya está donde se pulsó.
+    CloseMenu {
+        #[serde(default)]
+        refocus: bool,
+    },
     /// El menú desplegable mide lo que necesita (píxeles lógicos): se ajusta la ventana.
     MenuSize { width: f64, height: f64 },
     /// Desde Propiedades: sustituye el interior del elemento por este HTML.
@@ -215,6 +219,11 @@ pub struct PanelState {
     pub file_name: String,
     /// Mensaje breve para la barra de estado (errores, avisos).
     pub status: String,
+    /// Gravedad del aviso (`none`, `info`, `warning` o `error`): las vistas no la adivinan mirando el texto.
+    pub status_kind: String,
+    /// Cuenta los avisos: sube cada vez que una orden deja uno, aunque el texto sea el mismo que
+    /// el anterior (guardar dos veces seguidas), para que la vista lo vuelva a señalar.
+    pub status_seq: u64,
     pub viewport: Option<u32>,
     pub theme: String,
     /// Idioma configurado para marcarlo en el menú: "system" o un código de idioma.

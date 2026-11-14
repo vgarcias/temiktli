@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "space": "Espacio",
     "ctrl": "Ctrl",
     "shift": "Mayús",
     "delete": "Supr",
@@ -24,6 +25,7 @@
   },
 
   "toolbar": {
+    "help": "Ayuda",
     "page_title": "Barra de menús",
     "file": "Archivo",
     "edit": "Edición",
@@ -41,6 +43,21 @@
   },
 
   "menu": {
+    "help": {
+      "general": "General",
+      "canvas": "Lienzo",
+      "code": "Código",
+      "select_parent": "Seleccionar el elemento padre",
+      "select_child": "Seleccionar el primer hijo",
+      "select_sibling": "Seleccionar el hermano anterior o siguiente",
+      "move": "Mover el elemento",
+      "find": "Buscar",
+      "replace": "Reemplazar",
+      "next_match": "Coincidencia siguiente",
+      "complete": "Autocompletar",
+      "outdent": "Quitar sangría",
+      "leave_editor": "Salir del editor"
+    },
     "page_title": "Menú",
     "file": {
       "open": "Abrir…",
@@ -163,9 +180,14 @@
     "page_title": "Panel",
     "insert": {
       "title": "Insertar",
-      "tag_title": "Insertar <{tag}>"
+      "tag_title": "Insertar <{tag}>",
+      "hint": "Insertar después del elemento seleccionado",
+      "more": "Más etiquetas",
+      "less": "Menos etiquetas"
     },
     "props": {
+      "delete_disabled": "Este elemento no se puede eliminar",
+      "hint": "Doble clic en un texto para editarlo. Arrastra la etiqueta azul del elemento para moverlo.",
       "title": "Propiedades",
       "empty": "Haz clic en un elemento del lienzo.",
       "crumb_current": "Elemento seleccionado",
@@ -183,6 +205,7 @@
       "delete": "Eliminar elemento"
     },
     "files": {
+      "unsupported": "Temiktli no abre este tipo de archivo",
       "title": "Archivos",
       "no_folder": "Guarda el documento para ver los archivos de su carpeta.",
       "empty_folder": "La carpeta está vacía.",
@@ -216,6 +239,7 @@
   },
 
   "code": {
+    "editor_label": "Código fuente. Tab pone sangría: para salir del editor pulsa Esc y después Tab.",
     "page_title": "Código",
     "tab_main": "Código",
     "tab_document_title": "Documento HTML",

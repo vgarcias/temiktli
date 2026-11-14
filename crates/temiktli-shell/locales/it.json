@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "space": "Spazio",
     "ctrl": "Ctrl",
     "shift": "Maiusc",
     "delete": "Canc",
@@ -24,6 +25,7 @@
   },
 
   "toolbar": {
+    "help": "Aiuto",
     "page_title": "Barra dei menu",
     "file": "File",
     "edit": "Modifica",
@@ -41,6 +43,21 @@
   },
 
   "menu": {
+    "help": {
+      "general": "Generale",
+      "canvas": "Area di lavoro",
+      "code": "Codice",
+      "select_parent": "Seleziona l'elemento padre",
+      "select_child": "Seleziona il primo figlio",
+      "select_sibling": "Seleziona l'elemento fratello precedente o successivo",
+      "move": "Sposta l'elemento",
+      "find": "Trova",
+      "replace": "Sostituisci",
+      "next_match": "Occorrenza successiva",
+      "complete": "Completamento automatico",
+      "outdent": "Rimuovi rientro",
+      "leave_editor": "Esci dall'editor"
+    },
     "page_title": "Menu",
     "file": {
       "open": "Apri…",
@@ -163,9 +180,14 @@
     "page_title": "Pannello",
     "insert": {
       "title": "Inserisci",
-      "tag_title": "Inserisci <{tag}>"
+      "tag_title": "Inserisci <{tag}>",
+      "hint": "Inserisci dopo l'elemento selezionato",
+      "more": "Altri tag",
+      "less": "Meno tag"
     },
     "props": {
+      "delete_disabled": "Questo elemento non può essere eliminato",
+      "hint": "Doppio clic su un testo per modificarlo. Trascina l'etichetta blu dell'elemento per spostarlo.",
       "title": "Proprietà",
       "empty": "Fai clic su un elemento dell'area di lavoro.",
       "crumb_current": "Elemento selezionato",
@@ -183,6 +205,7 @@
       "delete": "Elimina elemento"
     },
     "files": {
+      "unsupported": "Temiktli non apre questo tipo di file",
       "title": "File",
       "no_folder": "Salva il documento per vedere i file della sua cartella.",
       "empty_folder": "La cartella è vuota.",
@@ -216,6 +239,7 @@
   },
 
   "code": {
+    "editor_label": "Codice sorgente. Tab inserisce il rientro: per uscire dall'editor premi Esc e poi Tab.",
     "page_title": "Codice",
     "tab_main": "Codice",
     "tab_document_title": "Documento HTML",

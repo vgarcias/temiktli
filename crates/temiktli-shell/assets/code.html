@@ -4,17 +4,8 @@
 <meta charset="utf-8">
 <script>/*I18N_JS*/</script>
 <title data-i18n="code.page_title"></title>
+<style>/*THEME_CSS*/</style>
 <style>
-  :root {
-    --bg: #f6f6f8; --panel: #fff; --fg: #1f2328; --muted: #6b7280; --line: #d8dbe0;
-    --accent: #2563eb; --field: #fff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #1b1d21; --panel: #24272c; --fg: #e6e8eb; --muted: #9aa1ab; --line: #383c43;
-      --accent: #5b8def; --field: #16181b;
-    }
-  }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
@@ -24,40 +15,29 @@
   }
   header {
     display: flex; justify-content: space-between; align-items: center;
-    padding: 4px 10px; border-top: 2px solid var(--accent); border-bottom: 1px solid var(--line);
+    padding: 4px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
     background: var(--panel); color: var(--muted); font-size: 12px;
   }
   header strong { color: var(--fg); font-weight: 600; }
   #state.busy { color: var(--accent); }
-  .tabs { display: flex; gap: 2px; align-items: center; min-width: 0; overflow: hidden; }
+  /* Si hay más pestañas de las que caben, la fila se desplaza (rueda o flechas); sin barra a la vista. */
+  .tabs { display: flex; gap: 2px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: none; }
   .tab {
-    display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 4px;
+    display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 1px 8px; border-radius: 4px;
     border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer;
     font: inherit; white-space: nowrap;
   }
   .tab:hover { border-color: var(--line); }
   .tab.active { color: var(--fg); background: var(--bg); border-color: var(--line); font-weight: 600; }
-  .tab .x { opacity: .6; padding: 0 2px; border-radius: 3px; }
-  .tab .x:hover { opacity: 1; background: var(--line); }
+  .tab .x { padding: 0 3px; border-radius: 3px; }
+  .tab .x:hover { color: var(--fg); background: var(--line); }
   .tab .dot { color: var(--accent); }
   .left { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .wrapopt { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px;
              cursor: pointer; white-space: nowrap; flex: none; }
   .wrapopt input { margin: 0; width: auto; }
 
-  /* Colores de sintaxis (paleta clara / oscura) */
-  :root {
-    --c-tag: #1d4ed8; --c-attr: #b45309; --c-str: #15803d; --c-comment: #6b7280;
-    --c-doctype: #7e22ce; --c-ent: #7e22ce; --c-punct: #6b7280; --c-prop: #0e7490;
-    --c-sel: #b91c1c; --c-num: #c2410c; --c-at: #7e22ce; --c-fn: #0369a1; --c-kw: #7e22ce;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --c-tag: #7aa2f7; --c-attr: #e0af68; --c-str: #9ece6a; --c-comment: #7d8590;
-      --c-doctype: #bb9af7; --c-ent: #bb9af7; --c-punct: #8b93a1; --c-prop: #7dcfff;
-      --c-sel: #f7768e; --c-num: #ff9e64; --c-at: #bb9af7; --c-fn: #73daca; --c-kw: #bb9af7;
-    }
-  }
 
   /* Columna de números de línea + editor */
   .body { display: flex; flex: 1; min-height: 0; background: var(--field); }
@@ -101,25 +81,27 @@
   #mk { position: absolute; inset: 0; margin: 0; padding: 8px 10px; border: 0; overflow: hidden;
         pointer-events: none; color: transparent; }
   #mkc { display: block; font: inherit; }
-  mark.m { background: rgba(250, 204, 21, .38); color: transparent; border-radius: 2px; }
-  mark.cur { background: rgba(251, 146, 60, .7); color: transparent; border-radius: 2px; }
+  mark.m { background: var(--find); color: transparent; border-radius: 2px; }
+  mark.cur { background: var(--find-cur); color: transparent; border-radius: 2px; }
+  /* La etiqueta del elemento elegido en el lienzo: el mismo azul que su recuadro allí. */
+  #mkc.ext mark.cur { background: var(--sel-mark); }
 
   /* Barra de buscar y reemplazar */
   .findbar { padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
   .frow { display: flex; gap: 4px; align-items: center; margin: 2px 0; }
   .frow input {
     flex: 1; min-width: 0; font: inherit; color: var(--fg); background: var(--field);
-    border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px;
+    border: 1px solid var(--line-ctl); border-radius: 4px; padding: 2px 6px;
   }
-  .frow input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+  .frow input:focus { border-color: var(--accent); }
   .frow button {
-    font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line);
-    border-radius: 4px; padding: 1px 7px; cursor: pointer; min-width: 26px;
+    font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line-ctl);
+    border-radius: 4px; padding: 1px 7px; cursor: pointer; min-width: 26px; min-height: 24px;
   }
   .frow button:hover { border-color: var(--accent); }
-  .frow button.opt[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .frow button.opt[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .fcount { color: var(--muted); font-size: 12px; min-width: 76px; text-align: right; white-space: nowrap; }
-  .fcount.err { color: #f97066; }
+  .fcount.err { color: var(--danger); }
   .c-tag { color: var(--c-tag); } .c-attr { color: var(--c-attr); } .c-str { color: var(--c-str); }
   .c-comment { color: var(--c-comment); font-style: italic; } .c-doctype { color: var(--c-doctype); }
   .c-ent { color: var(--c-ent); } .c-punct { color: var(--c-punct); } .c-prop { color: var(--c-prop); }
@@ -130,24 +112,24 @@
   #ac {
     position: absolute; z-index: 5; min-width: 150px; max-width: 360px; max-height: 220px;
     overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .25); padding: 2px;
+    box-shadow: var(--shadow); padding: 2px;
   }
   #ac .item {
     padding: 1px 8px; cursor: pointer; border-radius: 3px; white-space: pre; color: var(--fg);
     font: 12px/18px "Cascadia Mono", Consolas, "Courier New", monospace;
   }
-  #ac .item.sel { background: var(--accent); color: #fff; }
+  #ac .item.sel { background: var(--accent); color: var(--on-accent); }
 </style>
 </head>
 <body>
 <header>
   <div class="left">
-    <div id="tabs" class="tabs"><strong data-i18n="code.tab_main"></strong></div>
+    <div id="tabs" class="tabs" role="tablist"><strong data-i18n="code.tab_main"></strong></div>
     <label class="wrapopt" data-i18n-title="code.wrap_title">
       <input type="checkbox" id="wrap"> <span data-i18n="code.wrap"></span>
     </label>
   </div>
-  <span id="state" data-i18n="code.state_synced" data-i18n-title="code.state_title"></span>
+  <span id="state" role="status" data-i18n="code.state_synced" data-i18n-title="code.state_title"></span>
 </header>
 <div id="findbar" class="findbar" hidden>
   <div class="frow">
@@ -157,7 +139,7 @@
     <button class="opt" id="fregex" aria-pressed="false" data-i18n-title="code.find.regex">.*</button>
     <button id="fprev" data-i18n-title="code.find.prev">↑</button>
     <button id="fnext" data-i18n-title="code.find.next">↓</button>
-    <span id="fcount" class="fcount"></span>
+    <span id="fcount" class="fcount" role="status"></span>
     <button id="fclose" data-i18n-title="code.find.close">×</button>
   </div>
   <div class="frow" id="freplace" hidden>
@@ -195,6 +177,19 @@
   const $ = (id) => document.getElementById(id);
   const ta = $('src'), state = $('state'), hlc = $('hlc'), gn = $('gn'), gutter = $('gutter');
   const ac = $('ac'), probe = $('probe'), mkc = $('mkc'), mirror = $('mirror'), wrapBox = $('wrap');
+  ta.setAttribute('aria-label', t('code.editor_label'));
+  // Los botones de un solo signo (Aa, ↑, ×) y los campos se nombran con su descripción.
+  document.querySelectorAll('button[title]').forEach((b) => { if (b.textContent.trim().length <= 2) b.setAttribute('aria-label', b.title); });
+  document.querySelectorAll('input[placeholder]').forEach((i) => i.setAttribute('aria-label', i.placeholder));
+  $('tabs').addEventListener('focusin', (e) => e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  $('tabs').addEventListener('keydown', (e) => {
+    const all = [...$('tabs').querySelectorAll('.tab')];
+    const i = all.indexOf(document.activeElement);
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (i < 0 || !step || all.length < 2) return;
+    e.preventDefault();
+    all[(i + step + all.length) % all.length].focus();
+  });
   const DELAY_MS = 600;
   // Medidas del editor: deben coincidir con el CSS (padding y line-height).
   const PAD_L = 10, PAD_T = 8, LINE_H = 20;
@@ -339,7 +334,9 @@
   // ---------- Autocompletado ----------
   let items = [], sel = 0, acFrom = 0;
 
-  function hidePopup() { items = []; ac.hidden = true; }
+  function hidePopup() { items = []; ac.hidden = true; ta.removeAttribute('aria-activedescendant'); }
+  ta.setAttribute('aria-controls', 'ac');
+  ta.setAttribute('aria-autocomplete', 'list');
 
   function caretXY(pos) {
     if (wrapOn) {
@@ -358,12 +355,15 @@
     items.forEach((it, i) => {
       const row = document.createElement('div');
       row.className = 'item' + (i === sel ? ' sel' : '');
+      row.id = 'ac-' + i;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(i === sel));
       row.textContent = it.label;
       row.addEventListener('mousedown', (e) => { e.preventDefault(); accept(it); });
       ac.append(row);
     });
     const selected = ac.children[sel];
-    if (selected) selected.scrollIntoView({ block: 'nearest' });
+    if (selected) { selected.scrollIntoView({ block: 'nearest' }); ta.setAttribute('aria-activedescendant', selected.id); }
   }
 
   function updatePopup(force) {
@@ -403,6 +403,27 @@
     insert(close);
     caretAt(pos);
     suppress = false;
+  }
+
+  // Tab pone sangría y Mayús+Tab la quita. Con varias líneas seleccionadas (o al quitar) actúa
+  // sobre las líneas enteras; el cambio pasa por `insert`, así que se deshace con Ctrl+Z.
+  function indentLines(outdent) {
+    const text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    if (!outdent && a === b) { insert('  '); return; }
+    const start = text.lastIndexOf('\n', a - 1) + 1;
+    let end = text.indexOf('\n', b > a && text[b - 1] === '\n' ? b - 1 : b);
+    if (end < 0) end = text.length;
+    const lines = text.slice(start, end).split('\n');
+    const out = lines.map((l) => (outdent ? l.replace(/^( {1,2}|\t)/, '') : l && '  ' + l));
+    const next = out.join('\n');
+    if (next === text.slice(start, end)) return;
+    const first = out[0].length - lines[0].length;
+    suppress = true;
+    ta.setSelectionRange(start, end);
+    insert(next);
+    suppress = false;
+    const from = Math.max(start, a + first);
+    ta.setSelectionRange(from, a === b ? from : b + next.length - (end - start));
   }
 
   // Enter conserva la sangría; entre «<x>|</x>» o «{|}» abre una línea intermedia.
@@ -455,6 +476,7 @@
   let extMark = null;
 
   function renderMarks() {
+    mkc.classList.toggle('ext', !matches.length && !!extMark);
     if (matches.length) mkc.innerHTML = find.marksHtml(ta.value, matches, cur) + '\n';
     else if (extMark) mkc.innerHTML = find.marksHtml(ta.value, [extMark], 0) + '\n';
     else mkc.innerHTML = '';
@@ -620,8 +642,15 @@
     renderMarks();
   }
 
+  // Tab escribe sangría, así que no sirve para salir del editor con el teclado: Esc «arma» la
+  // salida y el Tab (o Mayús+Tab) que venga justo después mueve el foco como en cualquier campo.
+  let leaveNext = false;
+  ta.addEventListener('blur', () => { leaveNext = false; });
+
   ta.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
+    const leaving = leaveNext;
+    if (e.key !== 'Shift') leaveNext = false;
     if (!ac.hidden) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -636,13 +665,21 @@
     if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); return; }
     if (e.key === 'F3') { e.preventDefault(); if (fbar.hidden) openFind(false); else step(e.shiftKey ? -1 : 1); return; }
     if (mod && e.code === 'Space') { e.preventDefault(); updatePopup(true); return; }
+    // Abrir funciona igual que en el resto de la ventana (antes, aquí Ctrl+O no hacía nada).
+    if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); flush(); send({ type: 'Open' }); return; }
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       flush();
       send({ type: e.shiftKey ? 'SaveAs' : 'Save' });
       return;
     }
-    if (e.key === 'Tab' && !mod && !e.shiftKey) { e.preventDefault(); insert('  '); return; }
+    if (e.key === 'Escape') { leaveNext = true; return; }
+    if (e.key === 'Tab' && !mod && !e.altKey) {
+      if (leaving) return;   // tras Esc: el foco sigue su camino
+      e.preventDefault();
+      indentLines(e.shiftKey);
+      return;
+    }
     if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey) { autoIndent(e); return; }
     if ((e.key === '"' || e.key === "'") && !mod) pairQuote(e);
   });
@@ -661,6 +698,9 @@
       const add = (label, dirty, path, closable) => {
         const tab = document.createElement('button');
         tab.className = 'tab' + (path === data.active ? ' active' : '');
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', String(path === data.active));
+        tab.tabIndex = path === data.active ? 0 : -1;   // una parada de Tab; las flechas pasan de una pestaña a otra
         tab.title = path === null ? t('code.tab_document_title') : path;
         if (dirty) {
           const dot = document.createElement('span');
@@ -671,7 +711,11 @@
         if (closable) {
           const x = document.createElement('span');
           x.className = 'x'; x.textContent = '×'; x.title = t('code.tab_close');
+          x.setAttribute('aria-hidden', 'true');
           x.addEventListener('click', (ev) => { ev.stopPropagation(); send({ type: 'CloseFile', path }); });
+          // Con el teclado, Supr sobre la pestaña la cierra (la × solo se alcanza con el ratón).
+          tab.addEventListener('keydown', (ev) => { if (ev.key === 'Delete') { ev.preventDefault(); send({ type: 'CloseFile', path }); } });
+          tab.title = path + ' · ' + t('code.tab_close') + ': ' + t('keys.delete');
           tab.append(x);
         }
         tab.addEventListener('click', () => { if (path !== data.active) send({ type: 'ActivateFile', path }); });
@@ -679,6 +723,8 @@
       };
       add(data.main.name, data.main.dirty, null, false);
       data.files.forEach((f) => add(f.path.split('/').pop(), f.dirty, f.path, true));
+      const active = bar.querySelector('.tab.active');
+      if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
     // Marca (sin enfocar) la etiqueta del elemento elegido en el lienzo y la trae a la vista.
     show(line, col, len) {
