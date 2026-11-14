@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "space": "Leertaste",
     "ctrl": "Strg",
     "shift": "Umschalt",
     "delete": "Entf",
@@ -24,6 +25,7 @@
   },
 
   "toolbar": {
+    "help": "Hilfe",
     "page_title": "Menüleiste",
     "file": "Datei",
     "edit": "Bearbeiten",
@@ -41,6 +43,21 @@
   },
 
   "menu": {
+    "help": {
+      "general": "Allgemein",
+      "canvas": "Arbeitsfläche",
+      "code": "Code",
+      "select_parent": "Übergeordnetes Element auswählen",
+      "select_child": "Erstes Kindelement auswählen",
+      "select_sibling": "Vorheriges oder nächstes Geschwisterelement auswählen",
+      "move": "Element verschieben",
+      "find": "Suchen",
+      "replace": "Ersetzen",
+      "next_match": "Nächster Treffer",
+      "complete": "Automatisch vervollständigen",
+      "outdent": "Einzug entfernen",
+      "leave_editor": "Editor verlassen"
+    },
     "page_title": "Menü",
     "file": {
       "open": "Öffnen…",
@@ -163,9 +180,14 @@
     "page_title": "Panel",
     "insert": {
       "title": "Einfügen",
-      "tag_title": "<{tag}> einfügen"
+      "tag_title": "<{tag}> einfügen",
+      "hint": "Nach dem ausgewählten Element einfügen",
+      "more": "Mehr Tags",
+      "less": "Weniger Tags"
     },
     "props": {
+      "delete_disabled": "Dieses Element kann nicht gelöscht werden",
+      "hint": "Doppelklick auf einen Text, um ihn zu bearbeiten. Das blaue Etikett des Elements ziehen, um es zu verschieben.",
       "title": "Eigenschaften",
       "empty": "Klicken Sie auf ein Element der Arbeitsfläche.",
       "crumb_current": "Ausgewähltes Element",
@@ -183,6 +205,7 @@
       "delete": "Element löschen"
     },
     "files": {
+      "unsupported": "Temiktli öffnet diesen Dateityp nicht",
       "title": "Dateien",
       "no_folder": "Speichern Sie das Dokument, um die Dateien seines Ordners zu sehen.",
       "empty_folder": "Der Ordner ist leer.",
@@ -216,6 +239,7 @@
   },
 
   "code": {
+    "editor_label": "Quellcode. Tab rückt ein: Zum Verlassen des Editors Esc und dann Tab drücken.",
     "page_title": "Code",
     "tab_main": "Code",
     "tab_document_title": "HTML-Dokument",

@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "space": "Space",
     "ctrl": "Ctrl",
     "shift": "Shift",
     "delete": "Del",
@@ -24,6 +25,7 @@
   },
 
   "toolbar": {
+    "help": "Help",
     "page_title": "Menu bar",
     "file": "File",
     "edit": "Edit",
@@ -41,6 +43,21 @@
   },
 
   "menu": {
+    "help": {
+      "general": "General",
+      "canvas": "Canvas",
+      "code": "Code",
+      "select_parent": "Select the parent element",
+      "select_child": "Select the first child",
+      "select_sibling": "Select the previous or next sibling",
+      "move": "Move the element",
+      "find": "Find",
+      "replace": "Replace",
+      "next_match": "Next match",
+      "complete": "Autocomplete",
+      "outdent": "Remove indent",
+      "leave_editor": "Leave the editor"
+    },
     "page_title": "Menu",
     "file": {
       "open": "Open…",
@@ -163,9 +180,14 @@
     "page_title": "Panel",
     "insert": {
       "title": "Insert",
-      "tag_title": "Insert <{tag}>"
+      "tag_title": "Insert <{tag}>",
+      "hint": "Insert after the selected element",
+      "more": "More tags",
+      "less": "Fewer tags"
     },
     "props": {
+      "delete_disabled": "This element can't be deleted",
+      "hint": "Double-click a text to edit it. Drag the element's blue tag to move it.",
       "title": "Properties",
       "empty": "Click an element on the canvas.",
       "crumb_current": "Selected element",
@@ -183,6 +205,7 @@
       "delete": "Delete element"
     },
     "files": {
+      "unsupported": "Temiktli doesn't open this kind of file",
       "title": "Files",
       "no_folder": "Save the document to see the files in its folder.",
       "empty_folder": "The folder is empty.",
@@ -216,6 +239,7 @@
   },
 
   "code": {
+    "editor_label": "Source code. Tab indents: to leave the editor press Esc, then Tab.",
     "page_title": "Code",
     "tab_main": "Code",
     "tab_document_title": "HTML document",

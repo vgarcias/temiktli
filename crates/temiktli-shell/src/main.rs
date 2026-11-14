@@ -42,6 +42,7 @@ fn blank_html() -> String {
 }
 const INJECT_JS: &str = include_str!("../assets/editor-inject.js");
 const I18N_JS: &str = include_str!("../assets/i18n.js");
+const THEME_CSS: &str = include_str!("../assets/theme.css");
 const PANEL_HTML_SRC: &str = include_str!("../assets/panel.html");
 const TOOLBAR_HTML: &str = include_str!("../assets/toolbar.html");
 const POPUP_HTML_SRC: &str = include_str!("../assets/popup.html");
@@ -84,9 +85,10 @@ fn i18n_js() -> String {
     I18N_JS.replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1)
 }
 
-/// Una página de webview con su `i18n.js` puesto en el marcador `/*I18N_JS*/`.
+/// Una página de webview con su `i18n.js` puesto en el marcador `/*I18N_JS*/` y los colores
+/// compartidos (`theme.css`) en el marcador `/*THEME_CSS*/`.
 fn with_i18n(page: &str) -> String {
-    page.replacen("/*I18N_JS*/", &i18n_js(), 1)
+    page.replacen("/*THEME_CSS*/", THEME_CSS, 1).replacen("/*I18N_JS*/", &i18n_js(), 1)
 }
 
 /// El script del lienzo con sus (pocos) textos en el idioma activo.
@@ -396,6 +398,8 @@ struct App {
     path: Option<PathBuf>,
     dirty: bool,
     status: String,
+    /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
+    status_seq: u64,
     shared: SharedRef,
     load_version: u32,
     /// Ancho lógico del lienzo para probar diseño responsivo (`None` = todo el espacio).
@@ -504,7 +508,32 @@ fn eval(view: &WebView, js: &str) {
     }
 }
 
+/// Gravedad de un aviso de la barra de estado. La convención vive aquí, en un solo sitio:
+/// - empieza por `⚠`: la orden falló (`error`);
+/// - lleva un `⚠` más adelante: la orden se cumplió, pero con una pega que hay que leer
+///   («Guardado: … ⚠ reformateado por completo») (`warning`);
+/// - sin `⚠`: una simple confirmación (`info`).
+fn status_kind(status: &str) -> &'static str {
+    if status.is_empty() {
+        "none"
+    } else if status.trim_start().starts_with('⚠') {
+        "error"
+    } else if status.contains('⚠') {
+        "warning"
+    } else {
+        "info"
+    }
+}
+
 impl App {
+    /// Al seleccionar otro elemento se retira el aviso, salvo que sea un fallo o una advertencia:
+    /// esos se quedan hasta que otra orden deje su propio aviso (un simple clic no borra «no se guardó»).
+    fn clear_notice(&mut self) {
+        if matches!(status_kind(&self.status), "info" | "none") {
+            self.status.clear();
+        }
+    }
+
     fn file_name(&self) -> String {
         self.path
             .as_ref()
@@ -534,6 +563,8 @@ impl App {
             dirty: self.any_dirty(),
             file_name: self.file_name(),
             status: self.status.clone(),
+            status_kind: status_kind(&self.status).to_string(),
+            status_seq: self.status_seq,
             viewport: self.viewport,
             theme: self.theme.clone(),
             language: self.language.clone(),
@@ -1360,7 +1391,7 @@ impl App {
             && self.selection != Some(id)
         {
             self.selection = Some(id);
-            self.status.clear();
+            self.clear_notice();
             self.highlight();
             eval(&self.canvas, &format!("window.__tk && window.__tk.reveal({id})"));
         }
@@ -1512,6 +1543,14 @@ impl App {
         let is_matches = matches!(msg, FromWebview::Matches { .. });
         // Lo único que escribe el usuario en la vista de código; todo lo demás viene de fuera.
         let from_code = matches!(msg, FromWebview::SetSource { .. } | FromWebview::SetFileText { .. });
+        // Órdenes que siempre dejan un aviso con su resultado: repetirlas cuenta como aviso nuevo
+        // aunque el texto no cambie (guardar otra vez, volver a vincular la misma hoja).
+        let reports = matches!(
+            msg,
+            FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
+                | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
+        );
+        let status_before = self.status.clone();
         match msg {
             FromWebview::Ready => {
                 self.highlight();
@@ -1570,7 +1609,7 @@ impl App {
                 if self.doc.contains(id) {
                     self.close_menu(); // si viene de un aviso de Revisión, se ve el elemento
                     self.selection = Some(id);
-                    self.status.clear();
+                    self.clear_notice();
                     self.highlight();
                     self.show_in_code(id);
                     // Viene del panel (un aviso de la revisión) o del lienzo: si no se ve, se trae.
@@ -1581,7 +1620,14 @@ impl App {
             FromWebview::Copy => self.copy_selection(),
             FromWebview::Paste => self.paste_clipboard(),
             FromWebview::OpenMenu { name, x } => self.open_menu(name, x),
-            FromWebview::CloseMenu => self.close_menu(),
+            FromWebview::CloseMenu { refocus } => {
+                let was_open = self.open_menu.is_some();
+                self.close_menu();
+                if refocus && was_open {
+                    let _ = self.toolbar.focus();
+                    eval(&self.toolbar, "window.__toolbar && window.__toolbar.refocus()");
+                }
+            }
             FromWebview::MenuSize { width, height } => {
                 // Un tamaño absurdo (o NaN) no debe descolocar la ventana.
                 if width.is_finite() && height.is_finite() && width >= 40.0 && height >= 20.0 {
@@ -1694,6 +1740,9 @@ impl App {
         // está escribiendo ahí (aunque ese webview aún crea tener el foco).
         if !from_code && self.code_dirty {
             self.code_force = true;
+        }
+        if !self.status.is_empty() && (reports || self.status != status_before) {
+            self.status_seq += 1;
         }
         self.push_tabs();
         self.push_code();
@@ -2554,6 +2603,14 @@ mod tests {
             assert!(!page.contains("/*I18N_JS*/") && !page.contains("/*I18N_JSON*/"), "marcador sin sustituir");
             assert!(page.contains("\"menu.file.open\":\"Open…\"") || page.contains("\"canvas.no_box\""), "sin diccionario");
         }
+        // Las cuatro vistas comparten los colores: ninguna trae su propia paleta ni deja el marcador.
+        for page in [code_page(), panel_page(), popup_page(), toolbar_page()] {
+            assert!(!page.contains("/*THEME_CSS*/"), "marcador de colores sin sustituir");
+            assert!(page.contains("--accent:") && page.contains("--line-ctl:"), "sin colores compartidos");
+        }
+        for src in [CODE_HTML, PANEL_HTML_SRC, POPUP_HTML_SRC, TOOLBAR_HTML] {
+            assert!(!src.contains(":root"), "una vista define colores propios en vez de usar theme.css");
+        }
     }
 
     #[test]
@@ -2668,8 +2725,9 @@ mod tests {
     #[test]
     fn a_menu_opens_under_its_button_and_never_leaves_the_window() {
         let (size, scale) = ((1600, 1000), 1.25);
-        let bar = toolbar_px(scale) as i32;
-        // Bajo la barra, con su borde izquierdo donde el botón.
+        let bar = menu_row_px(scale) as i32;
+        assert!(bar < toolbar_px(scale) as i32, "la barra incluye además la franja de avisos");
+        // Bajo la fila de menús, con su borde izquierdo donde el botón.
         let p = popup_px(size, scale, "file", 200.0, None);
         assert_eq!((p.0, p.1), ((200.0 * scale) as i32, bar));
         // Un botón junto al borde derecho: el menú se desplaza para caber.
@@ -2807,22 +2865,23 @@ mod tests {
     }
 
     #[test]
-    fn the_review_menu_has_the_html_cleanup_button_wired_to_rust() {
-        assert!(POPUP_HTML_SRC.contains("id=\"cleanhtml\"") && POPUP_HTML_SRC.contains("type: 'CleanHtml'"));
+    fn the_edit_menu_has_the_html_cleanup_command_wired_to_rust() {
+        assert!(POPUP_HTML_SRC.contains("id=\"cleanhtml\"") && POPUP_HTML_SRC.contains("data-msg=\"CleanHtml\""));
         let m: FromWebview = serde_json::from_str(r#"{"type":"CleanHtml"}"#).unwrap();
         assert!(matches!(m, FromWebview::CleanHtml));
     }
 
     #[test]
-    fn the_review_menu_has_the_indent_and_minify_buttons_wired_to_rust() {
+    fn the_edit_menu_has_the_indent_and_minify_commands_wired_to_rust() {
         for (id, msg) in [("indenthtml", "IndentHtml"), ("minifyhtml", "MinifyHtml")] {
             assert!(POPUP_HTML_SRC.contains(&format!("id=\"{id}\"")), "{id}");
-            assert!(POPUP_HTML_SRC.contains(&format!("type: '{msg}'")), "{msg}");
+            assert!(POPUP_HTML_SRC.contains(&format!("data-msg=\"{msg}\"")), "{msg}");
         }
-        // Van en el menú Revisión, debajo de «Limpiar HTML (Word)».
+        // Van en el menú Edición (reescriben el documento; Revisión solo comprueba), debajo de
+        // «Limpiar HTML (Word)».
         let at = |s: &str| POPUP_HTML_SRC.find(s).unwrap_or_else(|| panic!("falta {s}"));
         assert!(at("id=\"cleanhtml\"") < at("id=\"indenthtml\"") && at("id=\"indenthtml\"") < at("id=\"minifyhtml\""));
-        assert!(at("id=\"minifyhtml\"") < at("id=\"rsummary\""));
+        assert!(at("id=\"m-edit\"") < at("id=\"cleanhtml\"") && at("id=\"minifyhtml\"") < at("id=\"m-tags\""));
     }
 
     #[test]
@@ -2872,7 +2931,7 @@ mod tests {
 
     #[test]
     fn every_menu_the_toolbar_opens_exists_in_the_popup() {
-        for name in ["file", "edit", "search", "tags", "snippets", "view", "review"] {
+        for name in ["file", "edit", "search", "tags", "snippets", "view", "review", "help"] {
             assert!(TOOLBAR_HTML.contains(&format!("data-menu=\"{name}\"")), "{name} falta en la barra");
             assert!(POPUP_HTML_SRC.contains(&format!("id=\"m-{name}\"")), "{name} falta en el menú");
         }
@@ -2894,6 +2953,18 @@ mod tests {
         for value in ["375", "768", "1024", "below", "side", "code", "canvas", "system", "light", "dark"] {
             assert!(POPUP_HTML_SRC.contains(&format!("data-value=\"{value}\"")), "{value} falta en Vista");
         }
+    }
+
+    #[test]
+    fn the_status_kind_tells_failures_from_plain_notices() {
+        assert_eq!(status_kind(""), "none");
+        assert_eq!(status_kind(&t!("status.moved", path = "body > p")), "info");
+        // Un fallo de lectura recibe su ⚠ al asignarse (`format!("⚠ {e}")`): cuenta como error.
+        assert_eq!(status_kind(&format!("⚠ {}", t!("status.read_failed", error = "x"))), "error");
+        // Un guardado que se hizo, pero reformateando el archivo: advertencia, no fallo.
+        let bad = save_status(Path::new("a.html"), None, &SaveMode::Normalized("motivo".into()));
+        assert_eq!(status_kind(&bad), "warning");
+        assert_eq!(status_kind(&t!("status.move_rejected", why = "x")), "error");
     }
 
     #[test]
@@ -3165,11 +3236,21 @@ fn layout(window: &Window, viewport: Option<u32>, arrangement: Arrangement, frac
     }
 }
 
-/// Alto (lógico) de la barra de herramientas.
-const TOOLBAR_LOGICAL: f64 = 38.0;
+/// Alto (lógico) de la fila de menús.
+const MENU_ROW_LOGICAL: f64 = 38.0;
+/// Alto (lógico) de la franja de avisos, bajo los menús: el último aviso se queda ahí, entero,
+/// hasta la siguiente acción.
+const STATUS_ROW_LOGICAL: f64 = 24.0;
+/// Alto (lógico) de la barra de herramientas: las dos filas.
+const TOOLBAR_LOGICAL: f64 = MENU_ROW_LOGICAL + STATUS_ROW_LOGICAL;
 
 fn toolbar_px(scale: f64) -> u32 {
     (TOOLBAR_LOGICAL * scale).round() as u32
+}
+
+/// Dónde acaba la fila de menús: de ahí cuelgan los menús desplegables (tapan la franja de avisos).
+fn menu_row_px(scale: f64) -> u32 {
+    (MENU_ROW_LOGICAL * scale).round() as u32
 }
 
 /// Dónde cae el menú flotante `name`: bajo la barra, con su borde izquierdo en `x_css` (lógico)
@@ -3185,7 +3266,7 @@ fn popup_px(size: (u32, u32), scale: f64, name: &str, x_css: f64, measured: Opti
         "search" | "review" => (470.0, 540.0),
         _ => (340.0, 200.0),
     });
-    let bar = toolbar_px(scale);
+    let bar = menu_row_px(scale);
     let w = ((w_css * scale) as u32).min(size.0);
     let h = ((h_css * scale) as u32).min(size.1.saturating_sub(bar));
     let x = ((x_css * scale) as i32).clamp(0, (size.0 - w) as i32);
@@ -3444,6 +3525,8 @@ fn run() -> wry::Result<()> {
         .with_title("Temiktli")
         .with_window_icon(window_icon())
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        // Por debajo de esto la fila de menús no cabe (en alemán ocupa unos 700 px) y se recortaría.
+        .with_min_inner_size(LogicalSize::new(760.0, 480.0))
         .build(&event_loop)
         .expect("ventana");
     fit_window_to_screen(&window);
@@ -3502,6 +3585,7 @@ fn run() -> wry::Result<()> {
         path,
         dirty: false,
         status,
+        status_seq: 0,
         shared,
         load_version: 0,
         viewport: None,

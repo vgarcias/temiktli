@@ -1,0 +1,93 @@
+/* Colores de Temiktli, una sola vez para todas las vistas (Rust pega este archivo en el marcador
+   THEME_CSS de cada página). Salen del logo: papel crema, tinta y el azul cobalto del fondo.
+
+   Claro: papel con tinta. Oscuro: el cobalto del logo de noche (superficies azul marino, no gris
+   pizarra) con el trazo crema. El cobalto es el color
+   de la acción (selección, foco, pestaña activa, enlace) y no se gasta en adorno. En el tema claro es
+   el mismo valor (#0968c6) con que `editor-inject.js` dibuja la selección en el lienzo; el lienzo lo
+   usa siempre, también con la interfaz en oscuro, porque va sobre la página del usuario y no sobre
+   estas superficies.
+
+   Cada par texto/fondo está comprobado (4,5:1 el texto, 3:1 el borde de los controles). */
+:root {
+  color-scheme: light dark;
+
+  /* Superficies */
+  --bg: #f1ebda;        /* hundido: barras de fondo, fila bajo el cursor */
+  --panel: #faf6e9;     /* papel: paneles, menús, cabeceras */
+  --field: #fffdf7;     /* hoja: campos de texto y el editor de código */
+
+  /* Tinta */
+  --fg: #1d1b16;
+  --muted: #5e584a;
+  --disabled: #6b6557;  /* texto terciario que hay que poder leer: ejemplos de los campos, avisos caducados */
+  --off: #9a927f;       /* control inactivo: claramente más tenue que el texto secundario */
+
+  /* Líneas */
+  --line: #ddd5c0;      /* separadores */
+  --line-ctl: #8f8671;  /* contorno de botones y campos */
+
+  /* Acción */
+  --accent: #0968c6;    /* el cobalto del logo, el mismo que dibuja la selección en el lienzo */
+  --on-accent: #fffdf7;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--panel));
+
+  /* Estados */
+  --danger: #a3261a;
+  --warn: #7a5200;
+  --ok: #24663f;
+  --on-status: #fffdf7;
+  --mark: #f4d35e;      /* coincidencia de búsqueda */
+  --mark-fg: #1d1b16;
+  --find: rgba(250, 204, 21, .38);      /* coincidencias en el editor (capa bajo el texto) */
+  --find-cur: rgba(251, 146, 60, .7);   /* la coincidencia actual */
+  --sel-mark: rgba(9, 104, 198, .26);   /* la etiqueta del elemento elegido en el lienzo */
+
+  --shadow: 0 6px 18px rgba(49, 40, 16, .18);
+  --radius: 4px;
+
+  /* Sintaxis (sobre --field) */
+  --c-tag: #0968c6; --c-attr: #8f4a06; --c-str: #1f6b3a; --c-comment: #566b5c;
+  --c-doctype: #7a2e9e; --c-ent: #7a2e9e; --c-punct: #6b6557; --c-prop: #0b6577;
+  --c-sel: #a3261a; --c-num: #a8400a; --c-at: #7a2e9e; --c-fn: #075f8f; --c-kw: #7a2e9e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c1a2e;
+    --panel: #12233b;
+    --field: #0a1525;
+
+    --fg: #f1ebda;
+    --muted: #a8b6cc;      /* secundario: del azul de la superficie, no un gris ajeno */
+    --disabled: #8696b0;
+    --off: #62738c;
+
+    --line: #24395a;
+    --line-ctl: #62799e;
+
+    --accent: #6fb0f5;
+    --on-accent: #0b1320;
+
+    --danger: #ff8a7a;
+    --warn: #e5b45a;
+    --ok: #7fcf9c;
+    --on-status: #0b1320;
+    --mark: #f4d35e;
+    --mark-fg: #1d1b16;
+
+    --sel-mark: rgba(111, 176, 245, .30);
+
+    --shadow: 0 6px 18px rgba(0, 0, 0, .45);
+
+    --c-tag: #7fb8f7; --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
+    --c-doctype: #c9a5f2; --c-ent: #c9a5f2; --c-punct: #9aa7bd; --c-prop: #7fd0e6;
+    --c-sel: #ff9a8c; --c-num: #f7a66b; --c-at: #c9a5f2; --c-fn: #7fd6c2; --c-kw: #c9a5f2;
+  }
+}
+
+/* Lo que el navegador dibuja por su cuenta también lleva los colores de la casa. */
+* { scrollbar-width: thin; scrollbar-color: var(--line-ctl) transparent; }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+input, textarea { caret-color: var(--accent); accent-color: var(--accent); }
+::placeholder { color: var(--disabled); opacity: 1; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
