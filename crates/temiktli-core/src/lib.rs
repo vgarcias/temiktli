@@ -1,6 +1,7 @@
 //! Núcleo de Temiktli: documento HTML5 editable con `NodeId` estables, comandos con
 //! deshacer/rehacer y el protocolo de mensajes con los webviews.
 
+pub mod assets;
 mod clean;
 mod command;
 mod css;

@@ -3,6 +3,7 @@
 //! archivo" pasa por `resolve_in_root`.
 
 use std::path::{Path, PathBuf};
+use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::{FileEntry, t};
 
 const MAX_DEPTH: usize = 4;
@@ -79,14 +80,12 @@ pub fn href_to_rel(href: &str) -> Option<String> {
     h.split('/').all(|s| !s.is_empty() && s != "." && s != "..").then(|| h.to_string())
 }
 
-const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "ico", "bmp"];
-
 fn ext_of(rel: &str) -> String {
     rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
 pub fn is_image(rel: &str) -> bool {
-    IMAGE_EXTS.contains(&ext_of(rel).as_str())
+    assets::kind_of(rel) == AssetKind::Image
 }
 
 /// Valor del atributo `src` para una imagen del sitio: la ruta relativa, con los caracteres
