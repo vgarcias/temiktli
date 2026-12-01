@@ -548,6 +548,18 @@
     "semantic": "znaczniki semantyczne"
   },
 
+  "template": {
+    "no_body": "Strona nie ma <body>: nie ma czego zamienić w region edytowalny",
+    "no_regions": "Szablon nie ma regionów edytowalnych: strony utworzone z niego nie mogłyby niczego zmienić",
+    "nested_region": "Region edytowalny „{name}” zaczyna się wewnątrz innego: regionów nie można zagnieżdżać",
+    "unclosed_region": "Region edytowalny „{name}” nigdy nie jest zamknięty",
+    "end_without_begin": "Jest znacznik końca regionu bez jego początku",
+    "duplicate_region": "Są dwa regiony edytowalne o nazwie „{name}”",
+    "region_without_name": "Region edytowalny nie ma nazwy",
+    "bad_path": "„{path}” nie może być ścieżką szablonu",
+    "not_instance": "Ta strona nie została utworzona z szablonu"
+  },
+
   "lint": {
     "summary_ok": "bez problemów",
     "doctype": "Brakuje <!DOCTYPE html> na początku: bez niego przeglądarka używa trybu zgodności (quirks) i strona może wyglądać inaczej.",

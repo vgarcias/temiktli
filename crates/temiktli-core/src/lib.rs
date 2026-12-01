@@ -14,6 +14,7 @@ mod reformat;
 mod source;
 mod spanparse;
 mod tags;
+pub mod template;
 
 pub use clean::{CleanReport, clean_fragment};
 pub use command::{Command, DeleteNode, History, InsertElement, MoveNode, ReplaceDocument, SetAttr, SetText};

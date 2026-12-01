@@ -548,6 +548,18 @@
     "semantic": "tag semantici"
   },
 
+  "template": {
+    "no_body": "La pagina non ha <body>: non c'è nulla da trasformare in regione modificabile",
+    "no_regions": "Il modello non ha regioni modificabili: le pagine create con esso non potrebbero cambiare nulla",
+    "nested_region": "La regione modificabile «{name}» inizia dentro un'altra: le regioni non si possono annidare",
+    "unclosed_region": "La regione modificabile «{name}» non viene mai chiusa",
+    "end_without_begin": "C'è un segno di fine regione senza il suo inizio",
+    "duplicate_region": "Ci sono due regioni modificabili chiamate «{name}»",
+    "region_without_name": "Una regione modificabile non ha nome",
+    "bad_path": "«{path}» non può essere usato come percorso del modello",
+    "not_instance": "Questa pagina non è stata creata da un modello"
+  },
+
   "lint": {
     "summary_ok": "nessun problema",
     "doctype": "Manca <!DOCTYPE html> all'inizio: senza di esso il browser usa la modalità di compatibilità (quirks) e la pagina può apparire diversa.",

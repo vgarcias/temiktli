@@ -548,6 +548,18 @@
     "semantic": "semantische Tags"
   },
 
+  "template": {
+    "no_body": "Die Seite hat kein <body>: Es gibt nichts, was zu einem bearbeitbaren Bereich werden könnte",
+    "no_regions": "Die Vorlage hat keine bearbeitbaren Bereiche: Daraus erstellte Seiten könnten nichts ändern",
+    "nested_region": "Der bearbeitbare Bereich „{name}“ beginnt innerhalb eines anderen: Bereiche können nicht verschachtelt werden",
+    "unclosed_region": "Der bearbeitbare Bereich „{name}“ wird nie geschlossen",
+    "end_without_begin": "Es gibt eine Bereichsende-Markierung ohne ihren Anfang",
+    "duplicate_region": "Es gibt zwei bearbeitbare Bereiche mit dem Namen „{name}“",
+    "region_without_name": "Ein bearbeitbarer Bereich hat keinen Namen",
+    "bad_path": "„{path}“ kann nicht als Vorlagenpfad verwendet werden",
+    "not_instance": "Diese Seite wurde nicht aus einer Vorlage erstellt"
+  },
+
   "lint": {
     "summary_ok": "keine Probleme",
     "doctype": "<!DOCTYPE html> fehlt am Anfang: ohne ihn verwendet der Browser den Kompatibilitätsmodus (Quirks) und die Seite kann anders aussehen.",

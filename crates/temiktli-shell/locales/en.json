@@ -548,6 +548,18 @@
     "semantic": "semantic tags"
   },
 
+  "template": {
+    "no_body": "The page has no <body>: there is nothing to turn into an editable region",
+    "no_regions": "The template has no editable regions: pages made from it could not change anything",
+    "nested_region": "The editable region “{name}” starts inside another one: regions cannot be nested",
+    "unclosed_region": "The editable region “{name}” is never closed",
+    "end_without_begin": "There is an end-of-region mark without its start",
+    "duplicate_region": "There are two editable regions called “{name}”",
+    "region_without_name": "An editable region has no name",
+    "bad_path": "“{path}” cannot be used as a template path",
+    "not_instance": "This page was not made from a template"
+  },
+
   "lint": {
     "summary_ok": "no problems",
     "doctype": "<!DOCTYPE html> is missing at the top: without it the browser uses compatibility (quirks) mode and the page may look different.",

@@ -548,6 +548,18 @@
     "semantic": "etiquetas semánticas"
   },
 
+  "template": {
+    "no_body": "La página no tiene <body>: no hay nada que convertir en región editable",
+    "no_regions": "La plantilla no tiene regiones editables: las páginas creadas con ella no podrían cambiar nada",
+    "nested_region": "La región editable «{name}» empieza dentro de otra: las regiones no se pueden anidar",
+    "unclosed_region": "La región editable «{name}» no se cierra nunca",
+    "end_without_begin": "Hay una marca de fin de región sin su inicio",
+    "duplicate_region": "Hay dos regiones editables llamadas «{name}»",
+    "region_without_name": "Una región editable no tiene nombre",
+    "bad_path": "«{path}» no sirve como ruta de plantilla",
+    "not_instance": "Esta página no se creó desde una plantilla"
+  },
+
   "lint": {
     "summary_ok": "sin problemas",
     "doctype": "Falta <!DOCTYPE html> al principio: sin él el navegador usa el modo de compatibilidad (quirks) y la página puede verse distinta.",

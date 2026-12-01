@@ -548,6 +548,18 @@
     "semantic": "tags semânticas"
   },
 
+  "template": {
+    "no_body": "A página não tem <body>: não há nada para transformar em região editável",
+    "no_regions": "O modelo não tem regiões editáveis: as páginas criadas com ele não poderiam mudar nada",
+    "nested_region": "A região editável «{name}» começa dentro de outra: as regiões não podem ser aninhadas",
+    "unclosed_region": "A região editável «{name}» nunca é fechada",
+    "end_without_begin": "Há uma marca de fim de região sem o seu início",
+    "duplicate_region": "Há duas regiões editáveis chamadas «{name}»",
+    "region_without_name": "Uma região editável não tem nome",
+    "bad_path": "«{path}» não serve como caminho de modelo",
+    "not_instance": "Esta página não foi criada a partir de um modelo"
+  },
+
   "lint": {
     "summary_ok": "sem problemas",
     "doctype": "Falta <!DOCTYPE html> no início: sem ele o navegador usa o modo de compatibilidade (quirks) e a página pode ficar diferente.",
