@@ -1,0 +1,325 @@
+# Fusión Temiktli + Zahualli: paridad de funciones
+
+Rama: `fusion`. Base: Temiktli (`crates/temiktli-core`, `crates/temiktli-shell`). Origen de
+funciones: Zahualli (`app/`, solo lectura).
+
+**Método.** Leído del código real de ambos repos (no de palabras clave). Los módulos
+`css.rs`, `html.rs`, `doc.rs`, `data.rs` y `settings.rs` de Zahualli y sus equivalentes en
+Temiktli se leyeron completos; las interfaces (`main.rs` + `assets/*` de Temiktli,
+`app.rs` + `ui_*.rs` + `preview.rs` de Zahualli) se inventariaron función por función y los
+puntos que afectan al plan se verificaron a mano (se citan con `archivo:línea`).
+
+**Excluido por regla.** No se copia nada de `app/MECHANICS.md`, `app/mechanics.json`,
+`capture/` ni `craft.json` de Zahualli. Tampoco `investigation.cany/`. Ningún texto
+importado debe nombrar productos de terceros; las cadenas de Zahualli que lo hagan se
+reescriben.
+
+**Leyenda de estado**
+
+| Estado | Significado |
+|---|---|
+| ✅ Temiktli | Ya existe en Temiktli; se conserva su versión. |
+| 🔁 Fase N | Falta en Temiktli; se migra en la fase indicada del plan. |
+| ➕ Completar | Existe en Temiktli pero más limitado; se amplía con la idea de Zahualli. |
+| ❓ Sin fase | Existe solo en Zahualli y el plan actual no le asigna fase. **Requiere decisión.** |
+| ⛔ No migrar | Zahualli lo tiene pero no aporta (equivalente mejor en Temiktli, o es un stub). |
+
+---
+
+## 1. Tabla de paridad
+
+### 1.1 Documentos y archivos
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Abrir / Guardar / Guardar como (HTML) | Sí (`main.rs:2244-2380`) | Sí | ✅ Temiktli |
+| Guardado que conserva el formato | Sí: parchea el texto original y verifica (`source.rs:1-8, 590`) | Guarda el búfer tal cual, pero normaliza fin de línea a CRLF y decodifica con pérdida (`doc.rs:70`, `settings.rs:95`) | ✅ Temiktli |
+| Copia `.bak` antes de la primera sobrescritura | Sí (`main.rs:254-269`) | No | ✅ Temiktli |
+| Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli |
+| Varios documentos abiertos en pestañas | No: un HTML + sus CSS en pestañas de código | Sí (`ui_main.rs:776-834`) | ❓ Sin fase |
+| Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT) | No: solo HTML y CSS | Sí, 12 tipos (`data.rs:282`) | ❓ Sin fase |
+| Diálogo Nuevo con maquetas iniciales (5) | No: página en blanco | Sí (`data.rs:314-334`) | ❓ Sin fase |
+| Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ❓ Sin fase |
+| Archivos recientes | No | Sí, 12 (`settings.rs:237`) | ❓ Sin fase |
+| Revertir al disco | No | Sí (`app.rs:653`) | ❓ Sin fase |
+| Barra de archivos relacionados (CSS/JS enlazados) | Parcial: pestañas de CSS abiertos | Sí (`app.rs:1070`) | ❓ Sin fase |
+| Vincular hoja de estilo | Sí (`site.rs:264`, botón Link en Archivos) | Sí | ✅ Temiktli |
+| Importar CSV/TSV como tabla; exportar tabla a CSV | No | Sí (`ui_main.rs:572, 591`) | ❓ Sin fase |
+| Propiedades de página (título, fuente, colores) | No | Sí (`app.rs:1169-1198`) | ❓ Sin fase |
+| Externalizar JavaScript | No | Sí (`ui_main.rs:519`) | ❓ Sin fase |
+| Vista previa en navegador externo | No (el lienzo no ejecuta JS, CSP) | Sí, F12 (`app.rs:1033`) | ❓ Sin fase |
+
+### 1.2 Sitios
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Concepto de sitio | Implícito: carpeta del documento abierto (`main.rs:594-596`) | Explícito: nombre + carpeta raíz guardados (`settings.rs:9`) | 🔁 Fase 1 (modelo) + decisión, ver §3.1 |
+| Gestor de sitios (nuevo, editar, quitar, cambiar) | No | Sí (`ui_dialogs.rs:425, 464`) | 🔁 Fase 1/3 |
+| Árbol de archivos del sitio | Sí, prof. ≤4, ≤800 entradas (`site.rs:8-51`) | Sí, perezoso, ≤20 000 | ✅ Temiktli |
+| Nuevo archivo / carpeta | Sí, solo .css/.html/.htm (`site.rs:159-219`) | Sí, cualquier tipo | ✅ Temiktli (ampliar tipos si se aprueba §1.1) |
+| Renombrar con reescritura de enlaces | Sí, en disco y búferes (`relink.rs`, `fileops.rs:153-232`) | Renombra sin tocar enlaces | ✅ Temiktli |
+| Borrar a la papelera con análisis de impacto | Sí (`fileops.rs:60-94, 246`) | Borra con confirmación simple | ✅ Temiktli |
+| Insertar imagen / enlace desde Archivos | Imagen sí (`site.rs:94-110`) | Enlace a cualquier archivo, según tipo | ➕ Completar (Fase 3, con Assets) |
+| Localizar archivo actual en el árbol | No | Sí (`ui_main.rs:364`) | ❓ Sin fase |
+
+### 1.3 Plantillas con regiones editables
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Guardar como plantilla (`Templates/*.dwt`) | No (verificado: sin `TemplateBegin`/`InstanceBegin`) | Sí (`app.rs:1200-1232`) | 🔁 Fase 1 (lógica) / 3 (UI) |
+| Insertar región editable / opcional / repetible | No | Inserta el marcado (`data.rs:117-121`) | 🔁 Fase 3 |
+| Nueva página desde plantilla | No | Sí (`tools.rs:276`) | 🔁 Fase 1 / 3 |
+| Actualizar páginas al guardar la plantilla | No | Sí, escribe en disco sin deshacer (`tools.rs:311`, `app.rs:586`) | 🔁 Fase 1 / 3 |
+| Bloqueo de lo no editable en las instancias | No | **No** (no hay código que lo imponga) | Decidir en Fase 3 |
+| Regiones opcionales / repetibles con lógica | No | **No**: solo editables (`tools.rs:276-308`) | Decidir en Fase 3 |
+
+### 1.4 Edición visual (lienzo)
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Renderizado | WebView real (wry) | Renderizador propio en egui, subconjunto de CSS (`preview.rs`) | ✅ Temiktli |
+| Seleccionar elemento con clic | Sí (`editor-inject.js:79-187`) | Sí | ✅ Temiktli |
+| Editar texto en el lienzo | Sí, doble clic (`editor-inject.js:492-535`) | No | ✅ Temiktli |
+| Arrastrar para mover, con validación de anidado | Sí (`tags.rs:212`) | No | ✅ Temiktli |
+| Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
+| Copiar / pegar elementos | Sí, texto original (`source.rs:685-719`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
+| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) y zoom 0,5–1,5 | ➕ Completar (opcional) |
+| Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (no se guarda) | Código / dividida / en vivo, orientación y tamaño guardados | ➕ Completar (guardar disposición) |
+
+### 1.5 Vista de código
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Resaltado de sintaxis | HTML, CSS, JS embebido (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliar con §1.1) |
+| Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
+| Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
+| **Emmet con Tab** | **No** (verificado) | Sí (`emmet.rs`) | 🔁 Fase 1 (core) + Fase 2 (Tab) |
+| Comentar / descomentar | No | Sí, según lenguaje (`app.rs:904`) | ❓ Sin fase |
+| Seleccionar padre / hijo, equilibrar llaves | Padre/hijo en lienzo (Alt+flechas) | En código (`app.rs:840-867`) | ❓ Sin fase |
+| Duplicar línea, cambiar mayúsculas, ir a línea | No | Sí | ❓ Sin fase |
+| Editor rápido de etiqueta (Ctrl+T) | Propiedades cubre atributos | Sí (`ui_dialogs.rs:560`) | ⛔ No migrar (equivalente) |
+| Resaltar etiqueta pareja | No | Sí (`ui_main.rs:1114`) | ❓ Sin fase |
+| Formatear fuente | Indentar/Reducir todo el HTML (`reformat.rs`) | HTML (espacios, ignora tabulaciones), CSS, JSON | ✅ Temiktli; ➕ CSS/JSON si se aprueba §1.1 |
+
+### 1.6 Buscar y reemplazar
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| En el documento (mayúsculas, palabra, regex) | Sí (`find.js`, `code.html:463-610`) | Sí | ✅ Temiktli |
+| **Buscar en los archivos del sitio** | **Sí** (`main.rs:906-942`): .html/.htm/.css, 1 MB/archivo, 8 MB total | Sí, más extensiones, también en carpeta elegida | ➕ Completar (Fase 2), ver §3.2 |
+| **Reemplazar en los archivos del sitio** | **Parcial**: CSS y el HTML abierto; los demás .html se omiten (`main.rs:712-765`) | Escribe en disco sin deshacer e ignora cambios sin guardar | ➕ Completar (Fase 2), ver §3.2 |
+| Ámbito "documentos abiertos" | N/A (un documento) | Sí | Depende de §1.1 |
+
+### 1.7 Paneles
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Propiedades / atributos | Sí, con HTML interior editable (`panel.html:464-618`) | Sí, campos por tipo de elemento (a, img, form, table, media…) | ✅ Temiktli; ➕ campos por tipo (opcional) |
+| Estilos que aplican al elemento | Sí: reglas que casan, edición de declaraciones (`panel.html:620-685`) | — | ✅ Temiktli |
+| **CSS Designer** (fuentes, @media, selectores, propiedades por grupos) | Parcial: no crea reglas ni selectores, ni lista @media | Sí (`ui_panels.rs:564-833`) | 🔁 Fase 3 |
+| **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | 🔁 Fase 3 |
+| Insertar | 8 + 16 etiquetas; menú de 17 categorías con anidado válido (`tags.rs`) | ~120 elementos en 7 categorías, favoritos | ➕ Completar, ver §3.4 |
+| Fragmentos (snippets) | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ➕ Completar, ver §3.4 |
+| Árbol DOM | No (solo migas de pan) | Sí, con menú contextual (`ui_panels.rs:837-941`) | ❓ Sin fase |
+| Historial de deshacer navegable | No (pila de comandos sin panel) | Sí (`ui_panels.rs:945-987`) | ❓ Sin fase |
+| Panel de resultados | Revisión en menú emergente | Panel común (validación, enlaces, búsqueda) | Se resuelve con Fase 2 |
+
+### 1.8 Herramientas
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs:187-454`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto) |
+| Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; revisar si `clean_up_html` aporta reglas que falten |
+| **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | 🔁 Fase 2 (sobre `relink.rs`) |
+| Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
+| Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | No | Stubs desactivados ("planned") | ⛔ No migrar |
+
+### 1.9 Configuración, idiomas y sistema
+
+| Función | Temiktli | Zahualli | Estado |
+|---|---|---|---|
+| Idioma de la interfaz | 7 idiomas, 618 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
+| Paquetes de idioma externos del usuario | No | Sí (`i18n.rs:136`) | ❓ Sin fase |
+| **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | 🔁 Fase 2 |
+| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Solo idioma (`config.rs:9-14`) | ~25 opciones (`settings.rs:25-122`) | ❓ Sin fase, ver §3.5 |
+| Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ❓ Sin fase |
+| Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
+| Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`, `main.rs:483-494`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
+| CI y publicación | Sí (`.github/workflows/ci.yml`, `release.yml`) | Sí | ✅ Temiktli |
+
+---
+
+## 2. Diferencias de módulos: Zahualli frente al core de Temiktli
+
+### 2.1 `css.rs`
+
+| Aspecto | Zahualli `app/src/css.rs` (388 l.) | Temiktli `temiktli-core/src/css.rs` (535 l.) |
+|---|---|---|
+| Análisis | Escáner propio por bytes; quita comentarios sustituyéndolos por espacios | `cssparser` (tokenizador real), rangos exactos de cada declaración y valor |
+| At-rules | `@media` (anida) y `@font-face` como regla; descarta el resto | `@media`, `@supports`, `@layer`, `@container` (anidan); salta el resto y el CSS nesting |
+| Modelo | `Rule{selector, decls, media, body_start, body_end, sel_start}` + `Sheet{rules, medias}` (lista de @media únicas) | `CssRule{selector, context, block, decls}` con `CssDecl{range, value_range}` |
+| Edición | `set_decl_in_body`: **reescribe el cuerpo entero** de la regla (pierde comentarios y formato) | `set_decl`: **parche puntual** del valor, añadido con la sangría vecina, borrado de línea limpio; valida nombre y valor |
+| Coincidencia selector→elemento | Sí, propia (`selector_matches`, `specificity`) sobre su DOM | No en Rust: lo decide el navegador del lienzo (`el.matches`, `matchMedia`) |
+| Evaluar `@media` por ancho | `media_applies(media, width)` (min/max-width, em×16) | Lo hace el navegador |
+| Catálogo de propiedades | `PROPERTY_GROUPS` (Layout, Text, Border, Background, More) | No hay (el autocompletado JS tiene ~100 propiedades) |
+| Crear/borrar reglas o selectores | Lo hace la UI con texto | No existe API |
+
+**Conclusión para Fase 3 (CSS Designer):** se conserva el motor de Temiktli. De Zahualli se
+rescatan *ideas*, no código: la lista de `@media` únicas (derivable de `CssRule.context`), el
+catálogo `PROPERTY_GROUPS` y la necesidad de **API nuevas en el core**: añadir regla
+(selector + contexto opcional), borrar regla, editar selector. La coincidencia y
+especificidad las sigue resolviendo el navegador; no se porta `selector_matches`.
+
+### 2.2 `html.rs`
+
+| Aspecto | Zahualli `app/src/html.rs` (619 l.) | Temiktli |
+|---|---|---|
+| Parser | Propio, tolerante, con cierres implícitos simplificados y lista de errores | html5ever (estándar) + `spanparse.rs` para posiciones exactas de etiquetas |
+| Posiciones en el texto | `start`, `end`, `open_end`, `close_start` por nodo | `SourceIndex` / `SourceMap` (`tag_range`, `outer_range`, `inner_range`, `element_at`) |
+| Errores de anidado | `Dom.errors` (no cerrado, cierre sin apertura) | `lint.rs` trabaja sobre el DOM ya corregido; no detecta lo que el parser repara |
+| Entidades | `decode_entities` con ~20 entidades | html5ever completo |
+| Reconstruir etiqueta de apertura | `build_open_tag` (cambia comillas y escape) | `SetAttr` + guardado fiel |
+| Reindentado | `format_source`: espacios siempre | `reformat.rs::indent_html` (tabulaciones) y `minify_html` |
+
+**Conclusión:** nada que portar; Temiktli cubre todo con un motor más sólido. Único
+candidato a idea: avisar de etiquetas **sin cerrar / cierres sueltos** en el texto original,
+que la revisión de Temiktli hoy no ve. Podría salir de `spanparse` si se quiere (no está en
+el plan; anotado como mejora posible).
+
+### 2.3 `doc.rs`
+
+| Aspecto | Zahualli `app/src/doc.rs` (245 l.) | Temiktli |
+|---|---|---|
+| Fuente de verdad | El texto | El árbol `RcDom` + `SourceMap` del original |
+| Deshacer | Instantánea del texto completo por paso, 500 máx., agrupa "Typing"/"Properties" en <900 ms | `History` de `Command` reversibles + log combinado DOM/CSS en el shell |
+| Fin de línea | Normaliza a `\n` al abrir y escribe el elegido en Preferencias (por defecto CRLF en Windows) | Detecta y respeta el del archivo (`pretty::detect_eol`) |
+| Codificación | `from_utf8_lossy` (corrompe no-UTF-8) | Solo UTF-8; quita BOM; rechaza lo demás |
+| Varios documentos | Sí (`id`, `untitled_name`, `is_template`) | Uno |
+| Utilidades | `char_to_byte`, `byte_to_char`, `line_start_byte`, `cursor_line_col` | Equivalentes en JS (`find.js::lineCol`) |
+
+**Conclusión:** no se porta. Si se aprueba "varios documentos" (§1.1), se diseña sobre el
+`Document` + `History` de Temiktli (uno por pestaña), no sobre este modelo.
+
+### 2.4 `data.rs`
+
+**Importante: `data.rs` no contiene lógica de sitios ni de plantillas.** Es solo contenido
+estático:
+
+- `INSERT`: ~120 elementos para insertar en 7 categorías (HTML, Form, Templates, Bootstrap,
+  jQuery Mobile, jQuery UI, PHP), como texto con `|` para el cursor y `{sel}` para la selección.
+- `SNIPPETS`: ~64 fragmentos de serie en 9 carpetas, con `before`/`after` (envolver).
+- `DOC_TYPES` y `blank_document`: 12 tipos de documento nuevo.
+- `STARTERS`, `starter` y `sample_page`: maquetas iniciales.
+- `HTML_TAGS`, `HTML_ATTRS`, `CSS_VALUES`: listas para el autocompletado.
+
+**Dónde está realmente lo que el plan quería portar:**
+
+| Lógica | Ubicación real en Zahualli |
+|---|---|
+| Modelo de sitio | `settings.rs:9` (`Site{name, root}`), `sites`, `current_site`, `site_root()` |
+| Plantilla → instancia | `tools.rs:276` (`instance_from_template`) |
+| Actualizar instancia conservando regiones | `tools.rs:294-308` (`editable_regions`, `update_instance`) |
+| Actualizar todas las páginas del sitio | `tools.rs:311` (`update_pages_from_template`) |
+| Guardar como plantilla (envolver body/head en regiones) | `app.rs:1200-1232` (`save_as_template`, mezclado con UI) |
+
+Frente a Temiktli: Temiktli ya inserta etiquetas sobre el DOM con anidado válido
+(`tags.rs::insertion_point`) y contenido por defecto (`dom.rs:296-440`), y sus fragmentos
+pasan por el guardado fiel. El catálogo de `data.rs` está pensado como texto con marcadores,
+así que encaja como **fragmentos** de Temiktli, no como etiquetas.
+
+### 2.5 `settings.rs`
+
+| Aspecto | Zahualli `app/src/settings.rs` (258 l.) | Temiktli `temiktli-shell/src/config.rs` (62 l.) |
+|---|---|---|
+| Campos | ~35: idioma, tema, fuentes, tabulación, fin de línea, CSS, sugerencias, disposición, recientes, sitios, fragmentos, favoritos, paneles, acento | `language: Option<String>` |
+| Carpeta de datos | `data_dir()`: portable si hay `portable.txt` junto al exe **o si el nombre del exe contiene "portable"**; si no, `<config>/ZahualliWebStudio` | `dirs::config_dir()/Temiktli/`, calculada en `snippets::storage_path()` |
+| Archivos | Un solo `settings.json` (incluye fragmentos del usuario) | `config.json` + `snippets.json` (escritura atómica, archivo dañado → `.bad`) |
+| Robustez | `unwrap_or_default` al cargar; errores de escritura ignorados | Igual al cargar; `save` devuelve `Result` |
+| Pruebas | 1 (tamaño de división) | 2 (ida y vuelta, archivo dañado) |
+
+**Conclusión para Fase 2 (modo portable):** se implementa en Temiktli centralizando la
+carpeta de datos en `config.rs` (hoy vive en `snippets.rs`) y haciendo que `snippets.json` y
+`config.json` la usen. Detección: `portable.txt` junto al ejecutable. La variante "el nombre
+del exe contiene *portable*" queda pendiente de decisión (§3.3).
+
+---
+
+## 3. Hallazgos que cambian el plan (requieren tu decisión)
+
+### 3.1 Fase 1, "Portar de data.rs la lógica de sitios y plantillas"
+`data.rs` no la contiene (§2.4). Propuesta: portar desde `tools.rs` (plantillas) y
+`settings.rs` (modelo de sitio) a un módulo nuevo del core, p. ej.
+`temiktli-core/src/template.rs`, solo funciones puras sobre texto (sin acceso a disco), con
+pruebas. El recorrido del sitio y la escritura quedan en el shell, que ya tiene `site.rs`.
+
+También hay que decidir **qué es un sitio** en la fusión: hoy Temiktli usa la carpeta del
+documento abierto. ¿Se añade una definición persistente (nombre + raíz, gestor de sitios)
+como en Zahualli, o se mantiene el modelo implícito y las plantillas viven en
+`<carpeta>/Templates/`?
+
+### 3.2 Fase 2, "Buscar y reemplazar en archivos del sitio (hoy solo dentro de un documento)"
+Ya existe en Temiktli (§1.6). Lo que falta de verdad:
+- Reemplazar en `.html` del sitio que no son el documento abierto (hoy se omiten y se cuentan
+  como "sin abrir", `main.rs:752-754`).
+- Más extensiones (JS, etc.) si se aprueba editar otros tipos.
+- Opcional: buscar en una carpeta elegida.
+
+Para los `.html` no abiertos hay dos enfoques: (a) escribir en disco tras confirmar, como
+Zahualli (no se puede deshacer) o (b) mantenerlos en búferes sin guardar, como ya hace
+Temiktli con los CSS. Necesita tu decisión.
+
+### 3.3 Modo portable: ¿también por nombre del ejecutable?
+Zahualli también activa el modo portable si el nombre del exe contiene "portable". Tu
+especificación solo menciona `portable.txt`.
+
+### 3.4 Funciones de Zahualli sin fase en el plan
+El objetivo dice "conservar todas las funcionalidades de ambos", pero las fases 1–3 no
+cubren lo marcado ❓ en la tabla. Las principales:
+- varios documentos en pestañas y edición de JS, PHP, JSON, etc.;
+- diálogo Nuevo con maquetas, pantalla de inicio y recientes;
+- catálogo de inserción grande (Bootstrap, jQuery, PHP, formularios) y los ~64 fragmentos;
+- paneles DOM e Historial;
+- importar y exportar CSV, Propiedades de página, Externalizar JS, vista previa en
+  navegador, comandos de código (comentar, duplicar línea, ir a línea, mayúsculas…);
+- preferencias y tema;
+- paquetes de idioma externos.
+
+Hace falta decidir cuáles entran (¿una fase 3b?) y cuáles se descartan.
+
+### 3.5 Dependencia `regex`
+`tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
+búsqueda de Temiktli usa el motor de regex de JavaScript en la WebView. Portar
+`collect_assets` y `check_links` no lo necesita (se puede escribir sin regex o reutilizar
+`relink::scan`). Propuesta: **no añadir `regex`** salvo que una fase lo exija; se consultará
+antes.
+
+### 3.6 Fallos de Zahualli que no deben migrarse
+Detectados al leer el código; la migración los evita:
+- `$` en el texto de reemplazo se interpreta como referencia de grupo aunque no esté en modo
+  regex.
+- Insertar un fragmento convierte cualquier `¦` del documento en `|`.
+- La carpeta `Templates` se busca con el nombre traducido ("Plantillas" en español), pero se
+  guarda en `Templates/`.
+- La actualización de plantillas y el reemplazo en sitio escriben en disco sin deshacer e
+  ignoran los cambios sin guardar.
+- Al salir no se avisa de documentos sin nombre con cambios.
+
+---
+
+## 4. Seguimiento por fase
+
+| Fase | Elemento | Estado |
+|---|---|---|
+| 0 | Rama `fusion`, este documento | Hecho |
+| 1 | `emmet.rs` → core, con pruebas | Pendiente |
+| 1 | `tools.rs` → core (plantillas, enlaces, assets, limpieza: solo lo que falte) | Pendiente (alcance según §3.1, §3.5) |
+| 1 | Lógica de sitios y plantillas sin egui | Pendiente (origen corregido: §3.1) |
+| 1 | Claves i18n nuevas en 7 idiomas | Pendiente |
+| 2 | Modo portable | Pendiente (§3.3) |
+| 2 | Emmet con Tab | Pendiente |
+| 2 | Buscar y reemplazar en el sitio: completar | Pendiente (§3.2) |
+| 2 | Enlaces rotos sobre `relink.rs` | Pendiente |
+| 3 | Plantillas (UI) | Pendiente |
+| 3 | Panel Assets | Pendiente |
+| 3 | CSS Designer (con API nuevas del core: añadir/borrar regla, editar selector) | Pendiente |
+| 4 | Paridad, CI, README | Pendiente |
