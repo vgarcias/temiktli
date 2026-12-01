@@ -53,8 +53,8 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Concepto de sitio | Implícito: carpeta del documento abierto (`main.rs:594-596`) | Explícito: nombre + carpeta raíz guardados (`settings.rs:9`) | 🔁 Fase 1 (modelo) + decisión, ver §3.1 |
-| Gestor de sitios (nuevo, editar, quitar, cambiar) | No | Sí (`ui_dialogs.rs:425, 464`) | 🔁 Fase 1/3 |
+| Concepto de sitio | Implícito: carpeta del documento abierto (`main.rs:594-596`) | Explícito: nombre + carpeta raíz guardados (`settings.rs:9`) | ✅ Temiktli (decidido: sitio implícito, §3.7) |
+| Gestor de sitios (nuevo, editar, quitar, cambiar) | No | Sí (`ui_dialogs.rs:425, 464`) | ⛔ No migrar (decidido: sitio implícito) |
 | Árbol de archivos del sitio | Sí, prof. ≤4, ≤800 entradas (`site.rs:8-51`) | Sí, perezoso, ≤20 000 | ✅ Temiktli |
 | Nuevo archivo / carpeta | Sí, solo .css/.html/.htm (`site.rs:159-219`) | Sí, cualquier tipo | ✅ Temiktli (ampliar tipos si se aprueba §1.1) |
 | Renombrar con reescritura de enlaces | Sí, en disco y búferes (`relink.rs`, `fileops.rs:153-232`) | Renombra sin tocar enlaces | ✅ Temiktli |
@@ -306,18 +306,58 @@ Detectados al leer el código; la migración los evita:
 
 ---
 
+### 3.7 Decisiones tomadas (tras la Fase 0)
+
+- **Sitio implícito**: el sitio sigue siendo la carpeta del documento abierto; no hay gestor
+  de sitios. Las plantillas viven en `<carpeta>/Templates/`.
+- **Plantillas**: módulo puro `temiktli-core/src/template.rs` portado desde `tools.rs`.
+- **Reemplazar en `.html` no abiertos**: se mantienen como búferes sin guardar (como los CSS).
+- **Modo portable**: solo con `portable.txt` junto al ejecutable.
+- **`regex`**: no se añade (nada de la Fase 1 lo necesitó).
+- **Funciones ❓ (§3.4)**: pendiente de decisión.
+
+### 3.8 Qué se hizo con cada parte de `tools.rs` (Fase 1)
+
+| Parte de `tools.rs` | Destino | Motivo |
+|---|---|---|
+| `instance_from_template`, `update_instance`, `editable_regions` + `save_as_template` (`app.rs`) | `core/template.rs` | No existía. Ver mejoras abajo. |
+| `collect_assets` | `core/assets.rs` (`kind_of`, `css_colors`, `external_urls`) | No existía. El recorrido del disco queda para el shell (Fase 3). |
+| `update_pages_from_template` | Shell, Fase 3 | Lee y escribe disco; la lógica pura ya está en `template.rs`. |
+| `check_links` | Shell, Fase 2 | El plan la apoya en `relink.rs`, que está en el shell. |
+| `validate` | No se porta | `lint.rs` cubre más (§1.8). |
+| `clean_up_html`, `clean_up_word` | No se porta | `clean.rs` ya quita etiquetas vacías, formatos repetidos y restos de Word; las líneas en blanco las resuelve `reformat.rs`. |
+| `find_in_files`, `build_regex`, `find_all` | No se porta | Ya existe en `find.js` + `search_site` (§1.6). |
+| `relative_url`, `normalize`, `site_files` | No se porta | Equivalentes en `relink.rs` y `site.rs`. |
+
+**Mejoras respecto a Zahualli**, todas con pruebas:
+- **Emmet**:
+  - atributos con comillas y espacios;
+  - `^^` para subir dos niveles y `$$` para numerar con ceros;
+  - no se activa dentro de etiquetas, comentarios, `<style>` ni `<script>`;
+  - funciona justo después de una etiqueta (`<main>ul>li`);
+  - solo acepta etiquetas conocidas o personalizadas, así que `hola.mundo` no se expande;
+  - límite de 1000 elementos.
+- **Plantillas**:
+  - las marcas mal formadas se explican con un error traducido, en vez de ignorarse;
+  - al actualizar se informa de las regiones cuyo contenido se perdería;
+  - `make_template` hace editable también el `<title>` y deshace las marcas de una página creada desde otra plantilla;
+  - el `$` del contenido no se interpreta.
+- **Colores**: solo se recogen de valores CSS, así que selectores como `#add` no cuentan.
+
+**Pendiente de decidir para la Fase 3:** los enlaces relativos de una plantilla en `Templates/` no valen tal cual en una página de otra carpeta. `instance_from_template` los copia sin cambios, y quien llama tiene que reescribirlos. La idea es hacerlo con `relink::retarget`, que hoy está en el shell.
+
 ## 4. Seguimiento por fase
 
 | Fase | Elemento | Estado |
 |---|---|---|
 | 0 | Rama `fusion`, este documento | Hecho |
-| 1 | `emmet.rs` → core, con pruebas | Pendiente |
-| 1 | `tools.rs` → core (plantillas, enlaces, assets, limpieza: solo lo que falte) | Pendiente (alcance según §3.1, §3.5) |
-| 1 | Lógica de sitios y plantillas sin egui | Pendiente (origen corregido: §3.1) |
-| 1 | Claves i18n nuevas en 7 idiomas | Pendiente |
-| 2 | Modo portable | Pendiente (§3.3) |
+| 1 | `emmet.rs` → `core/emmet.rs` (13 pruebas) | Hecho |
+| 1 | `tools.rs` → core: `template.rs` (9 pruebas), `assets.rs` (5 pruebas) | Hecho (alcance en §3.8) |
+| 1 | Lógica de sitios y plantillas sin egui | Hecho: plantillas en `template.rs`; sitios sin cambios (sitio implícito, §3.7) |
+| 1 | Claves i18n nuevas en 7 idiomas | Hecho: grupo `template.*` (9 claves) |
+| 2 | Modo portable (`portable.txt`) | Pendiente |
 | 2 | Emmet con Tab | Pendiente |
-| 2 | Buscar y reemplazar en el sitio: completar | Pendiente (§3.2) |
+| 2 | Buscar y reemplazar en el sitio: `.html` no abiertos como búferes | Pendiente |
 | 2 | Enlaces rotos sobre `relink.rs` | Pendiente |
 | 3 | Plantillas (UI) | Pendiente |
 | 3 | Panel Assets | Pendiente |
