@@ -290,7 +290,9 @@ pub fn check_links(
     let mut pages = Vec::new();
     for (rel, is_dir) in entries {
         let Some(kind) = relink::kind_of(rel).filter(|_| !is_dir) else { continue };
-        if kind == relink::Kind::Html {
+        // Una plantilla no se visita: que nadie la enlace no la hace huérfana.
+        let is_template = rel.to_ascii_lowercase().ends_with(&format!(".{}", temiktli_core::template::TEMPLATE_EXT));
+        if kind == relink::Kind::Html && !is_template {
             pages.push(rel.clone());
         }
         let Some(text) = read(rel) else {
@@ -499,6 +501,8 @@ mod tests {
             ("orphan.html", false),
             ("roto.html", false),
             ("solo.html", false),
+            ("Templates", true),
+            ("Templates/base.dwt", false),
         ]);
         let index = "<a href=\"about.html\">a</a> <a href=\"https://x.example/\">x</a> <a href=\"#top\">t</a>\n\
                      <img src=\"img/missing.png\"> <img src=\"Img/A.PNG\"> <a href=\"../fuera.html\">f</a>\n\
@@ -511,6 +515,8 @@ mod tests {
                 "css/main.css" => Some(css.to_string()),
                 "orphan.html" => Some("<p>nadie me enlaza</p>".into()),
                 "solo.html" => Some("<a href=\"solo.html\">yo</a>".into()),
+                // Sus enlaces sí se comprueban (desde su carpeta).
+                "Templates/base.dwt" => Some("<link href=\"../css/main.css\"><img src=\"../img/no.png\">".into()),
                 _ => None,
             }
         };
@@ -521,11 +527,12 @@ mod tests {
             [
                 BrokenLink { file: "css/main.css".into(), value: "../img/gone.png".into(), line: 1, col: 33, len: 15 },
                 BrokenLink { file: "index.html".into(), value: "img/missing.png".into(), line: 1, col: 10, len: 15 },
+                BrokenLink { file: "Templates/base.dwt".into(), value: "../img/no.png".into(), line: 0, col: 39, len: 13 },
             ]
         );
         // `about.html` tiene quien la enlace; la que se enlaza a sí misma y la ilegible no.
         assert_eq!(r.orphans, ["orphan.html", "roto.html", "solo.html"]);
-        assert_eq!((r.checked, r.not_checked), (5, 1));
+        assert_eq!((r.checked, r.not_checked), (6, 1));
     }
 
     #[test]
