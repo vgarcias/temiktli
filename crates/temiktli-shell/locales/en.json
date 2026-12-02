@@ -350,7 +350,7 @@
     "save_backup_failed": "⚠ Not saved: the backup copy failed ({error})",
     "save_failed": "⚠ Could not save: {error}",
     "save_path_without_name": "path without a file name",
-    "css_saved": " · {n} stylesheet(s) saved",
+    "css_saved": " · {n} more file(s) saved",
     "css_save_failed": " ⚠ not saved: {list}",
     "normalized_mismatch": "the result did not match what was edited",
     "normalized_unlocated": "not every tag of the original file could be located",
@@ -358,8 +358,8 @@
 
     "undo": "Undo: {label}",
     "redo": "Redo: {label}",
-    "undo_css": "Undo: style in {file}",
-    "redo_css": "Redo: style in {file}",
+    "undo_css": "Undo: change in {file}",
+    "redo_css": "Redo: change in {file}",
     "nothing_to_undo": "Nothing to undo",
     "nothing_to_redo": "Nothing to redo",
 
@@ -383,11 +383,11 @@
     "invalid_declaration": "⚠ Invalid property or value",
 
     "css_no_folder": "⚠ Save the document to open files from its folder",
-    "css_only": "⚠ Only .css files can be edited",
+    "css_only": "⚠ Only .css and .html files can be edited",
     "cannot_open": "⚠ Cannot open “{path}”",
     "not_utf8": "⚠ “{path}” is not UTF-8",
     "cannot_read": "⚠ Could not read “{path}”: {error}",
-    "css_close_dirty": "⚠ “{path}” has unsaved changes: save before closing it",
+    "css_close_dirty": "⚠ “{path}” has unsaved changes: save before closing the tab",
     "css_already_linked": "“{path}” is already linked to the document",
     "css_linked": "Linked “{path}” in the <head>",
     "css_no_head": "⚠ The document has no </head> to link the stylesheet in",
@@ -397,7 +397,6 @@
     "replace_cancelled": "Replacement cancelled",
     "replaced_in_files": "Replaced in {n} files (unsaved)",
     "replaced_stale": " · ⚠ {n} changed since the search: search again",
-    "replaced_unopened": " · ⚠ {n} unopened .html skipped: open them and repeat",
 
     "image_no_folder": "⚠ Save the document to insert images from its folder",
     "image_cannot_insert": "⚠ Cannot insert “{path}”",

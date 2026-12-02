@@ -350,7 +350,7 @@
     "save_backup_failed": "⚠ Nicht gespeichert: die Sicherungskopie ist fehlgeschlagen ({error})",
     "save_failed": "⚠ Speichern nicht möglich: {error}",
     "save_path_without_name": "Pfad ohne Dateinamen",
-    "css_saved": " · {n} Stylesheet(s) gespeichert",
+    "css_saved": " · {n} weitere Datei(en) gespeichert",
     "css_save_failed": " ⚠ nicht gespeichert: {list}",
     "normalized_mismatch": "das Ergebnis stimmte nicht mit dem Bearbeiteten überein",
     "normalized_unlocated": "nicht jedes Tag der Originaldatei konnte gefunden werden",
@@ -358,8 +358,8 @@
 
     "undo": "Rückgängig: {label}",
     "redo": "Wiederholen: {label}",
-    "undo_css": "Rückgängig: Stil in {file}",
-    "redo_css": "Wiederholen: Stil in {file}",
+    "undo_css": "Rückgängig: Änderung in {file}",
+    "redo_css": "Wiederholen: Änderung in {file}",
     "nothing_to_undo": "Nichts rückgängig zu machen",
     "nothing_to_redo": "Nichts zu wiederholen",
 
@@ -383,11 +383,11 @@
     "invalid_declaration": "⚠ Ungültige Eigenschaft oder ungültiger Wert",
 
     "css_no_folder": "⚠ Speichern Sie das Dokument, um Dateien aus seinem Ordner zu öffnen",
-    "css_only": "⚠ Nur .css-Dateien können bearbeitet werden",
+    "css_only": "⚠ Nur .css- und .html-Dateien können bearbeitet werden",
     "cannot_open": "⚠ „{path}“ kann nicht geöffnet werden",
     "not_utf8": "⚠ „{path}“ ist nicht UTF-8",
     "cannot_read": "⚠ „{path}“ konnte nicht gelesen werden: {error}",
-    "css_close_dirty": "⚠ „{path}“ hat ungespeicherte Änderungen: speichern Sie vor dem Schließen",
+    "css_close_dirty": "⚠ „{path}“ hat ungespeicherte Änderungen: speichern Sie vor dem Schließen des Tabs",
     "css_already_linked": "„{path}“ ist bereits mit dem Dokument verknüpft",
     "css_linked": "„{path}“ im <head> verknüpft",
     "css_no_head": "⚠ Das Dokument hat kein </head>, in dem das Stylesheet verknüpft werden könnte",
@@ -397,7 +397,6 @@
     "replace_cancelled": "Ersetzen abgebrochen",
     "replaced_in_files": "In {n} Dateien ersetzt (ungespeichert)",
     "replaced_stale": " · ⚠ {n} haben sich seit der Suche geändert: erneut suchen",
-    "replaced_unopened": " · ⚠ {n} nicht geöffnete .html übersprungen: öffnen Sie sie und wiederholen Sie",
 
     "image_no_folder": "⚠ Speichern Sie das Dokument, um Bilder aus seinem Ordner einzufügen",
     "image_cannot_insert": "⚠ „{path}“ kann nicht eingefügt werden",

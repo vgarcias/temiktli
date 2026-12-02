@@ -196,8 +196,8 @@
   let timer = null;
   let applied = ''; // último texto que coincide con el documento de Rust
   let suppress = false; // true mientras el propio editor inserta texto (no reabrir sugerencias)
-  let mode = 'html';    // 'html' (el documento) o 'css' (una hoja de estilo abierta)
-  let activePath = null; // ruta de la hoja activa; null = el documento
+  let mode = 'html';    // lenguaje de la pestaña activa: 'html' o 'css'
+  let activePath = null; // ruta del archivo de la pestaña activa; null = el documento
   let lastTabs = '';
   const complOpts = () => ({ css: mode === 'css' });
 
@@ -318,7 +318,8 @@
     timer = null;
     if (ta.value === applied) { setState(t('code.state_synced'), false); return; }
     applied = ta.value;
-    if (mode === 'css') send({ type: 'SetFileText', path: activePath, text: ta.value });
+    // Lo que no es el documento (una hoja u otro .html del sitio) es texto aparte.
+    if (activePath !== null) send({ type: 'SetFileText', path: activePath, text: ta.value });
     else send({ type: 'SetSource', html: ta.value });
     setState(t('code.state_applied'), false);
   }
@@ -629,7 +630,7 @@
   function reportCursor() {
     clearTimeout(cursorTimer);
     cursorTimer = setTimeout(() => {
-      if (mode !== 'html' || ta.value !== applied || ta.selectionStart !== ta.selectionEnd) return;
+      if (activePath !== null || ta.value !== applied || ta.selectionStart !== ta.selectionEnd) return;
       send({ type: 'CursorAt', offset: ta.selectionStart });
     }, 120);
   }

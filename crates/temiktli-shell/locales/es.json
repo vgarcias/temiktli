@@ -350,7 +350,7 @@
     "save_backup_failed": "⚠ No se guardó: falló la copia de seguridad ({error})",
     "save_failed": "⚠ No se pudo guardar: {error}",
     "save_path_without_name": "ruta sin nombre de archivo",
-    "css_saved": " · {n} hoja(s) de estilo guardada(s)",
+    "css_saved": " · {n} archivo(s) más guardado(s)",
     "css_save_failed": " ⚠ no se guardó: {list}",
     "normalized_mismatch": "el resultado no coincidió con lo editado",
     "normalized_unlocated": "no se pudo localizar cada etiqueta del archivo original",
@@ -358,8 +358,8 @@
 
     "undo": "Deshacer: {label}",
     "redo": "Rehacer: {label}",
-    "undo_css": "Deshacer: estilo de {file}",
-    "redo_css": "Rehacer: estilo de {file}",
+    "undo_css": "Deshacer: cambio en {file}",
+    "redo_css": "Rehacer: cambio en {file}",
     "nothing_to_undo": "Nada que deshacer",
     "nothing_to_redo": "Nada que rehacer",
 
@@ -383,11 +383,11 @@
     "invalid_declaration": "⚠ Propiedad o valor no válidos",
 
     "css_no_folder": "⚠ Guarda el documento para abrir archivos de su carpeta",
-    "css_only": "⚠ Solo se editan archivos .css",
+    "css_only": "⚠ Solo se editan archivos .css y .html",
     "cannot_open": "⚠ No se puede abrir «{path}»",
     "not_utf8": "⚠ «{path}» no está en UTF-8",
     "cannot_read": "⚠ No se pudo leer «{path}»: {error}",
-    "css_close_dirty": "⚠ «{path}» tiene cambios sin guardar: guarda antes de cerrarla",
+    "css_close_dirty": "⚠ «{path}» tiene cambios sin guardar: guarda antes de cerrar la pestaña",
     "css_already_linked": "«{path}» ya está vinculado al documento",
     "css_linked": "Vinculado «{path}» en el <head>",
     "css_no_head": "⚠ El documento no tiene </head> donde vincular la hoja",
@@ -397,7 +397,6 @@
     "replace_cancelled": "Reemplazo cancelado",
     "replaced_in_files": "Reemplazado en {n} archivos (sin guardar)",
     "replaced_stale": " · ⚠ {n} cambiaron desde la búsqueda: vuelve a buscar",
-    "replaced_unopened": " · ⚠ {n} .html sin abrir omitidos: ábrelos y repite",
 
     "image_no_folder": "⚠ Guarda el documento para insertar imágenes de su carpeta",
     "image_cannot_insert": "⚠ No se puede insertar «{path}»",

@@ -350,7 +350,7 @@
     "save_backup_failed": "⚠ Não salvo: a cópia de segurança falhou ({error})",
     "save_failed": "⚠ Não foi possível salvar: {error}",
     "save_path_without_name": "caminho sem nome de arquivo",
-    "css_saved": " · {n} folha(s) de estilo salva(s)",
+    "css_saved": " · mais {n} arquivo(s) salvo(s)",
     "css_save_failed": " ⚠ não salvo: {list}",
     "normalized_mismatch": "o resultado não coincidiu com o editado",
     "normalized_unlocated": "não foi possível localizar cada tag do arquivo original",
@@ -358,8 +358,8 @@
 
     "undo": "Desfazer: {label}",
     "redo": "Refazer: {label}",
-    "undo_css": "Desfazer: estilo de {file}",
-    "redo_css": "Refazer: estilo de {file}",
+    "undo_css": "Desfazer: alteração em {file}",
+    "redo_css": "Refazer: alteração em {file}",
     "nothing_to_undo": "Nada para desfazer",
     "nothing_to_redo": "Nada para refazer",
 
@@ -383,11 +383,11 @@
     "invalid_declaration": "⚠ Propriedade ou valor inválidos",
 
     "css_no_folder": "⚠ Salve o documento para abrir arquivos da sua pasta",
-    "css_only": "⚠ Só se editam arquivos .css",
+    "css_only": "⚠ Só se editam arquivos .css e .html",
     "cannot_open": "⚠ Não é possível abrir «{path}»",
     "not_utf8": "⚠ «{path}» não está em UTF-8",
     "cannot_read": "⚠ Não foi possível ler «{path}»: {error}",
-    "css_close_dirty": "⚠ «{path}» tem alterações não salvas: salve antes de fechá-la",
+    "css_close_dirty": "⚠ «{path}» tem alterações não salvas: salve antes de fechar a aba",
     "css_already_linked": "«{path}» já está vinculado ao documento",
     "css_linked": "Vinculado «{path}» no <head>",
     "css_no_head": "⚠ O documento não tem </head> onde vincular a folha",
@@ -397,7 +397,6 @@
     "replace_cancelled": "Substituição cancelada",
     "replaced_in_files": "Substituído em {n} arquivos (sem salvar)",
     "replaced_stale": " · ⚠ {n} mudaram desde a busca: busque de novo",
-    "replaced_unopened": " · ⚠ {n} .html não abertos ignorados: abra-os e repita",
 
     "image_no_folder": "⚠ Salve o documento para inserir imagens da sua pasta",
     "image_cannot_insert": "⚠ Não é possível inserir «{path}»",

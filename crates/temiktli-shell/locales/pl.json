@@ -350,7 +350,7 @@
     "save_backup_failed": "⚠ Nie zapisano: kopia zapasowa się nie powiodła ({error})",
     "save_failed": "⚠ Nie udało się zapisać: {error}",
     "save_path_without_name": "ścieżka bez nazwy pliku",
-    "css_saved": " · zapisano arkusze stylów: {n}",
+    "css_saved": " · zapisano inne pliki: {n}",
     "css_save_failed": " ⚠ nie zapisano: {list}",
     "normalized_mismatch": "wynik nie zgadzał się z edytowaną treścią",
     "normalized_unlocated": "nie udało się odnaleźć każdego znacznika oryginalnego pliku",
@@ -358,8 +358,8 @@
 
     "undo": "Cofnij: {label}",
     "redo": "Ponów: {label}",
-    "undo_css": "Cofnij: styl w {file}",
-    "redo_css": "Ponów: styl w {file}",
+    "undo_css": "Cofnij: zmiana w {file}",
+    "redo_css": "Ponów: zmiana w {file}",
     "nothing_to_undo": "Nie ma nic do cofnięcia",
     "nothing_to_redo": "Nie ma nic do ponowienia",
 
@@ -383,11 +383,11 @@
     "invalid_declaration": "⚠ Nieprawidłowa właściwość lub wartość",
 
     "css_no_folder": "⚠ Zapisz dokument, aby otwierać pliki z jego folderu",
-    "css_only": "⚠ Można edytować tylko pliki .css",
+    "css_only": "⚠ Można edytować tylko pliki .css i .html",
     "cannot_open": "⚠ Nie można otworzyć „{path}”",
     "not_utf8": "⚠ „{path}” nie jest w UTF-8",
     "cannot_read": "⚠ Nie udało się odczytać „{path}”: {error}",
-    "css_close_dirty": "⚠ „{path}” ma niezapisane zmiany: zapisz przed zamknięciem",
+    "css_close_dirty": "⚠ „{path}” ma niezapisane zmiany: zapisz przed zamknięciem karty",
     "css_already_linked": "„{path}” jest już dołączony do dokumentu",
     "css_linked": "Dołączono „{path}” w <head>",
     "css_no_head": "⚠ Dokument nie ma </head>, w którym można dołączyć arkusz",
@@ -397,7 +397,6 @@
     "replace_cancelled": "Zamianę anulowano",
     "replaced_in_files": "Zamieniono w {n} plikach (niezapisane)",
     "replaced_stale": " · ⚠ {n} zmieniło się od wyszukiwania: wyszukaj ponownie",
-    "replaced_unopened": " · ⚠ pominięto {n} nieotwartych .html: otwórz je i powtórz",
 
     "image_no_folder": "⚠ Zapisz dokument, aby wstawiać obrazy z jego folderu",
     "image_cannot_insert": "⚠ Nie można wstawić „{path}”",

@@ -350,7 +350,7 @@
     "save_backup_failed": "⚠ Non enregistré : la copie de sauvegarde a échoué ({error})",
     "save_failed": "⚠ Enregistrement impossible : {error}",
     "save_path_without_name": "chemin sans nom de fichier",
-    "css_saved": " · {n} feuille(s) de style enregistrée(s)",
+    "css_saved": " · {n} autre(s) fichier(s) enregistré(s)",
     "css_save_failed": " ⚠ non enregistré : {list}",
     "normalized_mismatch": "le résultat ne correspondait pas à ce qui a été modifié",
     "normalized_unlocated": "chaque balise du fichier d'origine n'a pas pu être localisée",
@@ -358,8 +358,8 @@
 
     "undo": "Annuler : {label}",
     "redo": "Rétablir : {label}",
-    "undo_css": "Annuler : style de {file}",
-    "redo_css": "Rétablir : style de {file}",
+    "undo_css": "Annuler : modification de {file}",
+    "redo_css": "Rétablir : modification de {file}",
     "nothing_to_undo": "Rien à annuler",
     "nothing_to_redo": "Rien à rétablir",
 
@@ -383,11 +383,11 @@
     "invalid_declaration": "⚠ Propriété ou valeur non valide",
 
     "css_no_folder": "⚠ Enregistrez le document pour ouvrir des fichiers de son dossier",
-    "css_only": "⚠ Seuls les fichiers .css peuvent être modifiés",
+    "css_only": "⚠ Seuls les fichiers .css et .html peuvent être modifiés",
     "cannot_open": "⚠ Impossible d'ouvrir « {path} »",
     "not_utf8": "⚠ « {path} » n'est pas en UTF-8",
     "cannot_read": "⚠ Impossible de lire « {path} » : {error}",
-    "css_close_dirty": "⚠ « {path} » contient des modifications non enregistrées : enregistrez avant de la fermer",
+    "css_close_dirty": "⚠ « {path} » contient des modifications non enregistrées : enregistrez avant de fermer l'onglet",
     "css_already_linked": "« {path} » est déjà liée au document",
     "css_linked": "« {path} » liée dans le <head>",
     "css_no_head": "⚠ Le document n'a pas de </head> où lier la feuille",
@@ -397,7 +397,6 @@
     "replace_cancelled": "Remplacement annulé",
     "replaced_in_files": "Remplacé dans {n} fichiers (non enregistré)",
     "replaced_stale": " · ⚠ {n} ont changé depuis la recherche : relancez-la",
-    "replaced_unopened": " · ⚠ {n} .html non ouverts ignorés : ouvrez-les et recommencez",
 
     "image_no_folder": "⚠ Enregistrez le document pour insérer des images de son dossier",
     "image_cannot_insert": "⚠ Impossible d'insérer « {path} »",

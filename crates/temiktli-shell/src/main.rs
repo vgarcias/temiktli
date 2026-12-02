@@ -456,7 +456,8 @@ struct App {
     code_force: bool,
     /// Último texto enviado (o recibido) de la vista de código.
     code_text: String,
-    /// Hojas de estilo externas abiertas como pestañas de la vista de código.
+    /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
+    /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
     css_files: Vec<CssBuf>,
     /// Pestaña activa (ruta relativa del `.css`); `None` = el documento HTML.
     active_file: Option<String>,
@@ -472,7 +473,8 @@ struct App {
     panel: WebView,
 }
 
-/// Un `.css` abierto: lo editado en memoria frente a lo último guardado en disco.
+/// Un archivo abierto como pestaña (`.css`, o un `.html` que no es el documento): lo editado
+/// en memoria frente a lo último guardado en disco.
 struct CssBuf {
     rel: String,
     abs: PathBuf,
@@ -617,9 +619,11 @@ impl App {
         self.css_files.iter().position(|c| site::rel_key(&c.rel) == key)
     }
 
-    /// Carga una hoja de estilo del sitio como pestaña (sin activarla) si aún no lo está.
-    /// Devuelve su posición, o `None` explicando en la barra de estado por qué no.
-    fn load_css(&mut self, rel: &str) -> Option<usize> {
+    /// Carga un archivo de texto del sitio como pestaña (sin activarla) si aún no lo está: una
+    /// hoja de estilo, o un `.html` que no es el documento abierto (p. ej. para reemplazar en
+    /// él desde «Buscar en el sitio» y dejarlo sin guardar). Devuelve su posición, o `None`
+    /// explicando en la barra de estado por qué no.
+    fn load_buffer(&mut self, rel: &str) -> Option<usize> {
         if let Some(i) = self.css_index(rel) {
             return Some(i);
         }
@@ -627,8 +631,14 @@ impl App {
             self.status = t("status.css_no_folder");
             return None;
         };
-        if !rel.to_ascii_lowercase().ends_with(".css") {
+        let lower = rel.to_ascii_lowercase();
+        let is_html = lower.ends_with(".html") || lower.ends_with(".htm");
+        if !lower.ends_with(".css") && !is_html {
             self.status = t("status.css_only");
+            return None;
+        }
+        // El documento abierto se edita como documento, nunca como texto aparte.
+        if is_html && site::rel_key(rel) == site::rel_key(&self.file_name()) {
             return None;
         }
         let Some(abs) = site::resolve_in_root(&root, rel) else {
@@ -654,7 +664,7 @@ impl App {
     }
 
     fn open_css(&mut self, rel: &str) {
-        let Some(i) = self.load_css(rel) else { return };
+        let Some(i) = self.load_buffer(rel) else { return };
         // La vista de código tiene que estar a la vista para editar.
         self.show_code();
         let rel = self.css_files[i].rel.clone();
@@ -690,7 +700,7 @@ impl App {
     /// Cambia una declaración de una regla de un `.css` externo. La hoja pasa a estar
     /// abierta (y con cambios sin guardar) como si se hubiera editado en su pestaña.
     fn set_file_decl(&mut self, rel: &str, rule: usize, name: &str, value: Option<&str>) {
-        let Some(i) = self.load_css(rel) else { return };
+        let Some(i) = self.load_buffer(rel) else { return };
         let text = &self.css_files[i].text;
         let edited = parse_rules(text).get(rule).and_then(|r| set_decl(text, r, name, value));
         let Some(new) = edited else {
@@ -711,8 +721,8 @@ impl App {
     }
 
     /// Aplica a varios archivos el reemplazo calculado en el panel, tras confirmarlo. Lo
-    /// aplicado queda sin guardar y se deshace paso a paso. Los `.html` que no son el
-    /// documento abierto se omiten: no hay dónde tenerlos sin guardar.
+    /// aplicado queda sin guardar y se deshace paso a paso: el documento abierto como un
+    /// comando más, y las hojas y los demás `.html` como pestañas con cambios.
     fn replace_in_site(&mut self, count: usize, files: Vec<SiteEdit>) {
         if files.is_empty() {
             return;
@@ -727,22 +737,13 @@ impl App {
             self.status = t("status.replace_cancelled");
             return;
         }
-        let (mut done, mut stale, mut unopened) = (0, 0, 0);
+        let (mut done, mut stale) = (0, 0);
         for f in files {
             let lower = f.path.to_ascii_lowercase();
-            let is_css = lower.ends_with(".css");
-            if !is_css && !lower.ends_with(".html") && !lower.ends_with(".htm") {
+            if !lower.ends_with(".css") && !lower.ends_with(".html") && !lower.ends_with(".htm") {
                 continue;
             }
-            if is_css {
-                let Some(i) = self.load_css(&f.path) else { stale += 1; continue };
-                if self.css_files[i].text.encode_utf16().count() != f.from_len {
-                    stale += 1;
-                } else {
-                    self.commit_css(i, f.text);
-                    done += 1;
-                }
-            } else if site::rel_key(&f.path) == site::rel_key(&self.file_name()) {
+            if site::rel_key(&f.path) == site::rel_key(&self.file_name()) {
                 if self.doc.to_saved_html().html.encode_utf16().count() != f.from_len {
                     stale += 1;
                 } else if self.run(Box::new(ReplaceDocument::new(&f.text))).is_some() {
@@ -750,7 +751,13 @@ impl App {
                     done += 1;
                 }
             } else {
-                unopened += 1;
+                let Some(i) = self.load_buffer(&f.path) else { stale += 1; continue };
+                if self.css_files[i].text.encode_utf16().count() != f.from_len {
+                    stale += 1;
+                } else {
+                    self.commit_css(i, f.text);
+                    done += 1;
+                }
             }
         }
         self.code_dirty = true;
@@ -758,16 +765,13 @@ impl App {
         if stale > 0 {
             msg.push_str(&t!("status.replaced_stale", n = stale));
         }
-        if unopened > 0 {
-            msg.push_str(&t!("status.replaced_unopened", n = unopened));
-        }
         self.status = msg;
     }
 
     /// Fija el texto de una hoja (abriéndola si hace falta) como resultado de deshacer o
     /// rehacer; si no es lo que se esperaba, no la toca: hay ediciones posteriores que se perderían.
     fn restore_css(&mut self, edit: &CssEdit, from: &str, to: &str) -> bool {
-        let Some(i) = self.load_css(&edit.rel) else { return false };
+        let Some(i) = self.load_buffer(&edit.rel) else { return false };
         if self.css_files[i].text != from {
             self.status = t!("status.css_changed_since", path = edit.rel);
             return false;
@@ -1405,6 +1409,11 @@ impl App {
             if self.css_index(rel).is_none() {
                 return;
             }
+        } else if let Some(i) = self.css_index(rel) {
+            // Un .html con cambios pendientes en su pestaña: se muestra esa pestaña.
+            self.show_code();
+            let rel = self.css_files[i].rel.clone();
+            self.activate(Some(rel));
         } else if site::rel_key(rel) != site::rel_key(&self.file_name()) {
             self.open_path(rel);
             if site::rel_key(rel) != site::rel_key(&self.file_name()) {
@@ -1452,7 +1461,10 @@ impl App {
         }
         // Lo que se muestra es la pestaña activa: una hoja de estilo o el documento.
         let (text, kind) = match self.active_file.as_ref().and_then(|a| self.css_files.iter().find(|c| &c.rel == a)) {
-            Some(css) => (css.text.clone(), "css"),
+            Some(buf) => {
+                let kind = if buf.rel.to_ascii_lowercase().ends_with(".css") { "css" } else { "html" };
+                (buf.text.clone(), kind)
+            }
             None => {
                 self.code_text = self.doc.to_saved_html().html;
                 (self.code_text.clone(), "html")
