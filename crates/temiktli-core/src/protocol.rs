@@ -120,6 +120,13 @@ pub enum FromWebview {
     /// del cursor? `before` es el texto hasta el cursor y `unit`, la sangría de un nivel. Rust
     /// responde con `__code.expansion(…)`, o con `null` para sangrar como siempre.
     ExpandAbbreviation { before: String, unit: String },
+    /// El panel pide los recursos del sitio; Rust responde con `__panel.assets(…)` (o `null`
+    /// si el documento aún no tiene carpeta).
+    ListAssets,
+    /// Inserta un `<video>` o `<audio>` con el archivo del sitio `path`.
+    InsertMedia { path: String },
+    /// Añade `<script src>` con el archivo del sitio `path` antes de `</body>`.
+    AddScript { path: String },
     /// Convierte el documento en una plantilla `.dwt` (Rust pregunta dónde guardarla).
     SaveAsTemplate,
     /// Crea una página nueva desde una plantilla del sitio (Rust pregunta cuál y dónde).

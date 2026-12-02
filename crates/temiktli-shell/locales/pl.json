@@ -203,6 +203,24 @@
   },
 
   "panel": {
+    "assets": {
+      "title": "Zasoby",
+      "refresh": "Odśwież",
+      "refresh_title": "Przejrzyj ponownie folder witryny",
+      "images": "Obrazy",
+      "media": "Multimedia",
+      "scripts": "Skrypty",
+      "styles": "Arkusze stylów",
+      "fonts": "Czcionki",
+      "colors": "Kolory",
+      "urls": "Adresy",
+      "none": "Brak zasobów tego typu w witrynie",
+      "copied": "Skopiowano: {value}",
+      "copy_failed": "⚠ Nie udało się skopiować do schowka",
+      "insert_title": "Wstaw na stronę tam, gdzie trafiłby nowy element",
+      "script_title": "Wczytaj ten skrypt na stronie (przed </body>)",
+      "copy_title": "Kopiuj do schowka"
+    },
     "page_title": "Panel",
     "insert": {
       "title": "Wstaw",
@@ -363,6 +381,11 @@
   },
 
   "status": {
+    "media_cannot_insert": "⚠ Nie można wstawić „{path}”",
+    "media_inserted": "Wstawiono {path}",
+    "script_already": "Strona już wczytuje {path}",
+    "script_added": "Dodano skrypt {path} przed </body>",
+    "script_no_body": "⚠ Strona nie ma </body>, przed którym można wstawić skrypt",
     "template_need_site": "⚠ Najpierw zapisz stronę: szablony są w folderze Templates jej witryny",
     "template_outside": "⚠ Szablon i strona muszą być w folderze witryny",
     "template_created": "Utworzono szablon: {path} · ",

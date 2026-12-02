@@ -252,6 +252,35 @@ fn find_head_close(html: &str) -> Option<usize> {
 
 /// Inserta `<link rel="stylesheet" href="…">` justo antes de `</head>`, en su propia línea
 /// y con la sangría del cierre más dos espacios. `None` si el texto no tiene `</head>`.
+/// Añade `<script src="…"></script>` justo antes del último `</body>`, en su propia línea con
+/// la sangría del cuerpo si `</body>` empieza la suya. `None` si no hay `</body>`.
+pub fn insert_script(html: &str, src: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let at = lower.rmatch_indices("</body").map(|(i, _)| i).find(|&i| {
+        matches!(lower.as_bytes().get(i + 6), Some(b'>' | b' ' | b'\t' | b'\r' | b'\n'))
+    })?;
+    let tag = format!("<script src=\"{}\"></script>", escape_attr(src));
+    let line_start = html[..at].rfind('\n').map_or(0, |i| i + 1);
+    let lead = &html[line_start..at];
+    let (pos, text) = if lead.trim().is_empty() {
+        let eol = if html[..line_start].ends_with("\r\n") { "\r\n" } else { "\n" };
+        (line_start, format!("{lead}  {tag}{eol}"))
+    } else {
+        (at, tag)
+    };
+    Some(format!("{}{}{}", &html[..pos], text, &html[pos..]))
+}
+
+/// ¿Carga ya la página el script `src`?
+pub fn has_script(html: &str, src: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    let want = escape_attr(src).to_ascii_lowercase();
+    lower.match_indices("<script").any(|(i, _)| {
+        let end = lower[i..].find('>').map_or(lower.len(), |e| i + e);
+        lower[i..end].contains(&want)
+    })
+}
+
 pub fn insert_link(html: &str, href: &str) -> Option<String> {
     let at = find_head_close(html)?;
     let tag = format!("<link rel=\"stylesheet\" href=\"{}\">", escape_attr(href));
@@ -361,6 +390,17 @@ mod tests {
         ] {
             assert_eq!(href_to_rel(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn scripts_go_before_the_end_of_the_body() {
+        let html = "<html>\r\n<body>\r\n  <p>x</p>\r\n</body>\r\n</html>";
+        let out = insert_script(html, "js/app.js").unwrap();
+        assert_eq!(out, "<html>\r\n<body>\r\n  <p>x</p>\r\n  <script src=\"js/app.js\"></script>\r\n</body>\r\n</html>");
+        assert!(has_script(&out, "js/app.js") && !has_script(&out, "js/otro.js"));
+        // En la misma línea; `</bodyx>` no cuenta; sin `</body>`, nada.
+        assert_eq!(insert_script("<body><p>x</p></BODY>", "a.js").unwrap(), "<body><p>x</p><script src=\"a.js\"></script></BODY>");
+        assert_eq!(insert_script("<p>x</p></bodyx>", "a.js"), None);
     }
 
     #[test]

@@ -329,6 +329,74 @@ pub fn check_links(
     report
 }
 
+/// Recursos del sitio para el panel: archivos por tipo (rutas del sitio) y los colores y las
+/// direcciones externas que usan sus páginas y hojas de estilo.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SiteAssets {
+    pub images: Vec<String>,
+    pub media: Vec<String>,
+    pub scripts: Vec<String>,
+    pub styles: Vec<String>,
+    pub fonts: Vec<String>,
+    pub colors: Vec<String>,
+    pub urls: Vec<String>,
+}
+
+/// Máximo de páginas y hojas que se leen buscando colores y direcciones.
+const MAX_ASSET_TEXTS: usize = 400;
+/// Máximo de colores y de direcciones que se devuelven.
+const MAX_ASSET_VALUES: usize = 300;
+
+/// Los recursos de la carpeta `root`. Los archivos de `open` (ruta y texto) se leen de ahí,
+/// con sus cambios sin guardar.
+pub fn site_assets(root: &Path, open: &[(String, String)]) -> SiteAssets {
+    use temiktli_core::assets::{self, AssetKind};
+    let mut entries = Vec::new();
+    walk_all(root, "", &mut entries);
+    let mut out = SiteAssets::default();
+    let (mut colors, mut urls) = (Vec::new(), Vec::new());
+    let mut read_count = 0;
+    for (rel, is_dir) in entries {
+        if is_dir {
+            continue;
+        }
+        let kind = assets::kind_of(&rel);
+        match kind {
+            AssetKind::Image => out.images.push(rel.clone()),
+            AssetKind::Media => out.media.push(rel.clone()),
+            AssetKind::Script => out.scripts.push(rel.clone()),
+            AssetKind::Style => out.styles.push(rel.clone()),
+            AssetKind::Font => out.fonts.push(rel.clone()),
+            AssetKind::Page | AssetKind::Other => {}
+        }
+        let is_page = site::is_page(&rel);
+        if !(is_page || kind == AssetKind::Style) || read_count >= MAX_ASSET_TEXTS {
+            continue;
+        }
+        let text = match open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(&rel)) {
+            Some((_, t)) => Some(t.clone()),
+            None => std::fs::metadata(root.join(&rel))
+                .ok()
+                .filter(|m| m.len() <= MAX_CHECKED_FILE)
+                .and_then(|_| std::fs::read(root.join(&rel)).ok())
+                .and_then(|b| String::from_utf8(b).ok()),
+        };
+        let Some(text) = text else { continue };
+        read_count += 1;
+        colors.extend(if is_page { assets::page_colors(&text) } else { assets::css_colors(&text) });
+        urls.extend(assets::external_urls(&text));
+    }
+    let unique = |mut v: Vec<String>| {
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|x| seen.insert(x.clone()));
+        v.truncate(MAX_ASSET_VALUES);
+        v
+    };
+    out.colors = unique(colors);
+    out.urls = unique(urls);
+    out
+}
+
 /// Páginas del sitio hechas desde la plantilla `template_rel` (ruta del sitio, p. ej.
 /// `Templates/base.dwt`), con su texto. Las de `open` (ruta y texto) se leen de ahí, con sus
 /// cambios sin guardar; las que no se pueden leer se omiten.
@@ -458,6 +526,27 @@ mod tests {
         // `about.html` tiene quien la enlace; la que se enlaza a sí misma y la ilegible no.
         assert_eq!(r.orphans, ["orphan.html", "roto.html", "solo.html"]);
         assert_eq!((r.checked, r.not_checked), (5, 1));
+    }
+
+    #[test]
+    fn site_assets_lists_files_by_kind_and_the_colors_and_urls_in_use() {
+        let root = site("assets");
+        fs::create_dir_all(root.join("media")).unwrap();
+        fs::write(root.join("media/intro.mp4"), "").unwrap();
+        fs::write(root.join("app.js"), "").unwrap();
+        fs::write(root.join("css/main.css"), "a { color: #FF0000 } /* https://en-un-comentario.example */").unwrap();
+        fs::write(root.join("index.html"), "<p style=\"color: #00ff00\">ver https://ejemplo.example/doc</p>").unwrap();
+        fs::write(root.join(".git/x.png"), "").unwrap();
+        // El documento abierto añade un color que aún no está guardado.
+        let open = [("index.html".to_string(), "<p style=\"color: #00ff00; background: #0000ff\">https://ejemplo.example/doc</p>".to_string())];
+        let a = site_assets(&root, &open);
+        assert_eq!(a.images, ["img/a.png"]);
+        assert_eq!(a.media, ["media/intro.mp4"]);
+        assert_eq!(a.scripts, ["app.js"]);
+        assert_eq!(a.styles, ["css/main.css"]);
+        assert!(a.fonts.is_empty());
+        assert_eq!(a.colors, ["#ff0000", "#00ff00", "#0000ff"]);
+        assert_eq!(a.urls, ["https://en-un-comentario.example", "https://ejemplo.example/doc"]);
     }
 
     #[test]

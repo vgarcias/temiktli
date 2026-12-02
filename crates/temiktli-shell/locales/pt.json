@@ -203,6 +203,24 @@
   },
 
   "panel": {
+    "assets": {
+      "title": "Recursos",
+      "refresh": "Atualizar",
+      "refresh_title": "Volta a percorrer a pasta do site",
+      "images": "Imagens",
+      "media": "Multimídia",
+      "scripts": "Scripts",
+      "styles": "Folhas de estilo",
+      "fonts": "Fontes",
+      "colors": "Cores",
+      "urls": "Endereços",
+      "none": "Não há nada deste tipo no site",
+      "copied": "Copiado: {value}",
+      "copy_failed": "⚠ Não foi possível copiar para a área de transferência",
+      "insert_title": "Inserir na página onde iria um elemento novo",
+      "script_title": "Carregar este script na página (antes de </body>)",
+      "copy_title": "Copiar para a área de transferência"
+    },
     "page_title": "Painel",
     "insert": {
       "title": "Inserir",
@@ -363,6 +381,11 @@
   },
 
   "status": {
+    "media_cannot_insert": "⚠ Não é possível inserir «{path}»",
+    "media_inserted": "{path} inserido",
+    "script_already": "A página já carrega {path}",
+    "script_added": "Script {path} adicionado antes de </body>",
+    "script_no_body": "⚠ A página não tem </body> antes do qual pôr o script",
     "template_need_site": "⚠ Salve primeiro a página: os modelos ficam na pasta Templates do seu site",
     "template_outside": "⚠ O modelo e a página têm de estar dentro da pasta do site",
     "template_created": "Modelo criado: {path} · ",

@@ -203,6 +203,24 @@
   },
 
   "panel": {
+    "assets": {
+      "title": "Ressourcen",
+      "refresh": "Aktualisieren",
+      "refresh_title": "Den Ordner der Website erneut durchsuchen",
+      "images": "Bilder",
+      "media": "Medien",
+      "scripts": "Skripte",
+      "styles": "Stylesheets",
+      "fonts": "Schriften",
+      "colors": "Farben",
+      "urls": "Adressen",
+      "none": "Nichts dieser Art in der Website",
+      "copied": "Kopiert: {value}",
+      "copy_failed": "⚠ Konnte nicht in die Zwischenablage kopiert werden",
+      "insert_title": "In die Seite einfügen, wo ein neues Element hinkäme",
+      "script_title": "Dieses Skript in der Seite laden (vor </body>)",
+      "copy_title": "In die Zwischenablage kopieren"
+    },
     "page_title": "Panel",
     "insert": {
       "title": "Einfügen",
@@ -363,6 +381,11 @@
   },
 
   "status": {
+    "media_cannot_insert": "⚠ „{path}“ kann nicht eingefügt werden",
+    "media_inserted": "{path} eingefügt",
+    "script_already": "Die Seite lädt {path} bereits",
+    "script_added": "Skript {path} vor </body> hinzugefügt",
+    "script_no_body": "⚠ Die Seite hat kein </body>, vor das das Skript kommen könnte",
     "template_need_site": "⚠ Speichern Sie zuerst die Seite: Vorlagen liegen im Ordner Templates ihrer Website",
     "template_outside": "⚠ Vorlage und Seite müssen im Ordner der Website liegen",
     "template_created": "Vorlage erstellt: {path} · ",

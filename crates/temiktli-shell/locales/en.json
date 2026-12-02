@@ -203,6 +203,24 @@
   },
 
   "panel": {
+    "assets": {
+      "title": "Assets",
+      "refresh": "Refresh",
+      "refresh_title": "Look through the site folder again",
+      "images": "Images",
+      "media": "Media",
+      "scripts": "Scripts",
+      "styles": "Style sheets",
+      "fonts": "Fonts",
+      "colors": "Colors",
+      "urls": "Addresses",
+      "none": "Nothing of this kind in the site",
+      "copied": "Copied: {value}",
+      "copy_failed": "⚠ Could not copy to the clipboard",
+      "insert_title": "Insert into the page where a new element would go",
+      "script_title": "Load this script in the page (before </body>)",
+      "copy_title": "Copy to the clipboard"
+    },
     "page_title": "Panel",
     "insert": {
       "title": "Insert",
@@ -363,6 +381,11 @@
   },
 
   "status": {
+    "media_cannot_insert": "⚠ Cannot insert “{path}”",
+    "media_inserted": "Inserted {path}",
+    "script_already": "The page already loads {path}",
+    "script_added": "Script {path} added before </body>",
+    "script_no_body": "⚠ The page has no </body> to put the script before",
     "template_need_site": "⚠ Save the page first: templates live in the Templates folder of its site",
     "template_outside": "⚠ The template and the page must be inside the site folder",
     "template_created": "Template created: {path} · ",

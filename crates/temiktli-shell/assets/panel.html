@@ -85,6 +85,17 @@
   .rule .imp { color: var(--muted); font-size: 11px; }
   .empty { color: var(--muted); }
   /* Sin altura máxima: la lista crece y se desplaza con el panel (una sola barra). */
+  /* Recursos */
+  .atabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .atab { font-size: 11px; padding: 1px 6px; }
+  .atab[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .alist { max-height: 220px; overflow: auto; }
+  .asset { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 0; background: none;
+           padding: 1px 2px; border-radius: 3px; color: var(--fg); white-space: nowrap; overflow: hidden; }
+  .asset:hover { background: var(--bg); color: var(--accent); }
+  .asset .grow { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .swatch { flex: none; width: 12px; height: 12px; border: 1px solid var(--line); border-radius: 2px; }
+  #assets-note { font-size: 11px; margin-top: 4px; min-height: 1em; overflow-wrap: anywhere; }
   .tree { overflow-x: hidden; }
   .tree .f { display: flex; align-items: center; gap: 4px; padding: 1px 2px; border-radius: 3px; white-space: nowrap; }
   .tree .f:hover { background: var(--bg); }
@@ -147,6 +158,17 @@
       <div class="grid" id="insert"></div>
       <div class="grid" id="insert-more" hidden></div>
       <button class="more" id="insert-toggle" aria-expanded="false" aria-controls="insert-more"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span></span></button>
+    </div>
+  </section>
+  <section data-sec="assets">
+    <div class="sec-head">
+      <h2><button class="sec-toggle" aria-expanded="true" aria-controls="sec-assets"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span data-i18n="panel.assets.title"></span></button></h2>
+      <div class="sec-actions"><button id="assets-refresh" data-i18n="panel.assets.refresh" data-i18n-title="panel.assets.refresh_title"></button></div>
+    </div>
+    <div class="sec-body" id="sec-assets">
+      <div id="assets-tabs" class="atabs" role="toolbar"></div>
+      <div id="assets-list" class="alist"><div class="empty" data-i18n="panel.files.no_folder"></div></div>
+      <div id="assets-note" class="empty" role="status"></div>
     </div>
   </section>
   <section data-sec="files">
@@ -684,12 +706,75 @@
     }));
   }
 
+  // ---------- Recursos del sitio ----------
+  // Los calcula Rust al abrir la sección, al pulsar Actualizar y cuando cambian los archivos.
+  // Un clic inserta o enlaza el recurso; colores, direcciones y fuentes se copian.
+  const ASSET_TABS = ['images', 'media', 'scripts', 'styles', 'fonts', 'colors', 'urls'];
+  const ASSET_ACTION = {
+    images: ['InsertImage', 'panel.assets.insert_title'],
+    media: ['InsertMedia', 'panel.assets.insert_title'],
+    scripts: ['AddScript', 'panel.assets.script_title'],
+    styles: ['LinkCss', 'panel.files.link_title'],
+  };
+  let assets = null;
+  let assetTab = recall('tk-assets-tab', 'images');
+  if (!ASSET_TABS.includes(assetTab)) assetTab = 'images';
+  const assetsOpen = () => !$('sec-assets').hidden;
+  const askAssets = () => { if (assetsOpen()) send({ type: 'ListAssets' }); };
+
+  function copyText(text) {
+    const ta = el('textarea', { value: text });
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+    $('assets-note').textContent = ok ? t('panel.assets.copied', { value: text }) : t('panel.assets.copy_failed');
+  }
+
+  function renderAssets() {
+    const tabs = $('assets-tabs'), list = $('assets-list');
+    tabs.replaceChildren();
+    list.replaceChildren();
+    $('assets-note').textContent = '';
+    if (!assets) { list.append(el('div', { className: 'empty', textContent: t('panel.files.no_folder') })); return; }
+    for (const k of ASSET_TABS) {
+      const b = el('button', { className: 'atab', textContent: t('panel.assets.' + k) + ' ' + assets[k].length });
+      b.setAttribute('aria-pressed', String(k === assetTab));
+      b.addEventListener('click', () => { assetTab = k; remember('tk-assets-tab', k); renderAssets(); });
+      tabs.append(b);
+    }
+    const items = assets[assetTab];
+    if (!items.length) { list.append(el('div', { className: 'empty', textContent: t('panel.assets.none') })); return; }
+    const action = ASSET_ACTION[assetTab];
+    for (const v of items) {
+      const row = el('button', { className: 'asset', title: v + ' · ' + t(action ? action[1] : 'panel.assets.copy_title') });
+      if (assetTab === 'colors') {
+        const sw = el('span', { className: 'swatch' });
+        sw.style.background = v;   // por el CSSOM: un valor raro se ignora, no se inyecta
+        row.append(sw);
+      }
+      row.append(el('span', { className: 'grow', textContent: v }));
+      row.addEventListener('click', () => (action ? send({ type: action[0], path: v }) : copyText(v)));
+      list.append(row);
+    }
+  }
+  $('assets-refresh').addEventListener('click', () => send({ type: 'ListAssets' }));
+  // Al desplegar la sección se piden (plegada no se recorre el sitio).
+  document.querySelector('section[data-sec="assets"] .sec-toggle').addEventListener('click', () => setTimeout(askAssets, 0));
+
   window.__panel = {
+    assets(report) {
+      assets = report;
+      renderAssets();
+    },
     update(s) {
       // Los avisos (también los errores) van en la franja de la barra de menús, a todo el ancho.
       lastState = s;
       // Sin carpeta (documento sin guardar) no hay dónde crear nada: el campo lo dice estando inactivo.
       $('newfile').disabled = $('create').disabled = !s.has_folder;
+      // La lista de archivos solo llega cuando cambió: entonces también pueden haber cambiado los recursos.
+      if (s.files) askAssets();
       renderFiles(s);
       renderProps(s.selection);
       renderRules(s.selection, s.rules);

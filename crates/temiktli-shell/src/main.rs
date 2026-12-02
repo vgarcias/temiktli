@@ -22,6 +22,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{CursorIcon, Window, WindowBuilder};
+use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
@@ -979,6 +980,57 @@ impl App {
         eval(&self.popup, &format!("window.__popup && window.__popup.links({json})"));
     }
 
+    // ---------- Recursos del sitio ----------
+
+    /// Envía al panel los recursos del sitio (con lo abierto y sin guardar incluido).
+    fn list_assets(&mut self) {
+        let report = self.site_root().map(|root| {
+            let mut open = vec![(self.doc_rel(), self.doc.to_saved_html().html)];
+            open.extend(self.css_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
+            fileops::site_assets(&root, &open)
+        });
+        let json = serde_json::to_string(&report).expect("json");
+        eval(&self.panel, &format!("window.__panel && window.__panel.assets({json})"));
+    }
+
+    /// Inserta un vídeo o un audio del sitio donde iría un elemento nuevo.
+    fn insert_media(&mut self, rel: &str) {
+        let Some(root) = self.site_root() else {
+            self.status = t("status.image_no_folder");
+            return;
+        };
+        if assets::kind_of(rel) != AssetKind::Media || site::resolve_in_root(&root, rel).is_none() {
+            self.status = t!("status.media_cannot_insert", path = rel);
+            return;
+        }
+        let ext = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+        let tag = if matches!(ext.as_str(), "mp3" | "wav" | "m4a" | "oga" | "flac") { "audio" } else { "video" };
+        let attrs = vec![
+            ("src".to_string(), relink::href_from(&self.doc_rel(), rel)),
+            ("controls".to_string(), String::new()),
+        ];
+        self.insert_with(tag.into(), attrs);
+        self.status = t!("status.media_inserted", path = rel);
+    }
+
+    /// Carga un script del sitio en la página: `<script src>` antes de `</body>`.
+    fn add_script(&mut self, rel: &str) {
+        if assets::kind_of(rel) != AssetKind::Script {
+            self.status = t!("status.media_cannot_insert", path = rel);
+            return;
+        }
+        let html = self.doc.to_saved_html().html;
+        let src = relink::href_from(&self.doc_rel(), rel);
+        if site::has_script(&html, &src) {
+            self.status = t!("status.script_already", path = rel);
+        } else if let Some(out) = site::insert_script(&html, &src) {
+            self.run(Box::new(ReplaceDocument::new(&out)));
+            self.status = t!("status.script_added", path = rel);
+        } else {
+            self.status = t("status.script_no_body");
+        }
+    }
+
     // ---------- Plantillas ----------
 
     fn is_template(&self) -> bool {
@@ -1859,6 +1911,9 @@ impl App {
             FromWebview::RefreshFiles => self.refresh_files(),
             FromWebview::SearchSite => self.search_site(),
             FromWebview::CheckLinks => self.check_links(),
+            FromWebview::ListAssets => self.list_assets(),
+            FromWebview::InsertMedia { path } => self.insert_media(&path),
+            FromWebview::AddScript { path } => self.add_script(&path),
             FromWebview::SaveAsTemplate => {
                 self.close_menu();
                 self.save_as_template();

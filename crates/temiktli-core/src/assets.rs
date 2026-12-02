@@ -126,6 +126,24 @@ fn skip_block(p: &mut Parser<'_>) {
     });
 }
 
+/// Colores del CSS de una página: sus `<style>` y sus atributos `style`, sin repetir y en orden.
+pub fn page_colors(html: &str) -> Vec<String> {
+    let doc = crate::dom::Document::parse_plain(html);
+    let mut found = Vec::new();
+    for (id, _) in doc.element_tree() {
+        let css = match doc.tag(id).as_deref() {
+            Some("style") => doc.text(id),
+            _ => doc.attr(id, "style"),
+        };
+        if let Some(css) = css {
+            found.extend(css_colors(&css));
+        }
+    }
+    let mut seen = HashSet::new();
+    found.retain(|c| seen.insert(c.clone()));
+    found
+}
+
 /// Direcciones `http://` y `https://` que aparecen en un texto, sin repetir y en orden.
 /// Terminan en un espacio, comilla, `<`, `>` o `)`; se quita la puntuación final (`.`, `,`…).
 pub fn external_urls(text: &str) -> Vec<String> {
@@ -201,6 +219,15 @@ mod tests {
         assert_eq!(css_colors("/* color: #fff */ a { color: #12; width: 10px }"), Vec::<String>::new());
         assert_eq!(css_colors("a { background: url(#fff) }"), Vec::<String>::new());
         assert_eq!(css_colors(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn page_colors_come_from_style_blocks_and_style_attributes_only() {
+        let html = "<html><head><style>a { color: #ABC } #fff { margin: 0 }</style></head>\
+                    <body><p style=\"background: rgb(1, 2, 3); color: #abc\">Nota: #123456</p>\
+                    <a href=\"#bad\">x</a><script>const c = '#999';</script></body></html>";
+        assert_eq!(page_colors(html), ["#abc", "rgb(1, 2, 3)"]);
+        assert!(page_colors("").is_empty());
     }
 
     #[test]

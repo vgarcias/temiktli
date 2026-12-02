@@ -203,6 +203,24 @@
   },
 
   "panel": {
+    "assets": {
+      "title": "Recursos",
+      "refresh": "Actualizar",
+      "refresh_title": "Vuelve a revisar la carpeta del sitio",
+      "images": "Imágenes",
+      "media": "Multimedia",
+      "scripts": "Scripts",
+      "styles": "Hojas de estilo",
+      "fonts": "Fuentes",
+      "colors": "Colores",
+      "urls": "Direcciones",
+      "none": "No hay nada de este tipo en el sitio",
+      "copied": "Copiado: {value}",
+      "copy_failed": "⚠ No se pudo copiar al portapapeles",
+      "insert_title": "Insertar en la página donde iría un elemento nuevo",
+      "script_title": "Cargar este script en la página (antes de </body>)",
+      "copy_title": "Copiar al portapapeles"
+    },
     "page_title": "Panel",
     "insert": {
       "title": "Insertar",
@@ -363,6 +381,11 @@
   },
 
   "status": {
+    "media_cannot_insert": "⚠ No se puede insertar «{path}»",
+    "media_inserted": "Insertado {path}",
+    "script_already": "La página ya carga {path}",
+    "script_added": "Script {path} añadido antes de </body>",
+    "script_no_body": "⚠ La página no tiene </body> antes del que poner el script",
     "template_need_site": "⚠ Guarda primero la página: las plantillas van en la carpeta Templates de su sitio",
     "template_outside": "⚠ La plantilla y la página tienen que estar dentro de la carpeta del sitio",
     "template_created": "Plantilla creada: {path} · ",
