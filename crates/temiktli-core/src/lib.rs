@@ -19,7 +19,7 @@ pub mod template;
 
 pub use clean::{CleanReport, clean_fragment};
 pub use command::{Command, DeleteNode, History, InsertElement, MoveNode, ReplaceDocument, SetAttr, SetText};
-pub use css::{DeclView, RuleView, Sheet, parse_rules, rule_views_for, set_decl};
+pub use css::{DeclView, RuleView, Sheet, add_rule, parse_rules, remove_rule, rule_views_for, set_decl, set_selector};
 pub use dom::{Document, ID_ATTR, is_void, valid_attr_name};
 pub use emmet::{Expansion, expand_abbreviation};
 pub use i18n::{t, tn, tnr, tr};

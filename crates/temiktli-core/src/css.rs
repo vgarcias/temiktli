@@ -26,6 +26,8 @@ pub struct CssDecl {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CssRule {
     pub selector: String,
+    /// El selector tal como está escrito, sin los espacios de los bordes.
+    pub selector_range: Range<usize>,
     /// Cabecera del at-rule que la contiene, p. ej. `@media (max-width: 600px)`.
     pub context: Option<String>,
     /// Interior de las llaves.
@@ -104,7 +106,10 @@ fn read_rules(css: &str, p: &mut Parser<'_>, ctx: Option<&str>, out: &mut Vec<Cs
                         .unwrap_or_default();
                     let end = p.position().byte_index();
                     let closed = end > after && css.as_bytes()[end - 1] == b'}';
+                    let raw = &css[start..after - 1];
+                    let sel_start = start + (raw.len() - raw.trim_start().len());
                     out.push(CssRule {
+                        selector_range: sel_start..sel_start + head.len(),
                         selector: head.to_string(),
                         context: ctx.map(str::to_string),
                         block: after..if closed { end - 1 } else { end },
@@ -230,6 +235,13 @@ pub fn set_decl(css: &str, rule: &CssRule, name: &str, value: Option<&str>) -> O
 
 fn add_decl(css: &str, rule: &CssRule, name: &str, value: &str) -> String {
     let (at, text) = match rule.decls.last() {
+        // Regla vacía escrita en varias líneas (`a {⏎}`): la declaración va en su propia línea,
+        // un nivel más adentro que la llave de cierre.
+        None if css[rule.block.clone()].contains('\n') => {
+            let close_lead = indent_before(css, rule.block.end).unwrap_or("");
+            let eol = if css[rule.block.clone()].contains("\r\n") { "\r\n" } else { "\n" };
+            (rule.block.start, format!("{eol}{close_lead}  {name}: {value};"))
+        }
         None => (rule.block.start, format!(" {name}: {value}; ")),
         Some(last) => {
             let line_start = css[..last.range.start].rfind('\n').map_or(0, |i| i + 1);
@@ -283,6 +295,91 @@ fn remove_decl(css: &str, d: &CssDecl) -> String {
         }
     }
     format!("{}{}", &css[..start], &css[end..])
+}
+
+// ---------- Reglas: añadir, quitar, cambiar el selector ----------
+
+/// Espacios y tabulaciones entre el principio de la línea y `pos`, si solo hay eso.
+fn indent_before(css: &str, pos: usize) -> Option<&str> {
+    let line_start = css[..pos].rfind('\n').map_or(0, |i| i + 1);
+    let lead = &css[line_start..pos];
+    lead.chars().all(|c| c == ' ' || c == '\t').then_some(lead)
+}
+
+/// Un selector que se puede escribir sin romper la hoja ni la etiqueta `<style>`.
+fn valid_selector(s: &str) -> bool {
+    let s = s.trim();
+    !s.is_empty() && !s.contains(['{', '}', ';', '<']) && !s.contains("/*")
+}
+
+/// Dónde acaba la regla (tras su `}`).
+fn rule_end(css: &str, rule: &CssRule) -> usize {
+    if css.as_bytes().get(rule.block.end) == Some(&b'}') { rule.block.end + 1 } else { rule.block.end }
+}
+
+/// Añade la regla vacía `selector` al final de la hoja o, con `context` (p. ej.
+/// `@media (max-width: 600px)`), tras la última regla de ese bloque; si no hay ninguno, lo crea
+/// al final. Sigue la sangría y los saltos de línea de la hoja. `None` si el selector o el
+/// contexto no se pueden escribir tal cual.
+pub fn add_rule(css: &str, selector: &str, context: Option<&str>) -> Option<String> {
+    if !valid_selector(selector) {
+        return None;
+    }
+    let selector = selector.trim();
+    let context = context.map(str::trim).filter(|c| !c.is_empty());
+    if context.is_some_and(|c| !c.starts_with('@') || !valid_selector(c)) {
+        return None;
+    }
+    let eol = if css.contains("\r\n") { "\r\n" } else { "\n" };
+    let rules = parse_rules(css);
+    let splice = |at: usize, text: &str| format!("{}{}{}", &css[..at], text, &css[at..]);
+    if let Some(ctx) = context
+        && let Some(last) = rules.iter().rfind(|r| r.context.as_deref() == Some(ctx))
+    {
+        let indent = indent_before(css, last.selector_range.start).unwrap_or("  ");
+        return Some(splice(rule_end(css, last), &format!("{eol}{indent}{selector} {{{eol}{indent}}}")));
+    }
+    // Al final, antes de los espacios finales (en un `<style>`, la sangría de `</style>`).
+    let at = css.trim_end().len();
+    let indent = rules
+        .iter()
+        .rfind(|r| r.context.is_none())
+        .and_then(|r| indent_before(css, r.selector_range.start))
+        .unwrap_or("");
+    let sep = if at == 0 { String::new() } else { format!("{eol}{eol}") };
+    let text = match context {
+        Some(ctx) => format!(
+            "{sep}{indent}{ctx} {{{eol}{indent}  {selector} {{{eol}{indent}  }}{eol}{indent}}}"
+        ),
+        None => format!("{sep}{indent}{selector} {{{eol}{indent}}}"),
+    };
+    let tail = if at == css.len() { eol } else { "" };
+    Some(format!("{}{text}{tail}{}", &css[..at], &css[at..]))
+}
+
+/// Quita la regla entera. Si ocupaba sus propias líneas, se van también.
+pub fn remove_rule(css: &str, rule: &CssRule) -> String {
+    let bytes = css.as_bytes();
+    let mut start = rule.selector_range.start;
+    let mut end = rule_end(css, rule);
+    if let Some(lead) = indent_before(css, start) {
+        let mut after = end;
+        while bytes.get(after).is_some_and(|b| matches!(b, b' ' | b'\t' | b'\r')) {
+            after += 1;
+        }
+        if after == bytes.len() || bytes[after] == b'\n' {
+            start -= lead.len();
+            end = (after + 1).min(bytes.len());
+        }
+    }
+    format!("{}{}", &css[..start], &css[end..])
+}
+
+/// Cambia el selector de la regla. `None` si el nuevo no se puede escribir tal cual.
+pub fn set_selector(css: &str, rule: &CssRule, selector: &str) -> Option<String> {
+    valid_selector(selector).then(|| {
+        format!("{}{}{}", &css[..rule.selector_range.start], selector.trim(), &css[rule.selector_range.end..])
+    })
 }
 
 /// Las reglas de un texto CSS tal como las muestra el panel. `style` es el `<style>` de
@@ -353,9 +450,14 @@ impl Document {
             .collect()
     }
 
+    /// El CSS del elemento `<style>` `style` (`None` si no es un `<style>`).
+    pub fn style_css(&self, style: NodeId) -> Option<String> {
+        self.text(style).filter(|_| self.tag(style).as_deref() == Some("style"))
+    }
+
     /// CSS nuevo de la hoja `style` tras cambiar una declaración de la regla `index`.
     pub fn css_with_decl(&self, style: NodeId, index: usize, name: &str, value: Option<&str>) -> Option<String> {
-        let css = self.text(style).filter(|_| self.tag(style).as_deref() == Some("style"))?;
+        let css = self.style_css(style)?;
         let rules = parse_rules(&css);
         set_decl(&css, rules.get(index)?, name, value)
     }
@@ -531,5 +633,72 @@ mod tests {
         let css = doc.css_with_decl(views[0].style, 0, "color", Some("blue")).unwrap();
         assert_eq!(css, "h1 { color: blue }");
         assert!(doc.css_with_decl(doc.find_tag("h1").unwrap(), 0, "color", Some("x")).is_none());
+    }
+
+    #[test]
+    fn knows_where_each_selector_is_written() {
+        for r in rules() {
+            assert_eq!(&SHEET[r.selector_range.clone()], r.selector);
+        }
+        assert_eq!(&SHEET[rules()[1].selector_range.clone()], ".hero,\n.big");
+    }
+
+    #[test]
+    fn adds_rules_at_the_end_or_inside_their_media_block() {
+        let css = "body { margin: 0 }\n\n@media (max-width: 600px) {\n  .a { color: red; }\n}\n";
+        let top = add_rule(css, " .nueva ", None).unwrap();
+        assert_eq!(top, format!("{}\n\n.nueva {{\n}}\n", css.trim_end()));
+        let inside = add_rule(css, ".b", Some("@media (max-width: 600px)")).unwrap();
+        assert_eq!(inside, "body { margin: 0 }\n\n@media (max-width: 600px) {\n  .a { color: red; }\n  .b {\n  }\n}\n");
+        let new_block = add_rule(css, ".c", Some("@media print")).unwrap();
+        assert!(new_block.ends_with("}\n\n@media print {\n  .c {\n  }\n}\n"), "{new_block}");
+        // Cada regla nueva se lee bien y en su contexto.
+        let r = parse_rules(&new_block);
+        assert_eq!((r.last().unwrap().selector.as_str(), r.last().unwrap().context.as_deref()), (".c", Some("@media print")));
+        // Vacía la hoja, y con la sangría de un <style> y CRLF.
+        assert_eq!(add_rule("", "p", None).unwrap(), "p {\n}\n");
+        let style = "\r\n    h1 { color: red }\r\n  ";
+        assert_eq!(add_rule(style, "p", None).unwrap(), "\r\n    h1 { color: red }\r\n\r\n    p {\r\n    }\r\n  ");
+        // Selectores o contextos que romperían la hoja: no.
+        for bad in ["", "a { b", "a;b", "a</style>", "a /* x"] {
+            assert_eq!(add_rule(css, bad, None), None, "{bad:?}");
+        }
+        assert_eq!(add_rule(css, "a", Some("screen")), None);
+    }
+
+    #[test]
+    fn a_new_empty_rule_gets_its_declarations_on_their_own_lines() {
+        let css = add_rule("@media print {\n  .a { color: red; }\n}\n", ".b", Some("@media print")).unwrap();
+        let rule = parse_rules(&css).into_iter().find(|r| r.selector == ".b").unwrap();
+        let css = set_decl(&css, &rule, "color", Some("blue")).unwrap();
+        assert!(css.contains("  .b {\n    color: blue;\n  }"), "{css}");
+        let rule = parse_rules(&css).into_iter().find(|r| r.selector == ".b").unwrap();
+        let css = set_decl(&css, &rule, "margin", Some("0")).unwrap();
+        assert!(css.contains("  .b {\n    color: blue;\n    margin: 0;\n  }"), "{css}");
+    }
+
+    #[test]
+    fn removes_a_rule_with_its_lines_or_only_itself_when_inline() {
+        let r = rules();
+        let out = remove_rule(SHEET, &r[1]);
+        assert!(out.starts_with("/* base */\nbody { margin: 0 }\n\n@media (max-width: 600px) {"), "{out}");
+        assert_eq!(parse_rules(&out).len(), r.len() - 1);
+        // Dentro de @media, en su línea.
+        let out = remove_rule(SHEET, &r[2]);
+        assert!(out.contains("@media (max-width: 600px) {\n}\n"), "{out}");
+        // Varias en la misma línea: solo esa.
+        let css = "a { x: 1 } b { y: 2 }";
+        let rs = parse_rules(css);
+        assert_eq!(remove_rule(css, &rs[1]), "a { x: 1 } ");
+        assert_eq!(remove_rule(css, &rs[0]), " b { y: 2 }");
+    }
+
+    #[test]
+    fn changes_a_selector_in_place() {
+        let r = rules();
+        let out = set_selector(SHEET, &r[0], "html, body").unwrap();
+        assert!(out.contains("\nhtml, body { margin: 0 }\n"));
+        assert_eq!(set_selector(SHEET, &r[0], "a{"), None);
+        assert_eq!(parse_rules(&out)[0].selector, "html, body");
     }
 }
