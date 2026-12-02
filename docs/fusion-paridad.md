@@ -362,4 +362,43 @@ Detectados al leer el código; la migración los evita:
 | 3 | Plantillas (UI) | Hecho: abrir `.dwt` (raíz del sitio = carpeta de arriba de `Templates/`), guardar como plantilla, nueva página, región editable, actualizar páginas |
 | 3 | Panel Assets | Hecho (panel Recursos) |
 | 3 | CSS Designer (con API nuevas del core: añadir/borrar regla, editar selector) | Hecho (dentro del panel Estilos) |
-| 4 | Paridad, CI, README | Pendiente |
+| 4 | Paridad, CI, README | Hecho (ver §5) |
+
+---
+
+## 5. Verificación final (Fase 4)
+
+### 5.1 Prueba de extremo a extremo
+
+Temiktli compilado en depuración, controlado con Playwright por CDP (`TEMIKTLI_DEVTOOLS_PORT`,
+solo en depuración). Los diálogos nativos (abrir, guardar y confirmar) se responden con UI
+Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
+
+**Resultado: 41/41 comprobaciones correctas.**
+
+| Escenario | Qué se comprueba |
+|---|---|
+| Página normal | selección en el lienzo · enlaces rotos, páginas huérfanas, plantilla no huérfana · buscar en el sitio (con `.dwt`) · Emmet con Tab · Recursos (pestañas, recuentos, colores, copiar, insertar imagen, añadir script) · diseñador CSS (reglas, marca del elemento, añadir, renombrar, declaración agrupada, quitar, `.css` con cambios) |
+| Plantilla `.dwt` | el lienzo carga `../css` · Archivos muestra el sitio de arriba · región editable · imagen enlazada con `../` · al guardar: `index.html` en pestaña sin guardar, con la región nueva, su contenido y sus enlaces, y nada escrito en disco |
+| Diálogos nativos | nueva página desde plantilla en `blog/` con enlaces reescritos · guardar como plantilla · reemplazar en el sitio con confirmación (los `.html` no abiertos quedan como pestañas sin guardar) |
+| Portable | con `portable.txt`, `snippets.json` va a `data/` junto al ejecutable |
+
+### 5.2 CI y publicación
+
+- **CI (Windows, local):**
+  - `RUSTFLAGS=-D warnings cargo build`: correcto.
+  - `cargo test --workspace`: 288 pruebas (177 en el core y 111 en el shell), todas correctas.
+  - Pruebas JS: 4/4.
+- **Publicación (Windows, local):**
+  - `scripts/check-version.sh v0.1.0-rc.2`: correcto (versión sin cambios).
+  - `cargo build --release` con `-D warnings` y `cargo packager --formats nsis` (0.11.8): el instalador se genera.
+  - El ejecutable de release arranca e **ignora** `TEMIKTLI_DEVTOOLS_PORT`.
+- **macOS y Linux:** no se pudieron compilar aquí (necesitan WebKitGTK o macOS). El único código nuevo condicionado a una plataforma es `cfg(all(windows, debug_assertions))` en `webview_builder`; `devtools_port` solo se compila en Windows de depuración o en pruebas, así que no debería dejar avisos de código muerto. Se confirmará en la primera ejecución de la CI en GitHub.
+
+### 5.3 Hallazgos
+
+- **Corregido durante la verificación:** las plantillas `.dwt` aparecían como «páginas huérfanas» al comprobar enlaces.
+- **Anterior a la fusión, sin cambiar:** con el sitio implícito, una página de una subcarpeta (p. ej. `blog/nueva.html`) es su propio sitio, así que el lienzo no sirve recursos de fuera (`../css/main.css`). La página se crea bien y sus enlaces son correctos, pero el lienzo la muestra sin esa hoja. Ya ocurría en `main` (`site_root` = carpeta del documento; `resolve_in_root` rechaza `..`).
+- **Pendiente de decidir:**
+  - el bloqueo de lo no editable en las páginas de una plantilla y la lógica de regiones opcionales y repetibles;
+  - las funciones de Zahualli marcadas ❓ en §1.
