@@ -466,6 +466,8 @@ struct App {
     history: History,
     selection: Option<NodeId>,
     path: Option<PathBuf>,
+    /// Raíz del sitio: se conserva mientras el documento abierto esté dentro de ella.
+    root: Option<PathBuf>,
     dirty: bool,
     status: String,
     /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
@@ -670,13 +672,24 @@ impl App {
     // ---------- Carpeta del sitio y hojas de estilo ----------
 
     fn site_root(&self) -> Option<PathBuf> {
-        site_layout(self.path.as_deref(), None).0
+        self.doc_layout().0
+    }
+
+    /// Raíz del sitio y carpeta del documento dentro de ella (ver `site_layout`).
+    fn doc_layout(&self) -> (Option<PathBuf>, String) {
+        site_layout(self.path.as_deref(), self.root.as_deref())
+    }
+
+    /// Cambia la ruta del documento y, si sale de la raíz actual, la raíz.
+    fn set_path(&mut self, path: Option<PathBuf>) {
+        self.path = path;
+        self.root = self.doc_layout().0;
     }
 
     /// Ruta del documento dentro del sitio (`index.html`, `Templates/base.dwt`). Sin ruta
     /// guardada, su nombre provisional.
     fn doc_rel(&self) -> String {
-        format!("{}{}", site_layout(self.path.as_deref(), None).1, self.file_name())
+        format!("{}{}", self.doc_layout().1, self.file_name())
     }
 
     fn refresh_files(&mut self) {
@@ -1177,7 +1190,7 @@ impl App {
             }
         };
         // Desde la carpeta de la plantilla, los enlaces relativos siguen apuntando a lo mismo.
-        let (new_root, new_dir) = site_layout(Some(&target), None);
+        let (new_root, new_dir) = site_layout(Some(&target), self.root.as_deref());
         if let (Some(new_root), Some(name)) = (new_root, target.file_name())
             && same_dir(&new_root, &root)
         {
@@ -2502,7 +2515,7 @@ impl App {
         // El documento abierto queda sin ruta: sigue abierto, con sus cambios, y «Guardar»
         // pide dónde guardarlo (el archivo borrado no se recrea solo).
         if open_rel.as_deref().is_some_and(gone) {
-            self.path = None;
+            self.set_path(None);
             self.dirty = true;
             self.code_dirty = true;
             self.code_force = true;
@@ -2596,11 +2609,11 @@ impl App {
         }
         let mut doc_now = doc_old.clone();
         if doc_old.as_deref().is_some_and(replaced) {
-            self.path = None;
+            self.set_path(None);
             self.dirty = true;
             doc_now = None;
         } else if let Some(new_rel) = doc_old.as_deref().and_then(|o| rename_open_path(o, from, to, is_dir)) {
-            self.path = Some(new_rel.split('/').fold(root.clone(), |p, seg| p.join(seg)));
+            self.set_path(Some(new_rel.split('/').fold(root.clone(), |p, seg| p.join(seg))));
             doc_now = Some(new_rel);
         }
         // Rutas nuevas de las hojas abiertas (y la pestaña activa).
@@ -2693,7 +2706,7 @@ impl App {
     fn sync_shared(&self) {
         let mut s = self.shared.lock().expect("estado compartido");
         s.canvas_html = self.doc.to_canvas_html();
-        (s.site_root, s.canvas_dir) = site_layout(self.path.as_deref(), None);
+        (s.site_root, s.canvas_dir) = self.doc_layout();
     }
 
     fn reload_canvas(&mut self) {
@@ -2707,7 +2720,7 @@ impl App {
 
     fn load_canvas(&mut self, extra: &str) {
         self.load_version += 1;
-        let dir = site_layout(self.path.as_deref(), None).1;
+        let dir = self.doc_layout().1;
         if let Err(e) = self.canvas.load_url(&format!("{}{extra}", canvas_url(&dir, self.load_version))) {
             eprintln!("load_url falló: {e}");
         }
@@ -2753,7 +2766,7 @@ impl App {
         self.undo_log.clear();
         self.redo_log.clear();
         self.selection = None;
-        self.path = path;
+        self.set_path(path);
         self.dirty = false;
         self.code_dirty = true;
         self.code_force = true;
@@ -2801,8 +2814,8 @@ impl App {
             Ok(()) => {
                 // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
                 // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
-                let moved = site_layout(self.path.as_deref(), None) != site_layout(Some(&target), None);
-                self.path = Some(target.clone());
+                let moved = self.doc_layout() != site_layout(Some(&target), self.root.as_deref());
+                self.set_path(Some(target.clone()));
                 self.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
                 self.doc.rebase_source(&saved.html);
@@ -4162,6 +4175,7 @@ fn run() -> wry::Result<()> {
         doc,
         history: History::default(),
         selection: None,
+        root: site_layout(path.as_deref(), None).0,
         path,
         dirty: false,
         status,
