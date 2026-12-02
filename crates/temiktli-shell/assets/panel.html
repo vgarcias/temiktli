@@ -85,6 +85,27 @@
   .rule .imp { color: var(--muted); font-size: 11px; }
   .empty { color: var(--muted); }
   /* Sin altura máxima: la lista crece y se desplaza con el panel (una sola barra). */
+  /* Estilos: modo y diseñador */
+  .smode { display: flex; gap: 4px; margin-bottom: 6px; }
+  .smode button { flex: 1; font-size: 12px; padding: 2px 6px; }
+  .smode button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  #designer .dline { display: grid; grid-template-columns: 60px 1fr; gap: 4px; align-items: center; margin-bottom: 4px; }
+  #designer .dline label { color: var(--muted); font-size: 12px; }
+  #designer select, #d-filter { width: 100%; min-width: 0; }
+  #d-filter { margin-bottom: 4px; }
+  #d-bar .newrow { grid-template-columns: 1fr auto; margin-top: 0; }
+  #d-empty { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+  .rule.matched { border-left: 2px solid var(--accent); padding-left: 6px; }
+  .rule .ctx.hit { color: var(--accent); }
+  .rhead { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 4px; }
+  .rhead .selbtn { flex: 1; text-align: left; border: 0; background: none; padding: 0; color: var(--fg); margin: 0; }
+  .rhead .selbtn:hover { color: var(--accent); text-decoration: underline; }
+  .rhead .selinput { flex: 1; min-width: 0; font: 12px ui-monospace, Consolas, monospace; }
+  .rhead .rmrule { flex: none; padding: 0 6px; height: 22px; }
+  .pgroup { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin: 6px 0 2px; }
+  .withpick { display: flex; gap: 4px; min-width: 0; }
+  .withpick input:not(.pick) { flex: 1; min-width: 0; }
+  .pick { flex: none; width: 24px; height: 24px; padding: 0; border: 1px solid var(--line); background: none; }
   /* Recursos */
   .atabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
   .atab { font-size: 11px; padding: 1px 6px; }
@@ -146,7 +167,32 @@
       <h2><button class="sec-toggle" aria-expanded="true" aria-controls="sec-styles"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span data-i18n="panel.styles.title"></span></button></h2>
     </div>
     <div class="sec-body" id="sec-styles">
+      <div class="smode" role="group">
+        <button id="smode-el" aria-pressed="true" data-i18n="panel.styles.mode_element" data-i18n-title="panel.styles.mode_element_title"></button>
+        <button id="smode-all" aria-pressed="false" data-i18n="panel.styles.mode_all" data-i18n-title="panel.styles.mode_all_title"></button>
+      </div>
       <div id="rules"><div class="empty" data-i18n="panel.styles.empty"></div></div>
+      <div id="designer" hidden>
+        <div id="d-empty" class="empty" hidden>
+          <span data-i18n="panel.styles.no_sheets"></span>
+          <button id="d-create" data-i18n="panel.styles.create_style"></button>
+        </div>
+        <div id="d-bar">
+          <div class="dline">
+            <label for="d-source" data-i18n="panel.styles.source"></label><select id="d-source"></select>
+          </div>
+          <div class="dline">
+            <label for="d-media" data-i18n="panel.styles.media"></label><select id="d-media"></select>
+          </div>
+          <input id="d-filter" type="search" spellcheck="false" data-i18n-placeholder="panel.styles.filter_placeholder"
+                 data-i18n-title="panel.styles.filter_placeholder">
+          <div class="newrow">
+            <input id="d-newsel" spellcheck="false" data-i18n-title="panel.styles.selector_placeholder">
+            <button id="d-add" data-i18n="panel.styles.add_rule" data-i18n-title="panel.styles.add_rule_title"></button>
+          </div>
+        </div>
+        <div id="d-list"></div>
+      </div>
     </div>
   </section>
   <section data-sec="insert">
@@ -648,39 +694,139 @@
     else send({ type: 'SetDecl', style: r.style, rule: r.index, name, value });
   }
 
-  function buildRules(rules) {
-    const box = $('rules');
-    box.replaceChildren();
-    for (const r of rules) {
-      const card = el('div', { className: 'rule' });
+  // Propiedades por grupos, como en el diseñador de CSS. Solo es una forma de ordenarlas y de
+  // sugerir nombres: cualquier otra propiedad también vale (va en «Otras»).
+  const PROP_GROUPS = [
+    ['layout', ['width', 'height', 'min-width', 'max-width', 'min-height', 'max-height', 'display', 'box-sizing', 'margin', 'padding',
+      'position', 'top', 'right', 'bottom', 'left', 'float', 'clear', 'overflow', 'z-index', 'visibility', 'opacity',
+      'flex', 'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'gap', 'grid-template-columns']],
+    ['text', ['color', 'font', 'font-family', 'font-style', 'font-weight', 'font-size', 'line-height', 'text-align', 'text-decoration',
+      'text-indent', 'text-shadow', 'text-transform', 'letter-spacing', 'word-spacing', 'white-space', 'vertical-align', 'list-style-type']],
+    ['border', ['border', 'border-width', 'border-style', 'border-color', 'border-radius', 'border-top', 'border-right',
+      'border-bottom', 'border-left', 'outline']],
+    ['background', ['background', 'background-color', 'background-image', 'background-position', 'background-size',
+      'background-repeat', 'background-attachment', 'box-shadow']],
+    ['more', ['cursor', 'transition', 'transform', 'animation', 'content', 'filter']],
+  ];
+  const GROUP_ORDER = PROP_GROUPS.map((g) => g[0]).concat('other');
+  // Claves completas (no montadas por partes) para que la prueba de claves las encuentre.
+  const GROUP_LABEL = {
+    layout: 'panel.styles.group_layout', text: 'panel.styles.group_text', border: 'panel.styles.group_border',
+    background: 'panel.styles.group_background', more: 'panel.styles.group_more', other: 'panel.styles.group_other',
+  };
+  // `margin-top` va con `margin`; las variables (`--x`) y lo desconocido, en «Otras».
+  const groupOf = (name) => {
+    const n = name.toLowerCase();
+    const g = PROP_GROUPS.find(([, ps]) => ps.includes(n) || ps.some((p) => n.startsWith(p + '-')));
+    return g ? g[0] : 'other';
+  };
+  const propList = el('datalist', { id: 'css-props' });
+  PROP_GROUPS.forEach(([, ps]) => ps.forEach((p) => propList.append(el('option', { value: p }))));
+  document.body.append(propList);
+  // Valor de un <input type=color> para un color hexadecimal escrito (#abc o #aabbcc); si no lo es, null.
+  const hexColor = (v) => {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim());
+    if (!m) return null;
+    const h = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+    return '#' + h.toLowerCase();
+  };
+
+  function declRow(r, d) {
+    const input = el('input', { value: d.value, spellcheck: false, ariaLabel: d.name });
+    input.dataset.decl = (r.file || r.style) + ':' + r.index + ':' + d.name;
+    input.addEventListener('change', () => setDecl(r, d.name, input.value.trim() === '' ? null : input.value));
+    const rm = el('button', { textContent: '×', title: t('panel.styles.remove_decl'), ariaLabel: t('panel.styles.remove_decl') + ': ' + d.name });
+    rm.addEventListener('click', () => setDecl(r, d.name, null));
+    const label = el('label', { textContent: d.name, title: d.name });
+    const hex = hexColor(d.value);
+    if (hex) {
+      // Selector de color junto al valor: elegir un color escribe su código hexadecimal.
+      const pick = el('input', { type: 'color', value: hex, className: 'pick', title: t('panel.styles.color_title'), ariaLabel: t('panel.styles.color_title') + ': ' + d.name });
+      pick.addEventListener('change', () => setDecl(r, d.name, pick.value));
+      return el('div', { className: 'row color' }, label, el('div', { className: 'withpick' }, pick, input), rm);
+    }
+    return el('div', { className: 'row' }, label, input, rm);
+  }
+
+  // Tarjeta de una regla. En el diseñador (`opts.designer`) el selector se puede cambiar y la
+  // regla quitar, se marca si afecta al elemento seleccionado y las declaraciones van por grupos.
+  function ruleCard(r, opts) {
+    const card = el('div', { className: 'rule' + (opts.matched ? ' matched' : '') });
+    if (opts.designer) {
+      const head = el('div', { className: 'rhead' });
+      const sel = el('button', { className: 'sel selbtn', textContent: r.selector, title: t('panel.styles.rename_title') });
+      sel.addEventListener('click', () => {
+        const input = el('input', { value: r.selector, spellcheck: false, className: 'selinput', ariaLabel: t('panel.styles.rename_title') });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const v = input.value.trim();
+            if (v && v !== r.selector) send({ type: 'SetSelector', style: r.style, file: r.file || null, rule: r.index, selector: v });
+            else input.replaceWith(sel);
+          } else if (e.key === 'Escape') { e.preventDefault(); input.replaceWith(sel); }
+        });
+        sel.replaceWith(input);
+        input.focus();
+        input.select();
+      });
+      const key = (r.file || r.style) + ':' + r.index;
+      const rm = el('button', { className: 'rmrule', textContent: armedRule === key ? t('panel.styles.confirm_remove') : '×',
+        title: t('panel.styles.remove_rule'), ariaLabel: t('panel.styles.remove_rule') + ': ' + r.selector });
+      rm.addEventListener('click', () => {
+        if (armedRule !== key) { armedRule = key; designerSig = null; renderDesigner(lastState); return; }
+        armedRule = null;
+        send({ type: 'RemoveRule', style: r.style, file: r.file || null, rule: r.index });
+      });
+      head.append(sel, rm);
+      card.append(head);
+      if (opts.matched) card.append(el('div', { className: 'ctx hit', textContent: '● ' + t('panel.styles.matches') }));
+    } else {
       card.append(el('div', { className: 'sel', textContent: r.selector }));
-      if (r.context) card.append(el('div', { className: 'ctx', textContent: r.context }));
+    }
+    if (r.context) card.append(el('div', { className: 'ctx', textContent: r.context }));
+    if (!opts.designer) {
       card.append(el('div', {
         className: 'ctx',
         textContent: r.file ? t('panel.styles.file', { file: r.file }) : t('panel.styles.inline'),
         title: r.file || t('panel.styles.inline_title'),
       }));
-      r.decls.forEach((d) => {
-        const input = el('input', { value: d.value, spellcheck: false, ariaLabel: d.name });
-        input.dataset.decl = (r.file || r.style) + ':' + r.index + ':' + d.name;
-        input.addEventListener('change', () => setDecl(r, d.name, input.value.trim() === '' ? null : input.value));
-        const rm = el('button', { textContent: '×', title: t('panel.styles.remove_decl'), ariaLabel: t('panel.styles.remove_decl') + ': ' + d.name });
-        rm.addEventListener('click', () => setDecl(r, d.name, null));
-        const label = el('label', { textContent: d.name, title: d.name });
-        card.append(el('div', { className: 'row' }, label, input, rm));
-      });
-      const n = el('input', { placeholder: t('panel.styles.prop_placeholder'), ariaLabel: t('panel.styles.prop_placeholder'), spellcheck: false });
-      const v = el('input', { placeholder: t('panel.styles.value_placeholder'), ariaLabel: t('panel.styles.value_placeholder'), spellcheck: false });
-      const add = el('button', { textContent: '+', title: t('panel.styles.add_decl'), ariaLabel: t('panel.styles.add_decl') });
-      const addDecl = () => {
-        const name = n.value.trim();
-        if (!name || !v.value.trim()) return;
-        setDecl(r, name, v.value);
-        n.value = ''; v.value = '';
-      };
-      add.addEventListener('click', addDecl);
-      v.addEventListener('keydown', (e) => { if (e.key === 'Enter') addDecl(); });
-      card.append(el('div', { className: 'newrow' }, n, v, add));
+    }
+    if (opts.designer) {
+      for (const g of GROUP_ORDER) {
+        const ds = r.decls.filter((d) => groupOf(d.name) === g);
+        if (!ds.length) continue;
+        card.append(el('div', { className: 'pgroup', textContent: t(GROUP_LABEL[g]) }));
+        ds.forEach((d) => card.append(declRow(r, d)));
+      }
+    } else {
+      r.decls.forEach((d) => card.append(declRow(r, d)));
+    }
+    return card;
+  }
+
+  // Fila para añadir una declaración: el nombre sugiere las propiedades de los grupos.
+  function newDeclRow(r) {
+    const n = el('input', { placeholder: t('panel.styles.prop_placeholder'), ariaLabel: t('panel.styles.prop_placeholder'), spellcheck: false });
+    n.setAttribute('list', 'css-props');
+    const v = el('input', { placeholder: t('panel.styles.value_placeholder'), ariaLabel: t('panel.styles.value_placeholder'), spellcheck: false });
+    const add = el('button', { textContent: '+', title: t('panel.styles.add_decl'), ariaLabel: t('panel.styles.add_decl') });
+    const addDecl = () => {
+      const name = n.value.trim();
+      if (!name || !v.value.trim()) return;
+      setDecl(r, name, v.value);
+      n.value = ''; v.value = '';
+    };
+    add.addEventListener('click', addDecl);
+    v.addEventListener('keydown', (e) => { if (e.key === 'Enter') addDecl(); });
+    return el('div', { className: 'newrow' }, n, v, add);
+  }
+
+  function buildRules(rules) {
+    const box = $('rules');
+    box.replaceChildren();
+    for (const r of rules) {
+      const card = ruleCard(r, { designer: false });
+      card.append(newDeclRow(r));
       box.append(card);
     }
   }
@@ -705,6 +851,106 @@
       if (i && document.activeElement !== i) i.value = d.value;
     }));
   }
+
+  // ---------- Estilos: del elemento o todas las reglas (diseñador de CSS) ----------
+  // «Elemento»: las reglas que afectan a la selección (lo de siempre). «Todas las reglas»: cada
+  // hoja de la página con sus @media; se añaden, renombran y quitan reglas. Rust solo manda todas
+  // las reglas mientras este modo está activo.
+  let stylesAll = recall('tk-styles-all', false) === true;
+  let dSource = null;   // hoja elegida: 'f:<ruta>' o 's:<id del <style>>'
+  let dMedia = '*';     // '*' todas, '' sin @media, o el texto del @media
+  let dFilter = '';
+  let armedRule = null; // regla con «¿Quitar?» a la espera de confirmación
+  let designerSig = null;
+  const srcKey = (o) => (o.file ? 'f:' + o.file : 's:' + o.style);
+
+  function setStylesMode(all) {
+    stylesAll = all;
+    remember('tk-styles-all', all);
+    $('smode-el').setAttribute('aria-pressed', String(!all));
+    $('smode-all').setAttribute('aria-pressed', String(all));
+    $('rules').hidden = all;
+    $('designer').hidden = !all;
+    designerSig = null;
+    rulesSig = null;
+    send({ type: 'SetStylesMode', all });
+  }
+  $('smode-el').addEventListener('click', () => setStylesMode(false));
+  $('smode-all').addEventListener('click', () => setStylesMode(true));
+
+  // Barra fija del diseñador (no se rehace al escribir en el filtro, para no perder el foco).
+  $('d-source').addEventListener('change', (e) => { dSource = e.target.value; dMedia = '*'; designerSig = null; renderDesigner(lastState); });
+  $('d-media').addEventListener('change', (e) => { dMedia = e.target.value; designerSig = null; renderDesigner(lastState); });
+  $('d-filter').addEventListener('input', (e) => { dFilter = e.target.value.trim().toLowerCase(); designerSig = null; renderDesigner(lastState); });
+  function addRule() {
+    const sources = (lastState && lastState.style_sources) || [];
+    const src = sources.find((o) => srcKey(o) === dSource);
+    const selector = $('d-newsel').value.trim() || $('d-newsel').placeholder;
+    if (!src || !selector) return;
+    const context = dMedia !== '*' && dMedia !== '' ? dMedia : null;
+    send({ type: 'AddRule', style: src.style, file: src.file || null, selector, context });
+    $('d-newsel').value = '';
+  }
+  $('d-add').addEventListener('click', addRule);
+  $('d-newsel').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addRule(); } });
+  $('d-create').addEventListener('click', () => send({ type: 'AddStyleBlock' }));
+
+  // Selector que se propone para una regla nueva: el id del elemento, su primera clase o su etiqueta.
+  function suggestSelector(sel) {
+    if (!sel) return '';
+    const attr = (k) => (sel.attrs.find(([n]) => n === k) || [])[1];
+    const id = attr('id'), cls = (attr('class') || '').trim().split(/\s+/)[0];
+    return id ? '#' + id : cls ? '.' + cls : sel.tag;
+  }
+
+  function fillSelect(select, options, value) {
+    const sig = JSON.stringify(options);
+    if (select.dataset.sig !== sig) {
+      select.replaceChildren(...options.map(([v, label]) => el('option', { value: v, textContent: label })));
+      select.dataset.sig = sig;
+    }
+    select.value = value;
+  }
+
+  function renderDesigner(s) {
+    if (!s || !stylesAll) return;
+    const sources = s.style_sources || [];
+    const has = sources.length > 0;
+    $('d-bar').hidden = !has;
+    $('d-empty').hidden = has;
+    const list = $('d-list');
+    if (!has) { list.replaceChildren(); designerSig = null; return; }
+    if (!sources.some((o) => srcKey(o) === dSource)) dSource = srcKey(sources[0]);
+    let inline = 0;
+    fillSelect($('d-source'), sources.map((o) => [srcKey(o), o.file || t('panel.styles.source_inline', { n: ++inline })]), dSource);
+    const rules = (s.all_rules || []).filter((r) => srcKey(r) === dSource);
+    const medias = [...new Set(rules.map((r) => r.context).filter(Boolean))];
+    if (dMedia !== '*' && dMedia !== '' && !medias.includes(dMedia)) dMedia = '*';
+    fillSelect($('d-media'), [['*', t('panel.styles.media_all')], ['', t('panel.styles.media_none')], ...medias.map((m) => [m, m])], dMedia);
+    $('d-newsel').placeholder = suggestSelector(s.selection) || t('panel.styles.selector_placeholder');
+    const shown = rules.filter((r) => (dMedia === '*' || (r.context || '') === dMedia)
+      && (!dFilter || r.selector.toLowerCase().includes(dFilter)));
+    const matched = new Set((s.rules || []).map((r) => srcKey(r) + '#' + r.index));
+    const sig = JSON.stringify([dSource, dMedia, dFilter, armedRule, [...matched],
+      shown.map((r) => [r.index, r.selector, r.context, r.decls.map((d) => d.name)])]);
+    if (sig === designerSig) {
+      // Misma estructura: solo se refrescan los valores que no se están editando.
+      shown.forEach((r) => r.decls.forEach((d) => {
+        const i = list.querySelector('input[data-decl="' + (r.file || r.style) + ':' + r.index + ':' + d.name + '"]');
+        if (i && document.activeElement !== i) i.value = d.value;
+      }));
+      return;
+    }
+    designerSig = sig;
+    list.replaceChildren();
+    if (!shown.length) { list.append(el('div', { className: 'empty', textContent: t('panel.styles.no_match') })); return; }
+    for (const r of shown) {
+      const card = ruleCard(r, { designer: true, matched: matched.has(srcKey(r) + '#' + r.index) });
+      card.append(newDeclRow(r));
+      list.append(card);
+    }
+  }
+  setStylesMode(stylesAll);
 
   // ---------- Recursos del sitio ----------
   // Los calcula Rust al abrir la sección, al pulsar Actualizar y cuando cambian los archivos.
@@ -778,6 +1024,7 @@
       renderFiles(s);
       renderProps(s.selection);
       renderRules(s.selection, s.rules);
+      renderDesigner(s);
     },
   };
 

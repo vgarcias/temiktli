@@ -123,6 +123,18 @@ pub enum FromWebview {
     /// El panel pide los recursos del sitio; Rust responde con `__panel.assets(…)` (o `null`
     /// si el documento aún no tiene carpeta).
     ListAssets,
+    /// Estilos: `true` muestra todas las reglas de la página (diseñador de CSS), `false`
+    /// solo las que afectan al elemento seleccionado.
+    SetStylesMode { all: bool },
+    /// Añade la regla vacía `selector` a la hoja (`file` si es un `.css`; si no, el `<style>`
+    /// `style`), dentro de `context` (p. ej. `@media print`) si se da.
+    AddRule { style: NodeId, file: Option<String>, selector: String, context: Option<String> },
+    /// Quita la regla número `rule` de esa hoja.
+    RemoveRule { style: NodeId, file: Option<String>, rule: usize },
+    /// Cambia el selector de la regla número `rule` de esa hoja.
+    SetSelector { style: NodeId, file: Option<String>, rule: usize, selector: String },
+    /// Crea un `<style>` vacío al final del `<head>`.
+    AddStyleBlock,
     /// Inserta un `<video>` o `<audio>` con el archivo del sitio `path`.
     InsertMedia { path: String },
     /// Añade `<script src>` con el archivo del sitio `path` antes de `</body>`.
@@ -220,6 +232,14 @@ pub struct FileEntry {
 }
 
 /// Un `.css` abierto como pestaña de la vista de código.
+/// Una hoja de estilo de la página para el panel: un `<style>` (`style`) o un `.css` del
+/// sitio (`file`, ruta del sitio; `style` es 0).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct StyleSource {
+    pub style: NodeId,
+    pub file: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct OpenCss {
     pub path: String,
@@ -253,6 +273,11 @@ pub struct PanelState {
     pub language: String,
     /// Reglas CSS que afectan al elemento seleccionado, en orden de aparición.
     pub rules: Vec<RuleView>,
+    /// El panel Estilos muestra todas las reglas de la página, no solo las del elemento.
+    pub styles_all: bool,
+    /// Con `styles_all`: todas las reglas de la página y sus hojas (también las vacías).
+    pub all_rules: Vec<RuleView>,
+    pub style_sources: Vec<StyleSource>,
     pub code_open: bool,
     /// Disposición del lienzo y la vista de código: "below", "side", "code" o "canvas".
     pub layout: String,

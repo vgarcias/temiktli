@@ -26,7 +26,8 @@ use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
-    PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit,
+    PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit, StyleSource,
+    add_rule, remove_rule, set_selector,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
     expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr,
 };
@@ -512,6 +513,8 @@ struct App {
     /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
     /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
     css_files: Vec<CssBuf>,
+    /// El panel Estilos muestra todas las reglas de la página (diseñador de CSS).
+    styles_all: bool,
     /// Pestaña activa (ruta relativa del `.css`); `None` = el documento HTML.
     active_file: Option<String>,
     /// Contenido de la carpeta del sitio y si el panel necesita recibirlo de nuevo.
@@ -625,6 +628,9 @@ impl App {
             theme: self.theme.clone(),
             language: self.language.clone(),
             rules: self.matched_rules.clone(),
+            styles_all: self.styles_all,
+            all_rules: if self.styles_all { self.all_rule_views() } else { Vec::new() },
+            style_sources: if self.styles_all { self.style_sources() } else { Vec::new() },
             code_open: self.code_open,
             layout: self.arrangement.name().to_string(),
             files,
@@ -736,11 +742,14 @@ impl App {
     fn all_rule_views(&self) -> Vec<RuleView> {
         let root = self.site_root();
         let mut out = Vec::new();
-        for sheet in self.doc.sheets() {
-            match sheet {
-                Sheet::Inline { style, css } => out.extend(rule_views_for(&css, style, None)),
-                Sheet::Linked { href } => {
-                    let Some(rel) = site::href_to_rel(&percent_decode(&href)) else { continue };
+        for source in self.style_sources() {
+            match source.file {
+                None => {
+                    if let Some(css) = self.doc.style_css(source.style) {
+                        out.extend(rule_views_for(&css, source.style, None));
+                    }
+                }
+                Some(rel) => {
                     let text = match self.css_index(&rel) {
                         Some(i) => Some(self.css_files[i].text.clone()),
                         None => root
@@ -755,6 +764,84 @@ impl App {
             }
         }
         out
+    }
+
+    /// Hojas de estilo de la página, en orden: cada `<style>` y cada `.css` del sitio enlazado
+    /// (el enlace se resuelve desde la carpeta del documento: en una plantilla, `../css/…`).
+    fn style_sources(&self) -> Vec<StyleSource> {
+        let doc_rel = self.doc_rel();
+        self.doc
+            .sheets()
+            .into_iter()
+            .filter_map(|sheet| match sheet {
+                Sheet::Inline { style, .. } => Some(StyleSource { style, file: None }),
+                Sheet::Linked { href } => relink::resolve(&doc_rel, &href)
+                    .filter(|rel| rel.to_ascii_lowercase().ends_with(".css"))
+                    .map(|rel| StyleSource { style: 0, file: Some(rel) }),
+            })
+            .collect()
+    }
+
+    /// Aplica `edit` al CSS de una hoja: el `.css` `file` (que queda abierto con el cambio sin
+    /// guardar) o el `<style>` `style` (un comando del documento). Ambos se pueden deshacer.
+    fn edit_sheet(&mut self, style: NodeId, file: Option<&str>, edit: impl FnOnce(&str) -> Option<String>) -> bool {
+        match file {
+            Some(rel) => {
+                let Some(i) = self.load_buffer(rel) else { return false };
+                let Some(new) = edit(&self.css_files[i].text) else { return false };
+                self.commit_css(i, new);
+                self.code_dirty = true;
+                true
+            }
+            None => {
+                let Some(new) = self.doc.style_css(style).and_then(|css| edit(&css)) else { return false };
+                self.run(Box::new(SetText::new(style, new))).is_some()
+            }
+        }
+    }
+
+    /// Las reglas de la hoja (para localizar la número `index`).
+    fn sheet_rule(&mut self, style: NodeId, file: Option<&str>, index: usize) -> Option<temiktli_core::CssRule> {
+        let css = match file {
+            Some(rel) => self.load_buffer(rel).map(|i| self.css_files[i].text.clone()),
+            None => self.doc.style_css(style),
+        }?;
+        parse_rules(&css).into_iter().nth(index)
+    }
+
+    fn add_css_rule(&mut self, style: NodeId, file: Option<&str>, selector: &str, context: Option<&str>) {
+        if self.edit_sheet(style, file, |css| add_rule(css, selector, context)) {
+            self.status = t!("status.rule_added", selector = selector.trim());
+        } else if !self.status.starts_with('⚠') {
+            self.status = t("status.invalid_selector");
+        }
+    }
+
+    fn remove_css_rule(&mut self, style: NodeId, file: Option<&str>, index: usize) {
+        let Some(rule) = self.sheet_rule(style, file, index) else { return };
+        let selector = rule.selector.clone();
+        if self.edit_sheet(style, file, |css| Some(remove_rule(css, &rule))) {
+            self.status = t!("status.rule_removed", selector = selector);
+        }
+    }
+
+    fn set_css_selector(&mut self, style: NodeId, file: Option<&str>, index: usize, selector: &str) {
+        let Some(rule) = self.sheet_rule(style, file, index) else { return };
+        if !self.edit_sheet(style, file, |css| set_selector(css, &rule, selector)) && !self.status.starts_with('⚠') {
+            self.status = t("status.invalid_selector");
+        }
+    }
+
+    /// Crea un `<style>` vacío al final del `<head>` para definir estilos en la página.
+    fn add_style_block(&mut self) {
+        let html = self.doc.to_saved_html().html;
+        match site::insert_in_head(&html, "<style>\n</style>") {
+            Some(out) => {
+                self.run(Box::new(ReplaceDocument::new(&out)));
+                self.status = t("status.style_added");
+            }
+            None => self.status = t("status.css_no_head"),
+        }
     }
 
     /// Cambia una declaración de una regla de un `.css` externo. La hoja pasa a estar
@@ -1912,6 +1999,15 @@ impl App {
             FromWebview::SearchSite => self.search_site(),
             FromWebview::CheckLinks => self.check_links(),
             FromWebview::ListAssets => self.list_assets(),
+            FromWebview::SetStylesMode { all } => self.styles_all = all,
+            FromWebview::AddRule { style, file, selector, context } => {
+                self.add_css_rule(style, file.as_deref(), &selector, context.as_deref());
+            }
+            FromWebview::RemoveRule { style, file, rule } => self.remove_css_rule(style, file.as_deref(), rule),
+            FromWebview::SetSelector { style, file, rule, selector } => {
+                self.set_css_selector(style, file.as_deref(), rule, &selector);
+            }
+            FromWebview::AddStyleBlock => self.add_style_block(),
             FromWebview::InsertMedia { path } => self.insert_media(&path),
             FromWebview::AddScript { path } => self.add_script(&path),
             FromWebview::SaveAsTemplate => {
@@ -3999,6 +4095,7 @@ fn run() -> wry::Result<()> {
         probed_rules: Vec::new(),
         matched_rules: Vec::new(),
         css_files: Vec::new(),
+        styles_all: false,
         active_file: None,
         site_files: Vec::new(),
         files_dirty: true,

@@ -65,21 +65,6 @@ pub fn resolve_in_root(root: &Path, rel: &str) -> Option<PathBuf> {
     (full.starts_with(&root) && full.is_file()).then_some(full)
 }
 
-/// Ruta relativa del sitio a la que apunta un `href` (ya decodificado), o `None` si no es un
-/// archivo local de la carpeta: URLs (`http:`, `//cdn…`), rutas absolutas y todo lo que suba
-/// con `..`. Se ignoran `?consulta` y `#ancla`, y un `./` inicial.
-pub fn href_to_rel(href: &str) -> Option<String> {
-    let mut h = href.trim();
-    h = h.split(['?', '#']).next().unwrap_or("");
-    while let Some(rest) = h.strip_prefix("./") {
-        h = rest;
-    }
-    if h.is_empty() || h.starts_with('/') || h.contains(['\\', ':']) {
-        return None;
-    }
-    h.split('/').all(|s| !s.is_empty() && s != "." && s != "..").then(|| h.to_string())
-}
-
 fn ext_of(rel: &str) -> String {
     rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
@@ -282,15 +267,22 @@ pub fn has_script(html: &str, src: &str) -> bool {
 }
 
 pub fn insert_link(html: &str, href: &str) -> Option<String> {
+    insert_in_head(html, &format!("<link rel=\"stylesheet\" href=\"{}\">", escape_attr(href)))
+}
+
+/// Pone `tag` justo antes de `</head>`: en su propia línea, con la sangría de la cabecera, si
+/// `</head>` empieza la suya. `None` si no hay `</head>`.
+pub fn insert_in_head(html: &str, tag: &str) -> Option<String> {
     let at = find_head_close(html)?;
-    let tag = format!("<link rel=\"stylesheet\" href=\"{}\">", escape_attr(href));
     let line_start = html[..at].rfind('\n').map_or(0, |i| i + 1);
     let lead = &html[line_start..at];
     let (pos, text) = if lead.trim().is_empty() {
         let eol = if html[..line_start].ends_with("\r\n") { "\r\n" } else { "\n" };
+        // Cada línea de una etiqueta de varias líneas lleva la misma sangría.
+        let tag = tag.replace('\n', &format!("{eol}{lead}  "));
         (line_start, format!("{lead}  {tag}{eol}"))
     } else {
-        (at, tag)
+        (at, tag.to_string())
     };
     Some(format!("{}{}{}", &html[..pos], text, &html[pos..]))
 }
@@ -380,16 +372,13 @@ mod tests {
     }
 
     #[test]
-    fn href_becomes_a_site_path_only_when_it_is_a_local_file() {
-        assert_eq!(href_to_rel("css/main.css").as_deref(), Some("css/main.css"));
-        assert_eq!(href_to_rel("./css/main.css?v=3#x").as_deref(), Some("css/main.css"));
-        assert_eq!(href_to_rel(" ././a.css ").as_deref(), Some("a.css"));
-        for bad in [
-            "", "https://cdn.example.com/a.css", "//cdn.example.com/a.css", "/a.css", "../a.css",
-            "css/../../a.css", "C:/a.css", "css\\a.css", "css//a.css", "data:text/css,p{}", "?v=1",
-        ] {
-            assert_eq!(href_to_rel(bad), None, "{bad}");
-        }
+    fn a_style_block_goes_at_the_end_of_the_head_with_its_indentation() {
+        let html = "<html>\r\n  <head>\r\n    <title>x</title>\r\n  </head>\r\n</html>";
+        let out = insert_in_head(html, "<style>\n</style>").unwrap();
+        assert_eq!(out, "<html>\r\n  <head>\r\n    <title>x</title>\r\n    <style>\r\n    </style>\r\n  </head>\r\n</html>");
+        assert_eq!(insert_in_head("<head><title>x</title></head>", "<style>\n</style>").unwrap(),
+            "<head><title>x</title><style>\n</style></head>");
+        assert_eq!(insert_in_head("<p>x</p>", "<style></style>"), None);
     }
 
     #[test]

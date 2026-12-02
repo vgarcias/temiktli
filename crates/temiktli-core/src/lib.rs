@@ -19,14 +19,14 @@ pub mod template;
 
 pub use clean::{CleanReport, clean_fragment};
 pub use command::{Command, DeleteNode, History, InsertElement, MoveNode, ReplaceDocument, SetAttr, SetText};
-pub use css::{DeclView, RuleView, Sheet, add_rule, parse_rules, remove_rule, rule_views_for, set_decl, set_selector};
+pub use css::{CssRule, DeclView, RuleView, Sheet, add_rule, parse_rules, remove_rule, rule_views_for, set_decl, set_selector};
 pub use dom::{Document, ID_ATTR, is_void, valid_attr_name};
 pub use emmet::{Expansion, expand_abbreviation};
 pub use i18n::{t, tn, tnr, tr};
 pub use tags::{CATEGORIES as TAG_CATEGORIES, Category as TagCategory, is_insertable, menu_json as tag_menu_json};
 pub use lint::{Category, Fix, FixAction, Issue, ReviewCounts, Severity};
 pub use reformat::{indent_html, minify_html};
-pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, PanelState, Patch, SelectionInfo, SiteEdit};
+pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
 pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements};
 
 #[cfg(test)]
