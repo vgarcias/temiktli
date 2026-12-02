@@ -1,6 +1,6 @@
 //! Configuración persistente de Temiktli: por ahora, solo el idioma de la interfaz. Vive en
-//! `config.json`, en la misma carpeta que `snippets.json`. Un archivo ausente o dañado se
-//! trata como configuración vacía: nunca impide arrancar.
+//! `config.json`, en la carpeta de datos (`data_dir`), junto a `snippets.json`. Un archivo
+//! ausente o dañado se trata como configuración vacía: nunca impide arrancar.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -13,9 +13,29 @@ pub struct Config {
     pub language: Option<String>,
 }
 
-/// Dónde se guarda: junto a los snippets del usuario.
+/// Archivo que, junto al ejecutable, activa el modo portable.
+pub const PORTABLE_MARKER: &str = "portable.txt";
+
+/// Carpeta de los datos del usuario (`config.json`, `snippets.json`). En modo portable (un
+/// `portable.txt` junto al ejecutable) es la carpeta `data` de al lado, para llevar el
+/// programa y sus datos juntos, p. ej. en una memoria USB; si no, `Temiktli` dentro de la
+/// carpeta de configuración del sistema (`%APPDATA%`, `~/Library/Application Support`,
+/// `~/.config`).
+pub fn data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    data_dir_in(exe.as_deref().and_then(Path::parent), dirs::config_dir())
+}
+
+fn data_dir_in(exe_dir: Option<&Path>, config_dir: Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(dir) = exe_dir.filter(|d| d.join(PORTABLE_MARKER).is_file()) {
+        return Some(dir.join("data"));
+    }
+    Some(config_dir?.join("Temiktli"))
+}
+
+/// Dónde se guarda la configuración.
 pub fn storage_path() -> Option<PathBuf> {
-    crate::snippets::storage_path().map(|p| p.with_file_name("config.json"))
+    data_dir().map(|d| d.join("config.json"))
 }
 
 /// Lee la configuración; si no existe o no se entiende, la vacía.
@@ -49,6 +69,36 @@ mod tests {
         save(&path, &cfg).unwrap();
         assert_eq!(load(&path), cfg);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"language\": \"es\""));
+    }
+
+    #[test]
+    fn portable_txt_next_to_the_program_keeps_the_data_beside_it() {
+        let exe_dir = temp("portable").parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        let system = Some(PathBuf::from("José Pérez").join("AppData"));
+        // Sin la marca: la carpeta del sistema.
+        assert_eq!(data_dir_in(Some(&exe_dir), system.clone()), Some(system.clone().unwrap().join("Temiktli")));
+        // Una carpeta llamada portable.txt no cuenta: tiene que ser un archivo.
+        std::fs::create_dir_all(exe_dir.join(PORTABLE_MARKER)).unwrap();
+        assert_eq!(data_dir_in(Some(&exe_dir), system.clone()), Some(system.clone().unwrap().join("Temiktli")));
+        std::fs::remove_dir(exe_dir.join(PORTABLE_MARKER)).unwrap();
+        // Con la marca (aunque esté vacía): `data` junto al programa, haya o no carpeta del sistema.
+        std::fs::write(exe_dir.join(PORTABLE_MARKER), "").unwrap();
+        assert_eq!(data_dir_in(Some(&exe_dir), system), Some(exe_dir.join("data")));
+        assert_eq!(data_dir_in(Some(&exe_dir), None), Some(exe_dir.join("data")));
+    }
+
+    #[test]
+    fn without_a_system_folder_or_marker_there_is_nowhere_to_save() {
+        assert_eq!(data_dir_in(None, None), None);
+        assert_eq!(data_dir_in(Some(Path::new("no-existe")), None), None);
+    }
+
+    #[test]
+    fn config_and_snippets_share_the_data_folder() {
+        let cfg = storage_path().unwrap();
+        assert_eq!(cfg.file_name().unwrap(), "config.json");
+        assert_eq!(cfg.parent(), crate::snippets::storage_path().unwrap().parent());
     }
 
     #[test]
