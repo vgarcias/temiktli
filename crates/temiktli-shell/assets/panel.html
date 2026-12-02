@@ -263,7 +263,7 @@
     }
     if (selPath && !files.some((f) => f.path === selPath)) selPath = null;
     if (renaming && !files.some((f) => f.path === renaming)) renaming = null;
-    const sig = JSON.stringify([files, [...collapsed], s.file_name, s.css_open, s.active_file, selPath, renaming]);
+    const sig = JSON.stringify([files, [...collapsed], s.doc_path, s.css_open, s.active_file, selPath, renaming]);
     if (sig === filesSig) return;
     filesSig = sig;
     const tree = el('div', { className: 'tree' });
@@ -300,11 +300,11 @@
         row.addEventListener('click', () => toggleDir(f.path));
       } else {
         const kind = ext(f.path);
-        const isHtml = kind === 'html' || kind === 'htm';
+        const isHtml = kind === 'html' || kind === 'htm' || kind === 'dwt';   // .dwt: plantilla
         const isImage = IMAGE_EXTS.includes(kind);
         const css = cssState.get(f.path);
         const btn = el('button', {
-          className: 'name' + (f.path === s.file_name ? ' cur' : ''),
+          className: 'name' + (f.path === s.doc_path ? ' cur' : ''),
           title: isImage ? t('panel.files.insert_image_title', { path: f.path })
             : isHtml || kind === 'css' ? f.path : f.path + ' · ' + t('panel.files.unsupported'),
           disabled: !(isHtml || kind === 'css' || isImage),

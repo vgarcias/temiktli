@@ -22,6 +22,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{CursorIcon, Window, WindowBuilder};
+use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit,
@@ -98,7 +99,9 @@ fn inject_js() -> String {
 
 
 const PANEL_WIDTH_LOGICAL: f64 = 340.0;
-const CANVAS_PATH: &str = "/__canvas.html";
+/// Nombre del lienzo. Se sirve en la carpeta del documento dentro del sitio (p. ej.
+/// `/Templates/__canvas.html` para una plantilla) para que sus rutas relativas funcionen.
+const CANVAS_FILE: &str = "__canvas.html";
 
 /// WebView2 expone los protocolos propios como `http://<nombre>.localhost`.
 #[cfg(windows)]
@@ -112,8 +115,10 @@ const ORIGIN: &str = "tk://localhost";
 #[derive(Default)]
 struct Shared {
     canvas_html: String,
-    /// Carpeta del documento: único lugar desde el que se sirven recursos.
+    /// Raíz del sitio: único lugar desde el que se sirven recursos.
     site_root: Option<PathBuf>,
+    /// Carpeta del documento dentro del sitio (`""` o `"Templates/"`): ahí se sirve el lienzo.
+    canvas_dir: String,
     /// Hojas de estilo abiertas en la vista de código: lo que el lienzo debe ver aunque
     /// aún no estén guardadas. Clave: `site::rel_key` de la ruta relativa.
     overrides: HashMap<String, String>,
@@ -121,15 +126,15 @@ struct Shared {
 
 type SharedRef = Arc<Mutex<Shared>>;
 
-fn canvas_url(version: u32) -> String {
-    format!("{ORIGIN}{CANVAS_PATH}?v={version}")
+fn canvas_url(dir: &str, version: u32) -> String {
+    format!("{ORIGIN}/{dir}{CANVAS_FILE}?v={version}")
 }
 
 fn serve(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let path = percent_decode(req.uri().path());
     let shared = shared.lock().expect("estado compartido");
 
-    if path == CANVAS_PATH {
+    if path.strip_prefix('/').and_then(|p| p.strip_suffix(CANVAS_FILE)) == Some(shared.canvas_dir.as_str()) {
         // El lienzo nunca ejecuta los scripts de la página del usuario: CSP los bloquea
         // (incluidos los manejadores en línea como onclick). El script del editor se
         // inyecta desde el host y no depende de la página.
@@ -171,7 +176,7 @@ fn read_site_file(root: Option<&Path>, url_path: &str) -> Option<(Vec<u8>, &'sta
 
 fn mime_for(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
-        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("html" | "htm" | "dwt") => "text/html; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("json") => "application/json",
@@ -282,6 +287,23 @@ fn backup_original(target: &Path) -> Result<Option<PathBuf>, String> {
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
 /// la del panel viene de una raíz resuelta (`\\?\D:\…`) y la del documento no.
+/// Raíz del sitio del documento `path` y su carpeta dentro de ella (`""`, o `"Templates/"`
+/// con la barra). Normalmente la raíz es la carpeta del documento; una plantilla (`.dwt`)
+/// guardada en `Templates/` pertenece al sitio de la carpeta de arriba.
+fn site_layout(path: Option<&Path>) -> (Option<PathBuf>, String) {
+    let Some(dir) = path.and_then(Path::parent) else { return (None, String::new()) };
+    let is_template = path
+        .and_then(Path::extension)
+        .is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT));
+    let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    match dir.parent() {
+        Some(up) if is_template && folder.eq_ignore_ascii_case(template::TEMPLATES_DIR) => {
+            (Some(up.to_path_buf()), format!("{folder}/"))
+        }
+        _ => (Some(dir.to_path_buf()), String::new()),
+    }
+}
+
 fn rel_within(root: &Path, file: &Path) -> Option<String> {
     let file = file.canonicalize().ok()?;
     let rel = file.strip_prefix(root.canonicalize().ok()?).ok()?;
@@ -576,6 +598,7 @@ impl App {
             review: self.review_counts(),
             dirty: self.any_dirty(),
             file_name: self.file_name(),
+            doc_path: self.doc_rel(),
             status: self.status.clone(),
             status_kind: status_kind(&self.status).to_string(),
             status_seq: self.status_seq,
@@ -606,7 +629,13 @@ impl App {
     // ---------- Carpeta del sitio y hojas de estilo ----------
 
     fn site_root(&self) -> Option<PathBuf> {
-        self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf)
+        site_layout(self.path.as_deref()).0
+    }
+
+    /// Ruta del documento dentro del sitio (`index.html`, `Templates/base.dwt`). Sin ruta
+    /// guardada, su nombre provisional.
+    fn doc_rel(&self) -> String {
+        format!("{}{}", site_layout(self.path.as_deref()).1, self.file_name())
     }
 
     fn refresh_files(&mut self) {
@@ -644,13 +673,13 @@ impl App {
             return None;
         };
         let lower = rel.to_ascii_lowercase();
-        let is_html = lower.ends_with(".html") || lower.ends_with(".htm");
+        let is_html = site::is_page(rel);
         if !lower.ends_with(".css") && !is_html {
             self.status = t("status.css_only");
             return None;
         }
         // El documento abierto se edita como documento, nunca como texto aparte.
-        if is_html && site::rel_key(rel) == site::rel_key(&self.file_name()) {
+        if is_html && site::rel_key(rel) == site::rel_key(&self.doc_rel()) {
             return None;
         }
         let Some(abs) = site::resolve_in_root(&root, rel) else {
@@ -752,10 +781,10 @@ impl App {
         let (mut done, mut stale) = (0, 0);
         for f in files {
             let lower = f.path.to_ascii_lowercase();
-            if !lower.ends_with(".css") && !lower.ends_with(".html") && !lower.ends_with(".htm") {
+            if !lower.ends_with(".css") && !site::is_page(&f.path) {
                 continue;
             }
-            if site::rel_key(&f.path) == site::rel_key(&self.file_name()) {
+            if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
                 if self.doc.to_saved_html().html.encode_utf16().count() != f.from_len {
                     stale += 1;
                 } else if self.run(Box::new(ReplaceDocument::new(&f.text))).is_some() {
@@ -899,8 +928,7 @@ impl App {
 
     /// Abre otro documento HTML de la carpeta del sitio.
     fn open_path(&mut self, rel: &str) {
-        let lower = rel.to_ascii_lowercase();
-        if !(lower.ends_with(".html") || lower.ends_with(".htm")) {
+        if !site::is_page(rel) {
             self.status = t("status.html_only");
             return;
         }
@@ -923,7 +951,7 @@ impl App {
     /// documento y las pestañas abiertas cuentan con sus cambios sin guardar.
     fn check_links(&mut self) {
         let report = self.site_root().map(|root| {
-            let mut open = vec![(self.file_name(), self.doc.to_saved_html().html)];
+            let mut open = vec![(self.doc_rel(), self.doc.to_saved_html().html)];
             open.extend(self.css_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
             fileops::check_site_links(&root, &open)
         });
@@ -937,14 +965,14 @@ impl App {
         if self.site_files.is_empty() {
             self.refresh_files();
         }
-        let cur = self.file_name();
+        let cur = self.doc_rel();
         let mut files = vec![serde_json::json!({ "path": cur, "text": self.doc.to_saved_html().html })];
         let mut total = files[0]["text"].as_str().map_or(0, str::len);
         let mut skipped = 0usize;
         let root = self.site_root();
         for f in self.site_files.iter().filter(|f| !f.is_dir) {
             let lower = f.path.to_ascii_lowercase();
-            let editable = [".html", ".htm", ".css"].iter().any(|e| lower.ends_with(e));
+            let editable = lower.ends_with(".css") || site::is_page(&f.path);
             if !editable || site::rel_key(&f.path) == site::rel_key(&cur) {
                 continue;
             }
@@ -1438,9 +1466,9 @@ impl App {
             self.show_code();
             let rel = self.css_files[i].rel.clone();
             self.activate(Some(rel));
-        } else if site::rel_key(rel) != site::rel_key(&self.file_name()) {
+        } else if site::rel_key(rel) != site::rel_key(&self.doc_rel()) {
             self.open_path(rel);
-            if site::rel_key(rel) != site::rel_key(&self.file_name()) {
+            if site::rel_key(rel) != site::rel_key(&self.doc_rel()) {
                 return; // cancelado o no se pudo abrir
             }
             self.show_code();
@@ -2263,7 +2291,7 @@ impl App {
     fn sync_shared(&self) {
         let mut s = self.shared.lock().expect("estado compartido");
         s.canvas_html = self.doc.to_canvas_html();
-        s.site_root = self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        (s.site_root, s.canvas_dir) = site_layout(self.path.as_deref());
     }
 
     fn reload_canvas(&mut self) {
@@ -2277,7 +2305,8 @@ impl App {
 
     fn load_canvas(&mut self, extra: &str) {
         self.load_version += 1;
-        if let Err(e) = self.canvas.load_url(&format!("{}{extra}", canvas_url(self.load_version))) {
+        let dir = site_layout(self.path.as_deref()).1;
+        if let Err(e) = self.canvas.load_url(&format!("{}{extra}", canvas_url(&dir, self.load_version))) {
             eprintln!("load_url falló: {e}");
         }
     }
@@ -2286,7 +2315,7 @@ impl App {
         if !self.confirm_discard() {
             return;
         }
-        let mut dialog = FileDialog::new().add_filter("HTML", &["html", "htm"]);
+        let mut dialog = FileDialog::new().add_filter("HTML", &["html", "htm", template::TEMPLATE_EXT]);
         if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
@@ -2340,7 +2369,7 @@ impl App {
             (Some(p), false) => p.clone(),
             _ => {
                 let mut dialog = FileDialog::new()
-                    .add_filter("HTML", &["html", "htm"])
+                    .add_filter("HTML", &["html", "htm", template::TEMPLATE_EXT])
                     .set_file_name(self.file_name());
                 if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
                     dialog = dialog.set_directory(dir);
@@ -2441,6 +2470,23 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_template_in_templates_belongs_to_the_site_above() {
+        use std::path::{Path, PathBuf};
+        let site = PathBuf::from("web");
+        let tpl = site.join("Templates").join("base.dwt");
+        assert_eq!(super::site_layout(Some(&tpl)), (Some(site.clone()), "Templates/".to_string()));
+        // Mayúsculas distintas (Windows) también.
+        let tpl = site.join("templates").join("base.DWT");
+        assert_eq!(super::site_layout(Some(&tpl)), (Some(site.clone()), "templates/".to_string()));
+        // Una página en Templates/, o una plantilla en otra carpeta, son de su propia carpeta.
+        let page = site.join("Templates").join("p.html");
+        assert_eq!(super::site_layout(Some(&page)), (Some(site.join("Templates")), String::new()));
+        let loose = site.join("base.dwt");
+        assert_eq!(super::site_layout(Some(&loose)), (Some(site), String::new()));
+        assert_eq!(super::site_layout(None::<&Path>), (None, String::new()));
+    }
+
     #[test]
     fn abbreviation_replies_count_positions_like_javascript() {
         // «ñ» y «€» ocupan una unidad UTF-16 pero 2 y 3 bytes: las posiciones deben ser las de JS.
@@ -3572,7 +3618,8 @@ fn run() -> wry::Result<()> {
 
     let shared: SharedRef = Arc::new(Mutex::new(Shared {
         canvas_html: doc.to_canvas_html(),
-        site_root: path.as_deref().and_then(Path::parent).map(Path::to_path_buf),
+        site_root: site_layout(path.as_deref()).0,
+        canvas_dir: site_layout(path.as_deref()).1,
         overrides: HashMap::new(),
     }));
 
@@ -3600,7 +3647,7 @@ fn run() -> wry::Result<()> {
     let canvas = WebViewBuilder::new()
         .with_bounds(lay.canvas)
         .with_custom_protocol("tk".into(), move |_id, req| serve(&shared_for_protocol, &req))
-        .with_url(canvas_url(0))
+        .with_url(canvas_url(&site_layout(path.as_deref()).1, 0))
         .with_initialization_script(inject_js())
         // Nunca salir del documento: enlaces y redirecciones de la página no navegan.
         .with_navigation_handler(|url| url.starts_with(ORIGIN))

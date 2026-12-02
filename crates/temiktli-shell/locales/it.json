@@ -408,7 +408,7 @@
     "css_already_linked": "«{path}» è già collegato al documento",
     "css_linked": "Collegato «{path}» nell'<head>",
     "css_no_head": "⚠ Il documento non ha un </head> in cui collegare il foglio",
-    "html_only": "⚠ Si possono aprire solo file .html",
+    "html_only": "⚠ Si possono aprire solo pagine .html e modelli .dwt",
     "css_changed_since": "⚠ «{path}» è cambiato da allora: usa Ctrl+Z nell'editor di codice",
 
     "replace_cancelled": "Sostituzione annullata",

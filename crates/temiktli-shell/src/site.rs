@@ -84,6 +84,11 @@ fn ext_of(rel: &str) -> String {
     rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
+/// ¿Es una página que se abre como documento? `.html`, `.htm` o una plantilla `.dwt`.
+pub fn is_page(rel: &str) -> bool {
+    matches!(ext_of(rel).as_str(), "html" | "htm" | temiktli_core::template::TEMPLATE_EXT)
+}
+
 pub fn is_image(rel: &str) -> bool {
     assets::kind_of(rel) == AssetKind::Image
 }

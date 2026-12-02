@@ -225,6 +225,8 @@ pub struct PanelState {
     pub review: Option<ReviewCounts>,
     pub dirty: bool,
     pub file_name: String,
+    /// Ruta del documento dentro del sitio (`index.html`, `Templates/base.dwt`).
+    pub doc_path: String,
     /// Mensaje breve para la barra de estado (errores, avisos).
     pub status: String,
     /// Gravedad del aviso (`none`, `info`, `warning` o `error`): las vistas no la adivinan mirando el texto.

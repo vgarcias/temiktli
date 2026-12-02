@@ -408,7 +408,7 @@
     "css_already_linked": "« {path} » est déjà liée au document",
     "css_linked": "« {path} » liée dans le <head>",
     "css_no_head": "⚠ Le document n'a pas de </head> où lier la feuille",
-    "html_only": "⚠ Seuls les fichiers .html peuvent être ouverts",
+    "html_only": "⚠ Seuls les pages .html et les modèles .dwt peuvent être ouverts",
     "css_changed_since": "⚠ « {path} » a changé depuis : utilisez Ctrl+Z dans l'éditeur de code",
 
     "replace_cancelled": "Remplacement annulé",

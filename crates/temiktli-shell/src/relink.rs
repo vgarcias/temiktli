@@ -12,7 +12,7 @@ pub enum Kind {
 pub fn kind_of(rel: &str) -> Option<Kind> {
     let ext = rel.rsplit_once('.')?.1.to_ascii_lowercase();
     match ext.as_str() {
-        "html" | "htm" => Some(Kind::Html),
+        "html" | "htm" | "dwt" => Some(Kind::Html),
         "css" => Some(Kind::Css),
         _ => None,
     }
@@ -369,6 +369,7 @@ mod tests {
     fn kinds_follow_the_extension() {
         assert_eq!(kind_of("a.HTML"), Some(Kind::Html));
         assert_eq!(kind_of("x/b.htm"), Some(Kind::Html));
+        assert_eq!(kind_of("Templates/base.DWT"), Some(Kind::Html));
         assert_eq!(kind_of("c.css"), Some(Kind::Css));
         assert_eq!(kind_of("d.png"), None);
         assert_eq!(kind_of("css"), None);

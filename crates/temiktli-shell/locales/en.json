@@ -408,7 +408,7 @@
     "css_already_linked": "“{path}” is already linked to the document",
     "css_linked": "Linked “{path}” in the <head>",
     "css_no_head": "⚠ The document has no </head> to link the stylesheet in",
-    "html_only": "⚠ Only .html files can be opened",
+    "html_only": "⚠ Only .html pages and .dwt templates can be opened",
     "css_changed_since": "⚠ “{path}” changed since then: use Ctrl+Z in the code editor",
 
     "replace_cancelled": "Replacement cancelled",

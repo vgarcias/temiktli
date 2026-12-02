@@ -408,7 +408,7 @@
     "css_already_linked": "„{path}” jest już dołączony do dokumentu",
     "css_linked": "Dołączono „{path}” w <head>",
     "css_no_head": "⚠ Dokument nie ma </head>, w którym można dołączyć arkusz",
-    "html_only": "⚠ Można otwierać tylko pliki .html",
+    "html_only": "⚠ Można otwierać tylko strony .html i szablony .dwt",
     "css_changed_since": "⚠ „{path}” zmienił się od tego czasu: użyj Ctrl+Z w edytorze kodu",
 
     "replace_cancelled": "Zamianę anulowano",

@@ -408,7 +408,7 @@
     "css_already_linked": "„{path}“ ist bereits mit dem Dokument verknüpft",
     "css_linked": "„{path}“ im <head> verknüpft",
     "css_no_head": "⚠ Das Dokument hat kein </head>, in dem das Stylesheet verknüpft werden könnte",
-    "html_only": "⚠ Nur .html-Dateien können geöffnet werden",
+    "html_only": "⚠ Nur .html-Seiten und .dwt-Vorlagen können geöffnet werden",
     "css_changed_since": "⚠ „{path}“ hat sich seitdem geändert: verwenden Sie Strg+Z im Code-Editor",
 
     "replace_cancelled": "Ersetzen abgebrochen",
