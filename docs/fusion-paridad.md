@@ -374,7 +374,8 @@ Temiktli compilado en depuración, controlado con Playwright por CDP (`TEMIKTLI_
 solo en depuración). Los diálogos nativos (abrir, guardar y confirmar) se responden con UI
 Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 
-**Resultado: 41/41 comprobaciones correctas.**
+**Resultado: 41/41 comprobaciones correctas.** La prueba está en `scripts/e2e/` (cómo ejecutarla:
+`scripts/e2e/README.md`). No entra en la CI: necesita Windows y Playwright.
 
 | Escenario | Qué se comprueba |
 |---|---|
