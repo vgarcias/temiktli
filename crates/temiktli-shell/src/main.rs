@@ -289,11 +289,19 @@ fn backup_original(target: &Path) -> Result<Option<PathBuf>, String> {
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
 /// la del panel viene de una raíz resuelta (`\\?\D:\…`) y la del documento no.
-/// Raíz del sitio del documento `path` y su carpeta dentro de ella (`""`, o `"Templates/"`
-/// con la barra). Normalmente la raíz es la carpeta del documento; una plantilla (`.dwt`)
-/// guardada en `Templates/` pertenece al sitio de la carpeta de arriba.
-fn site_layout(path: Option<&Path>) -> (Option<PathBuf>, String) {
+/// Raíz del sitio del documento `path` y su carpeta dentro de ella (`""`, o `"blog/"` con la
+/// barra). Si el documento está dentro de la raíz actual `current_root`, esa se conserva: así
+/// una página de una subcarpeta abierta desde el sitio sigue viendo sus recursos de arriba. Si
+/// no, la raíz es la carpeta del documento; una plantilla (`.dwt`) guardada en `Templates/`
+/// pertenece al sitio de la carpeta de arriba.
+fn site_layout(path: Option<&Path>, current_root: Option<&Path>) -> (Option<PathBuf>, String) {
     let Some(dir) = path.and_then(Path::parent) else { return (None, String::new()) };
+    if let Some(root) = current_root
+        && let Some(rel) = rel_dir_within(root, dir)
+    {
+        let folder = if rel.is_empty() { rel } else { format!("{rel}/") };
+        return (Some(root.to_path_buf()), folder);
+    }
     let is_template = path
         .and_then(Path::extension)
         .is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT));
@@ -328,6 +336,14 @@ fn rel_within(root: &Path, file: &Path) -> Option<String> {
     let file = file.canonicalize().ok()?;
     let rel = file.strip_prefix(root.canonicalize().ok()?).ok()?;
     Some(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+}
+
+/// Como `rel_within`, para una carpeta: `""` si es la propia raíz.
+fn rel_dir_within(root: &Path, dir: &Path) -> Option<String> {
+    if same_dir(root, dir) {
+        return Some(String::new());
+    }
+    rel_within(root, dir)
 }
 
 /// Pregunta «Aceptar / Cancelar» con aviso; `true` si el usuario acepta.
@@ -654,13 +670,13 @@ impl App {
     // ---------- Carpeta del sitio y hojas de estilo ----------
 
     fn site_root(&self) -> Option<PathBuf> {
-        site_layout(self.path.as_deref()).0
+        site_layout(self.path.as_deref(), None).0
     }
 
     /// Ruta del documento dentro del sitio (`index.html`, `Templates/base.dwt`). Sin ruta
     /// guardada, su nombre provisional.
     fn doc_rel(&self) -> String {
-        format!("{}{}", site_layout(self.path.as_deref()).1, self.file_name())
+        format!("{}{}", site_layout(self.path.as_deref(), None).1, self.file_name())
     }
 
     fn refresh_files(&mut self) {
@@ -1161,7 +1177,7 @@ impl App {
             }
         };
         // Desde la carpeta de la plantilla, los enlaces relativos siguen apuntando a lo mismo.
-        let (new_root, new_dir) = site_layout(Some(&target));
+        let (new_root, new_dir) = site_layout(Some(&target), None);
         if let (Some(new_root), Some(name)) = (new_root, target.file_name())
             && same_dir(&new_root, &root)
         {
@@ -2677,7 +2693,7 @@ impl App {
     fn sync_shared(&self) {
         let mut s = self.shared.lock().expect("estado compartido");
         s.canvas_html = self.doc.to_canvas_html();
-        (s.site_root, s.canvas_dir) = site_layout(self.path.as_deref());
+        (s.site_root, s.canvas_dir) = site_layout(self.path.as_deref(), None);
     }
 
     fn reload_canvas(&mut self) {
@@ -2691,7 +2707,7 @@ impl App {
 
     fn load_canvas(&mut self, extra: &str) {
         self.load_version += 1;
-        let dir = site_layout(self.path.as_deref()).1;
+        let dir = site_layout(self.path.as_deref(), None).1;
         if let Err(e) = self.canvas.load_url(&format!("{}{extra}", canvas_url(&dir, self.load_version))) {
             eprintln!("load_url falló: {e}");
         }
@@ -2785,7 +2801,7 @@ impl App {
             Ok(()) => {
                 // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
                 // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
-                let moved = site_layout(self.path.as_deref()) != site_layout(Some(&target));
+                let moved = site_layout(self.path.as_deref(), None) != site_layout(Some(&target), None);
                 self.path = Some(target.clone());
                 self.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
@@ -2880,16 +2896,50 @@ mod tests {
         use std::path::{Path, PathBuf};
         let site = PathBuf::from("web");
         let tpl = site.join("Templates").join("base.dwt");
-        assert_eq!(super::site_layout(Some(&tpl)), (Some(site.clone()), "Templates/".to_string()));
+        assert_eq!(super::site_layout(Some(&tpl), None), (Some(site.clone()), "Templates/".to_string()));
         // Mayúsculas distintas (Windows) también.
         let tpl = site.join("templates").join("base.DWT");
-        assert_eq!(super::site_layout(Some(&tpl)), (Some(site.clone()), "templates/".to_string()));
+        assert_eq!(super::site_layout(Some(&tpl), None), (Some(site.clone()), "templates/".to_string()));
         // Una página en Templates/, o una plantilla en otra carpeta, son de su propia carpeta.
         let page = site.join("Templates").join("p.html");
-        assert_eq!(super::site_layout(Some(&page)), (Some(site.join("Templates")), String::new()));
+        assert_eq!(super::site_layout(Some(&page), None), (Some(site.join("Templates")), String::new()));
         let loose = site.join("base.dwt");
-        assert_eq!(super::site_layout(Some(&loose)), (Some(site), String::new()));
-        assert_eq!(super::site_layout(None::<&Path>), (None, String::new()));
+        assert_eq!(super::site_layout(Some(&loose), None), (Some(site), String::new()));
+        assert_eq!(super::site_layout(None::<&Path>, None), (None, String::new()));
+    }
+
+    /// Sitio temporal con `blog/x.html`, `Templates/base.dwt` y otra carpeta fuera.
+    fn layout_fixture(name: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("temiktli-layout-{name}-{}", std::process::id()));
+        let root = base.join("web");
+        let other = base.join("otro");
+        for d in [root.join("blog"), root.join("Templates"), other.clone()] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        for f in [root.join("index.html"), root.join("blog/x.html"), root.join("Templates/base.dwt"), other.join("p.html")] {
+            std::fs::write(f, "<p>x</p>").unwrap();
+        }
+        (root, other)
+    }
+
+    #[test]
+    fn layout_keeps_the_root_for_a_page_inside_it() {
+        let (root, _) = layout_fixture("inside");
+        let at = |rel: &str| super::site_layout(Some(&root.join(rel)), Some(&root));
+        assert_eq!(at("blog/x.html"), (Some(root.clone()), "blog/".to_string()));
+        assert_eq!(at("index.html"), (Some(root.clone()), String::new()));
+        assert_eq!(at("Templates/base.dwt"), (Some(root.clone()), "Templates/".to_string()));
+    }
+
+    #[test]
+    fn layout_leaves_the_root_for_a_file_outside_it() {
+        let (root, other) = layout_fixture("outside");
+        assert_eq!(super::site_layout(Some(&other.join("p.html")), Some(&root)), (Some(other), String::new()));
+        // Una carpeta de arriba tampoco es «dentro».
+        let up = root.parent().unwrap().to_path_buf();
+        let page = root.join("index.html");
+        assert_eq!(super::site_layout(Some(&page), Some(&root.join("blog"))).0, Some(root.clone()));
+        assert_eq!(super::site_layout(Some(&page), Some(&up)), (Some(up), "web/".to_string()));
     }
 
     #[test]
@@ -4045,8 +4095,8 @@ fn run() -> wry::Result<()> {
 
     let shared: SharedRef = Arc::new(Mutex::new(Shared {
         canvas_html: doc.to_canvas_html(),
-        site_root: site_layout(path.as_deref()).0,
-        canvas_dir: site_layout(path.as_deref()).1,
+        site_root: site_layout(path.as_deref(), None).0,
+        canvas_dir: site_layout(path.as_deref(), None).1,
         overrides: HashMap::new(),
     }));
 
@@ -4074,7 +4124,7 @@ fn run() -> wry::Result<()> {
     let canvas = webview_builder()
         .with_bounds(lay.canvas)
         .with_custom_protocol("tk".into(), move |_id, req| serve(&shared_for_protocol, &req))
-        .with_url(canvas_url(&site_layout(path.as_deref()).1, 0))
+        .with_url(canvas_url(&site_layout(path.as_deref(), None).1, 0))
         .with_initialization_script(inject_js())
         // Nunca salir del documento: enlaces y redirecciones de la página no navegan.
         .with_navigation_handler(|url| url.starts_with(ORIGIN))
