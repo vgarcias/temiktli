@@ -61,6 +61,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "save_template": "Zapisz jako szablon…",
+      "save_template_title": "Zamienia tę stronę w szablon (.dwt) w folderze Templates witryny. Treść i tytuł stają się regionami edytowalnymi: dostosuj je potem.",
+      "new_from_template": "Nowa strona z szablonu…",
+      "new_from_template_title": "Tworzy nową stronę z szablonu .dwt witryny. Po zapisaniu szablonu strony utworzone z niego są aktualizowane.",
       "open": "Otwórz…",
       "save": "Zapisz",
       "save_as": "Zapisz jako…",
@@ -68,6 +72,11 @@
       "close_title": "Zamyka bieżący plik i pozostawia pusty dokument"
     },
     "edit": {
+      "region": "Region edytowalny…",
+      "region_title": "Oznacza zaznaczony element szablonu jako region edytowalny: część, którą strony utworzone z szablonu będą mogły zmieniać.",
+      "region_title_disabled": "Otwórz szablon (.dwt) i zaznacz element",
+      "region_placeholder": "Nazwa regionu",
+      "region_button": "Utwórz",
       "copy": "Kopiuj",
       "copy_title": "Kopiuje element zaznaczony w obszarze roboczym",
       "paste": "Wklej",
@@ -319,6 +328,7 @@
   },
 
   "dialog": {
+    "template_filter": "Szablony",
     "unsaved_title": "Niezapisane zmiany",
     "unsaved_text": "„{file}” ma niezapisane zmiany. Czy chcesz je zapisać?",
     "replace_in_files_title": "Zamień w plikach",
@@ -353,6 +363,16 @@
   },
 
   "status": {
+    "template_need_site": "⚠ Najpierw zapisz stronę: szablony są w folderze Templates jej witryny",
+    "template_outside": "⚠ Szablon i strona muszą być w folderze witryny",
+    "template_created": "Utworzono szablon: {path} · ",
+    "page_from_template": "Utworzono stronę {path} z szablonu {template}",
+    "region_only_template": "⚠ Regiony edytowalne są w szablonie (.dwt): użyj Plik → Zapisz jako szablon",
+    "region_select": "⚠ Zaznacz element, który będzie regionem edytowalnym",
+    "region_created": "Utworzono region edytowalny „{name}”",
+    "template_pages_updated": " · strony zaktualizowane z szablonu (niezapisane): {n}",
+    "template_pages_dropped": " ⚠ utracona zostałaby treść regionów, których szablon już nie ma: {list}",
+    "template_pages_failed": " ⚠ nie zaktualizowano: {list}",
     "warning_prefix": "⚠ ",
     "startup_not_utf8": "⚠ {path} nie jest w UTF-8",
     "startup_open_failed": "⚠ Nie udało się otworzyć {path}: {error}",
@@ -565,6 +585,7 @@
   },
 
   "template": {
+    "bad_name": "Nazwa regionu nie może być pusta ani zawierać cudzysłowów, <, > ani --",
     "no_body": "Strona nie ma <body>: nie ma czego zamienić w region edytowalny",
     "no_regions": "Szablon nie ma regionów edytowalnych: strony utworzone z niego nie mogłyby niczego zmienić",
     "nested_region": "Region edytowalny „{name}” zaczyna się wewnątrz innego: regionów nie można zagnieżdżać",

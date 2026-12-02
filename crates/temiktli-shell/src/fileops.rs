@@ -329,6 +329,27 @@ pub fn check_links(
     report
 }
 
+/// Páginas del sitio hechas desde la plantilla `template_rel` (ruta del sitio, p. ej.
+/// `Templates/base.dwt`), con su texto. Las de `open` (ruta y texto) se leen de ahí, con sus
+/// cambios sin guardar; las que no se pueden leer se omiten.
+pub fn template_pages(root: &Path, template_rel: &str, open: &[(String, String)]) -> Vec<(String, String)> {
+    let mut entries = Vec::new();
+    walk_all(root, "", &mut entries);
+    let wanted = format!("/{template_rel}");
+    entries
+        .into_iter()
+        .filter(|(rel, is_dir)| !is_dir && site::is_page(rel) && !rel.eq_ignore_ascii_case(template_rel))
+        .filter_map(|(rel, _)| {
+            let text = match open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(&rel)) {
+                Some((_, t)) => t.clone(),
+                None => String::from_utf8(std::fs::read(root.join(&rel)).ok()?).ok()?.trim_start_matches('\u{feff}').to_string(),
+            };
+            let from = temiktli_core::template::template_of(&text)?;
+            (site::rel_key(from.trim_start_matches('/')) == site::rel_key(wanted.trim_start_matches('/'))).then_some((rel, text))
+        })
+        .collect()
+}
+
 /// `check_links` sobre la carpeta `root`. Los archivos de `open` (ruta del sitio y texto) se
 /// leen de ahí y no del disco: así cuentan los cambios sin guardar.
 pub fn check_site_links(root: &Path, open: &[(String, String)]) -> LinkReport {
@@ -437,6 +458,26 @@ mod tests {
         // `about.html` tiene quien la enlace; la que se enlaza a sí misma y la ilegible no.
         assert_eq!(r.orphans, ["orphan.html", "roto.html", "solo.html"]);
         assert_eq!((r.checked, r.not_checked), (5, 1));
+    }
+
+    #[test]
+    fn template_pages_finds_the_pages_made_from_a_template() {
+        let root = site("tplpages");
+        fs::create_dir_all(root.join("Templates")).unwrap();
+        let mark = |t: &str| format!("<html><!-- InstanceBegin template=\"{t}\" codeOutsideHTMLIsLocked=\"false\" --><body></body><!-- InstanceEnd --></html>");
+        fs::write(root.join("Templates/base.dwt"), "<html><body></body></html>").unwrap();
+        fs::write(root.join("index.html"), mark("/Templates/base.dwt")).unwrap();
+        fs::write(root.join("blog/p.html"), mark("/templates/BASE.dwt")).unwrap();
+        fs::write(root.join("otra.html"), mark("/Templates/otra.dwt")).unwrap();
+        fs::write(root.join("suelta.html"), "<p>x</p>").unwrap();
+        let pages = template_pages(&root, "Templates/base.dwt", &[]);
+        let names: Vec<&str> = pages.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(names, ["blog/p.html", "index.html"]);
+        // Lo abierto cuenta con sus cambios: aquí index.html ya no viene de la plantilla.
+        let open = [("index.html".to_string(), "<p>suelta</p>".to_string())];
+        let pages = template_pages(&root, "Templates/base.dwt", &open);
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].0, "blog/p.html");
     }
 
     #[test]

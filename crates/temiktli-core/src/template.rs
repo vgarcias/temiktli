@@ -247,6 +247,27 @@ pub fn make_template(page: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// Convierte el trozo `range` de una plantilla en la región editable `name`. Error (traducido)
+/// si el nombre no vale (vacío, con comillas, `<`, `>` o `--`) o si la región quedaría dentro
+/// de otra, cortaría una o repetiría un nombre.
+pub fn wrap_in_region(template: &str, range: Range<usize>, name: &str) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() || name.contains(['"', '<', '>']) || name.contains("--") {
+        return Err(t("template.bad_name"));
+    }
+    if range.start > range.end || !template.is_char_boundary(range.start) || !template.is_char_boundary(range.end) {
+        return Err(t("template.bad_name"));
+    }
+    let mut out = String::with_capacity(template.len() + 80);
+    out.push_str(&template[..range.start]);
+    out.push_str(&begin_mark(Marks::Template, name));
+    out.push_str(&template[range.clone()]);
+    out.push_str(&end_mark(Marks::Template));
+    out.push_str(&template[range.end..]);
+    regions(&out, Marks::Template)?;
+    Ok(out)
+}
+
 /// Texto de una página nueva hecha desde la plantilla `template`, que está en `template_rel`
 /// (ruta desde la raíz del sitio, p. ej. `/Templates/base.dwt`).
 ///
@@ -430,6 +451,24 @@ mod tests {
         assert!(make_template("<p>suelto</p>").is_err());
         // Con <bodyx> no se confunde.
         assert!(make_template("<bodyx>a</bodyx>").is_err());
+    }
+
+    #[test]
+    fn wraps_a_piece_of_a_template_in_a_new_region() {
+        let at = TPL.find("<footer>").unwrap();
+        let end = TPL.find("</footer>").unwrap() + "</footer>".len();
+        let out = wrap_in_region(TPL, at..end, " pie ").unwrap();
+        let rs = regions(&out, Marks::Template).unwrap();
+        assert_eq!(names(&rs), ["doctitle", "main", "pie"]);
+        assert_eq!(&out[rs[2].content.clone()], "<footer>Pie</footer>");
+        // Nombres que romperían el comentario, repetidos o regiones dentro de otra: no.
+        assert!(wrap_in_region(TPL, at..end, "").is_err());
+        assert!(wrap_in_region(TPL, at..end, "a\"b").is_err());
+        assert!(wrap_in_region(TPL, at..end, "a--b").is_err());
+        assert!(wrap_in_region(TPL, at..end, "main").is_err());
+        let inside = TPL.find("<p>Texto</p>").unwrap();
+        assert!(wrap_in_region(TPL, inside..inside + 3, "otra").is_err());
+        assert!(wrap_in_region(TPL, end..at, "x").is_err());
     }
 
     #[test]

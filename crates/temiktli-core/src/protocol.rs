@@ -120,6 +120,12 @@ pub enum FromWebview {
     /// del cursor? `before` es el texto hasta el cursor y `unit`, la sangría de un nivel. Rust
     /// responde con `__code.expansion(…)`, o con `null` para sangrar como siempre.
     ExpandAbbreviation { before: String, unit: String },
+    /// Convierte el documento en una plantilla `.dwt` (Rust pregunta dónde guardarla).
+    SaveAsTemplate,
+    /// Crea una página nueva desde una plantilla del sitio (Rust pregunta cuál y dónde).
+    NewFromTemplate,
+    /// Marca el elemento seleccionado de la plantilla abierta como región editable `name`.
+    MakeRegion { name: String },
     /// Comprueba los enlaces de todas las páginas y hojas de la carpeta del sitio: enlaces a
     /// archivos que no existen y páginas a las que nadie enlaza. Rust responde con
     /// `__popup.links(…)` (o `null` si el documento aún no tiene carpeta).

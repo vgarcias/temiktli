@@ -304,6 +304,24 @@ fn site_layout(path: Option<&Path>) -> (Option<PathBuf>, String) {
     }
 }
 
+/// ¿Son la misma carpeta? (Rutas escritas de forma distinta, p. ej. `\\?\D:\…` y `D:\…`.)
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Como `rel_within`, para un archivo que aún puede no existir (su carpeta sí).
+fn rel_for_new(root: &Path, file: &Path) -> Option<String> {
+    let name = file.file_name()?.to_string_lossy().into_owned();
+    let parent = file.parent()?;
+    if same_dir(parent, root) {
+        return Some(name);
+    }
+    Some(format!("{}/{name}", rel_within(root, parent)?))
+}
+
 fn rel_within(root: &Path, file: &Path) -> Option<String> {
     let file = file.canonicalize().ok()?;
     let rel = file.strip_prefix(root.canonicalize().ok()?).ok()?;
@@ -957,6 +975,208 @@ impl App {
         });
         let json = serde_json::to_string(&report).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.links({json})"));
+    }
+
+    // ---------- Plantillas ----------
+
+    fn is_template(&self) -> bool {
+        self.path
+            .as_deref()
+            .and_then(Path::extension)
+            .is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT))
+    }
+
+    /// «Guardar como plantilla»: el documento pasa a ser una plantilla `.dwt` (por omisión en
+    /// `Templates/` del sitio) con regiones editables, y sus enlaces relativos se reescriben
+    /// para seguir funcionando desde allí. Es un cambio que se puede deshacer, como «Guardar como».
+    fn save_as_template(&mut self) {
+        let Some(root) = self.site_root() else {
+            self.status = t("status.template_need_site");
+            return;
+        };
+        let dir = root.join(template::TEMPLATES_DIR);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            self.status = t!("status.file_create_failed", path = template::TEMPLATES_DIR, error = e);
+            return;
+        }
+        let stem = Path::new(&self.file_name()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some(mut target) = FileDialog::new()
+            .add_filter(t("dialog.template_filter"), &[template::TEMPLATE_EXT])
+            .set_directory(&dir)
+            .set_file_name(format!("{stem}.{}", template::TEMPLATE_EXT))
+            .save_file()
+        else {
+            return;
+        };
+        if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT)) {
+            target.set_extension(template::TEMPLATE_EXT);
+        }
+        let html = self.doc.to_saved_html().html;
+        let mut tpl = match template::make_template(&html) {
+            Ok(t) => t,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return;
+            }
+        };
+        // Desde la carpeta de la plantilla, los enlaces relativos siguen apuntando a lo mismo.
+        let (new_root, new_dir) = site_layout(Some(&target));
+        if let (Some(new_root), Some(name)) = (new_root, target.file_name())
+            && same_dir(&new_root, &root)
+        {
+            let new_rel = format!("{new_dir}{}", name.to_string_lossy());
+            tpl = relink::rebase(&tpl, relink::Kind::Html, &self.doc_rel(), &new_rel).0;
+        }
+        if tpl != html {
+            let key = self.selection_key();
+            if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&tpl))) {
+                self.restore_selection(&patches, key);
+            }
+        }
+        if self.save_to(target) {
+            self.status = format!("{}{}", t!("status.template_created", path = self.doc_rel()), self.status);
+        }
+    }
+
+    /// «Nueva página desde plantilla»: elige una plantilla y dónde crear la página, la escribe
+    /// (con los enlaces reescritos para su carpeta) y la abre.
+    fn new_page_from_template(&mut self) {
+        let Some(root) = self.site_root() else {
+            self.status = t("status.template_need_site");
+            return;
+        };
+        let Some(tpl_path) = FileDialog::new()
+            .add_filter(t("dialog.template_filter"), &[template::TEMPLATE_EXT])
+            .set_directory(root.join(template::TEMPLATES_DIR))
+            .pick_file()
+        else {
+            return;
+        };
+        let Some(tpl_rel) = rel_within(&root, &tpl_path) else {
+            self.status = t("status.template_outside");
+            return;
+        };
+        let tpl_text = match std::fs::read(&tpl_path).map(String::from_utf8) {
+            Ok(Ok(text)) => text.trim_start_matches('\u{feff}').to_string(),
+            Ok(Err(_)) => {
+                self.status = t!("status.not_utf8", path = tpl_rel);
+                return;
+            }
+            Err(e) => {
+                self.status = t!("status.cannot_read", path = tpl_rel, error = e);
+                return;
+            }
+        };
+        if !self.confirm_discard() {
+            return;
+        }
+        let Some(page) = FileDialog::new()
+            .add_filter("HTML", &["html", "htm"])
+            .set_directory(&root)
+            .set_file_name(t("app.new_file_name"))
+            .save_file()
+        else {
+            return;
+        };
+        let Some(page_rel) = rel_for_new(&root, &page) else {
+            self.status = t("status.template_outside");
+            return;
+        };
+        let here = relink::rebase(&tpl_text, relink::Kind::Html, &tpl_rel, &page_rel).0;
+        let html = match template::instance_from_template(&here, &format!("/{tpl_rel}")) {
+            Ok(h) => h,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return;
+            }
+        };
+        let written = backup_original(&page).and_then(|_| std::fs::write(&page, &html).map_err(|e| e.to_string()));
+        if let Err(e) = written {
+            self.status = t!("status.save_failed", error = e);
+            return;
+        }
+        match self.load_file(&page) {
+            Ok(()) => self.status = t!("status.page_from_template", path = page_rel, template = tpl_rel),
+            Err(e) => self.status = format!("⚠ {e}"),
+        }
+    }
+
+    /// Marca el elemento seleccionado de la plantilla abierta como región editable. Con el
+    /// `<body>` seleccionado, la región es su contenido.
+    fn make_region(&mut self, name: &str) {
+        if !self.is_template() {
+            self.status = t("status.region_only_template");
+            return;
+        }
+        let Some(id) = self.selection else {
+            self.status = t("status.region_select");
+            return;
+        };
+        let html = self.doc.to_saved_html().html;
+        let tag = self.doc.tag(id).unwrap_or_default();
+        let range = self.doc.source_index(&html).and_then(|index| match tag.as_str() {
+            "html" | "head" => None,
+            "body" => index.inner_range(id),
+            _ => index.outer_range(id),
+        });
+        let Some(range) = range else {
+            self.status = t("status.region_select");
+            return;
+        };
+        match template::wrap_in_region(&html, range, name) {
+            Ok(out) => {
+                let key = self.selection_key();
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out))) {
+                    self.restore_selection(&patches, key);
+                }
+                self.status = t!("status.region_created", name = name.trim());
+            }
+            Err(e) => self.status = format!("⚠ {e}"),
+        }
+    }
+
+    /// Tras guardar la plantilla abierta: reconstruye cada página hecha con ella (conservando
+    /// sus regiones) y la deja como pestaña sin guardar. Añade el resultado al aviso.
+    fn update_template_pages(&mut self) {
+        let Some(root) = self.site_root() else { return };
+        let tpl_rel = self.doc_rel();
+        let tpl_text = self.doc.to_saved_html().html;
+        if let Err(e) = template::regions(&tpl_text, template::Marks::Template) {
+            self.status.push_str(&format!(" ⚠ {e}"));
+            return;
+        }
+        let open: Vec<(String, String)> = self.css_files.iter().map(|c| (c.rel.clone(), c.text.clone())).collect();
+        let (mut updated, mut dropped, mut failed) = (0, Vec::new(), Vec::new());
+        for (rel, text) in fileops::template_pages(&root, &tpl_rel, &open) {
+            let here = relink::rebase(&tpl_text, relink::Kind::Html, &tpl_rel, &rel).0;
+            match template::update_instance(&here, &format!("/{tpl_rel}"), &text) {
+                Ok(up) => {
+                    if !up.dropped.is_empty() {
+                        dropped.push(format!("{rel} ({})", up.dropped.join(", ")));
+                    }
+                    if up.html != text {
+                        match self.load_buffer(&rel) {
+                            Some(i) => {
+                                self.commit_css(i, up.html);
+                                updated += 1;
+                            }
+                            None => failed.push(rel),
+                        }
+                    }
+                }
+                Err(e) => failed.push(format!("{rel}: {e}")),
+            }
+        }
+        if updated > 0 {
+            self.status.push_str(&t!("status.template_pages_updated", n = updated));
+            self.code_dirty = true;
+        }
+        if !dropped.is_empty() {
+            self.status.push_str(&t!("status.template_pages_dropped", list = dropped.join("; ")));
+        }
+        if !failed.is_empty() {
+            self.status.push_str(&t!("status.template_pages_failed", list = failed.join("; ")));
+        }
     }
 
     fn search_site(&mut self) {
@@ -1637,6 +1857,18 @@ impl App {
             FromWebview::RefreshFiles => self.refresh_files(),
             FromWebview::SearchSite => self.search_site(),
             FromWebview::CheckLinks => self.check_links(),
+            FromWebview::SaveAsTemplate => {
+                self.close_menu();
+                self.save_as_template();
+            }
+            FromWebview::NewFromTemplate => {
+                self.close_menu();
+                self.new_page_from_template();
+            }
+            FromWebview::MakeRegion { name } => {
+                self.close_menu();
+                self.make_region(&name);
+            }
             FromWebview::ReplaceInSite { count, files } => self.replace_in_site(count, files),
             FromWebview::GoTo { path, line, col, len } => {
                 self.close_menu(); // el resultado se ve en el código: el menú estorbaría
@@ -2380,6 +2612,12 @@ impl App {
                 }
             }
         };
+        self.save_to(target)
+    }
+
+    /// Guarda el documento en `target` (y las pestañas con cambios). Si es una plantilla,
+    /// actualiza las páginas hechas con ella, que quedan como pestañas sin guardar.
+    fn save_to(&mut self, target: PathBuf) -> bool {
         // Temiktli reescribe el archivo normalizado: antes se conserva el original.
         let backup = match backup_original(&target) {
             Ok(b) => b,
@@ -2391,7 +2629,9 @@ impl App {
         let saved = self.doc.to_saved_html();
         match std::fs::write(&target, &saved.html) {
             Ok(()) => {
-                let moved = self.path.as_deref().and_then(Path::parent) != target.parent();
+                // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
+                // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
+                let moved = site_layout(self.path.as_deref()) != site_layout(Some(&target));
                 self.path = Some(target.clone());
                 self.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
@@ -2412,6 +2652,9 @@ impl App {
                     self.reload_canvas();
                 }
                 self.refresh_files();
+                if self.is_template() {
+                    self.update_template_pages();
+                }
                 if self.auto_review {
                     self.review_after_save();
                 }

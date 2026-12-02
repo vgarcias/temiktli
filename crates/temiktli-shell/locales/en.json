@@ -61,6 +61,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "save_template": "Save as template…",
+      "save_template_title": "Turns this page into a template (.dwt) in the site's Templates folder. The body and the title become editable regions: adjust them afterwards.",
+      "new_from_template": "New page from template…",
+      "new_from_template_title": "Creates a new page from a .dwt template of the site. When the template is saved, the pages made from it are updated.",
       "open": "Open…",
       "save": "Save",
       "save_as": "Save as…",
@@ -68,6 +72,11 @@
       "close_title": "Closes the current file and leaves a blank document"
     },
     "edit": {
+      "region": "Editable region…",
+      "region_title": "Marks the selected element of a template as an editable region: the part that pages made from the template can change.",
+      "region_title_disabled": "Open a template (.dwt) and select an element",
+      "region_placeholder": "Region name",
+      "region_button": "Create",
       "copy": "Copy",
       "copy_title": "Copies the element selected on the canvas",
       "paste": "Paste",
@@ -319,6 +328,7 @@
   },
 
   "dialog": {
+    "template_filter": "Templates",
     "unsaved_title": "Unsaved changes",
     "unsaved_text": "“{file}” has unsaved changes. Do you want to save them?",
     "replace_in_files_title": "Replace in files",
@@ -353,6 +363,16 @@
   },
 
   "status": {
+    "template_need_site": "⚠ Save the page first: templates live in the Templates folder of its site",
+    "template_outside": "⚠ The template and the page must be inside the site folder",
+    "template_created": "Template created: {path} · ",
+    "page_from_template": "Page {path} created from {template}",
+    "region_only_template": "⚠ Editable regions go in a template (.dwt): use File → Save as template",
+    "region_select": "⚠ Select the element that will be the editable region",
+    "region_created": "Editable region “{name}” created",
+    "template_pages_updated": " · pages updated from the template (unsaved): {n}",
+    "template_pages_dropped": " ⚠ content of regions the template no longer has would be lost: {list}",
+    "template_pages_failed": " ⚠ not updated: {list}",
     "warning_prefix": "⚠ ",
     "startup_not_utf8": "⚠ {path} is not UTF-8",
     "startup_open_failed": "⚠ Could not open {path}: {error}",
@@ -565,6 +585,7 @@
   },
 
   "template": {
+    "bad_name": "The region name cannot be empty or contain quotes, <, > or --",
     "no_body": "The page has no <body>: there is nothing to turn into an editable region",
     "no_regions": "The template has no editable regions: pages made from it could not change anything",
     "nested_region": "The editable region “{name}” starts inside another one: regions cannot be nested",

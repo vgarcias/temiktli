@@ -61,6 +61,10 @@
     },
     "page_title": "Menú",
     "file": {
+      "save_template": "Guardar como plantilla…",
+      "save_template_title": "Convierte esta página en una plantilla (.dwt) en la carpeta Templates del sitio. El cuerpo y el título quedan como regiones editables: ajústalas después.",
+      "new_from_template": "Nueva página desde plantilla…",
+      "new_from_template_title": "Crea una página nueva a partir de una plantilla .dwt del sitio. Al guardar la plantilla, las páginas creadas con ella se actualizan.",
       "open": "Abrir…",
       "save": "Guardar",
       "save_as": "Guardar como…",
@@ -68,6 +72,11 @@
       "close_title": "Cierra el archivo actual y deja un documento en blanco"
     },
     "edit": {
+      "region": "Región editable…",
+      "region_title": "Marca el elemento seleccionado de una plantilla como región editable: la parte que podrán cambiar las páginas creadas con ella.",
+      "region_title_disabled": "Abre una plantilla (.dwt) y selecciona un elemento",
+      "region_placeholder": "Nombre de la región",
+      "region_button": "Crear",
       "copy": "Copiar",
       "copy_title": "Copia el elemento seleccionado en el lienzo",
       "paste": "Pegar",
@@ -319,6 +328,7 @@
   },
 
   "dialog": {
+    "template_filter": "Plantillas",
     "unsaved_title": "Cambios sin guardar",
     "unsaved_text": "«{file}» tiene cambios sin guardar. ¿Quieres guardarlos?",
     "replace_in_files_title": "Reemplazar en archivos",
@@ -353,6 +363,16 @@
   },
 
   "status": {
+    "template_need_site": "⚠ Guarda primero la página: las plantillas van en la carpeta Templates de su sitio",
+    "template_outside": "⚠ La plantilla y la página tienen que estar dentro de la carpeta del sitio",
+    "template_created": "Plantilla creada: {path} · ",
+    "page_from_template": "Página {path} creada desde {template}",
+    "region_only_template": "⚠ Las regiones editables van en una plantilla (.dwt): usa Archivo → Guardar como plantilla",
+    "region_select": "⚠ Selecciona el elemento que será la región editable",
+    "region_created": "Región editable «{name}» creada",
+    "template_pages_updated": " · páginas actualizadas desde la plantilla (sin guardar): {n}",
+    "template_pages_dropped": " ⚠ se perdería el contenido de regiones que la plantilla ya no tiene: {list}",
+    "template_pages_failed": " ⚠ sin actualizar: {list}",
     "warning_prefix": "⚠ ",
     "startup_not_utf8": "⚠ {path} no está en UTF-8",
     "startup_open_failed": "⚠ No se pudo abrir {path}: {error}",
@@ -565,6 +585,7 @@
   },
 
   "template": {
+    "bad_name": "El nombre de la región no puede estar vacío ni llevar comillas, <, > ni --",
     "no_body": "La página no tiene <body>: no hay nada que convertir en región editable",
     "no_regions": "La plantilla no tiene regiones editables: las páginas creadas con ella no podrían cambiar nada",
     "nested_region": "La región editable «{name}» empieza dentro de otra: las regiones no se pueden anidar",

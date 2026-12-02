@@ -61,6 +61,10 @@
     },
     "page_title": "Menü",
     "file": {
+      "save_template": "Als Vorlage speichern…",
+      "save_template_title": "Macht diese Seite zu einer Vorlage (.dwt) im Ordner Templates der Website. Inhalt und Titel werden bearbeitbare Bereiche: passen Sie sie danach an.",
+      "new_from_template": "Neue Seite aus Vorlage…",
+      "new_from_template_title": "Erstellt eine neue Seite aus einer .dwt-Vorlage der Website. Beim Speichern der Vorlage werden die daraus erstellten Seiten aktualisiert.",
       "open": "Öffnen…",
       "save": "Speichern",
       "save_as": "Speichern unter…",
@@ -68,6 +72,11 @@
       "close_title": "Schließt die aktuelle Datei und lässt ein leeres Dokument zurück"
     },
     "edit": {
+      "region": "Bearbeitbarer Bereich…",
+      "region_title": "Markiert das ausgewählte Element einer Vorlage als bearbeitbaren Bereich: den Teil, den daraus erstellte Seiten ändern dürfen.",
+      "region_title_disabled": "Öffnen Sie eine Vorlage (.dwt) und wählen Sie ein Element",
+      "region_placeholder": "Name des Bereichs",
+      "region_button": "Erstellen",
       "copy": "Kopieren",
       "copy_title": "Kopiert das auf der Arbeitsfläche ausgewählte Element",
       "paste": "Einfügen",
@@ -319,6 +328,7 @@
   },
 
   "dialog": {
+    "template_filter": "Vorlagen",
     "unsaved_title": "Ungespeicherte Änderungen",
     "unsaved_text": "„{file}“ hat ungespeicherte Änderungen. Möchten Sie sie speichern?",
     "replace_in_files_title": "In Dateien ersetzen",
@@ -353,6 +363,16 @@
   },
 
   "status": {
+    "template_need_site": "⚠ Speichern Sie zuerst die Seite: Vorlagen liegen im Ordner Templates ihrer Website",
+    "template_outside": "⚠ Vorlage und Seite müssen im Ordner der Website liegen",
+    "template_created": "Vorlage erstellt: {path} · ",
+    "page_from_template": "Seite {path} aus {template} erstellt",
+    "region_only_template": "⚠ Bearbeitbare Bereiche gehören in eine Vorlage (.dwt): verwenden Sie Datei → Als Vorlage speichern",
+    "region_select": "⚠ Wählen Sie das Element, das der bearbeitbare Bereich wird",
+    "region_created": "Bearbeitbarer Bereich „{name}“ erstellt",
+    "template_pages_updated": " · aus der Vorlage aktualisierte Seiten (nicht gespeichert): {n}",
+    "template_pages_dropped": " ⚠ Inhalt von Bereichen, die die Vorlage nicht mehr hat, ginge verloren: {list}",
+    "template_pages_failed": " ⚠ nicht aktualisiert: {list}",
     "warning_prefix": "⚠ ",
     "startup_not_utf8": "⚠ {path} ist nicht UTF-8",
     "startup_open_failed": "⚠ {path} konnte nicht geöffnet werden: {error}",
@@ -565,6 +585,7 @@
   },
 
   "template": {
+    "bad_name": "Der Bereichsname darf nicht leer sein und keine Anführungszeichen, <, > oder -- enthalten",
     "no_body": "Die Seite hat kein <body>: Es gibt nichts, was zu einem bearbeitbaren Bereich werden könnte",
     "no_regions": "Die Vorlage hat keine bearbeitbaren Bereiche: Daraus erstellte Seiten könnten nichts ändern",
     "nested_region": "Der bearbeitbare Bereich „{name}“ beginnt innerhalb eines anderen: Bereiche können nicht verschachtelt werden",

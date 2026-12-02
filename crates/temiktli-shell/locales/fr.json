@@ -61,6 +61,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "save_template": "Enregistrer comme modèle…",
+      "save_template_title": "Transforme cette page en modèle (.dwt) dans le dossier Templates du site. Le corps et le titre deviennent des régions modifiables : ajustez-les ensuite.",
+      "new_from_template": "Nouvelle page à partir d'un modèle…",
+      "new_from_template_title": "Crée une nouvelle page à partir d'un modèle .dwt du site. Quand le modèle est enregistré, les pages créées avec lui sont mises à jour.",
       "open": "Ouvrir…",
       "save": "Enregistrer",
       "save_as": "Enregistrer sous…",
@@ -68,6 +72,11 @@
       "close_title": "Ferme le fichier actuel et laisse un document vide"
     },
     "edit": {
+      "region": "Région modifiable…",
+      "region_title": "Marque l'élément sélectionné d'un modèle comme région modifiable : la partie que les pages créées avec lui pourront changer.",
+      "region_title_disabled": "Ouvrez un modèle (.dwt) et sélectionnez un élément",
+      "region_placeholder": "Nom de la région",
+      "region_button": "Créer",
       "copy": "Copier",
       "copy_title": "Copie l'élément sélectionné sur le canevas",
       "paste": "Coller",
@@ -319,6 +328,7 @@
   },
 
   "dialog": {
+    "template_filter": "Modèles",
     "unsaved_title": "Modifications non enregistrées",
     "unsaved_text": "« {file} » contient des modifications non enregistrées. Voulez-vous les enregistrer ?",
     "replace_in_files_title": "Remplacer dans les fichiers",
@@ -353,6 +363,16 @@
   },
 
   "status": {
+    "template_need_site": "⚠ Enregistrez d'abord la page : les modèles vont dans le dossier Templates de son site",
+    "template_outside": "⚠ Le modèle et la page doivent être dans le dossier du site",
+    "template_created": "Modèle créé : {path} · ",
+    "page_from_template": "Page {path} créée à partir de {template}",
+    "region_only_template": "⚠ Les régions modifiables vont dans un modèle (.dwt) : utilisez Fichier → Enregistrer comme modèle",
+    "region_select": "⚠ Sélectionnez l'élément qui sera la région modifiable",
+    "region_created": "Région modifiable « {name} » créée",
+    "template_pages_updated": " · pages mises à jour depuis le modèle (non enregistrées) : {n}",
+    "template_pages_dropped": " ⚠ le contenu de régions que le modèle n'a plus serait perdu : {list}",
+    "template_pages_failed": " ⚠ non mises à jour : {list}",
     "warning_prefix": "⚠ ",
     "startup_not_utf8": "⚠ {path} n'est pas en UTF-8",
     "startup_open_failed": "⚠ Impossible d'ouvrir {path} : {error}",
@@ -565,6 +585,7 @@
   },
 
   "template": {
+    "bad_name": "Le nom de la région ne peut pas être vide ni contenir de guillemets, <, > ou --",
     "no_body": "La page n'a pas de <body> : il n'y a rien à transformer en région modifiable",
     "no_regions": "Le modèle n'a pas de régions modifiables : les pages créées avec lui ne pourraient rien changer",
     "nested_region": "La région modifiable « {name} » commence à l'intérieur d'une autre : les régions ne peuvent pas être imbriquées",

@@ -127,6 +127,9 @@
     <button class="item" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span><kbd>Ctrl+S</kbd></button>
     <button class="item" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span><kbd data-i18n="keys.save_as"></kbd></button>
     <div class="rule"></div>
+    <button class="item" data-msg="NewFromTemplate" data-i18n-title="menu.file.new_from_template_title"><span class="grow" data-i18n="menu.file.new_from_template"></span></button>
+    <button class="item" data-msg="SaveAsTemplate" data-i18n-title="menu.file.save_template_title"><span class="grow" data-i18n="menu.file.save_template"></span></button>
+    <div class="rule"></div>
     <button class="item" data-msg="CloseDocument" data-i18n-title="menu.file.close_title"><span class="grow" data-i18n="menu.file.close"></span></button>
   </div>
 </div>
@@ -143,6 +146,9 @@
     <button class="item" data-msg="CleanHtml" id="cleanhtml" data-i18n-title="menu.review.clean_title"><span class="grow" data-i18n="menu.review.clean"></span></button>
     <button class="item" data-msg="IndentHtml" id="indenthtml" data-i18n-title="menu.review.indent_title"><span class="grow" data-i18n="menu.review.indent"></span></button>
     <button class="item" data-msg="MinifyHtml" id="minifyhtml" data-i18n-title="menu.review.minify_title"><span class="grow" data-i18n="menu.review.minify"></span></button>
+    <div class="rule"></div>
+    <!-- Solo en plantillas (.dwt): el nombre se pide ahí mismo (ver `regionForm`). -->
+    <button class="item" id="i-region"><span class="grow" data-i18n="menu.edit.region"></span></button>
   </div>
 </div>
 
@@ -270,7 +276,30 @@
     $('i-paste').disabled = !state.can_paste;
     $('i-undo').disabled = !state.can_undo;
     $('i-redo').disabled = !state.can_redo;
+    const canRegion = !!(state.selection && /\.dwt$/i.test(state.doc_path || ''));
+    $('i-region').disabled = !canRegion;
+    $('i-region').title = t(canRegion ? 'menu.edit.region_title' : 'menu.edit.region_title_disabled');
   }
+
+  // Edición → Región editable: el nombre se pide ahí mismo, como al guardar un snippet.
+  function regionForm() {
+    const item = $('i-region');
+    const input = el('input', { placeholder: t('menu.edit.region_placeholder'), maxLength: 60, spellcheck: false });
+    const ok = el('button', { textContent: t('menu.edit.region_button') });
+    const submit = () => { if (input.value.trim()) send({ type: 'MakeRegion', name: input.value }); };
+    ok.addEventListener('click', submit);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    item.hidden = true;
+    item.after(el('div', { className: 'snipform', id: 'regionform' }, input, ok));
+    input.focus();
+    report();
+  }
+  function resetRegionForm() {
+    const form = $('regionform');
+    if (form) form.remove();
+    $('i-region').hidden = false;
+  }
+  $('i-region').addEventListener('click', () => { if (!$('i-region').disabled) regionForm(); });
 
   // ---------- Vista: submenús ----------
   const SUBMENUS = {
@@ -720,6 +749,7 @@
       MENUS.forEach((m) => { $('m-' + m).hidden = m !== name; });
       if (name === 'view' || name === 'tags') showSub('m-' + name, null);
       if (name === 'snippets') { armedDelete = null; renderSnippets(); }
+      if (name === 'edit') resetRegionForm();
       if (name === 'search') { $('sq').focus(); $('sq').select(); }
       else if (name === 'help') $('help-list').focus();
       else document.body.focus();

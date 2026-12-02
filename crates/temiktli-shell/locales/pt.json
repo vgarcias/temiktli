@@ -61,6 +61,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "save_template": "Salvar como modelo…",
+      "save_template_title": "Transforma esta página num modelo (.dwt) na pasta Templates do site. O corpo e o título ficam como regiões editáveis: ajuste-as depois.",
+      "new_from_template": "Nova página a partir de modelo…",
+      "new_from_template_title": "Cria uma página nova a partir de um modelo .dwt do site. Ao salvar o modelo, as páginas criadas com ele são atualizadas.",
       "open": "Abrir…",
       "save": "Salvar",
       "save_as": "Salvar como…",
@@ -68,6 +72,11 @@
       "close_title": "Fecha o arquivo atual e deixa um documento em branco"
     },
     "edit": {
+      "region": "Região editável…",
+      "region_title": "Marca o elemento selecionado de um modelo como região editável: a parte que as páginas criadas com ele poderão mudar.",
+      "region_title_disabled": "Abra um modelo (.dwt) e selecione um elemento",
+      "region_placeholder": "Nome da região",
+      "region_button": "Criar",
       "copy": "Copiar",
       "copy_title": "Copia o elemento selecionado na tela",
       "paste": "Colar",
@@ -319,6 +328,7 @@
   },
 
   "dialog": {
+    "template_filter": "Modelos",
     "unsaved_title": "Alterações não salvas",
     "unsaved_text": "«{file}» tem alterações não salvas. Quer salvá-las?",
     "replace_in_files_title": "Substituir em arquivos",
@@ -353,6 +363,16 @@
   },
 
   "status": {
+    "template_need_site": "⚠ Salve primeiro a página: os modelos ficam na pasta Templates do seu site",
+    "template_outside": "⚠ O modelo e a página têm de estar dentro da pasta do site",
+    "template_created": "Modelo criado: {path} · ",
+    "page_from_template": "Página {path} criada a partir de {template}",
+    "region_only_template": "⚠ As regiões editáveis ficam num modelo (.dwt): use Arquivo → Salvar como modelo",
+    "region_select": "⚠ Selecione o elemento que será a região editável",
+    "region_created": "Região editável «{name}» criada",
+    "template_pages_updated": " · páginas atualizadas a partir do modelo (não salvas): {n}",
+    "template_pages_dropped": " ⚠ perder-se-ia o conteúdo de regiões que o modelo já não tem: {list}",
+    "template_pages_failed": " ⚠ não atualizadas: {list}",
     "warning_prefix": "⚠ ",
     "startup_not_utf8": "⚠ {path} não está em UTF-8",
     "startup_open_failed": "⚠ Não foi possível abrir {path}: {error}",
@@ -565,6 +585,7 @@
   },
 
   "template": {
+    "bad_name": "O nome da região não pode estar vazio nem ter aspas, <, > ou --",
     "no_body": "A página não tem <body>: não há nada para transformar em região editável",
     "no_regions": "O modelo não tem regiões editáveis: as páginas criadas com ele não poderiam mudar nada",
     "nested_region": "A região editável «{name}» começa dentro de outra: as regiões não podem ser aninhadas",
