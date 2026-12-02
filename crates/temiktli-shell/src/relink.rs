@@ -216,16 +216,38 @@ pub fn retarget(
     is_dir: bool,
 ) -> (String, usize) {
     let old_len = old.split('/').count();
+    rewrite(text, kind, from_old, from_new, |resolved| {
+        if !points_into(resolved, old, is_dir) {
+            return None;
+        }
+        let rest: Vec<&str> = resolved.split('/').skip(old_len).collect();
+        Some(if rest.is_empty() { new.to_string() } else { format!("{new}/{}", rest.join("/")) })
+    })
+}
+
+/// Reescribe los enlaces relativos de `text` (el archivo `from_old`) para que sigan apuntando
+/// a lo mismo cuando el texto pase a estar en `from_new` (p. ej. una plantilla de
+/// `Templates/base.dwt` copiada como `index.html`). Los que empiezan por `/` no cambian.
+pub fn rebase(text: &str, kind: Kind, from_old: &str, from_new: &str) -> (String, usize) {
+    rewrite(text, kind, from_old, from_new, |resolved| Some(resolved.to_string()))
+}
+
+/// Reescribe cada enlace que, visto desde `from_old`, apunta a una ruta para la que `target`
+/// da un destino nuevo; el valor se escribe visto desde `from_new`, conservando si era
+/// relativo o desde la raíz, un `./` inicial y la `?consulta`/`#ancla`.
+fn rewrite(
+    text: &str,
+    kind: Kind,
+    from_old: &str,
+    from_new: &str,
+    target: impl Fn(&str) -> Option<String>,
+) -> (String, usize) {
     let mut out = text.to_string();
     let mut changed = 0;
     // De atrás hacia delante: reescribir un valor no mueve los rangos de los anteriores.
     for r in scan(text, kind).into_iter().rev() {
         let Some(resolved) = resolve(from_old, &r.value) else { continue };
-        if !points_into(&resolved, old, is_dir) {
-            continue;
-        }
-        let rest: Vec<&str> = resolved.split('/').skip(old_len).collect();
-        let target = if rest.is_empty() { new.to_string() } else { format!("{new}/{}", rest.join("/")) };
+        let Some(target) = target(&resolved) else { continue };
         let suffix = &r.value[r.value.find(['?', '#']).unwrap_or(r.value.len())..];
         let lead = r.value.trim_start();
         let path = if lead.starts_with('/') {
@@ -278,6 +300,23 @@ fn encode_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rebase_keeps_links_pointing_to_the_same_files_from_another_folder() {
+        let tpl = r##"<link href="../css/main.css" rel="stylesheet"><a href="../index.html#top">Inicio</a>
+<img src="/img/logo.png"><a href="https://x.example/">x</a><a href="#arriba">a</a><img src="../img/mi%20foto.png?v=2">"##;
+        let (page, n) = rebase(tpl, Kind::Html, "Templates/base.dwt", "index.html");
+        assert_eq!(n, 3);
+        assert!(page.contains(r#"href="css/main.css""#));
+        assert!(page.contains(r#"href="index.html#top""#));
+        assert!(page.contains(r#"src="img/mi%20foto.png?v=2""#));
+        // Desde la raíz, externos y anclas no cambian.
+        assert!(page.contains(r#"src="/img/logo.png""#) && page.contains("https://x.example/") && page.contains(r##"href="#arriba""##));
+        // A una subcarpeta, y de vuelta: queda igual que al principio.
+        let (deep, _) = rebase(&page, Kind::Html, "index.html", "blog/2026/post.html");
+        assert!(deep.contains(r#"href="../../css/main.css""#));
+        assert_eq!(rebase(&deep, Kind::Html, "blog/2026/post.html", "Templates/base.dwt").0, tpl);
+    }
 
     fn fix(text: &str, kind: Kind, old: &str, new: &str, is_dir: bool) -> (String, usize) {
         retarget(text, kind, "index.html", "index.html", old, new, is_dir)
