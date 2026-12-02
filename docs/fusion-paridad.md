@@ -59,19 +59,19 @@ reescriben.
 | Nuevo archivo / carpeta | Sí, solo .css/.html/.htm (`site.rs:159-219`) | Sí, cualquier tipo | ✅ Temiktli (ampliar tipos si se aprueba §1.1) |
 | Renombrar con reescritura de enlaces | Sí, en disco y búferes (`relink.rs`, `fileops.rs:153-232`) | Renombra sin tocar enlaces | ✅ Temiktli |
 | Borrar a la papelera con análisis de impacto | Sí (`fileops.rs:60-94, 246`) | Borra con confirmación simple | ✅ Temiktli |
-| Insertar imagen / enlace desde Archivos | Imagen sí (`site.rs:94-110`) | Enlace a cualquier archivo, según tipo | ➕ Completar (Fase 3, con Assets) |
+| Insertar imagen / enlace desde Archivos | Imagen sí (`site.rs:94-110`) | Enlace a cualquier archivo, según tipo | ✅ Completado (Fase 3): el panel Recursos inserta imágenes, vídeo/audio y scripts y vincula hojas |
 | Localizar archivo actual en el árbol | No | Sí (`ui_main.rs:364`) | ❓ Sin fase |
 
 ### 1.3 Plantillas con regiones editables
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Guardar como plantilla (`Templates/*.dwt`) | No (verificado: sin `TemplateBegin`/`InstanceBegin`) | Sí (`app.rs:1200-1232`) | 🔁 Fase 1 (lógica) / 3 (UI) |
-| Insertar región editable / opcional / repetible | No | Inserta el marcado (`data.rs:117-121`) | 🔁 Fase 3 |
-| Nueva página desde plantilla | No | Sí (`tools.rs:276`) | 🔁 Fase 1 / 3 |
-| Actualizar páginas al guardar la plantilla | No | Sí, escribe en disco sin deshacer (`tools.rs:311`, `app.rs:586`) | 🔁 Fase 1 / 3 |
-| Bloqueo de lo no editable en las instancias | No | **No** (no hay código que lo imponga) | Decidir en Fase 3 |
-| Regiones opcionales / repetibles con lógica | No | **No**: solo editables (`tools.rs:276-308`) | Decidir en Fase 3 |
+| Guardar como plantilla (`Templates/*.dwt`) | No (verificado: sin `TemplateBegin`/`InstanceBegin`) | Sí (`app.rs:1200-1232`) | ✅ Migrado: Archivo → Guardar como plantilla (cuerpo, título y hueco en `<head>` editables; enlaces reescritos) |
+| Insertar región editable / opcional / repetible | No | Inserta el marcado (`data.rs:117-121`) | ✅ Editable: Edición → Región editable…; opcional/repetible no (ver fila de abajo) |
+| Nueva página desde plantilla | No | Sí (`tools.rs:276`) | ✅ Migrado: Archivo → Nueva página desde plantilla (enlaces reescritos con `relink::rebase`) |
+| Actualizar páginas al guardar la plantilla | No | Sí, escribe en disco sin deshacer (`tools.rs:311`, `app.rs:586`) | ✅ Migrado: al guardar la plantilla, las páginas quedan como pestañas sin guardar y deshacibles; avisa del contenido que se perdería |
+| Bloqueo de lo no editable en las instancias | No | **No** (no hay código que lo imponga) | ⏸ Pendiente de decidir: no hay bloqueo (igual que Zahualli) |
+| Regiones opcionales / repetibles con lógica | No | **No**: solo editables (`tools.rs:276-308`) | ⏸ Pendiente de decidir: no hay lógica (igual que Zahualli) |
 
 ### 1.4 Edición visual (lienzo)
 
@@ -116,8 +116,8 @@ reescriben.
 |---|---|---|---|
 | Propiedades / atributos | Sí, con HTML interior editable (`panel.html:464-618`) | Sí, campos por tipo de elemento (a, img, form, table, media…) | ✅ Temiktli; ➕ campos por tipo (opcional) |
 | Estilos que aplican al elemento | Sí: reglas que casan, edición de declaraciones (`panel.html:620-685`) | — | ✅ Temiktli |
-| **CSS Designer** (fuentes, @media, selectores, propiedades por grupos) | Parcial: no crea reglas ni selectores, ni lista @media | Sí (`ui_panels.rs:564-833`) | 🔁 Fase 3 |
-| **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | 🔁 Fase 3 |
+| **CSS Designer** (fuentes, @media, selectores, propiedades por grupos) | Parcial: no crea reglas ni selectores, ni lista @media | Sí (`ui_panels.rs:564-833`) | ✅ Migrado: panel Estilos → «Todas las reglas» (hoja, @media, filtro, añadir/renombrar/quitar reglas, grupos, color); API `add_rule`/`remove_rule`/`set_selector` en el core |
+| **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | ✅ Migrado: panel Recursos (+ fuentes y hojas; colores solo de valores CSS) |
 | Insertar | 8 + 16 etiquetas; menú de 17 categorías con anidado válido (`tags.rs`) | ~120 elementos en 7 categorías, favoritos | ➕ Completar, ver §3.4 |
 | Fragmentos (snippets) | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ➕ Completar, ver §3.4 |
 | Árbol DOM | No (solo migas de pan) | Sí, con menú contextual (`ui_panels.rs:837-941`) | ❓ Sin fase |
@@ -322,7 +322,7 @@ Detectados al leer el código; la migración los evita:
 |---|---|---|
 | `instance_from_template`, `update_instance`, `editable_regions` + `save_as_template` (`app.rs`) | `core/template.rs` | No existía. Ver mejoras abajo. |
 | `collect_assets` | `core/assets.rs` (`kind_of`, `css_colors`, `external_urls`) | No existía. El recorrido del disco queda para el shell (Fase 3). |
-| `update_pages_from_template` | Shell, Fase 3 | Lee y escribe disco; la lógica pura ya está en `template.rs`. |
+| `update_pages_from_template` | Shell, Fase 3: `fileops::template_pages` + `App::update_template_pages` | Lee y escribe disco; la lógica pura ya está en `template.rs`. Hecho. |
 | `check_links` | Shell, Fase 2 | El plan la apoya en `relink.rs`, que está en el shell. |
 | `validate` | No se porta | `lint.rs` cubre más (§1.8). |
 | `clean_up_html`, `clean_up_word` | No se porta | `clean.rs` ya quita etiquetas vacías, formatos repetidos y restos de Word; las líneas en blanco las resuelve `reformat.rs`. |
@@ -344,7 +344,7 @@ Detectados al leer el código; la migración los evita:
   - el `$` del contenido no se interpreta.
 - **Colores**: solo se recogen de valores CSS, así que selectores como `#add` no cuentan.
 
-**Pendiente de decidir para la Fase 3:** los enlaces relativos de una plantilla en `Templates/` no valen tal cual en una página de otra carpeta. `instance_from_template` los copia sin cambios, y quien llama tiene que reescribirlos. La idea es hacerlo con `relink::retarget`, que hoy está en el shell.
+**Resuelto en la Fase 3:** los enlaces relativos de una plantilla se reescriben para cada página con `relink::rebase` (comparte el bucle de `relink::retarget`). Se reubica la plantilla en la carpeta de la página *antes* de `update_instance`, así el contenido propio de las regiones no se toca.
 
 ## 4. Seguimiento por fase
 
@@ -359,7 +359,7 @@ Detectados al leer el código; la migración los evita:
 | 2 | Emmet con Tab | Hecho (mensaje `ExpandAbbreviation`; 1 prueba de posiciones UTF-16) |
 | 2 | Buscar y reemplazar en el sitio: `.html` no abiertos como búferes | Hecho |
 | 2 | Enlaces rotos sobre `relink.rs` | Hecho (`fileops::check_links`, 2 pruebas) |
-| 3 | Plantillas (UI) | Pendiente |
-| 3 | Panel Assets | Pendiente |
-| 3 | CSS Designer (con API nuevas del core: añadir/borrar regla, editar selector) | Pendiente |
+| 3 | Plantillas (UI) | Hecho: abrir `.dwt` (raíz del sitio = carpeta de arriba de `Templates/`), guardar como plantilla, nueva página, región editable, actualizar páginas |
+| 3 | Panel Assets | Hecho (panel Recursos) |
+| 3 | CSS Designer (con API nuevas del core: añadir/borrar regla, editar selector) | Hecho (dentro del panel Estilos) |
 | 4 | Paridad, CI, README | Pendiente |
