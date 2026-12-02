@@ -266,6 +266,13 @@ fn rewrite(
     (out, changed)
 }
 
+/// Valor de `href`/`src` para enlazar desde el archivo `from` al archivo del sitio `target`
+/// (ambos rutas del sitio): relativo, con `../` si hace falta y los caracteres que romperían la
+/// URL escritos como `%XX`.
+pub fn href_from(from: &str, target: &str) -> String {
+    encode_path(&relative_from(from, target))
+}
+
 /// Ruta de `target` escrita desde la carpeta del archivo `from` (con `../` si hace falta).
 fn relative_from(from: &str, target: &str) -> String {
     let mut dirs: Vec<&str> = from.split('/').collect();
@@ -282,7 +289,7 @@ fn relative_from(from: &str, target: &str) -> String {
     segs.join("/")
 }
 
-/// Escribe `%XX` en los caracteres que romperían una URL (igual que `site::image_src`).
+/// Escribe `%XX` en los caracteres que romperían una URL (el servidor del lienzo los decodifica).
 fn encode_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for ch in path.chars() {
@@ -300,6 +307,16 @@ fn encode_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn href_from_writes_the_link_from_the_document_folder() {
+        assert_eq!(href_from("index.html", "img/a b.png"), "img/a%20b.png");
+        assert_eq!(href_from("index.html", "img/mi foto #1.png"), "img/mi%20foto%20%231.png");
+        assert_eq!(href_from("index.html", "a%b.png"), "a%25b.png");
+        assert_eq!(href_from("Templates/base.dwt", "img/a.png"), "../img/a.png");
+        assert_eq!(href_from("Templates/base.dwt", "css/main.css"), "../css/main.css");
+        assert_eq!(href_from("blog/p.html", "blog/img/x.png"), "img/x.png");
+    }
 
     #[test]
     fn rebase_keeps_links_pointing_to_the_same_files_from_another_folder() {

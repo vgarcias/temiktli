@@ -931,9 +931,11 @@ impl App {
 
     fn link_css(&mut self, rel: &str) {
         let html = self.doc.to_saved_html().html;
-        if site::is_linked(&html, rel) {
+        // Desde la carpeta del documento (una plantilla está en Templates/).
+        let href = relink::href_from(&self.doc_rel(), rel);
+        if site::is_linked(&html, &href) {
             self.status = t!("status.css_already_linked", path = rel);
-        } else if let Some(linked) = site::insert_link(&html, rel) {
+        } else if let Some(linked) = site::insert_link(&html, &href) {
             self.run(Box::new(ReplaceDocument::new(&linked)));
             self.status = t!("status.css_linked", path = rel);
             // Se muestra el HTML para que se vea la etiqueta insertada.
@@ -2221,7 +2223,8 @@ impl App {
             return;
         }
         let attrs = vec![
-            ("src".to_string(), site::image_src(rel)),
+            // Desde la carpeta del documento (una plantilla está en Templates/).
+            ("src".to_string(), relink::href_from(&self.doc_rel(), rel)),
             ("alt".to_string(), site::alt_from(rel)),
         ];
         self.insert_with("img".into(), attrs);

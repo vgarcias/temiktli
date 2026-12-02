@@ -93,19 +93,6 @@ pub fn is_image(rel: &str) -> bool {
     assets::kind_of(rel) == AssetKind::Image
 }
 
-/// Valor del atributo `src` para una imagen del sitio: la ruta relativa, con los caracteres
-/// que romperían una URL escritos como `%XX` (el servidor del lienzo los decodifica).
-pub fn image_src(rel: &str) -> String {
-    let mut out = String::with_capacity(rel.len());
-    for ch in rel.chars() {
-        match ch {
-            ' ' | '#' | '?' | '%' | '"' | '<' | '>' => out.push_str(&format!("%{:02X}", ch as u32)),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
 /// Texto alternativo de partida: el nombre del archivo sin extensión y con espacios.
 pub fn alt_from(rel: &str) -> String {
     let name = rel.rsplit('/').next().unwrap_or(rel);
@@ -379,8 +366,6 @@ mod tests {
     #[test]
     fn images_get_a_safe_src_and_a_readable_alt() {
         assert!(is_image("img/Foto.PNG") && is_image("a.svg") && !is_image("a.css") && !is_image("png"));
-        assert_eq!(image_src("img/mi foto #1.png"), "img/mi%20foto%20%231.png");
-        assert_eq!(image_src("a%b.png"), "a%25b.png");
         assert_eq!(alt_from("img/logo-principal_2024.png"), "logo principal 2024");
         assert_eq!(alt_from("sin-ext"), "sin ext");
     }
