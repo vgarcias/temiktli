@@ -97,7 +97,10 @@
   /* Revisión */
   .auto { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); font-size: 12px; cursor: pointer; }
   .auto input { width: auto; margin: 0; }
-  #rsummary { margin: 12px 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+  #rsummary, #lsummary { margin: 12px 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+  /* Dos listas en el mismo menú: cada una se desplaza por su cuenta. */
+  #m-review .issues { max-height: calc(50vh - 90px); }
+  #m-review h2.second { margin-top: 16px; }
   .issues { max-height: calc(100vh - 140px); overflow: auto; }
   .issue { display: grid; grid-template-columns: 16px 1fr; gap: 6px; border-radius: 3px; padding: 4px 2px; align-items: start; }
   .issue:hover { background: var(--bg); }
@@ -201,6 +204,10 @@
   </label>
   <div id="rsummary" class="empty" role="status"></div>
   <div id="rlist" class="issues"></div>
+  <h2 class="second" data-i18n="menu.review.links_title"></h2>
+  <button id="checklinks" data-i18n="menu.review.links_run" data-i18n-title="menu.review.links_run_title"></button>
+  <div id="lsummary" class="empty" role="status"></div>
+  <div id="llist" class="issues"></div>
 </div>
 
 <div class="menu compact" id="m-help" hidden>
@@ -612,6 +619,40 @@
     send({ type: 'Review' });
   });
 
+  // ---------- Revisión: enlaces del sitio ----------
+  // Lo calcula Rust sobre toda la carpeta. Un enlace roto lleva a su línea; una página sin
+  // enlaces que lleguen a ella se abre.
+  $('checklinks').addEventListener('click', () => {
+    $('lsummary').textContent = t('menu.review.links_checking');
+    send({ type: 'CheckLinks' });
+  });
+  function linkRow(severity, message, where, onClick) {
+    const [icon, cls] = SEVERITY[severity];
+    const row = el('div', { className: 'issue ' + cls });
+    const go = el('button', { className: 'go msg', title: where });
+    go.append(message, el('span', { className: 'tag', textContent: where }));
+    go.addEventListener('click', onClick);
+    const ic = el('span', { className: 'ic', title: tn(SEVERITY[severity][2], 1).replace(/^\d+\s*/, '') });
+    ic.innerHTML = icon;
+    row.append(ic, el('div', { className: 'body' }, go));
+    return row;
+  }
+  function renderLinks(r) {
+    const list = $('llist'), summary = $('lsummary');
+    list.replaceChildren();
+    summary.className = 'empty';
+    if (!r) { summary.textContent = t('menu.review.links_no_folder'); return; }
+    const parts = [r.broken.length ? tn('menu.review.links_broken', r.broken.length) : t('menu.review.links_ok')];
+    if (r.orphans.length) parts.push(tn('menu.review.links_orphans', r.orphans.length));
+    parts.push(tn('menu.review.links_checked', r.checked));
+    if (r.not_checked) parts.push(tn('menu.review.links_not_checked', r.not_checked));
+    summary.textContent = parts.join(' · ');
+    r.broken.forEach((b) => list.append(linkRow('error', t('menu.review.links_broken_row', { value: b.value }),
+      b.file + ':' + (b.line + 1), () => send({ type: 'GoTo', path: b.file, line: b.line, col: b.col, len: b.len }))));
+    r.orphans.forEach((p) => list.append(linkRow('info', t('menu.review.links_orphan_row'), p,
+      () => send({ type: 'OpenPath', path: p }))));
+  }
+
 
   // ---------- Ayuda: los atajos de teclado, agrupados por dónde actúan ----------
   (function buildHelp() {
@@ -713,6 +754,7 @@
       siteData = data;
       renderSearch();
     },
+    links(report) { renderLinks(report); },
   };
 
   // Con el teclado: flechas arriba y abajo recorren las órdenes, derecha entra en un submenú,

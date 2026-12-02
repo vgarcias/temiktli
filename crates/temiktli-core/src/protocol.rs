@@ -120,6 +120,10 @@ pub enum FromWebview {
     /// del cursor? `before` es el texto hasta el cursor y `unit`, la sangría de un nivel. Rust
     /// responde con `__code.expansion(…)`, o con `null` para sangrar como siempre.
     ExpandAbbreviation { before: String, unit: String },
+    /// Comprueba los enlaces de todas las páginas y hojas de la carpeta del sitio: enlaces a
+    /// archivos que no existen y páginas a las que nadie enlaza. Rust responde con
+    /// `__popup.links(…)` (o `null` si el documento aún no tiene carpeta).
+    CheckLinks,
     /// Aplica un reemplazo calculado en el panel sobre varios archivos. `count` es el total
     /// de coincidencias (para confirmarlo con el usuario).
     ReplaceInSite { count: usize, files: Vec<SiteEdit> },

@@ -247,6 +247,108 @@ pub fn delete_to_trash(root: &Path, rel: &str, trash: &dyn Trash) -> Result<(), 
     trash.send(&locate(root, rel)?)
 }
 
+// ---------- Comprobar enlaces ----------
+
+/// Un enlace del sitio a un archivo que no existe. `line` y `col` (desde 0) y `len` están en
+/// unidades UTF-16, como las que espera `GoTo`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BrokenLink {
+    pub file: String,
+    pub value: String,
+    pub line: usize,
+    pub col: usize,
+    pub len: usize,
+}
+
+/// Resultado de comprobar los enlaces de todo el sitio.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct LinkReport {
+    pub broken: Vec<BrokenLink>,
+    /// Páginas a las que no enlaza ningún otro archivo (salvo las `index.*`, que son la entrada).
+    pub orphans: Vec<String>,
+    /// `.html/.htm/.css` revisados, y los que no se pudieron leer (no UTF-8, demasiado grandes…).
+    pub checked: usize,
+    pub not_checked: usize,
+}
+
+/// Tamaño máximo de un archivo que se revisa.
+const MAX_CHECKED_FILE: u64 = 2_000_000;
+
+/// Comprueba los enlaces de los archivos del sitio. `entries` es todo lo que hay en él (como
+/// lo da `walk_all`); `read` da el texto de un archivo (`None` si no se puede leer); `exists`
+/// mira si existe algo que no está en `entries` (lo oculto no se lista). Los enlaces externos,
+/// los anclas solas y los que salen de la carpeta del sitio no se comprueban. Se compara sin
+/// distinguir mayúsculas, como Windows.
+pub fn check_links(
+    entries: &[(String, bool)],
+    read: &mut dyn FnMut(&str) -> Option<String>,
+    exists: &dyn Fn(&str) -> bool,
+) -> LinkReport {
+    let known: std::collections::HashSet<String> = entries.iter().map(|(r, _)| r.to_lowercase()).collect();
+    let mut linked: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut report = LinkReport::default();
+    let mut pages = Vec::new();
+    for (rel, is_dir) in entries {
+        let Some(kind) = relink::kind_of(rel).filter(|_| !is_dir) else { continue };
+        if kind == relink::Kind::Html {
+            pages.push(rel.clone());
+        }
+        let Some(text) = read(rel) else {
+            report.not_checked += 1;
+            continue;
+        };
+        report.checked += 1;
+        for r in relink::scan(&text, kind) {
+            let Some(target) = relink::resolve(rel, &r.value) else { continue };
+            let key = target.to_lowercase();
+            // Un enlace de una página a sí misma no la saca de huérfana.
+            if key != rel.to_lowercase() {
+                linked.insert(key.clone());
+            }
+            if known.contains(&key) || exists(&target) {
+                continue;
+            }
+            let before = &text[..r.start];
+            let line_start = before.rfind('\n').map_or(0, |p| p + 1);
+            report.broken.push(BrokenLink {
+                file: rel.clone(),
+                value: r.value.clone(),
+                line: before.matches('\n').count(),
+                col: before[line_start..].encode_utf16().count(),
+                len: r.value.encode_utf16().count(),
+            });
+        }
+    }
+    report.orphans = pages
+        .into_iter()
+        .filter(|p| {
+            let name = p.rsplit('/').next().unwrap_or(p).to_lowercase();
+            !matches!(name.as_str(), "index.html" | "index.htm") && !linked.contains(&p.to_lowercase())
+        })
+        .collect();
+    report
+}
+
+/// `check_links` sobre la carpeta `root`. Los archivos de `open` (ruta del sitio y texto) se
+/// leen de ahí y no del disco: así cuentan los cambios sin guardar.
+pub fn check_site_links(root: &Path, open: &[(String, String)]) -> LinkReport {
+    let mut entries = Vec::new();
+    walk_all(root, "", &mut entries);
+    let mut read = |rel: &str| -> Option<String> {
+        if let Some((_, text)) = open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(rel)) {
+            return Some(text.clone());
+        }
+        let abs = root.join(rel);
+        if std::fs::metadata(&abs).ok()?.len() > MAX_CHECKED_FILE {
+            return None;
+        }
+        let text = String::from_utf8(std::fs::read(abs).ok()?).ok()?;
+        Some(text.trim_start_matches('\u{feff}').to_string())
+    };
+    let exists = |rel: &str| site::resolve_in_root(root, rel).is_some_and(|p| p.exists());
+    check_links(&entries, &mut read, &exists)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +391,66 @@ mod tests {
         fs::write(root.join("css/main.css"), "p{}").unwrap();
         fs::write(root.join("img/a.png"), "").unwrap();
         root
+    }
+
+    fn entries(list: &[(&str, bool)]) -> Vec<(String, bool)> {
+        list.iter().map(|(r, d)| (r.to_string(), *d)).collect()
+    }
+
+    #[test]
+    fn check_links_finds_broken_links_with_their_position_and_orphan_pages() {
+        let all = entries(&[
+            ("about.html", false),
+            ("blog", true),
+            ("css", true),
+            ("css/main.css", false),
+            ("img", true),
+            ("img/a.png", false),
+            ("index.html", false),
+            ("orphan.html", false),
+            ("roto.html", false),
+            ("solo.html", false),
+        ]);
+        let index = "<a href=\"about.html\">a</a> <a href=\"https://x.example/\">x</a> <a href=\"#top\">t</a>\n\
+                     <img src=\"img/missing.png\"> <img src=\"Img/A.PNG\"> <a href=\"../fuera.html\">f</a>\n\
+                     <a href=\"blog/\">b</a> <a href=\"/.well-known/x\">w</a> <link href=\"css/main.css\" rel=\"stylesheet\">";
+        let css = "body { color: red }\n/* ñandú */ .x { background: url(../img/gone.png) }";
+        let mut read = |rel: &str| -> Option<String> {
+            match rel {
+                "index.html" => Some(index.to_string()),
+                "about.html" => Some("<a href=\"index.html\">inicio</a>".into()),
+                "css/main.css" => Some(css.to_string()),
+                "orphan.html" => Some("<p>nadie me enlaza</p>".into()),
+                "solo.html" => Some("<a href=\"solo.html\">yo</a>".into()),
+                _ => None,
+            }
+        };
+        let exists = |rel: &str| rel == ".well-known/x";
+        let r = check_links(&all, &mut read, &exists);
+        assert_eq!(
+            r.broken,
+            [
+                BrokenLink { file: "css/main.css".into(), value: "../img/gone.png".into(), line: 1, col: 33, len: 15 },
+                BrokenLink { file: "index.html".into(), value: "img/missing.png".into(), line: 1, col: 10, len: 15 },
+            ]
+        );
+        // `about.html` tiene quien la enlace; la que se enlaza a sí misma y la ilegible no.
+        assert_eq!(r.orphans, ["orphan.html", "roto.html", "solo.html"]);
+        assert_eq!((r.checked, r.not_checked), (5, 1));
+    }
+
+    #[test]
+    fn check_site_links_uses_unsaved_text_of_open_files() {
+        let root = site("checklinks");
+        fs::write(root.join("index.html"), "<img src=\"img/no-existe.png\"><a href=\"css/main.css\">x</a>").unwrap();
+        let on_disk = check_site_links(&root, &[]);
+        assert_eq!(on_disk.broken.len(), 1);
+        assert_eq!(on_disk.broken[0].value, "img/no-existe.png");
+        // El documento abierto ya lo arregló, aunque no se haya guardado. Lo oculto no se revisa.
+        let open = [("index.html".to_string(), "<img src=\"img/a.png\">".to_string())];
+        let fixed = check_site_links(&root, &open);
+        assert!(fixed.broken.is_empty());
+        assert_eq!(fixed.checked, 2); // index.html y css/main.css
     }
 
     #[test]

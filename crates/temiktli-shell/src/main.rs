@@ -919,6 +919,18 @@ impl App {
 
     /// Envía al panel el texto de los archivos editables del sitio (.html, .htm, .css) para
     /// buscar en ellos. Lo abierto y editado va con sus cambios sin guardar.
+    /// Comprueba los enlaces de la carpeta del sitio y envía el informe al menú Revisión. El
+    /// documento y las pestañas abiertas cuentan con sus cambios sin guardar.
+    fn check_links(&mut self) {
+        let report = self.site_root().map(|root| {
+            let mut open = vec![(self.file_name(), self.doc.to_saved_html().html)];
+            open.extend(self.css_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
+            fileops::check_site_links(&root, &open)
+        });
+        let json = serde_json::to_string(&report).expect("json");
+        eval(&self.popup, &format!("window.__popup && window.__popup.links({json})"));
+    }
+
     fn search_site(&mut self) {
         const MAX_FILE: u64 = 1_000_000;
         const MAX_TOTAL: usize = 8_000_000;
@@ -1596,6 +1608,7 @@ impl App {
             FromWebview::RenamePath { path, new_name } => self.rename_path(&path, &new_name),
             FromWebview::RefreshFiles => self.refresh_files(),
             FromWebview::SearchSite => self.search_site(),
+            FromWebview::CheckLinks => self.check_links(),
             FromWebview::ReplaceInSite { count, files } => self.replace_in_site(count, files),
             FromWebview::GoTo { path, line, col, len } => {
                 self.close_menu(); // el resultado se ve en el código: el menú estorbaría
