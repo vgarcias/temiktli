@@ -399,7 +399,7 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 ### 5.3 Hallazgos
 
 - **Corregido durante la verificación:** las plantillas `.dwt` aparecían como «páginas huérfanas» al comprobar enlaces.
-- **Anterior a la fusión, sin cambiar:** con el sitio implícito, una página de una subcarpeta (p. ej. `blog/nueva.html`) es su propio sitio, así que el lienzo no sirve recursos de fuera (`../css/main.css`). La página se crea bien y sus enlaces son correctos, pero el lienzo la muestra sin esa hoja. Ya ocurría en `main` (`site_root` = carpeta del documento; `resolve_in_root` rechaza `..`).
+- **Corregido en la Fase 5 (era anterior a la fusión):** una página de una subcarpeta (p. ej. `blog/nueva.html`) era su propio sitio, así que el lienzo no servía recursos de fuera (`../css/main.css`). Ahora la raíz del sitio se conserva mientras el documento abierto esté dentro de ella (`site_layout` con la raíz actual) y el lienzo se sirve en la carpeta del documento (`/blog/__canvas.html`). Límite: abrir `blog/x.html` directamente con el diálogo, sin pasar antes por el sitio, sigue tomando `blog/` como raíz.
 - **Pendiente de decidir:**
   - el bloqueo de lo no editable en las páginas de una plantilla y la lógica de regiones opcionales y repetibles;
   - las funciones de Zahualli marcadas ❓ en §1.

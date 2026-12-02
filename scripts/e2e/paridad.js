@@ -69,6 +69,7 @@ function makeSite(root) {
   w('orphan.html', '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Sola</title></head><body><p>Nadie me enlaza</p></body></html>\n');
   w('css/main.css', '.titulo { color: #336699; }\n');
   w('js/app.js', '// app\n');
+  w('blog/x.html', '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Entrada</title><link rel="stylesheet" href="../css/main.css"></head><body><h1 class="titulo">Entrada</h1></body></html>\n');
   w('media/intro.mp4', '');
   fs.mkdirSync(path.join(root, 'img'), { recursive: true });
   fs.writeFileSync(path.join(root, 'img/a.png'), PNG);
@@ -246,6 +247,20 @@ async function scenarioTemplate(root) {
   } finally { await close(s); }
 }
 
+async function scenarioSubfolder(root) {
+  console.log('\n● Página de una subcarpeta (blog/x.html)');
+  const s = await launch(EXE, path.join(root, 'about.html'), root);
+  try {
+    await until(() => s.canvas.$('a'));
+    // Abrir desde el panel Archivos (lo mismo que envía un clic en el árbol).
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenPath', path: 'blog/x.html' })));
+    const color = await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)' && c));
+    ok('blog/x.html abierta desde el sitio carga ../css/main.css', color, color || 'sin el color de la hoja');
+    const tree = await until(async () => { const t = await s.panel.$$eval('#files .name', (n) => n.map((x) => x.textContent)); return t.some((x) => x.includes('about.html')) && t; });
+    ok('Archivos sigue mostrando la raíz del sitio', tree, (tree || []).join(' '));
+  } finally { await close(s); }
+}
+
 // Responde al próximo diálogo nativo de la app (ver dialog.ps1). Se lanza antes de la acción
 // que lo abre y devuelve lo que contestó.
 function answerDialog(pid, { pathValue = '', button = '1' } = {}) {
@@ -335,7 +350,9 @@ async function scenarioPortable(work, site) {
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(WORK, site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(WORK, site)]]) {
+    // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
+    if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
     try { await run(); } catch (e) { ok('escenario ' + name + ' sin errores', false, e.message.split('\n')[0]); }
   }

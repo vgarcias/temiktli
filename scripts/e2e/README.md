@@ -8,6 +8,7 @@
 - recursos;
 - diseñador de CSS;
 - plantillas con regiones editables;
+- páginas de subcarpetas que usan recursos de fuera de su carpeta;
 - modo portable.
 
 Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo.
@@ -35,6 +36,9 @@ Un segundo argumento opcional fija la carpeta de trabajo. Si no se da, se usa
 `%TEMP%\temiktli-e2e`. Durante la prueba se abren y cierran varias ventanas de Temiktli: conviene
 no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan tecleando. Al final
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
+
+Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
+`plantilla`, `subcarpeta`, `diálogos` y `portable` (p. ej. `E2E_ONLY=subcarpeta`).
 
 ## Cómo funciona
 
