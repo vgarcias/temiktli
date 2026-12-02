@@ -2868,6 +2868,14 @@ impl App {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn the_devtools_port_must_be_a_plain_unprivileged_number() {
+        assert_eq!(super::devtools_port(Some(" 9222 ")), Some(9222));
+        for bad in [None, Some(""), Some("80"), Some("9222; --otro"), Some("70000"), Some("-1")] {
+            assert_eq!(super::devtools_port(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
     fn a_template_in_templates_belongs_to_the_site_above() {
         use std::path::{Path, PathBuf};
         let site = PathBuf::from("web");
@@ -3953,6 +3961,28 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> (Option<String>, Option
     (lang, path)
 }
 
+/// Constructor común de las WebView. En compilaciones de depuración (nunca en la versión
+/// publicada), con `TEMIKTLI_DEVTOOLS_PORT=<puerto>`, WebView2 abre ese puerto de depuración
+/// remota para que las pruebas de interfaz (Playwright por CDP) puedan controlar la app. Las
+/// cinco WebView comparten entorno, así que todas llevan los mismos argumentos.
+fn webview_builder<'a>() -> WebViewBuilder<'a> {
+    let builder = WebViewBuilder::new();
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(port) = devtools_port(std::env::var("TEMIKTLI_DEVTOOLS_PORT").ok().as_deref()) {
+        use wry::WebViewBuilderExtWindows;
+        // Los que wry pone por omisión se sustituyen al dar otros: se repiten.
+        const WRY_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+        return builder.with_additional_browser_args(format!("{WRY_DEFAULT_ARGS} --remote-debugging-port={port}"));
+    }
+    builder
+}
+
+/// Puerto de depuración pedido: un número de 1024 a 65535.
+#[cfg(any(test, all(windows, debug_assertions)))]
+fn devtools_port(value: Option<&str>) -> Option<u16> {
+    value?.trim().parse::<u16>().ok().filter(|p| *p >= 1024)
+}
+
 /// Texto del aviso cuando la aplicación no puede arrancar (típicamente, falta el motor web:
 /// WebView2 en Windows 10 o WebKitGTK en Linux).
 fn startup_failure_text(error: &str) -> String {
@@ -4041,7 +4071,7 @@ fn run() -> wry::Result<()> {
     );
     let shared_for_protocol = shared.clone();
 
-    let canvas = WebViewBuilder::new()
+    let canvas = webview_builder()
         .with_bounds(lay.canvas)
         .with_custom_protocol("tk".into(), move |_id, req| serve(&shared_for_protocol, &req))
         .with_url(canvas_url(&site_layout(path.as_deref()).1, 0))
@@ -4051,19 +4081,19 @@ fn run() -> wry::Result<()> {
         .with_ipc_handler(move |req| forward(&canvas_proxy, req.body()))
         .build_as_child(&window)?;
 
-    let panel = WebViewBuilder::new()
+    let panel = webview_builder()
         .with_bounds(lay.panel)
         .with_html(panel_page())
         .with_ipc_handler(move |req| forward(&panel_proxy, req.body()))
         .build_as_child(&window)?;
 
-    let code = WebViewBuilder::new()
+    let code = webview_builder()
         .with_bounds(lay.code)
         .with_html(code_page())
         .with_ipc_handler(move |req| forward(&code_proxy, req.body()))
         .build_as_child(&window)?;
 
-    let toolbar = WebViewBuilder::new()
+    let toolbar = webview_builder()
         .with_bounds(lay.toolbar)
         .with_html(toolbar_page())
         .with_ipc_handler(move |req| forward(&toolbar_proxy, req.body()))
@@ -4071,7 +4101,7 @@ fn run() -> wry::Result<()> {
 
     // El último en crearse queda por encima de los demás: es el menú flotante, oculto hasta
     // que se abre uno desde la barra.
-    let popup = WebViewBuilder::new()
+    let popup = webview_builder()
         .with_bounds(lay.toolbar)
         .with_visible(false)
         .with_html(popup_page())
