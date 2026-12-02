@@ -93,7 +93,7 @@ reescriben.
 | Resaltado de sintaxis | HTML, CSS, JS embebido (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliar con §1.1) |
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
 | Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
-| **Emmet con Tab** | **No** (verificado) | Sí (`emmet.rs`) | 🔁 Fase 1 (core) + Fase 2 (Tab) |
+| **Emmet con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
 | Comentar / descomentar | No | Sí, según lenguaje (`app.rs:904`) | ❓ Sin fase |
 | Seleccionar padre / hijo, equilibrar llaves | Padre/hijo en lienzo (Alt+flechas) | En código (`app.rs:840-867`) | ❓ Sin fase |
 | Duplicar línea, cambiar mayúsculas, ir a línea | No | Sí | ❓ Sin fase |
@@ -106,8 +106,8 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | En el documento (mayúsculas, palabra, regex) | Sí (`find.js`, `code.html:463-610`) | Sí | ✅ Temiktli |
-| **Buscar en los archivos del sitio** | **Sí** (`main.rs:906-942`): .html/.htm/.css, 1 MB/archivo, 8 MB total | Sí, más extensiones, también en carpeta elegida | ➕ Completar (Fase 2), ver §3.2 |
-| **Reemplazar en los archivos del sitio** | **Parcial**: CSS y el HTML abierto; los demás .html se omiten (`main.rs:712-765`) | Escribe en disco sin deshacer e ignora cambios sin guardar | ➕ Completar (Fase 2), ver §3.2 |
+| **Buscar en los archivos del sitio** | **Sí** (`main.rs:906-942`): .html/.htm/.css, 1 MB/archivo, 8 MB total | Sí, más extensiones, también en carpeta elegida | ✅ Temiktli; más extensiones solo si se aprueba editar otros tipos (§3.4) |
+| **Reemplazar en los archivos del sitio** | **Parcial**: CSS y el HTML abierto; los demás .html se omiten (`main.rs:712-765`) | Escribe en disco sin deshacer e ignora cambios sin guardar | ✅ Completado (Fase 2): los `.html` no abiertos quedan como pestañas sin guardar, deshacibles |
 | Ámbito "documentos abiertos" | N/A (un documento) | Sí | Depende de §1.1 |
 
 ### 1.7 Paneles
@@ -130,7 +130,7 @@ reescriben.
 |---|---|---|---|
 | Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs:187-454`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto) |
 | Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; revisar si `clean_up_html` aporta reglas que falten |
-| **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | 🔁 Fase 2 (sobre `relink.rs`) |
+| **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Enlaces del sitio, con páginas huérfanas, sobre `relink::scan/resolve` |
 | Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
 | Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | No | Stubs desactivados ("planned") | ⛔ No migrar |
 
@@ -140,7 +140,7 @@ reescriben.
 |---|---|---|---|
 | Idioma de la interfaz | 7 idiomas, 618 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
 | Paquetes de idioma externos del usuario | No | Sí (`i18n.rs:136`) | ❓ Sin fase |
-| **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | 🔁 Fase 2 |
+| **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
 | Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Solo idioma (`config.rs:9-14`) | ~25 opciones (`settings.rs:25-122`) | ❓ Sin fase, ver §3.5 |
 | Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ❓ Sin fase |
 | Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
@@ -355,10 +355,10 @@ Detectados al leer el código; la migración los evita:
 | 1 | `tools.rs` → core: `template.rs` (9 pruebas), `assets.rs` (5 pruebas) | Hecho (alcance en §3.8) |
 | 1 | Lógica de sitios y plantillas sin egui | Hecho: plantillas en `template.rs`; sitios sin cambios (sitio implícito, §3.7) |
 | 1 | Claves i18n nuevas en 7 idiomas | Hecho: grupo `template.*` (9 claves) |
-| 2 | Modo portable (`portable.txt`) | Pendiente |
-| 2 | Emmet con Tab | Pendiente |
-| 2 | Buscar y reemplazar en el sitio: `.html` no abiertos como búferes | Pendiente |
-| 2 | Enlaces rotos sobre `relink.rs` | Pendiente |
+| 2 | Modo portable (`portable.txt`) | Hecho (`config::data_dir`, 3 pruebas) |
+| 2 | Emmet con Tab | Hecho (mensaje `ExpandAbbreviation`; 1 prueba de posiciones UTF-16) |
+| 2 | Buscar y reemplazar en el sitio: `.html` no abiertos como búferes | Hecho |
+| 2 | Enlaces rotos sobre `relink.rs` | Hecho (`fileops::check_links`, 2 pruebas) |
 | 3 | Plantillas (UI) | Pendiente |
 | 3 | Panel Assets | Pendiente |
 | 3 | CSS Designer (con API nuevas del core: añadir/borrar regla, editar selector) | Pendiente |
