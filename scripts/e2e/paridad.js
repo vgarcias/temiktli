@@ -1,0 +1,345 @@
+// Prueba de paridad de extremo a extremo: arranca Temiktli (compilación de depuración) con el
+// puerto de depuración de WebView2, lo controla con Playwright por CDP y comprueba las funciones
+// migradas de Zahualli. Cada escenario usa un sitio de prueba recién creado.
+//
+// Solo Windows. Ver scripts/e2e/README.md.
+// Uso: NODE_PATH=$(npm root -g) node scripts/e2e/paridad.js target/debug/temiktli-shell.exe [carpeta de trabajo]
+const { chromium } = require('@playwright/test');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const EXE = path.resolve(process.argv[2] || 'target/debug/temiktli-shell.exe');
+// Fuera del repo: cada ejecución rehace aquí el sitio de prueba (y una copia portable del programa).
+const WORK = path.resolve(process.argv[3] || path.join(os.tmpdir(), 'temiktli-e2e'));
+const PORT = 9333;
+const results = [];
+const ok = (name, cond, detail = '') => {
+  results.push({ name, ok: !!cond, detail });
+  console.log((cond ? '  ✔ ' : '  ✘ ') + name + (detail ? '  — ' + detail : ''));
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 8000, step = 150) {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try { last = await fn(); if (last) return last; } catch (_) { /* aún no */ }
+    await sleep(step);
+  }
+  return last;
+}
+
+// PNG de 1×1 válido.
+const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' +
+  '1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+
+function makeSite(root) {
+  fs.rmSync(root, { recursive: true, force: true });
+  const w = (rel, text) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+  w('Templates/base.dwt', `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- TemplateBeginEditable name="doctitle" --><title>Sitio</title><!-- TemplateEndEditable -->
+<link rel="stylesheet" href="../css/main.css">
+</head>
+<body>
+<h1 class="titulo">Cabecera</h1>
+<!-- TemplateBeginEditable name="main" --><p>Texto de la plantilla</p><!-- TemplateEndEditable -->
+<footer>Pie común</footer>
+</body>
+</html>
+`);
+  w('index.html', `<!DOCTYPE html>
+<html lang="es"><!-- InstanceBegin template="/Templates/base.dwt" codeOutsideHTMLIsLocked="false" -->
+<head>
+<meta charset="utf-8">
+<!-- InstanceBeginEditable name="doctitle" --><title>Inicio</title><!-- InstanceEndEditable -->
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+<h1 class="titulo">Cabecera</h1>
+<!-- InstanceBeginEditable name="main" --><p>Contenido propio del inicio</p><a href="about.html">Acerca</a><img src="img/falta.png" alt="x"><!-- InstanceEndEditable -->
+<footer>Pie común</footer>
+</body>
+<!-- InstanceEnd --></html>
+`);
+  w('about.html', '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Acerca</title></head><body><a href="index.html">Inicio</a></body></html>\n');
+  w('orphan.html', '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Sola</title></head><body><p>Nadie me enlaza</p></body></html>\n');
+  w('css/main.css', '.titulo { color: #336699; }\n');
+  w('js/app.js', '// app\n');
+  w('media/intro.mp4', '');
+  fs.mkdirSync(path.join(root, 'img'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'img/a.png'), PNG);
+}
+
+async function launch(exe, file, cwd) {
+  const app = spawn(exe, [file], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: 'ignore' });
+  let browser;
+  for (let i = 0; i < 60 && !browser; i++) {
+    try { browser = await chromium.connectOverCDP('http://127.0.0.1:' + PORT); } catch (_) { await sleep(500); }
+  }
+  if (!browser) { app.kill(); throw new Error('sin conexión CDP'); }
+  // Las cinco WebView: se reconocen por su contenido.
+  const views = await until(async () => {
+    const out = {};
+    for (const p of browser.contexts().flatMap((c) => c.pages())) {
+      const kind = await p.evaluate(() => (location.href.includes('__canvas') ? 'canvas'
+        : document.getElementById('sec-styles') ? 'panel' : document.getElementById('m-file') ? 'popup'
+          : document.getElementById('src') ? 'code' : document.querySelector('[data-menu]') ? 'toolbar' : null));
+      if (kind) out[kind] = p;
+    }
+    return Object.keys(out).length === 5 ? out : null;
+  }, 15000);
+  if (!views) { app.kill(); throw new Error('no aparecieron las cinco WebView'); }
+  await sleep(600);
+  return { app, browser, ...views };
+}
+
+async function close(s) {
+  try { await s.browser.close(); } catch (_) { /* ya cerrado */ }
+  s.app.kill();
+  await sleep(1200);
+}
+
+const openMenu = (s, name) => s.toolbar.click(`[data-menu="${name}"]`);
+const codeText = (s) => s.code.$eval('#src', (t) => t.value);
+const codeTabs = (s) => s.code.$$eval('#tabs .tab', (ts) => ts.map((t) => t.textContent));
+
+async function scenarioPage(root) {
+  console.log('\n● Página normal (index.html)');
+  const s = await launch(EXE, path.join(root, 'index.html'), root);
+  try {
+    // Lienzo y selección.
+    await s.canvas.click('h1');
+    ok('seleccionar en el lienzo', await until(() => s.panel.evaluate(() => document.body.innerText.includes('h1'))));
+
+    // Comprobar enlaces (Revisión → Enlaces del sitio).
+    await openMenu(s, 'review');
+    await s.popup.waitForSelector('#m-review:not([hidden])');
+    await s.popup.click('#checklinks');
+    const lsum = await until(async () => { const t = await s.popup.textContent('#lsummary'); return /\d/.test(t) && t; });
+    const rows = await s.popup.$$eval('#llist .issue', (r) => r.map((x) => x.innerText.replace(/\s+/g, ' ')));
+    ok('enlaces: detecta el enlace roto', rows.some((r) => r.includes('img/falta.png')), lsum);
+    ok('enlaces: página huérfana', rows.some((r) => r.includes('orphan.html')));
+    ok('enlaces: la plantilla no cuenta como huérfana', !rows.some((r) => r.includes('base.dwt')));
+    await s.popup.keyboard.press('Escape');
+
+    // Búsqueda en el sitio (sin reemplazar: la confirmación es un diálogo nativo).
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])');
+    await s.popup.fill('#sq', 'Cabecera');
+    const files = await until(async () => {
+      const f = await s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.textContent));
+      return f.length >= 2 && f;
+    });
+    ok('buscar en el sitio: varios archivos, plantilla incluida', files && files.some((f) => f.includes('Templates/base.dwt')), (files || []).join(' | '));
+    await s.popup.keyboard.press('Escape');
+
+    // Emmet con Tab en la vista de código.
+    await s.code.focus('#src');
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      const at = ta.value.indexOf('<footer>');
+      ta.setSelectionRange(at, at);
+    });
+    await s.code.keyboard.type('ul>li.item*2');
+    // Sin Esc: en la vista de código, Esc prepara la salida del editor con el Tab siguiente.
+    ok('Emmet: sin lista de sugerencias abierta', await s.code.$eval('#ac', (a) => a.hidden));
+    await s.code.keyboard.press('Tab');
+    const expanded = await until(async () => (await codeText(s)).includes('<ul>\n  <li class="item"></li>\n  <li class="item"></li>\n</ul>'));
+    ok('Emmet: Tab expande ul>li.item*2', expanded);
+    const plain = await codeText(s);
+    ok('Emmet: deja el resto igual', plain.includes('<h1 class="titulo">Cabecera</h1>'));
+    await s.code.keyboard.press('Control+Z');
+
+    // Recursos.
+    const assetsReady = await until(async () => (await s.panel.$$('#assets-tabs .atab')).length === 7);
+    ok('Recursos: siete pestañas', assetsReady);
+    const tabs = await s.panel.$$eval('#assets-tabs .atab', (b) => b.map((x) => x.textContent));
+    ok('Recursos: cuenta imágenes, multimedia y scripts', /1$/.test(tabs[0]) && /1$/.test(tabs[1]) && /1$/.test(tabs[2]), tabs.join(' · '));
+    await s.panel.click('#assets-tabs .atab:nth-child(6)');
+    const colors = await s.panel.$$eval('#assets-list .asset', (r) => r.map((x) => x.textContent));
+    ok('Recursos: colores del CSS', colors.includes('#336699'), colors.join(' '));
+    await s.panel.click('#assets-list .asset');
+    ok('Recursos: un color se copia', /#336699/.test(await s.panel.textContent('#assets-note')));
+    await s.panel.click('#assets-tabs .atab:nth-child(1)');
+    await s.canvas.click('h1');
+    await s.panel.click('#assets-list .asset');
+    ok('Recursos: inserta la imagen', await until(() => s.canvas.$('img[src="img/a.png"]')));
+    await s.panel.click('#assets-tabs .atab:nth-child(3)');
+    await s.panel.click('#assets-list .asset');
+    ok('Recursos: añade el script antes de </body>', await until(async () => /<script src="js\/app\.js"><\/script>\s*<\/body>/.test(await codeText(s))));
+
+    // Diseñador de CSS.
+    await s.canvas.click('h1');
+    await s.panel.click('#smode-all');
+    const sel = await until(async () => {
+      const t = await s.panel.$$eval('#d-list .selbtn', (b) => b.map((x) => x.textContent));
+      return t.length && t;
+    });
+    ok('Diseñador: muestra las reglas de la hoja', sel && sel.includes('.titulo'), (sel || []).join(' '));
+    ok('Diseñador: marca la que afecta al elemento', await s.panel.$('#d-list .rule.matched'));
+    await s.panel.fill('#d-newsel', '.nueva');
+    await s.panel.click('#d-add');
+    ok('Diseñador: añade una regla', await until(async () => (await s.panel.$$eval('#d-list .selbtn', (b) => b.map((x) => x.textContent))).includes('.nueva')));
+    const btn = await s.panel.$('#d-list .selbtn >> text=".nueva"');
+    await btn.click();
+    await s.panel.fill('#d-list .selinput', '.renombrada');
+    await s.panel.press('#d-list .selinput', 'Enter');
+    ok('Diseñador: cambia el selector', await until(async () => (await s.panel.$$eval('#d-list .selbtn', (b) => b.map((x) => x.textContent))).includes('.renombrada')));
+    const card = (await s.panel.$$('#d-list .rule')).at(-1);
+    const n = await card.$('.newrow input[list="css-props"]');
+    await n.fill('margin');
+    const v = (await card.$$('.newrow input'))[1];
+    await v.fill('0');
+    await v.press('Enter');
+    ok('Diseñador: añade una declaración agrupada', await until(async () => (await s.panel.$$eval('#d-list .pgroup', (g) => g.map((x) => x.textContent))).length > 0));
+    const rm = async () => (await s.panel.$$('#d-list .rmrule')).at(-1);
+    await (await rm()).click();
+    await (await rm()).click();
+    ok('Diseñador: quita la regla', await until(async () => !(await s.panel.$$eval('#d-list .selbtn', (b) => b.map((x) => x.textContent))).includes('.renombrada')));
+    ok('Diseñador: el .css queda abierto con cambios', await until(async () => (await codeTabs(s)).some((x) => x.includes('main.css') && x.includes('●'))));
+    await s.panel.click('#smode-el');
+  } finally { await close(s); }
+}
+
+async function scenarioTemplate(root) {
+  console.log('\n● Plantilla (Templates/base.dwt)');
+  const s = await launch(EXE, path.join(root, 'Templates/base.dwt'), root);
+  try {
+    const color = await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)' && c));
+    ok('abre .dwt y el lienzo carga ../css/main.css', color, color || 'sin el color de la hoja');
+    const tree = await until(async () => { const t = await s.panel.$$eval('#files .name', (n) => n.map((x) => x.textContent)); return t.length && t; });
+    ok('Archivos muestra el sitio de arriba de Templates/', tree && tree.some((x) => x.includes('index.html')), (tree || []).join(' '));
+
+    await s.canvas.click('footer');
+    await openMenu(s, 'edit');
+    await s.popup.waitForSelector('#m-edit:not([hidden])');
+    await s.popup.click('#i-region');
+    await s.popup.fill('#regionform input', 'pie');
+    await s.popup.press('#regionform input', 'Enter');
+    ok('Región editable creada', await until(async () => (await codeText(s)).includes('<!-- TemplateBeginEditable name="pie" --><footer>')));
+
+    await s.canvas.click('h1');
+    await s.panel.click('#assets-tabs .atab:nth-child(1)').catch(() => {});
+    if (await until(async () => (await s.panel.$$('#assets-list .asset')).length)) {
+      await s.panel.click('#assets-list .asset');
+      ok('desde Templates/ la imagen se enlaza con ../', await until(async () => (await codeText(s)).includes('src="../img/a.png"')));
+    }
+
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    const tabs = await until(async () => { const t = await codeTabs(s); return t.some((x) => x.includes('index.html')) && t; });
+    ok('al guardar la plantilla, index.html queda en una pestaña sin guardar', tabs && tabs.some((x) => x.includes('index.html') && x.includes('●')), (tabs || []).join(' | '));
+    if (tabs) {
+      await s.code.click('#tabs .tab:has-text("index.html")');
+      const page = await until(async () => { const t = await codeText(s); return t.includes('InstanceBeginEditable name="pie"') && t; });
+      ok('la página recibe la región nueva', page);
+      ok('la página conserva su contenido propio', page && page.includes('Contenido propio del inicio') && page.includes('<title>Inicio</title>'));
+      ok('la página sigue enlazando css/main.css desde su carpeta', page && page.includes('href="css/main.css"'));
+    }
+    const disk = fs.readFileSync(path.join(root, 'Templates/base.dwt'), 'utf8');
+    ok('la plantilla se guardó en disco con la región', disk.includes('TemplateBeginEditable name="pie"'));
+    ok('…y la página aún no (pestaña sin guardar)', !fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('name="pie"'));
+  } finally { await close(s); }
+}
+
+// Responde al próximo diálogo nativo de la app (ver dialog.ps1). Se lanza antes de la acción
+// que lo abre y devuelve lo que contestó.
+function answerDialog(pid, { pathValue = '', button = '1' } = {}) {
+  return new Promise((resolve) => {
+    const ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'dialog.ps1'),
+      '-ProcessId', String(pid), '-Path', pathValue, '-Button', button], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    ps.stdout.on('data', (d) => { out += d; });
+    ps.stderr.on('data', (d) => { out += d; });
+    ps.on('close', () => resolve(out.trim()));
+  });
+}
+
+async function scenarioDialogs(root) {
+  console.log('\n● Diálogos nativos (plantillas y reemplazo en el sitio)');
+  fs.mkdirSync(path.join(root, 'blog'), { recursive: true });
+  const s = await launch(EXE, path.join(root, 'index.html'), root);
+  const pid = s.app.pid;
+  try {
+    // Nueva página desde plantilla, en una subcarpeta.
+    await openMenu(s, 'file');
+    await s.popup.waitForSelector('#m-file:not([hidden])');
+    const pick = answerDialog(pid, { pathValue: path.join(root, 'Templates', 'base.dwt') });
+    await s.popup.click('[data-msg="NewFromTemplate"]');
+    const a1 = await pick;
+    const save = answerDialog(pid, { pathValue: path.join(root, 'blog', 'nueva.html') });
+    const a2 = await save;
+    const newPage = path.join(root, 'blog', 'nueva.html');
+    const created = await until(() => fs.existsSync(newPage) && fs.readFileSync(newPage, 'utf8'));
+    ok('nueva página desde plantilla', created && created.includes('InstanceBegin template="/Templates/base.dwt"'), a1 + ' / ' + a2);
+    ok('…con los enlaces reescritos para blog/', created && created.includes('href="../css/main.css"'));
+    ok('…y se abre', await until(async () => (await codeText(s)).includes('InstanceBegin template="/Templates/base.dwt"') && (await s.canvas.$('h1'))));
+    // Hallazgo (no es de la fusión): con el sitio implícito, blog/nueva.html es su propio sitio y
+    // ../css/main.css queda fuera, así que el lienzo no la sirve. Se registra aparte.
+    const color = await s.canvas.$eval('h1', (h) => getComputedStyle(h).color);
+    console.log('  ℹ hoja ../css/main.css en el lienzo de blog/nueva.html:', color === 'rgb(51, 102, 153)' ? 'cargada' : 'NO cargada (' + color + ')');
+
+    // Guardar esa página como plantilla.
+    await openMenu(s, 'file');
+    await s.popup.waitForSelector('#m-file:not([hidden])');
+    const tplPath = path.join(root, 'Templates', 'otra.dwt');
+    const ans = answerDialog(pid, { pathValue: tplPath });
+    await s.popup.click('[data-msg="SaveAsTemplate"]');
+    const a3 = await ans;
+    const tpl = await until(() => fs.existsSync(tplPath) && fs.readFileSync(tplPath, 'utf8'));
+    ok('guardar como plantilla', tpl && tpl.includes('TemplateBeginEditable name="main"') && !tpl.includes('InstanceBegin'), a3);
+    ok('…con los enlaces válidos desde Templates/', tpl && tpl.includes('href="../css/main.css"'));
+
+    // Reemplazar en todo el sitio, confirmando.
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])');
+    await s.popup.fill('#sq', 'Pie común');
+    await until(async () => (await s.popup.$$('#sresults .rf')).length >= 3);
+    await s.popup.fill('#sr', 'Pie nuevo');
+    const yes = answerDialog(pid, { button: '6' });
+    await s.popup.click('#srall');
+    const a4 = await yes;
+    const tabs = await until(async () => { const t = await codeTabs(s); return t.filter((x) => x.includes('●')).length >= 3 && t; });
+    ok('reemplazar en el sitio: las demás páginas quedan como pestañas sin guardar', tabs, a4 + ' · ' + (tabs || await codeTabs(s)).join(' | '));
+    ok('…incluido index.html, que no estaba abierto', tabs && tabs.some((x) => x.includes('index.html') && x.includes('●')));
+    ok('…y nada se escribe en disco hasta guardar', fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('Pie común'));
+    ok('…el documento abierto también cambia', (await codeText(s)).includes('Pie nuevo'));
+  } finally { await close(s); }
+}
+
+async function scenarioPortable(work, site) {
+  console.log('\n● Modo portable');
+  const dir = path.join(work, 'portable');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const exe = path.join(dir, 'temiktli-shell.exe');
+  fs.copyFileSync(EXE, exe);
+  fs.writeFileSync(path.join(dir, 'portable.txt'), '');
+  const s = await launch(exe, path.join(site, 'about.html'), dir);
+  try {
+    await s.canvas.click('a');
+    await openMenu(s, 'snippets');
+    await s.popup.waitForSelector('#m-snippets:not([hidden])');
+    await s.popup.click('#snip-save');
+    await s.popup.fill('.snipform input', 'Fragmento portable');
+    await s.popup.press('.snipform input', 'Enter');
+    const file = path.join(dir, 'data', 'snippets.json');
+    ok('los fragmentos se guardan en data/ junto al programa', await until(() => fs.existsSync(file)), file);
+  } finally { await close(s); }
+}
+
+(async () => {
+  fs.mkdirSync(WORK, { recursive: true });
+  const site = path.join(WORK, 'sitio');
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(WORK, site)]]) {
+    makeSite(site);
+    try { await run(); } catch (e) { ok('escenario ' + name + ' sin errores', false, e.message.split('\n')[0]); }
+  }
+  const bad = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - bad.length}/${results.length} comprobaciones correctas`);
+  process.exit(bad.length ? 1 : 0);
+})();

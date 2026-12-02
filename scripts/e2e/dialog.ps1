@@ -1,0 +1,53 @@
+# Responde al siguiente diálogo nativo (#32770) del proceso indicado: en uno de archivo escribe
+# la ruta y pulsa Abrir/Guardar; en una confirmación pulsa el botón dado (6 = Sí, 7 = No).
+# Uso: dialog.ps1 -ProcessId <pid> [-Path <ruta>] [-Button <id>] [-TimeoutSec 15]
+param([int]$ProcessId, [string]$Path = '', [string]$Button = '1', [int]$TimeoutSec = 15)
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$A = [System.Windows.Automation.AutomationElement]
+$root = $A::RootElement
+$cond = New-Object System.Windows.Automation.AndCondition(
+  (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcessId)),
+  (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32770')))
+$end = (Get-Date).AddSeconds($TimeoutSec)
+$dlg = $null
+while (-not $dlg -and (Get-Date) -lt $end) {
+  $dlg = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+  if (-not $dlg) { Start-Sleep -Milliseconds 200 }
+}
+if (-not $dlg) { Write-Output 'SIN DIALOGO'; exit 1 }
+Start-Sleep -Milliseconds 400
+$byId = { param($id) $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+  (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id))) }
+$name = $dlg.Current.Name
+if ($Path) {
+  # El diálogo de archivos abre con el foco en el nombre: se escribe como lo haría una persona.
+  Add-Type -AssemblyName System.Windows.Forms
+  try { $dlg.SetFocus() } catch { }   # algunos no aceptan el foco por automatización: ya lo tienen
+  Start-Sleep -Milliseconds 300
+  $keys = ($Path -replace '([+^%~(){}\[\]])', '{$1}')
+  [System.Windows.Forms.SendKeys]::SendWait('^a')
+  [System.Windows.Forms.SendKeys]::SendWait($keys)
+  Start-Sleep -Milliseconds 200
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+} else {
+  $btn = & $byId $Button
+  if (-not $btn) { Write-Output "SIN BOTON $Button"; exit 1 }
+  try {
+    $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  } catch {
+    # Diálogo de tareas: sus botones no se pueden pulsar por automatización. Se enfoca el
+    # botón pedido y se pulsa Espacio, como con el teclado.
+    Add-Type -AssemblyName System.Windows.Forms
+    try { $btn.SetFocus() } catch { }
+    Start-Sleep -Milliseconds 200
+    [System.Windows.Forms.SendKeys]::SendWait(' ')
+  }
+}
+# Que el diálogo se haya cerrado de verdad.
+$end = (Get-Date).AddSeconds(5)
+while ((Get-Date) -lt $end) {
+  $still = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+  if (-not $still -or $still.Current.Name -ne $name) { Write-Output ('OK ' + $name); exit 0 }
+  Start-Sleep -Milliseconds 200
+}
+Write-Output ('SIGUE ABIERTO ' + $name); exit 1

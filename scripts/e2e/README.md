@@ -1,0 +1,54 @@
+# Prueba de extremo a extremo
+
+`paridad.js` arranca Temiktli de verdad y lo controla como una persona, con
+[Playwright](https://playwright.dev). Comprueba las funciones del editor:
+- Emmet;
+- enlaces rotos;
+- búsqueda y reemplazo en el sitio;
+- recursos;
+- diseñador de CSS;
+- plantillas con regiones editables;
+- modo portable.
+
+Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo.
+
+No forma parte de la CI: necesita Windows, una compilación de depuración y Playwright instalado
+aparte.
+
+## Requisitos
+
+- Windows con WebView2.
+- Node.js y Playwright instalado de forma global: `npm i -g @playwright/test`. Los navegadores de
+  Playwright no hacen falta, porque la prueba se conecta a las WebView2 de la app.
+- PowerShell, para responder a los diálogos nativos de Windows (ver abajo).
+
+## Uso
+
+Desde la raíz del repo:
+
+```
+cargo build -p temiktli-shell
+NODE_PATH="$(npm root -g)" node scripts/e2e/paridad.js target/debug/temiktli-shell.exe
+```
+
+Un segundo argumento opcional fija la carpeta de trabajo. Si no se da, se usa
+`%TEMP%\temiktli-e2e`. Durante la prueba se abren y cierran varias ventanas de Temiktli: conviene
+no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan tecleando. Al final
+se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
+
+## Cómo funciona
+
+- **Conexión:** en las compilaciones de depuración, la variable `TEMIKTLI_DEVTOOLS_PORT` hace que
+  WebView2 abra un puerto de depuración remota. La prueba usa el 9333 y se conecta con
+  `chromium.connectOverCDP`. La versión publicada nunca abre ese puerto.
+- **Las cinco vistas** de la app (lienzo, panel, código, barra y menús) se reconocen por su
+  contenido.
+- **Diálogos nativos:** abrir, guardar y confirmar no son páginas web. `dialog.ps1` los contesta
+  con UI Automation de Windows:
+  - en los de archivo escribe la ruta con el teclado y pulsa Enter;
+  - en las confirmaciones pulsa el botón pedido (6 = Sí).
+- **Esc en la vista de código:** prepara la salida del editor con el Tab siguiente, así que la
+  prueba no pulsa Esc antes de comprobar Emmet.
+
+Si una ejecución se interrumpe y queda alguna ventana abierta:
+`Get-Process temiktli-shell | Stop-Process` (PowerShell).
