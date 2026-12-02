@@ -56,6 +56,7 @@
       "next_match": "Occorrenza successiva",
       "complete": "Completamento automatico",
       "outdent": "Rimuovi rientro",
+      "expand": "Espandi abbreviazione (ul>li*3)",
       "leave_editor": "Esci dall'editor"
     },
     "page_title": "Menu",

@@ -427,6 +427,31 @@
     ta.setSelectionRange(from, a === b ? from : b + next.length - (end - start));
   }
 
+  // Tab tras una abreviatura (`ul>li*3`, `.caja`) la expande. Quién decide si lo es y cómo
+  // queda es Rust (temiktli-core): se le pregunta y, si dice que no, Tab sangra como siempre.
+  // Si el texto o el cursor cambian antes de la respuesta, esa respuesta ya no vale.
+  let pendingTab = null;
+  function canExpand() {
+    const pos = ta.selectionStart;
+    return mode === 'html' && pos === ta.selectionEnd && pos > 0 && !/\s/.test(ta.value[pos - 1]);
+  }
+  function askExpansion() {
+    const pos = ta.selectionStart;
+    pendingTab = { pos, value: ta.value };
+    send({ type: 'ExpandAbbreviation', before: ta.value.slice(0, pos), unit: '  ' });
+  }
+  function applyExpansion(r) {
+    const p = pendingTab;
+    pendingTab = null;
+    if (!p || ta.value !== p.value || ta.selectionStart !== p.pos || ta.selectionEnd !== p.pos) return;
+    if (!r) { indentLines(false); return; }
+    suppress = true;
+    ta.setSelectionRange(r.start, p.pos);
+    insert(r.text);
+    suppress = false;
+    caretAt(r.start + r.caret);
+  }
+
   // Enter conserva la sangría; entre «<x>|</x>» o «{|}» abre una línea intermedia.
   function autoIndent(e) {
     if (ta.selectionStart !== ta.selectionEnd) return;
@@ -678,6 +703,7 @@
     if (e.key === 'Tab' && !mod && !e.altKey) {
       if (leaving) return;   // tras Esc: el foco sigue su camino
       e.preventDefault();
+      if (!e.shiftKey && canExpand()) { askExpansion(); return; }
       indentLines(e.shiftKey);
       return;
     }
@@ -762,6 +788,8 @@
       ta.scrollLeft = wrapOn || x < ta.clientWidth - 80 ? 0 : Math.max(0, x - ta.clientWidth / 3);
       scrollSync();
     },
+    // Respuesta de Rust a Tab: { start, text, caret } en unidades de JS, o null.
+    expansion(r) { applyExpansion(r); },
     set(text, force, kind) {
       const typing = document.hasFocus() && document.activeElement === ta;
       if (typing && !force) return;

@@ -56,6 +56,7 @@
       "next_match": "Nächster Treffer",
       "complete": "Automatisch vervollständigen",
       "outdent": "Einzug entfernen",
+      "expand": "Abkürzung erweitern (ul>li*3)",
       "leave_editor": "Editor verlassen"
     },
     "page_title": "Menü",

@@ -56,6 +56,7 @@
       "next_match": "Occurrence suivante",
       "complete": "Saisie semi-automatique",
       "outdent": "Retirer l'indentation",
+      "expand": "Développer une abréviation (ul>li*3)",
       "leave_editor": "Quitter l'éditeur"
     },
     "page_title": "Menu",

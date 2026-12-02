@@ -26,7 +26,7 @@ use temiktli_core::{
     Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
-    parse_rules, rule_views_for, set_decl, t, tn, tnr,
+    expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr,
 };
 use wry::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use wry::http::{Request, Response, header::CONTENT_TYPE};
@@ -188,6 +188,18 @@ fn mime_for(path: &Path) -> &'static str {
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
+}
+
+/// Respuesta a `ExpandAbbreviation` para la vista de código: dónde empieza la abreviatura, su
+/// expansión y dónde dejar el cursor dentro de ella, con las posiciones en unidades UTF-16
+/// (las de JavaScript). `None` si no hay nada que expandir.
+fn expansion_reply(before: &str, unit: &str) -> Option<serde_json::Value> {
+    let e = expand_abbreviation(before, before.len(), unit)?;
+    Some(serde_json::json!({
+        "start": before[..e.start].encode_utf16().count(),
+        "caret": e.text[..e.caret].encode_utf16().count(),
+        "text": e.text,
+    }))
 }
 
 fn percent_decode(s: &str) -> String {
@@ -1629,6 +1641,10 @@ impl App {
                 }
             }
             FromWebview::CursorAt { offset } => self.select_from_cursor(offset),
+            FromWebview::ExpandAbbreviation { before, unit } => {
+                let reply = serde_json::to_string(&expansion_reply(&before, &unit)).expect("json");
+                eval(&self.code, &format!("window.__code && window.__code.expansion({reply})"));
+            }
             FromWebview::Copy => self.copy_selection(),
             FromWebview::Paste => self.paste_clipboard(),
             FromWebview::OpenMenu { name, x } => self.open_menu(name, x),
@@ -2412,6 +2428,21 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn abbreviation_replies_count_positions_like_javascript() {
+        // «ñ» y «€» ocupan una unidad UTF-16 pero 2 y 3 bytes: las posiciones deben ser las de JS.
+        let before = "<p>ñ €</p>\n  ul>li.año*2";
+        let r = super::expansion_reply(before, "  ").unwrap();
+        let js_len = before.encode_utf16().count();
+        assert_eq!(r["start"], js_len - "ul>li.año*2".encode_utf16().count());
+        let text = r["text"].as_str().unwrap();
+        assert_eq!(text, "<ul>\n    <li class=\"año\"></li>\n    <li class=\"año\"></li>\n  </ul>");
+        let caret = r["caret"].as_u64().unwrap() as usize;
+        let upto: String = text.encode_utf16().take(caret).map(|u| char::from_u32(u as u32).unwrap()).collect();
+        assert!(upto.ends_with("<li class=\"año\">"));
+        assert_eq!(super::expansion_reply("hola", "  "), None);
+    }
+
     use super::*;
     use std::fs;
 

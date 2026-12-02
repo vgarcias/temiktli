@@ -56,6 +56,7 @@
       "next_match": "Next match",
       "complete": "Autocomplete",
       "outdent": "Remove indent",
+      "expand": "Expand abbreviation (ul>li*3)",
       "leave_editor": "Leave the editor"
     },
     "page_title": "Menu",

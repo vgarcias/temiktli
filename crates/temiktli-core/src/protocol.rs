@@ -116,6 +116,10 @@ pub enum FromWebview {
     /// Desde la vista de código: el cursor está en esta posición (unidades UTF-16) del HTML
     /// mostrado. Solo se envía cuando el texto coincide con el del documento.
     CursorAt { offset: usize },
+    /// Desde la vista de código, al pulsar Tab: ¿hay una abreviatura (`ul>li*3`) justo antes
+    /// del cursor? `before` es el texto hasta el cursor y `unit`, la sangría de un nivel. Rust
+    /// responde con `__code.expansion(…)`, o con `null` para sangrar como siempre.
+    ExpandAbbreviation { before: String, unit: String },
     /// Aplica un reemplazo calculado en el panel sobre varios archivos. `count` es el total
     /// de coincidencias (para confirmarlo con el usuario).
     ReplaceInSite { count: usize, files: Vec<SiteEdit> },
