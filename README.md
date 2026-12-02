@@ -36,6 +36,17 @@ Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --igno
 
 <img src="temiktli-01.png" width="400">
 
+## Qué puedes hacer
+
+- **Editar sobre la página**: seleccionar, escribir, arrastrar y anidar elementos con la vista de la página real, y el código a la vista. Al guardar se conserva tu formato: solo cambia lo que editaste.
+- **Vista de código** con colores, sugerencias, cierre de etiquetas y **abreviaturas con Tab** (`ul>li.item*3`, `nav>a{Inicio}*2`, `.tarjeta`).
+- **Estilos**: las reglas que afectan al elemento elegido o **todas las reglas** de cada hoja, por `@media`. Puedes añadir, renombrar y quitar reglas y editar sus propiedades, agrupadas y con selector de color.
+- **Recursos del sitio**: imágenes, vídeo y audio, scripts, hojas, fuentes, colores y direcciones. Un clic los inserta o los copia.
+- **Plantillas** (`Templates/*.dwt`) con **regiones editables**: guarda una página como plantilla, crea páginas nuevas a partir de ella y, al guardar la plantilla, sus páginas se actualizan conservando su contenido propio. Quedan como pestañas sin guardar para que las revises.
+- **Buscar y reemplazar** en el documento o en todo el sitio. Lo reemplazado en otros archivos queda sin guardar y se puede deshacer.
+- **Revisión**: validación y accesibilidad con arreglos de un clic, y **comprobación de enlaces rotos** y de páginas a las que nadie enlaza.
+- **Archivos**: crear, renombrar (reescribiendo los enlaces que apuntan al archivo) y enviar a la Papelera.
+
 ## Tus datos
 
 Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json`) aquí. Se conservan al actualizar o desinstalar:
@@ -46,13 +57,17 @@ Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json
 | macOS | `~/Library/Application Support/Temiktli` |
 | Linux | `$XDG_CONFIG_HOME/Temiktli` o `~/.config/Temiktli` |
 
+### Modo portable
+
+Para llevar Temiktli y tus datos juntos (por ejemplo, en una memoria USB), crea un archivo vacío llamado `portable.txt` junto al ejecutable. Mientras exista, Temiktli guarda `snippets.json` y `config.json` en una carpeta `data` al lado del programa, en lugar de en la carpeta del sistema.
+
 ## Actualizar
 
 Descarga el instalador de la versión nueva e instálalo encima. No hay actualización automática.
 
 ## Idiomas
 
-La interfaz está en inglés, español, francés, portugués, alemán, italiano y polaco. Usa el idioma del sistema; se cambia en **Vista → Idioma**.
+La interfaz está en inglés, español, francés, portugués, alemán, italiano y polaco. Usa el idioma del sistema; se cambia en **Vista → Idioma** (al reiniciar). También se puede elegir al arrancar con `--lang es` o con la variable de entorno `TEMIKTLI_LANG`.
 
 ## Compilar desde el código
 
@@ -64,6 +79,8 @@ cargo test --workspace
 ```
 
 Para generar un instalador local: `cargo install cargo-packager --locked`, y desde `crates/temiktli-shell`: `cargo packager --release`.
+
+Para probar la interfaz con herramientas automáticas (Windows): en una compilación de depuración (`cargo build`), la variable `TEMIKTLI_DEVTOOLS_PORT=9222` abre ese puerto de depuración remota de WebView2, al que se puede conectar Playwright con `connectOverCDP`. La versión publicada nunca lo abre.
 
 ## Licencia
 
