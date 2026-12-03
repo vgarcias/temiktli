@@ -408,6 +408,8 @@
   },
 
   "status": {
+    "template_locked": "⚠ This change touches a part fixed by the template: only its editable regions can be edited",
+    "template_locked_select": "🔒 Fixed by the template: it can't be edited here",
     "rule_added": "Rule {selector} added",
     "rule_removed": "Rule {selector} removed",
     "invalid_selector": "⚠ That selector cannot be written as is (no { } ; or <)",

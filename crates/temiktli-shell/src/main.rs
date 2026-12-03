@@ -338,6 +338,12 @@ fn rel_within(root: &Path, file: &Path) -> Option<String> {
     Some(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
 }
 
+/// Si `after` cambia algo de lo que la plantilla fija en la página `before`, el aviso que lo
+/// explica.
+fn guard_locked(before: &str, after: &str) -> Result<(), String> {
+    if template::changes_locked_text(before, after) { Err(t("status.template_locked")) } else { Ok(()) }
+}
+
 /// Como `rel_within`, para una carpeta: `""` si es la propia raíz.
 fn rel_dir_within(root: &Path, dir: &Path) -> Option<String> {
     if same_dir(root, dir) {
@@ -1199,7 +1205,8 @@ impl App {
         }
         if tpl != html {
             let key = self.selection_key();
-            if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&tpl))) {
+            // Las marcas de página pasan a ser de plantilla: no es editar lo bloqueado.
+            if let Some(patches) = self.run_unlocked(Box::new(ReplaceDocument::new(&tpl))) {
                 self.restore_selection(&patches, key);
             }
         }
@@ -1975,7 +1982,34 @@ impl App {
 
     /// Ejecuta un comando y proyecta sus parches al lienzo.
     fn run(&mut self, cmd: Box<dyn Command>) -> Option<Vec<Patch>> {
+        self.run_guarded(cmd, true)
+    }
+
+    /// `run` para las órdenes que cambian a propósito lo que fija la plantilla (convertir la
+    /// página en plantilla).
+    fn run_unlocked(&mut self, cmd: Box<dyn Command>) -> Option<Vec<Patch>> {
+        self.run_guarded(cmd, false)
+    }
+
+    fn run_guarded(&mut self, cmd: Box<dyn Command>, guard: bool) -> Option<Vec<Patch>> {
+        // En una página de plantilla, lo que fija la plantilla no se cambia: la orden se
+        // aplica, se compara y, si lo tocó, se revierte y se olvida.
+        let before = if guard { self.doc.to_saved_html().html } else { String::new() };
+        let locked = guard && template::locked_text(&before).is_some();
         match self.history.execute(&mut self.doc, cmd) {
+            Ok(patches) if locked && guard_locked(&before, &self.doc.to_saved_html().html).is_err() => {
+                let back = self.history.discard_last(&mut self.doc).unwrap_or_default();
+                // El lienzo pudo mostrar ya el cambio (texto escrito en él): se le envía y se
+                // deshace, y la vista de código vuelve al texto del documento.
+                self.project(&patches);
+                self.project(&back);
+                // `execute` vació lo que se podía rehacer del documento.
+                self.redo_log.retain(|s| !matches!(s, Step::Doc));
+                self.code_dirty = true;
+                self.code_force = true;
+                self.status = t("status.template_locked");
+                None
+            }
             Ok(patches) => {
                 self.doc_version += 1;
                 self.undo_log.push(Step::Doc);
@@ -2062,12 +2096,18 @@ impl App {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
-                    if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html))) {
-                        self.restore_selection(&patches, key);
+                    let done = self.run(Box::new(ReplaceDocument::new(&html)));
+                    if let Some(patches) = &done {
+                        self.restore_selection(patches, key);
                     }
-                    self.code_text = html;
-                    // El texto escrito es ya el de la vista: no hace falta devolvérselo.
-                    self.code_dirty = false;
+                    // Rechazado por tocar lo que fija la plantilla: `run` pidió devolver a la
+                    // vista el texto del documento, que no cambió.
+                    let refused = done.is_none() && self.code_force;
+                    if !refused {
+                        self.code_text = html;
+                        // El texto escrito es ya el de la vista: no hace falta devolvérselo.
+                        self.code_dirty = false;
+                    }
                 }
             }
             FromWebview::SetFileDecl { path, rule, name, value } => {
@@ -2089,6 +2129,10 @@ impl App {
                     self.close_menu(); // si viene de un aviso de Revisión, se ve el elemento
                     self.selection = Some(id);
                     self.clear_notice();
+                    let html = self.doc.to_saved_html().html;
+                    if self.doc.template_locked(&html).contains(&id) {
+                        self.status = t("status.template_locked_select");
+                    }
                     self.highlight();
                     self.show_in_code(id);
                     // Viene del panel (un aviso de la revisión) o del lienzo: si no se ve, se trae.
@@ -2919,6 +2963,15 @@ mod tests {
         let loose = site.join("base.dwt");
         assert_eq!(super::site_layout(Some(&loose), None), (Some(site), String::new()));
         assert_eq!(super::site_layout(None::<&Path>, None), (None, String::new()));
+    }
+
+    #[test]
+    fn a_template_page_only_accepts_changes_inside_its_regions() {
+        let page = "<!-- InstanceBegin template=\"/Templates/b.dwt\" --><nav>Menú</nav>\
+            <!-- InstanceBeginEditable name=\"body\" --><p>Hola</p><!-- InstanceEndEditable --><!-- InstanceEnd -->";
+        assert_eq!(super::guard_locked(page, &page.replace("Hola", "Adiós")), Ok(()));
+        assert_eq!(super::guard_locked(page, &page.replace("Menú", "Otro")), Err(t("status.template_locked")));
+        assert_eq!(super::guard_locked("<p>a</p>", "<nav>b</nav>"), Ok(()));
     }
 
     /// Sitio temporal con `blog/x.html`, `Templates/base.dwt` y otra carpeta fuera.

@@ -408,6 +408,8 @@
   },
 
   "status": {
+    "template_locked": "⚠ Questa modifica tocca una parte fissata dal modello: si possono modificare solo le sue regioni modificabili",
+    "template_locked_select": "🔒 Fissato dal modello: qui non si può modificare",
     "rule_added": "Regola {selector} aggiunta",
     "rule_removed": "Regola {selector} rimossa",
     "invalid_selector": "⚠ Questo selettore non può essere scritto così com'è (senza { } ; né <)",

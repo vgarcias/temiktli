@@ -408,6 +408,8 @@
   },
 
   "status": {
+    "template_locked": "⚠ Ta zmiana dotyczy części ustalonej przez szablon: edytować można tylko jego obszary edytowalne",
+    "template_locked_select": "🔒 Ustalone przez szablon: nie można tego tutaj edytować",
     "rule_added": "Dodano regułę {selector}",
     "rule_removed": "Usunięto regułę {selector}",
     "invalid_selector": "⚠ Tego selektora nie można zapisać w tej postaci (bez { } ; ani <)",

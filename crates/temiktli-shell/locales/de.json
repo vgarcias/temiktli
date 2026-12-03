@@ -408,6 +408,8 @@
   },
 
   "status": {
+    "template_locked": "⚠ Diese Änderung betrifft einen Teil, den die Vorlage festlegt: Nur ihre bearbeitbaren Bereiche lassen sich bearbeiten",
+    "template_locked_select": "🔒 Von der Vorlage festgelegt: hier nicht bearbeitbar",
     "rule_added": "Regel {selector} hinzugefügt",
     "rule_removed": "Regel {selector} entfernt",
     "invalid_selector": "⚠ Dieser Selektor kann nicht so geschrieben werden (ohne { } ; oder <)",
