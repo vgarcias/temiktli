@@ -493,6 +493,8 @@ struct App {
     config_path: Option<PathBuf>,
     /// Archivos recientes tal como se mostraron por última vez (`OpenRecent` usa sus posiciones).
     recent: Vec<Recent>,
+    /// Se arrancó sin documento que abrir: en cuanto cargue la vista de menús, la pantalla de inicio.
+    start_pending: bool,
     /// Reglas de todos los `<style>` tal como se enviaron al lienzo para comprobar coincidencias.
     probed_rules: Vec<RuleView>,
     /// De ellas, las que afectan al elemento seleccionado (respuesta del lienzo).
@@ -1463,6 +1465,8 @@ impl App {
         if let Some(name) = self.open_menu.take() {
             self.menu_closed = Some((name, Instant::now()));
             eval(&self.toolbar, "window.__toolbar && window.__toolbar.menu(null)");
+            // La vista de menús deja de verse: que no se quede con uno «abierto».
+            eval(&self.popup, "window.__popup && window.__popup.closed()");
         }
     }
 
@@ -2090,6 +2094,11 @@ impl App {
                 self.code_force = true;
                 self.files_dirty = true;
                 self.send_snippets();
+            }
+            FromWebview::MenusReady => {
+                if std::mem::take(&mut self.start_pending) {
+                    self.open_menu(START_MENU.to_string(), 0.0);
+                }
             }
             FromWebview::InsertImage { path } => self.insert_image(&path),
             FromWebview::NewFile { path } => self.new_file(&path),
@@ -3509,6 +3518,25 @@ mod tests {
     }
 
     #[test]
+    fn the_start_screen_opens_centered_and_never_leaves_the_window() {
+        let (size, scale) = ((1600, 1000), 1.25);
+        let bar = menu_row_px(scale) as i32;
+        // No cuelga de ningún botón: da igual la `x` que se le pase.
+        let p = popup_px(size, scale, START_MENU, 700.0, Some((400.0, 300.0)));
+        assert_eq!((p.2, p.3), (500, 375));
+        assert_eq!(p.0, (1600 - 500) / 2, "centrada a lo ancho");
+        // Bajo la fila de menús, con más aire debajo que encima.
+        let (above, below) = (p.1 - bar, 1000 - (p.1 + p.3 as i32));
+        assert!(above > 0 && below > above, "{p:?}");
+        // Antes de medirse ya tiene un tamaño razonable y centrado.
+        let p = popup_px(size, scale, START_MENU, 0.0, None);
+        assert!(p.2 > 0 && 1600 - (p.0 as u32 * 2 + p.2) <= 1, "centrada salvo el píxel del redondeo: {p:?}");
+        // En una ventana pequeña se encoge hasta lo que hay, bajo la barra.
+        let p = popup_px((300, 200), scale, START_MENU, 0.0, Some((400.0, 300.0)));
+        assert!(p.0 == 0 && p.2 == 300 && p.1 == bar && p.1 + p.3 as i32 <= 200, "{p:?}");
+    }
+
+    #[test]
     fn a_narrow_canvas_is_centered_in_the_space_it_gets() {
         let f = Fractions::default();
         let gap = divider_px(1.0);
@@ -4018,11 +4046,16 @@ fn menu_row_px(scale: f64) -> u32 {
     (MENU_ROW_LOGICAL * scale).round() as u32
 }
 
+/// La pantalla de inicio: un menú más de la vista de menús, que no cuelga de ningún botón.
+const START_MENU: &str = "start";
+
 /// Dónde cae el menú flotante `name`: bajo la barra, con su borde izquierdo en `x_css` (lógico)
 /// pero sin salirse de la ventana. Su tamaño (lógico) es el que el propio menú dijo que
-/// necesita (`measured`); hasta entonces, una estimación según el menú.
+/// necesita (`measured`); hasta entonces, una estimación según el menú. La pantalla de inicio
+/// va centrada a lo ancho y, a lo alto, a un tercio del espacio libre.
 fn popup_px(size: (u32, u32), scale: f64, name: &str, x_css: f64, measured: Option<(f64, f64)>) -> Px {
     let (w_css, h_css) = measured.unwrap_or(match name {
+        START_MENU => (420.0, 300.0),
         "file" => (240.0, 120.0),
         "edit" => (260.0, 150.0),
         "tags" => (260.0, 520.0),
@@ -4034,6 +4067,10 @@ fn popup_px(size: (u32, u32), scale: f64, name: &str, x_css: f64, measured: Opti
     let bar = menu_row_px(scale);
     let w = ((w_css * scale) as u32).min(size.0);
     let h = ((h_css * scale) as u32).min(size.1.saturating_sub(bar));
+    if name == START_MENU {
+        let free = size.1.saturating_sub(bar).saturating_sub(h);
+        return (((size.0 - w) / 2) as i32, (bar + free / 3) as i32, w, h);
+    }
     let x = ((x_css * scale) as i32).clamp(0, (size.0 - w) as i32);
     (x, bar as i32, w, h)
 }
@@ -4299,7 +4336,9 @@ fn run() -> wry::Result<()> {
     // raíz de sitio); y si no hay o ya no existe, uno nuevo en blanco. Una ruta relativa se
     // completa ya: la raíz del sitio y los recientes necesitan saber dónde está de verdad.
     let arg_path = arg_path.map(|a| std::path::absolute(&a).unwrap_or_else(|_| PathBuf::from(a)));
-    let (wanted, wanted_root) = match startup_file(arg_path, &cfg.recent) {
+    let startup = startup_file(arg_path, &cfg.recent);
+    let from_arg = matches!(startup, Startup::Arg(_));
+    let (wanted, wanted_root) = match startup {
         Startup::Arg(p) => (Some(p), None),
         Startup::Last(last) => (Some(last.path), last.root),
         Startup::Start => (None, None),
@@ -4329,6 +4368,9 @@ fn run() -> wry::Result<()> {
         status = format!("⚠ {warning}");
     }
 
+    // Nada que reabrir (o no se pudo leer): página en blanco con la pantalla de inicio. Si falló
+    // el archivo pedido por argumento, basta su aviso.
+    let start_pending = !from_arg && path.is_none();
     let (root, canvas_dir) = site_layout(path.as_deref(), wanted_root.as_deref());
     let shared: SharedRef = Arc::new(Mutex::new(Shared {
         canvas_html: doc.to_canvas_html(),
@@ -4411,6 +4453,7 @@ fn run() -> wry::Result<()> {
         language: language_setting,
         config_path,
         recent: cfg.recent,
+        start_pending,
         probed_rules: Vec::new(),
         matched_rules: Vec::new(),
         css_files: Vec::new(),

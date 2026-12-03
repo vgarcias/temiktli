@@ -496,6 +496,36 @@ async function scenarioRecent(site) {
     ok('…y el submenú dice que no hay', /Sin archivos recientes/.test(await s.popup.textContent('#sub-recent')), await s.popup.textContent('#sub-recent'));
     await s.popup.keyboard.press('Escape');
   } finally { await close(s); }
+
+  // Pantalla de inicio: sin argumento y con un último reciente que ya no existe. Solo se intenta
+  // ese: el segundo sí existe, pero no se abre solo.
+  // Al cerrarse un menú, Rust oculta la vista y esta deja todos sus menús ocultos.
+  const startShown = (s) => s.popup.evaluate(() => !document.getElementById('m-start').hidden);
+  const startItems = (s) => s.popup.$$eval('#m-start .item.recent', (b) => b.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+  const seed = () => fs.writeFileSync(config, JSON.stringify({ recent: [
+    { path: path.join(site, 'borrado.html'), root: site }, { path: path.join(site, 'orphan.html'), root: site }] }));
+  seed();
+  s = await launch(APP, null, site);
+  try {
+    ok('arranque: el último ya no existe → pantalla de inicio', await until(() => startShown(s)));
+    const items = await startItems(s);
+    ok('pantalla de inicio: lista los recientes', items.length === 2 && items[0].startsWith('borrado.html') && items[1].startsWith('orphan.html'), items.join(' | '));
+    ok('pantalla de inicio: debajo queda la página en blanco', /<body>\s*<\/body>/.test(await codeText(s)));
+    await s.popup.keyboard.press('Escape');
+    ok('pantalla de inicio: Esc la cierra', await until(async () => !(await startShown(s))));
+    // La página en blanco se puede usar: nada queda bloqueado.
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'Insert', tag: 'p' })));
+    ok('…y la página en blanco se puede editar', await until(() => s.canvas.$('body > p')));
+  } finally { await close(s); }
+
+  seed();
+  s = await launch(APP, null, site);
+  try {
+    await until(() => startShown(s));
+    await s.popup.locator('#m-start .item.recent').nth(1).click();
+    ok('pantalla de inicio: un clic en un reciente lo abre', await until(() => s.canvas.$('p >> text="Nadie me enlaza"')));
+    ok('…y la pantalla se cierra', await until(async () => !(await startShown(s))));
+  } finally { await close(s); }
 }
 
 (async () => {

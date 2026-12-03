@@ -43,6 +43,11 @@
   },
 
   "menu": {
+    "start": {
+      "recent": "Zuletzt geöffnet",
+      "open": "Öffnen…",
+      "no_recent": "Noch keine zuletzt geöffneten Dateien"
+    },
     "help": {
       "general": "Allgemein",
       "canvas": "Arbeitsfläche",

@@ -12,6 +12,9 @@ pub type NodeId = u64;
 pub enum FromWebview {
     /// Un webview terminó de cargar y pide el estado actual.
     Ready,
+    /// La vista de los menús terminó de cargar: ya puede mostrar la pantalla de inicio, si toca.
+    /// (`Ready` no dice qué vista lo envía, y la primera en llegar puede ser otra.)
+    MenusReady,
     Select { id: NodeId },
     EditText { id: NodeId, text: String },
     SetAttr { id: NodeId, name: String, value: Option<String> },

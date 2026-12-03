@@ -43,6 +43,11 @@
   },
 
   "menu": {
+    "start": {
+      "recent": "Ostatnie",
+      "open": "Otwórz…",
+      "no_recent": "Nie ma jeszcze ostatnich plików"
+    },
     "help": {
       "general": "Ogólne",
       "canvas": "Obszar roboczy",

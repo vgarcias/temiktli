@@ -43,6 +43,11 @@
   },
 
   "menu": {
+    "start": {
+      "recent": "Recentes",
+      "open": "Abrir…",
+      "no_recent": "Ainda não há arquivos recentes"
+    },
     "help": {
       "general": "Geral",
       "canvas": "Tela",

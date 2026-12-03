@@ -479,6 +479,8 @@ mod tests {
         assert!(matches!(m, FromWebview::OpenRecent { index: 3 }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"ClearRecent"}"#).unwrap();
         assert!(matches!(m, FromWebview::ClearRecent));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"MenusReady"}"#).unwrap();
+        assert!(matches!(m, FromWebview::MenusReady));
     }
 
     #[test]

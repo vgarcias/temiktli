@@ -51,6 +51,9 @@
   .sublist .item.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
                               border-width: 0 0 1.75px 1.75px; transform: rotate(-45deg); }
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
+  /* Pantalla de inicio */
+  #start-list { min-width: 380px; }
+  .start-title { font-size: 18px; font-weight: 600; padding: 10px 10px 2px 22px; }
   /* Recientes: el nombre del archivo y, en gris, su carpeta (la ruta entera va en el `title`). */
   .item .dir { color: var(--muted); font-size: 11px; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 
@@ -137,6 +140,12 @@
   </div>
   <!-- Archivos recientes: lo rellena el JS con la lista que manda Rust (ver `renderRecent`). -->
   <div class="sublist" id="sub-recent" hidden></div>
+</div>
+
+<!-- Pantalla de inicio: se abre sola al arrancar sin documento que reabrir. La rellena el JS
+     (ver `renderStart`). -->
+<div class="menu compact" id="m-start" hidden>
+  <div class="list" id="start-list"></div>
 </div>
 
 <div class="menu compact" id="m-edit" hidden>
@@ -311,6 +320,32 @@
   // vuelta la posición en esa lista. Solo se redibuja cuando la lista cambia: las actualizaciones
   // de estado llegan con cada clic y cada tecla.
   let recentShown = null;
+  function recentItem(full, index) {
+    const cut = Math.max(full.lastIndexOf('\\'), full.lastIndexOf('/'));
+    const b = el('button', { className: 'item recent', title: full },
+      el('span', { className: 'grow', textContent: full.slice(cut + 1) }),
+      el('span', { className: 'dir', textContent: full.slice(0, Math.max(cut, 0)) }));
+    b.addEventListener('click', () => { close(); send({ type: 'OpenRecent', index }); });
+    return b;
+  }
+
+  // ---------- Pantalla de inicio ----------
+  // Los mismos recientes y «Abrir…», en una sola lista para recorrerla con las flechas.
+  function renderStart(list) {
+    const box = $('start-list');
+    const disabledLine = (text) => el('button', { className: 'item disabled', disabled: true }, el('span', { className: 'grow', textContent: text }));
+    box.textContent = '';
+    box.setAttribute('aria-label', t('app.name'));
+    box.append(el('div', { className: 'start-title', textContent: t('app.name') }),
+      el('div', { className: 'group-label', textContent: t('menu.start.recent') }));
+    if (list.length) list.forEach((full, index) => box.append(recentItem(full, index)));
+    else box.append(disabledLine(t('menu.start.no_recent')));
+    const open = el('button', { className: 'item' }, el('span', { className: 'grow', textContent: t('menu.start.open') }), el('kbd', { textContent: keys('Ctrl+O') }));
+    open.addEventListener('click', () => { close(); send({ type: 'Open' }); });
+    box.append(el('div', { className: 'rule' }), open);
+    roles(box);
+  }
+
   function renderRecent() {
     const list = (state && state.recent) || [];
     const key = JSON.stringify(list);
@@ -318,14 +353,8 @@
     recentShown = key;
     const sub = $('sub-recent');
     sub.textContent = '';
-    list.forEach((full, index) => {
-      const cut = Math.max(full.lastIndexOf('\\'), full.lastIndexOf('/'));
-      const b = el('button', { className: 'item recent', title: full },
-        el('span', { className: 'grow', textContent: full.slice(cut + 1) }),
-        el('span', { className: 'dir', textContent: full.slice(0, Math.max(cut, 0)) }));
-      b.addEventListener('click', () => { close(); send({ type: 'OpenRecent', index }); });
-      sub.append(b);
-    });
+    list.forEach((full, index) => sub.append(recentItem(full, index)));
+    renderStart(list);
     if (list.length) {
       const clear = el('button', { className: 'item', id: 'recent-clear' }, el('span', { className: 'grow', textContent: t('menu.file.recent_clear') }));
       clear.addEventListener('click', () => { close(); send({ type: 'ClearRecent' }); });
@@ -747,7 +776,7 @@
   })();
 
   // ---------- Abrir, medir y cerrar ----------
-  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help'];
+  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help', 'start'];
 
   // Los menús de órdenes miden lo que necesitan (con el submenú abierto, si lo hay) y se
   // lo dicen a Rust para que ajuste la ventana. Buscar y Revisión tienen tamaño fijo.
@@ -793,6 +822,11 @@
       refreshCommands();
       markChoices();
       report();
+    },
+    // Rust cerró el menú (esta vista deja de verse): no queda ninguno abierto ni nada que medir.
+    closed() {
+      current = null;
+      MENUS.forEach((m) => { $('m-' + m).hidden = true; });
     },
     update(s) {
       state = s;
@@ -874,7 +908,10 @@
     if (msg) { e.preventDefault(); close(); send({ type: msg }); }
   });
   roles(document);
+  renderRecent();
   send({ type: 'Ready' });
+  // Si se arrancó sin documento, Rust responde abriendo la pantalla de inicio.
+  send({ type: 'MenusReady' });
   // Rust empieza con la revisión automática activada: se le dice lo que eligió la última vez.
   send({ type: 'SetAutoReview', on: autoReview });
 })();

@@ -43,6 +43,11 @@
   },
 
   "menu": {
+    "start": {
+      "recent": "Récents",
+      "open": "Ouvrir…",
+      "no_recent": "Pas encore de fichiers récents"
+    },
     "help": {
       "general": "Général",
       "canvas": "Canevas",
