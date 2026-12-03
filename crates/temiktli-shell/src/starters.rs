@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn unknown_layout_is_none() {
-        assert_eq!(starter_html("bootstrap"), None);
+        assert_eq!(starter_html("desconocida"), None);
         assert_eq!(starter_html(""), None);
         assert_eq!(starter_html("Basic"), None);
     }
