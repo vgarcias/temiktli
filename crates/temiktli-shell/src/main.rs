@@ -293,6 +293,14 @@ fn backup_original(target: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(bak))
 }
 
+/// El texto de una página en disco: UTF-8, sin la marca de orden de bytes (BOM). Si no se
+/// puede leer o no es UTF-8, el aviso que lo explica.
+fn read_page(path: &Path) -> Result<String, String> {
+    let bytes = std::fs::read(path).map_err(|e| t!("status.read_failed", error = e))?;
+    let text = String::from_utf8(bytes).map_err(|_| t("status.file_not_utf8"))?;
+    Ok(text.trim_start_matches('\u{feff}').to_string())
+}
+
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
 /// la del panel viene de una raíz resuelta (`\\?\D:\…`) y la del documento no.
 /// Raíz del sitio del documento `path` y su carpeta dentro de ella (`""`, o `"blog/"` con la
@@ -2086,6 +2094,7 @@ impl App {
         let reports = matches!(
             msg,
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
+                | FromWebview::Revert
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
         );
         let status_before = self.status.clone();
@@ -2283,6 +2292,10 @@ impl App {
                 self.save(true);
             }
             FromWebview::CloseDocument => self.close_document(),
+            FromWebview::Revert => {
+                self.close_menu();
+                self.revert();
+            }
             FromWebview::NewDocument { layout } => {
                 self.close_menu();
                 self.new_document(&layout);
@@ -2859,10 +2872,43 @@ impl App {
     }
 
     fn load_file(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| t!("status.read_failed", error = e))?;
-        let text = String::from_utf8(bytes).map_err(|_| t("status.file_not_utf8"))?;
-        self.install_document(Document::parse(text.trim_start_matches('\u{feff}')), Some(path.to_path_buf()));
+        let text = read_page(path)?;
+        self.install_document(Document::parse(&text), Some(path.to_path_buf()));
         Ok(())
+    }
+
+    /// Archivo → Revertir al disco: descarta los cambios del documento y vuelve a leerlo. Solo el
+    /// documento: las hojas de estilo abiertas y la raíz del sitio se quedan como están. No se
+    /// puede deshacer (el historial del documento queda vacío), así que con cambios sin guardar
+    /// se pregunta antes. Si el archivo no se puede leer, el documento no se toca.
+    fn revert(&mut self) {
+        let Some(path) = self.path.clone() else {
+            self.status = t("status.revert_no_file");
+            return;
+        };
+        if self.dirty && !confirm(&t("dialog.revert_title"), t!("dialog.revert_text", name = self.file_name())) {
+            return;
+        }
+        let text = match read_page(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return;
+            }
+        };
+        self.doc = Document::parse(&text);
+        self.doc_version += 1;
+        self.history = History::default();
+        // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
+        self.undo_log.retain(|s| matches!(s, Step::Css(_)));
+        self.redo_log.retain(|s| matches!(s, Step::Css(_)));
+        self.selection = None;
+        self.dirty = false;
+        self.code_dirty = true;
+        self.code_force = true;
+        self.sync_shared();
+        self.reload_canvas_fresh();
+        self.status = t!("status.reverted", path = path.display());
     }
 
     /// Archivo → Nuevo: pregunta por lo pendiente y deja la maqueta `layout` como documento
@@ -3160,6 +3206,24 @@ mod tests {
         // Solo se intenta el último: si ya no existe, no se salta al anterior.
         assert_eq!(startup_file(None, &[gone, also_here]), Startup::Start);
         assert_eq!(startup_file(None, &[]), Startup::Start);
+    }
+
+    #[test]
+    fn revert_keeps_the_document_when_the_file_is_gone() {
+        // «Revertir» solo sustituye el documento si `read_page` da el texto. Sus dos fallos:
+        let (root, _) = layout_fixture("revert");
+        let gone = super::read_page(&root.join("borrado.html")).unwrap_err();
+        assert!(gone.starts_with(&t!("status.read_failed", error = "")), "{gone}");
+        std::fs::write(root.join("latin1.html"), b"<p>caf\xe9</p>").unwrap();
+        assert_eq!(super::read_page(&root.join("latin1.html")), Err(t("status.file_not_utf8")));
+    }
+
+    #[test]
+    fn read_page_strips_the_bom() {
+        let (root, _) = layout_fixture("bom");
+        std::fs::write(root.join("bom.html"), "\u{feff}<p>ñ</p>").unwrap();
+        assert_eq!(super::read_page(&root.join("bom.html")).as_deref(), Ok("<p>ñ</p>"));
+        assert_eq!(super::read_page(&root.join("index.html")).as_deref(), Ok("<p>x</p>"));
     }
 
     #[test]

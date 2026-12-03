@@ -67,6 +67,8 @@
     },
     "page_title": "Menu",
     "file": {
+      "revert": "Reverter para o disco",
+      "revert_title": "Descarta as alterações não salvas do documento e volta a lê-lo do disco (não pode ser desfeito)",
       "new": "Novo",
       "new_blank": "Página em branco",
       "new_basic": "Básica: cabeçalho, conteúdo e rodapé",
@@ -387,6 +389,8 @@
   },
 
   "dialog": {
+    "revert_title": "Reverter para o disco",
+    "revert_text": "As alterações não salvas de {name} serão perdidas. Continuar?",
     "template_filter": "Modelos",
     "unsaved_title": "Alterações não salvas",
     "unsaved_text": "«{file}» tem alterações não salvas. Quer salvá-las?",
@@ -422,6 +426,8 @@
   },
 
   "status": {
+    "revert_no_file": "⚠ O documento ainda não foi salvo: não há nada para onde voltar",
+    "reverted": "Documento relido do disco: {path}",
     "new_document": "Novo documento: {name}",
     "unknown_layout": "⚠ Modelo inicial desconhecido: {layout}",
     "recent_missing": "⚠ «{path}» não existe mais: removido de Recentes",

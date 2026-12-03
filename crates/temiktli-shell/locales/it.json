@@ -67,6 +67,8 @@
     },
     "page_title": "Menu",
     "file": {
+      "revert": "Ripristina dal disco",
+      "revert_title": "Scarta le modifiche non salvate del documento e lo rilegge dal disco (non si può annullare)",
       "new": "Nuovo",
       "new_blank": "Pagina vuota",
       "new_basic": "Base: intestazione, contenuto e piè di pagina",
@@ -387,6 +389,8 @@
   },
 
   "dialog": {
+    "revert_title": "Ripristina dal disco",
+    "revert_text": "Le modifiche non salvate di {name} andranno perse. Continuare?",
     "template_filter": "Modelli",
     "unsaved_title": "Modifiche non salvate",
     "unsaved_text": "«{file}» ha modifiche non salvate. Vuoi salvarle?",
@@ -422,6 +426,8 @@
   },
 
   "status": {
+    "revert_no_file": "⚠ Il documento non è ancora stato salvato: non c'è nulla a cui tornare",
+    "reverted": "Documento riletto dal disco: {path}",
     "new_document": "Nuovo documento: {name}",
     "unknown_layout": "⚠ Modello iniziale sconosciuto: {layout}",
     "recent_missing": "⚠ «{path}» non esiste più: rimosso dai Recenti",

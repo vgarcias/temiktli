@@ -67,6 +67,8 @@
     },
     "page_title": "Menü",
     "file": {
+      "revert": "Zurück zur gespeicherten Fassung",
+      "revert_title": "Verwirft die ungespeicherten Änderungen des Dokuments und liest es neu vom Datenträger (kann nicht rückgängig gemacht werden)",
       "new": "Neu",
       "new_blank": "Leere Seite",
       "new_basic": "Einfach: Kopfbereich, Inhalt und Fußbereich",
@@ -387,6 +389,8 @@
   },
 
   "dialog": {
+    "revert_title": "Zurück zur gespeicherten Fassung",
+    "revert_text": "Die ungespeicherten Änderungen an {name} gehen verloren. Fortfahren?",
     "template_filter": "Vorlagen",
     "unsaved_title": "Ungespeicherte Änderungen",
     "unsaved_text": "„{file}“ hat ungespeicherte Änderungen. Möchten Sie sie speichern?",
@@ -422,6 +426,8 @@
   },
 
   "status": {
+    "revert_no_file": "⚠ Das Dokument wurde noch nicht gespeichert: Es gibt nichts, wohin man zurückkehren könnte",
+    "reverted": "Dokument neu vom Datenträger gelesen: {path}",
     "new_document": "Neues Dokument: {name}",
     "unknown_layout": "⚠ Unbekannte Startseite: {layout}",
     "recent_missing": "⚠ „{path}“ existiert nicht mehr: aus „Zuletzt geöffnet“ entfernt",

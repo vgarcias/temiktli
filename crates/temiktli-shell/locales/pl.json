@@ -67,6 +67,8 @@
     },
     "page_title": "Menu",
     "file": {
+      "revert": "Przywróć z dysku",
+      "revert_title": "Odrzuca niezapisane zmiany w dokumencie i wczytuje go ponownie z dysku (nie można cofnąć)",
       "new": "Nowy",
       "new_blank": "Pusta strona",
       "new_basic": "Podstawowa: nagłówek, treść i stopka",
@@ -387,6 +389,8 @@
   },
 
   "dialog": {
+    "revert_title": "Przywróć z dysku",
+    "revert_text": "Niezapisane zmiany w {name} zostaną utracone. Kontynuować?",
     "template_filter": "Szablony",
     "unsaved_title": "Niezapisane zmiany",
     "unsaved_text": "„{file}” ma niezapisane zmiany. Czy chcesz je zapisać?",
@@ -422,6 +426,8 @@
   },
 
   "status": {
+    "revert_no_file": "⚠ Dokument nie został jeszcze zapisany: nie ma do czego wracać",
+    "reverted": "Dokument wczytano ponownie z dysku: {path}",
     "new_document": "Nowy dokument: {name}",
     "unknown_layout": "⚠ Nieznany szablon startowy: {layout}",
     "recent_missing": "⚠ „{path}” już nie istnieje: usunięto z Ostatnich",

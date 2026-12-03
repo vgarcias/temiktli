@@ -36,6 +36,9 @@ pub enum FromWebview {
     DragEnd,
     /// Cierra el documento actual (pregunta por cambios sin guardar) y deja uno en blanco.
     CloseDocument,
+    /// Archivo → Revertir al disco: descarta los cambios del documento y vuelve a leer su
+    /// archivo. No se puede deshacer: el historial del documento queda vacío.
+    Revert,
     /// Archivo → Nuevo: sustituye el documento por la maqueta `layout` (`blank`, `basic`,
     /// `sidebar` o `landing`), tras preguntar por los cambios sin guardar.
     NewDocument { layout: String },

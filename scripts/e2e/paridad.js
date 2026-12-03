@@ -435,6 +435,43 @@ async function scenarioPortable(site) {
   } finally { await close(s); }
 }
 
+async function scenarioRevert(root) {
+  console.log('\n● Revertir al disco (normal.html)');
+  const file = path.join(root, 'normal.html');
+  const s = await launch(APP, file, root);
+  const status = () => s.toolbar.textContent('#status');
+  const revert = async () => {
+    await sleep(500); // un menú recién cerrado ignora el clic en su botón durante 400 ms
+    await openMenu(s, 'file');
+    await s.toolbar.waitForSelector('[data-menu="file"][aria-expanded="true"]');
+    await s.popup.click('[data-msg="Revert"]');
+  };
+  const canUndo = () => s.popup.$eval('#i-undo', (b) => !b.disabled);
+  try {
+    await until(() => s.canvas.$('h1'));
+    // Un cambio ya guardado: hay historial que deshacer, pero nada pendiente (no habrá diálogo).
+    await s.canvas.click('h1');
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'Insert', tag: 'p' })));
+    await until(canUndo);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    await until(async () => /Guardado/.test(await status()));
+    ok('revertir: antes hay algo que deshacer', await canUndo());
+    // Otro programa cambia el archivo.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('>Cabecera</h1>', '>Cambiado fuera</h1>'));
+    await revert();
+    ok('revertir: el lienzo muestra lo que hay en disco', await until(() => s.canvas.$('h1 >> text="Cambiado fuera"')));
+    ok('…y la vista de código también', await until(async () => (await codeText(s)).includes('Cambiado fuera')));
+    ok('…el historial queda vacío (no se puede deshacer)', await until(async () => !(await canUndo())));
+    ok('…y se avisa', /vuelto a leer del disco/.test(await status()), await status());
+    // El archivo ya no está: el documento se queda como estaba y se explica.
+    fs.rmSync(file);
+    await revert();
+    ok('revertir sin el archivo en disco: avisa del fallo', await until(async () => /^⚠/.test((await status()).trim())), await status());
+    ok('…y el documento sigue como estaba', await s.canvas.$('h1 >> text="Cambiado fuera"'));
+  } finally { await close(s); }
+}
+
 async function scenarioRecent(site) {
   console.log('\n● Recientes y arranque');
   const config = path.join(APP_DIR, 'data', 'config.json');
@@ -558,7 +595,7 @@ async function scenarioRecent(site) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

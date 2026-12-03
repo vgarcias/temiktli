@@ -67,6 +67,8 @@
     },
     "page_title": "Menu",
     "file": {
+      "revert": "Revert to saved",
+      "revert_title": "Discards the document's unsaved changes and reads it again from disk (cannot be undone)",
       "new": "New",
       "new_blank": "Blank page",
       "new_basic": "Basic: header, content, footer",
@@ -387,6 +389,8 @@
   },
 
   "dialog": {
+    "revert_title": "Revert to saved",
+    "revert_text": "Unsaved changes to {name} will be lost. Continue?",
     "template_filter": "Templates",
     "unsaved_title": "Unsaved changes",
     "unsaved_text": "“{file}” has unsaved changes. Do you want to save them?",
@@ -422,6 +426,8 @@
   },
 
   "status": {
+    "revert_no_file": "⚠ The document hasn't been saved yet: there is nothing to revert to",
+    "reverted": "Document reread from disk: {path}",
     "new_document": "New document: {name}",
     "unknown_layout": "⚠ Unknown starter page: {layout}",
     "recent_missing": "⚠ “{path}” no longer exists: removed from Recent",

@@ -67,6 +67,8 @@
     },
     "page_title": "Menú",
     "file": {
+      "revert": "Revertir al disco",
+      "revert_title": "Descarta los cambios sin guardar del documento y vuelve a leerlo del disco (no se puede deshacer)",
       "new": "Nuevo",
       "new_blank": "Página en blanco",
       "new_basic": "Básica: cabecera, contenido y pie",
@@ -387,6 +389,8 @@
   },
 
   "dialog": {
+    "revert_title": "Revertir al disco",
+    "revert_text": "Se perderán los cambios sin guardar de {name}. ¿Continuar?",
     "template_filter": "Plantillas",
     "unsaved_title": "Cambios sin guardar",
     "unsaved_text": "«{file}» tiene cambios sin guardar. ¿Quieres guardarlos?",
@@ -422,6 +426,8 @@
   },
 
   "status": {
+    "revert_no_file": "⚠ El documento aún no se ha guardado: no hay nada a lo que volver",
+    "reverted": "Documento vuelto a leer del disco: {path}",
     "new_document": "Documento nuevo: {name}",
     "unknown_layout": "⚠ Maqueta desconocida: {layout}",
     "recent_missing": "⚠ «{path}» ya no existe: se quitó de Recientes",

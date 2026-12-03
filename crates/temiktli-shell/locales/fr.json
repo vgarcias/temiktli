@@ -67,6 +67,8 @@
     },
     "page_title": "Menu",
     "file": {
+      "revert": "Revenir à la version enregistrée",
+      "revert_title": "Abandonne les modifications non enregistrées du document et le relit depuis le disque (irréversible)",
       "new": "Nouveau",
       "new_blank": "Page vierge",
       "new_basic": "Basique : en-tête, contenu et pied de page",
@@ -387,6 +389,8 @@
   },
 
   "dialog": {
+    "revert_title": "Revenir à la version enregistrée",
+    "revert_text": "Les modifications non enregistrées de {name} seront perdues. Continuer ?",
     "template_filter": "Modèles",
     "unsaved_title": "Modifications non enregistrées",
     "unsaved_text": "« {file} » contient des modifications non enregistrées. Voulez-vous les enregistrer ?",
@@ -422,6 +426,8 @@
   },
 
   "status": {
+    "revert_no_file": "⚠ Le document n'a pas encore été enregistré : il n'y a rien à quoi revenir",
+    "reverted": "Document relu depuis le disque : {path}",
     "new_document": "Nouveau document : {name}",
     "unknown_layout": "⚠ Modèle de départ inconnu : {layout}",
     "recent_missing": "⚠ « {path} » n'existe plus : retiré des Récents",
