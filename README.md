@@ -45,11 +45,12 @@ Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --igno
 - **Plantillas** (`Templates/*.dwt`) con **regiones editables**: guarda una página como plantilla, crea páginas nuevas a partir de ella y, al guardar la plantilla, sus páginas se actualizan conservando su contenido propio. Quedan como pestañas sin guardar para que las revises.
 - **Buscar y reemplazar** en el documento o en todo el sitio. Lo reemplazado en otros archivos queda sin guardar y se puede deshacer.
 - **Revisión**: validación y accesibilidad con arreglos de un clic, y **comprobación de enlaces rotos** y de páginas a las que nadie enlaza.
-- **Archivos**: crear, renombrar (reescribiendo los enlaces que apuntan al archivo) y enviar a la Papelera.
+- **Archivos**: crear, renombrar (reescribiendo los enlaces que apuntan al archivo) y enviar a la Papelera. Un botón localiza en el árbol el documento abierto.
+- **Empezar y retomar**: **Archivo → Nuevo** ofrece una página en blanco y tres maquetas (básica, dos columnas y portada). **Archivo → Recientes** recuerda los últimos 12 archivos con la carpeta de su sitio, y al arrancar se reabre el último; si no hay, una pantalla de inicio ofrece recientes, Nuevo y Abrir. **Archivo → Revertir al disco** descarta los cambios del documento y lo vuelve a leer.
 
 ## Tus datos
 
-Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json`) aquí. Se conservan al actualizar o desinstalar:
+Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json`: idioma y archivos recientes) aquí. Se conservan al actualizar o desinstalar:
 
 | Sistema | Carpeta |
 |---|---|

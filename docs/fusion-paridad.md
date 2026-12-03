@@ -38,10 +38,10 @@ reescriben.
 | Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli |
 | Varios documentos abiertos en pestañas | No: un HTML + sus CSS en pestañas de código | Sí (`ui_main.rs:776-834`) | ❓ Sin fase |
 | Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT) | No: solo HTML y CSS | Sí, 12 tipos (`data.rs:282`) | ❓ Sin fase |
-| Diálogo Nuevo con maquetas iniciales (5) | No: página en blanco | Sí (`data.rs:314-334`) | ❓ Sin fase |
-| Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ❓ Sin fase |
-| Archivos recientes | No | Sí, 12 (`settings.rs:237`) | ❓ Sin fase |
-| Revertir al disco | No | Sí (`app.rs:653`) | ❓ Sin fase |
+| Diálogo Nuevo con maquetas iniciales (5) | No: página en blanco | Sí (`data.rs:314-334`) | ✅ Hecho en la Fase 6: **Archivo → Nuevo** y la pantalla de inicio ofrecen cuatro maquetas (en blanco, básica, dos columnas y portada), con el texto de ejemplo siempre en inglés (`starters.rs`). La que dependía de un framework CSS externo no se portó |
+| Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ✅ Hecho en la Fase 6: al arrancar sin archivo se reabre el último documento; si no hay o ya no existe, aparece la pantalla de inicio (recientes, Nuevo y Abrir), que se cierra con Esc |
+| Archivos recientes | No | Sí, 12 (`settings.rs:237`) | ✅ Hecho en la Fase 6: 12, en **Archivo → Recientes** (con «Vaciar lista») y en la pantalla de inicio. Cada uno guarda la raíz de su sitio y la restaura al reabrirlo (`recent.rs`, en `config.json`) |
+| Revertir al disco | No | Sí (`app.rs:653`) | ✅ Hecho en la Fase 6: **Archivo → Revertir al disco** vuelve a leer el documento (solo él: las hojas abiertas no se tocan), vacía su historial y pregunta antes si hay cambios sin guardar |
 | Barra de archivos relacionados (CSS/JS enlazados) | Parcial: pestañas de CSS abiertos | Sí (`app.rs:1070`) | ❓ Sin fase |
 | Vincular hoja de estilo | Sí (`site.rs:264`, botón Link en Archivos) | Sí | ✅ Temiktli |
 | Importar CSV/TSV como tabla; exportar tabla a CSV | No | Sí (`ui_main.rs:572, 591`) | ❓ Sin fase |
@@ -60,7 +60,7 @@ reescriben.
 | Renombrar con reescritura de enlaces | Sí, en disco y búferes (`relink.rs`, `fileops.rs:153-232`) | Renombra sin tocar enlaces | ✅ Temiktli |
 | Borrar a la papelera con análisis de impacto | Sí (`fileops.rs:60-94, 246`) | Borra con confirmación simple | ✅ Temiktli |
 | Insertar imagen / enlace desde Archivos | Imagen sí (`site.rs:94-110`) | Enlace a cualquier archivo, según tipo | ✅ Completado (Fase 3): el panel Recursos inserta imágenes, vídeo/audio y scripts y vincula hojas |
-| Localizar archivo actual en el árbol | No | Sí (`ui_main.rs:364`) | ❓ Sin fase |
+| Localizar archivo actual en el árbol | No | Sí (`ui_main.rs:364`) | ✅ Hecho en la Fase 6: botón en la cabecera de Archivos; despliega las carpetas del documento y destaca su fila |
 
 ### 1.3 Plantillas con regiones editables
 
@@ -231,7 +231,7 @@ así que encaja como **fragmentos** de Temiktli, no como etiquetas.
 
 | Aspecto | Zahualli `app/src/settings.rs` (258 l.) | Temiktli `temiktli-shell/src/config.rs` (62 l.) |
 |---|---|---|
-| Campos | ~35: idioma, tema, fuentes, tabulación, fin de línea, CSS, sugerencias, disposición, recientes, sitios, fragmentos, favoritos, paneles, acento | `language: Option<String>` |
+| Campos | ~35: idioma, tema, fuentes, tabulación, fin de línea, CSS, sugerencias, disposición, recientes, sitios, fragmentos, favoritos, paneles, acento | `language: Option<String>` y, desde la Fase 6, `recent: Vec<Recent>` (archivo y raíz de su sitio) |
 | Carpeta de datos | `data_dir()`: portable si hay `portable.txt` junto al exe **o si el nombre del exe contiene "portable"**; si no, `<config>/ZahualliWebStudio` | `dirs::config_dir()/Temiktli/`, calculada en `snippets::storage_path()` |
 | Archivos | Un solo `settings.json` (incluye fragmentos del usuario) | `config.json` + `snippets.json` (escritura atómica, archivo dañado → `.bad`) |
 | Robustez | `unwrap_or_default` al cargar; errores de escritura ignorados | Igual al cargar; `save` devuelve `Result` |
@@ -276,7 +276,7 @@ especificación solo menciona `portable.txt`.
 El objetivo dice "conservar todas las funcionalidades de ambos", pero las fases 1–3 no
 cubren lo marcado ❓ en la tabla. Las principales:
 - varios documentos en pestañas y edición de JS, PHP, JSON, etc.;
-- diálogo Nuevo con maquetas, pantalla de inicio y recientes;
+- diálogo Nuevo con maquetas, pantalla de inicio y recientes (hechos en la Fase 6, con Revertir al disco y localizar en el árbol);
 - catálogo de inserción grande (Bootstrap, jQuery, PHP, formularios) y los ~64 fragmentos;
 - paneles DOM e Historial;
 - importar y exportar CSV, Propiedades de página, Externalizar JS, vista previa en
@@ -400,6 +400,7 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 
 - **Corregido durante la verificación:** las plantillas `.dwt` aparecían como «páginas huérfanas» al comprobar enlaces.
 - **Corregido en la Fase 5 (era anterior a la fusión):** una página de una subcarpeta (p. ej. `blog/nueva.html`) era su propio sitio, así que el lienzo no servía recursos de fuera (`../css/main.css`). Ahora la raíz del sitio se conserva mientras el documento abierto esté dentro de ella (`site_layout` con la raíz actual) y el lienzo se sirve en la carpeta del documento (`/blog/__canvas.html`). Límite: abrir `blog/x.html` directamente con el diálogo, sin pasar antes por el sitio, sigue tomando `blog/` como raíz.
+- **Fase 6, sobre ese límite:** cada archivo reciente guarda la raíz de su sitio. Al reabrirlo desde Archivo → Recientes, desde la pantalla de inicio o al arrancar, la raíz se restaura si el archivo sigue dentro, así que una página de subcarpeta abierta una vez desde su sitio vuelve a ver sus recursos de arriba. Sigue tomando su carpeta como raíz quien la abre con el diálogo Abrir o pasándola por argumento sin haber pasado por el sitio en esa sesión.
 - **Pendiente de decidir:**
   - la lógica de regiones opcionales y repetibles (el bloqueo de lo no editable se hizo en la Fase 5);
   - las funciones de Zahualli marcadas ❓ en §1.

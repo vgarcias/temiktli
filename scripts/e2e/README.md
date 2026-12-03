@@ -8,10 +8,14 @@
 - recursos;
 - diseñador de CSS;
 - plantillas con regiones editables;
-- páginas de subcarpetas que usan recursos de fuera de su carpeta;
+- páginas de subcarpetas que usan recursos de fuera de su carpeta, y localizar el documento en el árbol;
+- archivos recientes, reabrir el último al arrancar y pantalla de inicio;
+- Archivo → Nuevo con maquetas y Archivo → Revertir al disco;
 - modo portable.
 
-Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo.
+Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo. Todos
+usan una **copia portable** del programa (con `portable.txt` a su lado), así que los archivos
+recientes y los snippets de la prueba se guardan junto a esa copia y nunca en tu carpeta de datos.
 
 No forma parte de la CI: necesita Windows, una compilación de depuración y Playwright instalado
 aparte.
@@ -38,7 +42,8 @@ no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan t
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
-`plantilla`, `subcarpeta`, `diálogos` y `portable` (p. ej. `E2E_ONLY=subcarpeta`).
+`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes` y `revertir` (p. ej.
+`E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias veces, también sin archivo.
 
 ## Cómo funciona
 
