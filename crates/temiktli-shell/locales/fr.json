@@ -265,6 +265,7 @@
       "delete": "Supprimer l'élément"
     },
     "files": {
+      "locate": "Afficher le document dans l'arborescence",
       "unsupported": "Temiktli n'ouvre pas ce type de fichier",
       "title": "Fichiers",
       "no_folder": "Enregistrez le document pour voir les fichiers de son dossier.",

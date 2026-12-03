@@ -265,6 +265,7 @@
       "delete": "Delete element"
     },
     "files": {
+      "locate": "Show the document in the tree",
       "unsupported": "Temiktli doesn't open this kind of file",
       "title": "Files",
       "no_folder": "Save the document to see the files in its folder.",

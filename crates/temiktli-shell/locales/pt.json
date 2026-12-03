@@ -265,6 +265,7 @@
       "delete": "Excluir elemento"
     },
     "files": {
+      "locate": "Mostrar o documento na árvore",
       "unsupported": "O Temiktli não abre este tipo de ficheiro",
       "title": "Arquivos",
       "no_folder": "Salve o documento para ver os arquivos da sua pasta.",

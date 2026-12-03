@@ -351,6 +351,15 @@ async function scenarioSubfolder(root) {
     ok('blog/x.html abierta desde el sitio carga ../css/main.css', color, color || 'sin el color de la hoja');
     const tree = await until(async () => { const t = await s.panel.$$eval('#files .name', (n) => n.map((x) => x.textContent)); return t.some((x) => x.includes('about.html')) && t; });
     ok('Archivos sigue mostrando la raíz del sitio', tree, (tree || []).join(' '));
+
+    // Localizar el documento en el árbol: con su carpeta plegada no se ve hasta pulsar el botón.
+    await s.panel.click('#files .f[data-path="blog"] .dir');
+    ok('localizar: con blog/ plegada el documento no se ve en el árbol', await until(async () => !(await s.panel.$('#files .name.cur'))));
+    ok('localizar: el botón está disponible', !(await s.panel.$eval('#locate', (b) => b.disabled)));
+    await s.panel.click('#locate');
+    const cur = await until(() => s.panel.$eval('#files .name.cur', (n) => n.offsetParent !== null && n.textContent));
+    ok('localizar: despliega la carpeta y muestra el documento', cur === 'x.html', String(cur));
+    ok('…y lo destaca un momento', await s.panel.$eval('#files .name.cur', (n) => n.closest('.f').classList.contains('flash')));
   } finally { await close(s); }
 }
 
@@ -548,6 +557,7 @@ async function scenarioRecent(site) {
     const items = await startItems(s);
     ok('pantalla de inicio: lista los recientes', items.length === 2 && items[0].startsWith('borrado.html') && items[1].startsWith('orphan.html'), items.join(' | '));
     ok('pantalla de inicio: debajo queda la página en blanco', /<body>\s*<\/body>/.test(await codeText(s)));
+    ok('localizar: desactivado mientras el documento no esté guardado', await s.panel.$eval('#locate', (b) => b.disabled));
     await s.popup.keyboard.press('Escape');
     ok('pantalla de inicio: Esc la cierra', await until(async () => !(await startShown(s))));
     // La página en blanco se puede usar: nada queda bloqueado.

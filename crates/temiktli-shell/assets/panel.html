@@ -30,6 +30,8 @@
   .sec-actions { display: flex; gap: 4px; padding-right: 10px; }
   .sec-actions button { height: 24px; padding: 0 8px; font-size: 12px; }
   section.closed .sec-actions { display: none; }
+  .sec-actions button.icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; padding: 0; }
+  .sec-actions button.icon svg { width: 14px; height: 14px; }
   .sec-body { padding: 1px 10px 14px; }
   .sec-body[hidden] { display: none; }
   button {
@@ -133,6 +135,10 @@
   .tree .mini { padding: 0 7px; height: 24px; font-size: 11px; }
   .tree .f:focus-visible { outline-offset: -2px; }
   .tree .f.sel { background: var(--accent-soft); }
+  /* Localizar: la fila del documento se destaca un momento. Sin animaciones, se queda marcada ese rato. */
+  .tree .f.flash { animation: flash 1s ease-out; }
+  @keyframes flash { from { background: var(--accent-soft); } }
+  @media (prefers-reduced-motion: reduce) { .tree .f.flash { animation: none; background: var(--accent-soft); } }
   .tree input.rn { flex: 1; min-width: 0; padding: 0 4px; height: 24px; }
   #ctx { position: fixed; z-index: 10; min-width: 150px; padding: 3px; background: var(--panel);
          border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
@@ -151,6 +157,7 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="target" viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"><circle cx="7" cy="7" r="3.5"/><path d="M7 1v2.5M7 10.5V13M1 7h2.5M10.5 7H13"/></g><circle cx="7" cy="7" r="1" fill="currentColor"/></symbol>
   <symbol id="img" viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><circle cx="5" cy="5.8" r="1"/><path d="M2 10.5 5.5 7.5 8 9.5 10 8 12.5 10.2"/></g></symbol>
 </svg>
 <main>
@@ -220,7 +227,7 @@
   <section data-sec="files">
     <div class="sec-head">
       <h2><button class="sec-toggle" aria-expanded="true" aria-controls="sec-files"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span data-i18n="panel.files.title"></span></button></h2>
-      <div class="sec-actions"><button id="refresh" data-i18n="panel.files.refresh" data-i18n-title="panel.files.refresh_title"></button></div>
+      <div class="sec-actions"><button id="locate" class="icon" data-i18n-title="panel.files.locate" disabled><svg aria-hidden="true"><use href="#target"/></svg></button><button id="refresh" data-i18n="panel.files.refresh" data-i18n-title="panel.files.refresh_title"></button></div>
     </div>
     <div class="sec-body" id="sec-files">
       <div id="files"><div class="empty" data-i18n="panel.files.no_folder"></div></div>
@@ -323,6 +330,8 @@
 
   function renderFiles(s) {
     if (s.files) files = s.files;
+    // Localizar solo sirve si el documento está en el árbol: guardado y dentro del sitio.
+    $('locate').disabled = !(s.has_folder && files.some((f) => f.path === s.doc_path));
     const box = $('files');
     if (!s.has_folder) {
       filesSig = '';
@@ -433,6 +442,22 @@
     if (row && !renaming) { row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'nearest' }); }
   }
 
+  // Lleva a la vista la fila del documento abierto: despliega las carpetas que lo contienen y
+  // la destaca un momento.
+  function locate() {
+    const s = lastState;
+    if (!s || !files.some((f) => f.path === s.doc_path)) return;
+    const parts = s.doc_path.split('/');
+    for (let i = 1; i < parts.length; i++) collapsed.delete(parts.slice(0, i).join('/'));
+    renderFiles(s);
+    const cur = $('files').querySelector('.name.cur');
+    if (!cur) return;
+    const row = cur.closest('.f');
+    row.scrollIntoView({ block: 'nearest' });
+    row.classList.add('flash');
+    setTimeout(() => row.classList.remove('flash'), 1000);
+  }
+
   function toggleDir(path) {
     if (collapsed.has(path)) collapsed.delete(path); else collapsed.add(path);
     selPath = path;
@@ -519,6 +544,8 @@
   });
   $('newfile').setAttribute('aria-label', t('panel.files.create_title'));
   $('refresh').addEventListener('click', () => send({ type: 'RefreshFiles' }));
+  $('locate').setAttribute('aria-label', t('panel.files.locate'));
+  $('locate').addEventListener('click', locate);
 
   const createFile = () => {
     const path = $('newfile').value.trim();

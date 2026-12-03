@@ -265,6 +265,7 @@
       "delete": "Usuń element"
     },
     "files": {
+      "locate": "Pokaż dokument w drzewie plików",
       "unsupported": "Temiktli nie otwiera plików tego typu",
       "title": "Pliki",
       "no_folder": "Zapisz dokument, aby zobaczyć pliki z jego folderu.",

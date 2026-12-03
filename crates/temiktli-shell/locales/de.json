@@ -265,6 +265,7 @@
       "delete": "Element löschen"
     },
     "files": {
+      "locate": "Dokument in der Dateiliste anzeigen",
       "unsupported": "Temiktli öffnet diesen Dateityp nicht",
       "title": "Dateien",
       "no_folder": "Speichern Sie das Dokument, um die Dateien seines Ordners zu sehen.",
