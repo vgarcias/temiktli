@@ -35,6 +35,13 @@ impl History {
         Some((label, patches))
     }
 
+    /// Revierte la última orden y la olvida: ni se rehace ni se deshace. Para una orden que se
+    /// aplicó pero no se acepta (p. ej. toca lo que fija la plantilla).
+    pub fn discard_last(&mut self, doc: &mut Document) -> Option<Vec<Patch>> {
+        let mut cmd = self.undo.pop()?;
+        Some(cmd.revert(doc))
+    }
+
     pub fn redo(&mut self, doc: &mut Document) -> Option<(String, Vec<Patch>)> {
         let mut cmd = self.redo.pop()?;
         // Un comando que ya se aplicó una vez no debería fallar al repetirse.

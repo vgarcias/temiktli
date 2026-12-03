@@ -788,6 +788,29 @@ impl Document {
         Some(SourceIndex(SourceMap::build(html, self)?.ranges()))
     }
 
+    /// Elementos de una página de plantilla que la plantilla fija: los que quedan fuera de
+    /// toda región editable y no contienen ninguna. Vacío si `html` (el texto de este
+    /// documento) no es una página de plantilla o sus marcas no cuadran.
+    pub fn template_locked(&self, html: &str) -> Vec<NodeId> {
+        use crate::template::{Marks, locked_text, regions};
+        if locked_text(html).is_none() {
+            return Vec::new();
+        }
+        let (Ok(regions), Some(index)) = (regions(html, Marks::Instance), self.source_index(html)) else {
+            return Vec::new();
+        };
+        let inside = |r: &Range<usize>, outer: &Range<usize>| outer.start <= r.start && r.end <= outer.end;
+        index
+            .0
+            .iter()
+            .filter(|s| {
+                let outer = s.tag.start..s.end;
+                !regions.iter().any(|g| inside(&outer, &g.content) || inside(&g.outer, &outer))
+            })
+            .map(|s| s.id)
+            .collect()
+    }
+
     /// Tras guardar, el texto guardado pasa a ser el "original" de las próximas ediciones.
     pub fn rebase_source(&mut self, saved: &str) {
         self.source = SourceMap::build(saved, self);

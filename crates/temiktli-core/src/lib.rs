@@ -549,4 +549,44 @@ mod tests {
         let m: FromWebview = serde_json::from_str(r#"{"type":"Matches","id":9,"rules":[true,false]}"#).unwrap();
         assert!(matches!(m, FromWebview::Matches { id: 9, ref rules } if rules == &[true, false]));
     }
+
+    #[test]
+    fn a_discarded_command_leaves_nothing_to_undo_or_redo() {
+        let mut d = Document::parse(SAMPLE);
+        let mut h = History::default();
+        let div = id_of_tag(&d, "div");
+        h.execute(&mut d, Box::new(SetAttr::new(div, "id".into(), Some("a".into())))).unwrap();
+        h.execute(&mut d, Box::new(SetAttr::new(div, "id".into(), Some("b".into())))).unwrap();
+        let back = h.discard_last(&mut d).unwrap();
+        assert_eq!(back, vec![Patch::SetAttr { id: div, name: "id".into(), value: Some("a".into()) }]);
+        assert_eq!(d.attr(div, "id").as_deref(), Some("a"));
+        assert!(!h.can_redo());
+        // Lo anterior sigue deshaciéndose.
+        h.undo(&mut d).unwrap();
+        assert_eq!(d.attr(div, "id"), None);
+    }
+
+    const INSTANCE: &str = "<!DOCTYPE html><html><!-- InstanceBegin template=\"/Templates/b.dwt\" --><head>\
+        <!-- InstanceBeginEditable name=\"t\" --><title>T</title><!-- InstanceEndEditable --></head>\
+        <body><nav><a href=\"/\">Menú</a></nav><main><!-- InstanceBeginEditable name=\"body\" --><p>Hola <b>x</b></p>\
+        <!-- InstanceEndEditable --></main><footer>Pie</footer></body><!-- InstanceEnd --></html>";
+
+    #[test]
+    fn template_locks_what_lies_outside_every_region() {
+        let d = Document::parse(INSTANCE);
+        let html = d.to_saved_html().html;
+        let locked = d.template_locked(&html);
+        for tag in ["nav", "a", "footer"] {
+            assert!(locked.contains(&id_of_tag(&d, tag)), "{tag} debería estar bloqueado");
+        }
+        // Lo de dentro de una región, y lo que contiene una región, no.
+        for tag in ["title", "p", "b", "main", "body", "head", "html"] {
+            assert!(!locked.contains(&id_of_tag(&d, tag)), "{tag} no debería estar bloqueado");
+        }
+        // Una página normal, o con marcas rotas, no bloquea nada.
+        let plain = Document::parse(SAMPLE);
+        assert!(plain.template_locked(&plain.to_saved_html().html).is_empty());
+        let broken = Document::parse(&INSTANCE.replace("<!-- InstanceEndEditable --></main>", "</main>"));
+        assert!(broken.template_locked(&broken.to_saved_html().html).is_empty());
+    }
 }
