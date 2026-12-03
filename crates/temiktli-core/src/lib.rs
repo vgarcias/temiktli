@@ -566,6 +566,21 @@ mod tests {
         assert_eq!(d.attr(div, "id"), None);
     }
 
+    #[test]
+    fn a_discarded_command_keeps_what_could_be_redone() {
+        let mut d = Document::parse(SAMPLE);
+        let mut h = History::default();
+        let div = id_of_tag(&d, "div");
+        h.execute(&mut d, Box::new(SetAttr::new(div, "id".into(), Some("a".into())))).unwrap();
+        h.undo(&mut d).unwrap();
+        h.execute(&mut d, Box::new(SetAttr::new(div, "class".into(), Some("x".into())))).unwrap();
+        h.discard_last(&mut d).unwrap();
+        // La orden descartada no cuenta: lo deshecho antes se puede rehacer.
+        assert!(h.can_redo());
+        h.redo(&mut d).unwrap();
+        assert_eq!(d.attr(div, "id").as_deref(), Some("a"));
+    }
+
     const INSTANCE: &str = "<!DOCTYPE html><html><!-- InstanceBegin template=\"/Templates/b.dwt\" --><head>\
         <!-- InstanceBeginEditable name=\"t\" --><title>T</title><!-- InstanceEndEditable --></head>\
         <body><nav><a href=\"/\">Menú</a></nav><main><!-- InstanceBeginEditable name=\"body\" --><p>Hola <b>x</b></p>\

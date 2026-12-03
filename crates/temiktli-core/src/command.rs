@@ -17,13 +17,16 @@ pub trait Command {
 pub struct History {
     undo: Vec<Box<dyn Command>>,
     redo: Vec<Box<dyn Command>>,
+    /// Lo que se podía rehacer antes de la última orden: `discard_last` lo repone.
+    redo_before: Vec<Box<dyn Command>>,
 }
 
 impl History {
     pub fn execute(&mut self, doc: &mut Document, mut cmd: Box<dyn Command>) -> Result<Vec<Patch>, String> {
         let patches = cmd.apply(doc)?;
         self.undo.push(cmd);
-        self.redo.clear(); // una acción nueva invalida el rehacer
+        // Una acción nueva invalida el rehacer (se guarda por si se descarta la acción).
+        self.redo_before = std::mem::take(&mut self.redo);
         Ok(patches)
     }
 
@@ -35,10 +38,12 @@ impl History {
         Some((label, patches))
     }
 
-    /// Revierte la última orden y la olvida: ni se rehace ni se deshace. Para una orden que se
-    /// aplicó pero no se acepta (p. ej. toca lo que fija la plantilla).
+    /// Revierte la orden recién ejecutada y la olvida: ni se rehace ni se deshace, y lo que se
+    /// podía rehacer antes vuelve a poder rehacerse. Para una orden que se aplicó pero no se
+    /// acepta (p. ej. toca lo que fija la plantilla); llamar justo después de `execute`.
     pub fn discard_last(&mut self, doc: &mut Document) -> Option<Vec<Patch>> {
         let mut cmd = self.undo.pop()?;
+        self.redo = std::mem::take(&mut self.redo_before);
         Some(cmd.revert(doc))
     }
 
