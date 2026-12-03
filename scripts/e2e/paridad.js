@@ -289,6 +289,16 @@ async function scenarioLocked(root) {
     });
     await s.code.keyboard.type('Texto');
     ok('código: un cambio dentro de una región se acepta', await until(() => s.canvas.$('p >> text="Texto propio del inicio"')));
+
+    // En el lienzo: doble clic en el pie no lo edita; en el párrafo de la región, sí.
+    ok('lienzo: marca lo que fija la plantilla', await until(() => s.canvas.$('footer[data-tk-locked]')));
+    await s.canvas.dblclick('footer');
+    await sleep(300);
+    ok('lienzo: doble clic en el pie no lo edita', !(await s.canvas.$eval('footer', (f) => f.isContentEditable)));
+    ok('lienzo: avisa al seleccionarlo', await until(async () => /Fijado por la plantilla/.test(await status())), await status());
+    await s.canvas.dblclick('main p, body > p');
+    ok('lienzo: doble clic dentro de una región sí edita', await until(() => s.canvas.$eval('p', (p) => p.isContentEditable)));
+    await s.canvas.keyboard.press('Escape');
   } finally { await close(s); }
 }
 

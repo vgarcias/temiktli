@@ -70,7 +70,7 @@ reescriben.
 | Insertar región editable / opcional / repetible | No | Inserta el marcado (`data.rs:117-121`) | ✅ Editable: Edición → Región editable…; opcional/repetible no (ver fila de abajo) |
 | Nueva página desde plantilla | No | Sí (`tools.rs:276`) | ✅ Migrado: Archivo → Nueva página desde plantilla (enlaces reescritos con `relink::rebase`) |
 | Actualizar páginas al guardar la plantilla | No | Sí, escribe en disco sin deshacer (`tools.rs:311`, `app.rs:586`) | ✅ Migrado: al guardar la plantilla, las páginas quedan como pestañas sin guardar y deshacibles; avisa del contenido que se perdería |
-| Bloqueo de lo no editable en las instancias | No | **No** (no hay código que lo imponga) | ⏸ Pendiente de decidir: no hay bloqueo (igual que Zahualli) |
+| Bloqueo de lo no editable en las instancias | No | **No** (no hay código que lo imponga) | ✅ Hecho en la Fase 5: las órdenes que cambian algo fuera de las regiones se deshacen y se explica por qué (también lo escrito en la vista de código); el lienzo no ofrece editar ni arrastrar lo bloqueado. Guardar como plantilla sí puede cambiar las marcas |
 | Regiones opcionales / repetibles con lógica | No | **No**: solo editables (`tools.rs:276-308`) | ⏸ Pendiente de decidir: no hay lógica (igual que Zahualli) |
 
 ### 1.4 Edición visual (lienzo)
@@ -401,5 +401,5 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 - **Corregido durante la verificación:** las plantillas `.dwt` aparecían como «páginas huérfanas» al comprobar enlaces.
 - **Corregido en la Fase 5 (era anterior a la fusión):** una página de una subcarpeta (p. ej. `blog/nueva.html`) era su propio sitio, así que el lienzo no servía recursos de fuera (`../css/main.css`). Ahora la raíz del sitio se conserva mientras el documento abierto esté dentro de ella (`site_layout` con la raíz actual) y el lienzo se sirve en la carpeta del documento (`/blog/__canvas.html`). Límite: abrir `blog/x.html` directamente con el diálogo, sin pasar antes por el sitio, sigue tomando `blog/` como raíz.
 - **Pendiente de decidir:**
-  - el bloqueo de lo no editable en las páginas de una plantilla y la lógica de regiones opcionales y repetibles;
+  - la lógica de regiones opcionales y repetibles (el bloqueo de lo no editable se hizo en la Fase 5);
   - las funciones de Zahualli marcadas ❓ en §1.

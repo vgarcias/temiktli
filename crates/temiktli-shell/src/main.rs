@@ -520,6 +520,9 @@ struct App {
     dragging: bool,
     /// Sube con cada cambio del documento; invalida `span_index`.
     doc_version: u32,
+    /// Elementos que fija la plantilla de la página y la versión del documento para la que se
+    /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
+    locks: Option<(u32, Vec<NodeId>)>,
     /// Última revisión y la versión del documento sobre la que se hizo (`None` = sin
     /// revisión vigente). Los ids que contiene solo valen mientras el documento no cambie.
     review: Option<(u32, Vec<Issue>)>,
@@ -1943,7 +1946,29 @@ impl App {
 
     /// Arrastrando `id` sobre `target`: si se puede soltar en `place`, el cursor de inserción
     /// marca dónde caería; si no, el lienzo muestra el cursor de «prohibido» y el motivo.
+    /// Envía al lienzo qué elementos fija la plantilla, si el documento cambió desde el último
+    /// envío.
+    fn push_locks(&mut self) {
+        if self.locks.as_ref().is_some_and(|(v, _)| *v == self.doc_version) {
+            return;
+        }
+        let ids = self.doc.template_locked(&self.doc.to_saved_html().html);
+        let json = serde_json::to_string(&ids).expect("json");
+        eval(&self.canvas, &format!("window.__tk && window.__tk.setLocked({json})"));
+        self.locks = Some((self.doc_version, ids));
+    }
+
+    /// ¿Lo fija la plantilla? (Según lo último enviado al lienzo, que es lo que ve el usuario.)
+    fn is_locked(&self, id: NodeId) -> bool {
+        self.locks.as_ref().is_some_and(|(_, ids)| ids.contains(&id))
+    }
+
     fn drag_over(&mut self, id: NodeId, target: NodeId, place: &str) {
+        if self.is_locked(id) || self.is_locked(target) {
+            self.send_patch(&Patch::InsertMark { parent: None, index: 0 });
+            self.send_patch(&Patch::DropState { ok: false, why: Some(t("status.template_locked_select")) });
+            return;
+        }
         match self.doc.resolve_drop(id, target, place) {
             Ok((parent, index)) => {
                 self.send_patch(&Patch::InsertMark { parent: Some(parent), index });
@@ -2041,6 +2066,7 @@ impl App {
         let status_before = self.status.clone();
         match msg {
             FromWebview::Ready => {
+                self.locks = None; // un lienzo recién cargado no tiene las marcas
                 self.highlight();
                 // Cualquier vista que termina de cargar necesita el código actual.
                 self.code_dirty = true;
@@ -2129,8 +2155,7 @@ impl App {
                     self.close_menu(); // si viene de un aviso de Revisión, se ve el elemento
                     self.selection = Some(id);
                     self.clear_notice();
-                    let html = self.doc.to_saved_html().html;
-                    if self.doc.template_locked(&html).contains(&id) {
+                    if self.is_locked(id) {
                         self.status = t("status.template_locked_select");
                     }
                     self.highlight();
@@ -2271,6 +2296,7 @@ impl App {
         if !self.status.is_empty() && (reports || self.status != status_before) {
             self.status_seq += 1;
         }
+        self.push_locks();
         self.push_tabs();
         self.push_code();
         self.push_state();
@@ -4266,6 +4292,7 @@ fn run() -> wry::Result<()> {
         over_divider: false,
         dragging: false,
         doc_version: 0,
+        locks: None,
         review: None,
         auto_review: true,
         span_index: None,

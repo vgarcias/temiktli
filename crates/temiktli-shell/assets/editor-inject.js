@@ -274,6 +274,22 @@
   }
 
   window.__tk = {
+    // Marca los elementos que fija la plantilla de la página (solo en el lienzo: lo guardado sale
+    // del documento de Rust). Lista vacía: nada bloqueado.
+    setLocked(ids) {
+      document.querySelectorAll('[data-tk-locked]').forEach((el) => el.removeAttribute('data-tk-locked'));
+      for (const id of ids) {
+        const el = byId(id);
+        if (el) el.setAttribute('data-tk-locked', '');
+      }
+      let st = document.getElementById('tk-locked-style');
+      if (!st) {
+        st = document.createElement('style');
+        st.id = 'tk-locked-style';
+        st.textContent = '[data-tk-locked]{cursor:not-allowed}';
+        document.documentElement.appendChild(st);
+      }
+    },
     // Mide el contraste de cada texto con su fondo y responde con `Contrast`.
     contrast: measureContrast,
     apply(p) {
@@ -496,7 +512,8 @@
   }
 
   function startEdit(el) {
-    if (editing || !isTextOnly(el)) return;
+    // Lo que fija la plantilla no se edita aquí (Rust lo rechazaría igualmente).
+    if (editing || !isTextOnly(el) || el.hasAttribute('data-tk-locked')) return;
     editing = { el, original: el.textContent };
     placeMark(); // oculta el cursor de inserción durante la edición
     el.contentEditable = 'plaintext-only';
