@@ -52,7 +52,10 @@
                               border-width: 0 0 1.75px 1.75px; transform: rotate(-45deg); }
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
   /* Pantalla de inicio */
-  #start-list { min-width: 380px; }
+  /* No tiene submenús: si no cabe en la ventana (muchos recientes, ventana baja) se desplaza. A la
+     derecha de la lista queda sitio para la barra, así que no tapa nada cuando aparece. */
+  #m-start { overflow: hidden auto; scrollbar-width: thin; }
+  #start-list { min-width: 380px; padding-right: 12px; }
   .start-title { font-size: 18px; font-weight: 600; padding: 10px 10px 2px 22px; }
   /* Recientes: el nombre del archivo y, en gris, su carpeta (la ruta entera va en el `title`). */
   .item .dir { color: var(--muted); font-size: 11px; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }

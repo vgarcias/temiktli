@@ -39,6 +39,46 @@ pub fn forget(list: &[Recent], path: &Path) -> Vec<Recent> {
     list.iter().filter(|r| !same_file(&r.path, path)).cloned().collect()
 }
 
+/// La lista tras renombrar `from` como `to` (un archivo, o una carpeta con lo que contiene): las
+/// entradas que estaban ahí, y sus raíces, pasan a la ruta nueva. Si el nombre nuevo ya estaba en
+/// la lista (el archivo que se reemplazó), queda una sola entrada.
+pub fn moved(list: &[Recent], from: &Path, to: &Path) -> Vec<Recent> {
+    let follow = |p: &Path| rebase(p, from, to).unwrap_or_else(|| p.to_path_buf());
+    let mut out: Vec<Recent> = Vec::new();
+    for r in list {
+        let entry = Recent { path: follow(&r.path), root: r.root.as_deref().map(follow) };
+        if !out.iter().any(|o| same_file(&o.path, &entry.path)) {
+            out.push(entry);
+        }
+    }
+    out
+}
+
+/// La lista sin `base` ni lo que hay dentro (un archivo o una carpeta enviados a la Papelera).
+pub fn forget_under(list: &[Recent], base: &Path) -> Vec<Recent> {
+    list.iter().filter(|r| rebase(&r.path, base, base).is_none()).cloned().collect()
+}
+
+/// La raíz de sitio con la que se recordó el archivo `path`, si está en la lista y tenía una.
+pub fn root_of(list: &[Recent], path: &Path) -> Option<PathBuf> {
+    list.iter().find(|r| same_file(&r.path, path))?.root.clone()
+}
+
+/// `path` con su tramo inicial `from` cambiado por `to`, si `path` es `from` o está dentro. Se
+/// compara por componentes (`blog-viejo` no está dentro de `blog`) y como en `same_file`.
+fn rebase(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let (path, from) = (plain(path), plain(from));
+    let mut rest = path.components();
+    for want in from.components() {
+        let got = rest.next()?;
+        if !same_file(Path::new(got.as_os_str()), Path::new(want.as_os_str())) {
+            return None;
+        }
+    }
+    let rest = rest.as_path();
+    Some(if rest.as_os_str().is_empty() { plain(to) } else { plain(to).join(rest) })
+}
+
 /// ¿Nombran el mismo archivo? Sin mirar el disco (el archivo puede no existir ya): se quita el
 /// prefijo `\\?\` y, en Windows, no cuentan las mayúsculas ni el tipo de barra.
 pub fn same_file(a: &Path, b: &Path) -> bool {
@@ -121,6 +161,69 @@ mod tests {
     fn an_entry_is_stored_without_the_verbatim_prefix() {
         let made = Recent::of(Path::new(r"\\?\C:\Web\blog\a.html"), Some(Path::new(r"\\?\C:\Web")));
         assert_eq!(made, Recent { path: PathBuf::from(r"C:\Web\blog\a.html"), root: Some(PathBuf::from(r"C:\Web")) });
+    }
+
+    #[test]
+    fn moved_follows_a_renamed_file() {
+        let list = vec![entry("sitio/about.html"), entry("sitio/index.html")];
+        let got = moved(&list, Path::new("sitio/about.html"), Path::new("sitio/acerca.html"));
+        assert_eq!(got, vec![entry("sitio/acerca.html"), entry("sitio/index.html")]);
+    }
+
+    #[test]
+    fn moved_follows_everything_inside_a_renamed_folder_and_the_roots_too() {
+        let inside = Recent { path: PathBuf::from("sitio/blog/x.html"), root: Some(PathBuf::from("sitio/blog")) };
+        let deeper = Recent { path: PathBuf::from("sitio/blog/2026/y.html"), root: Some(PathBuf::from("sitio")) };
+        // Una carpeta que solo empieza igual no es la renombrada.
+        let sibling = entry("sitio/blog-viejo/z.html");
+        let got = moved(&[inside, deeper, sibling.clone()], Path::new("sitio/blog"), Path::new("sitio/notas"));
+        assert_eq!(
+            got,
+            vec![
+                Recent { path: PathBuf::from("sitio/notas/x.html"), root: Some(PathBuf::from("sitio/notas")) },
+                Recent { path: PathBuf::from("sitio/notas/2026/y.html"), root: Some(PathBuf::from("sitio")) },
+                sibling,
+            ]
+        );
+    }
+
+    #[test]
+    fn moved_keeps_one_entry_when_the_new_name_was_already_listed() {
+        // Renombrar encima de otro archivo (lo reemplaza): no quedan dos entradas del mismo.
+        let list = vec![entry("b.html"), entry("a.html"), entry("c.html")];
+        assert_eq!(moved(&list, Path::new("a.html"), Path::new("b.html")), vec![entry("b.html"), entry("c.html")]);
+    }
+
+    #[test]
+    fn forget_under_drops_the_file_or_everything_in_the_folder() {
+        let list = vec![entry("sitio/blog/x.html"), entry("sitio/blog-viejo/z.html"), entry("sitio/index.html")];
+        assert_eq!(
+            forget_under(&list, Path::new("sitio/blog")),
+            vec![entry("sitio/blog-viejo/z.html"), entry("sitio/index.html")]
+        );
+        assert_eq!(
+            forget_under(&list, Path::new("sitio/index.html")),
+            vec![entry("sitio/blog/x.html"), entry("sitio/blog-viejo/z.html")]
+        );
+        assert_eq!(forget_under(&list, Path::new("otro")), list);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn moved_and_forget_under_ignore_case_and_the_verbatim_prefix() {
+        let list = vec![entry(r"C:\Web\Blog\x.html")];
+        let got = moved(&list, Path::new(r"\\?\c:\web\blog"), Path::new(r"\\?\C:\Web\notas"));
+        assert_eq!(got, vec![entry(r"C:\Web\notas\x.html")]);
+        assert_eq!(forget_under(&list, Path::new(r"\\?\c:\web\blog")), vec![]);
+    }
+
+    #[test]
+    fn root_of_gives_the_root_a_file_was_remembered_with() {
+        let in_site = Recent { path: PathBuf::from("sitio/blog/x.html"), root: Some(PathBuf::from("sitio")) };
+        let list = vec![entry("suelta.html"), in_site];
+        assert_eq!(root_of(&list, Path::new("sitio/blog/x.html")), Some(PathBuf::from("sitio")));
+        assert_eq!(root_of(&list, Path::new("suelta.html")), None);
+        assert_eq!(root_of(&list, Path::new("nunca-abierta.html")), None);
     }
 
     #[test]

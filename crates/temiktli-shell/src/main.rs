@@ -328,6 +328,17 @@ fn site_layout(path: Option<&Path>, current_root: Option<&Path>) -> (Option<Path
     }
 }
 
+/// La raíz del sitio para el documento `path`: la actual si el documento está dentro; si no, la
+/// que ese archivo tenía en Recientes (si sigue dentro de ella); si no, la de `site_layout`.
+fn pick_root(path: Option<&Path>, current_root: Option<&Path>, recent: &[Recent]) -> Option<PathBuf> {
+    let holds = |root: &Path| path.and_then(Path::parent).is_some_and(|dir| rel_dir_within(root, dir).is_some());
+    let root = match current_root {
+        Some(root) if holds(root) => Some(root.to_path_buf()),
+        _ => path.and_then(|p| recent::root_of(recent, p)).filter(|root| holds(root)),
+    };
+    site_layout(path, root.as_deref()).0
+}
+
 /// ¿Son la misma carpeta? (Rutas escritas de forma distinta, p. ej. `\\?\D:\…` y `D:\…`.)
 fn same_dir(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
@@ -708,10 +719,11 @@ impl App {
         site_layout(self.path.as_deref(), self.root.as_deref())
     }
 
-    /// Cambia la ruta del documento y, si sale de la raíz actual, la raíz.
+    /// Cambia la ruta del documento y, si sale de la raíz actual, la raíz: la que ese archivo
+    /// tenía en Recientes o, si no la hay, su carpeta (ver `pick_root`).
     fn set_path(&mut self, path: Option<PathBuf>) {
         self.path = path;
-        self.root = self.doc_layout().0;
+        self.root = pick_root(self.path.as_deref(), self.root.as_deref(), &self.recent);
     }
 
     /// Ruta del documento dentro del sitio (`index.html`, `Templates/base.dwt`). Sin ruta
@@ -2638,6 +2650,20 @@ impl App {
         if self.active_file.as_deref().is_some_and(gone) {
             self.activate(None);
         }
+        // Lo borrado deja de ofrecerse en Recientes. El documento abierto, también por su propia
+        // ruta: puede estar escrita de otra forma que la del panel.
+        let gone_abs = rel.split('/').fold(root.clone(), |p, seg| p.join(seg));
+        let doc_gone = if open_rel.as_deref().is_some_and(gone) { self.path.clone() } else { None };
+        let saved = self.update_recent(|list| {
+            let list = recent::forget_under(list, &gone_abs);
+            match &doc_gone {
+                Some(p) => recent::forget(&list, p),
+                None => list,
+            }
+        });
+        if let Err(e) = saved {
+            eprintln!("no se pudo guardar la lista de recientes: {e}");
+        }
         // El documento abierto queda sin ruta: sigue abierto, con sus cambios, y «Guardar»
         // pide dónde guardarlo (el archivo borrado no se recrea solo).
         if open_rel.as_deref().is_some_and(gone) {
@@ -2733,6 +2759,7 @@ impl App {
         if active_replaced {
             self.activate(None);
         }
+        let path_before = self.path.clone();
         let mut doc_now = doc_old.clone();
         if doc_old.as_deref().is_some_and(replaced) {
             self.set_path(None);
@@ -2741,6 +2768,25 @@ impl App {
         } else if let Some(new_rel) = doc_old.as_deref().and_then(|o| rename_open_path(o, from, to, is_dir)) {
             self.set_path(Some(new_rel.split('/').fold(root.clone(), |p, seg| p.join(seg))));
             doc_now = Some(new_rel);
+        }
+        // Los recientes siguen a lo renombrado (un archivo, o lo que hay en la carpeta): si no, al
+        // arrancar no se reabriría el documento. El abierto, también por su propia ruta: puede
+        // estar escrita de otra forma que la del panel.
+        let in_site = |rel: &str| rel.split('/').fold(root.clone(), |p, seg| p.join(seg));
+        let (old_abs, new_abs) = (in_site(from), in_site(to));
+        let doc_move = match (path_before, self.path.clone()) {
+            (Some(a), Some(b)) if a != b => Some((a, b)),
+            _ => None,
+        };
+        let saved = self.update_recent(|list| {
+            let list = recent::moved(list, &old_abs, &new_abs);
+            match &doc_move {
+                Some((a, b)) => recent::moved(&list, a, b),
+                None => list,
+            }
+        });
+        if let Err(e) = saved {
+            eprintln!("no se pudo guardar la lista de recientes: {e}");
         }
         // Rutas nuevas de las hojas abiertas (y la pestaña activa).
         let mut moved: Vec<(String, String)> = Vec::new();
@@ -3057,8 +3103,9 @@ impl App {
             Ok(()) => {
                 // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
                 // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
-                let moved = self.doc_layout() != site_layout(Some(&target), self.root.as_deref());
+                let before = self.doc_layout();
                 self.set_path(Some(target.clone()));
+                let moved = before != self.doc_layout();
                 // Un documento nuevo, o guardado con otro nombre, pasa a ser un archivo reciente.
                 self.remember_current();
                 self.dirty = false;
@@ -3187,6 +3234,25 @@ mod tests {
             std::fs::write(f, "<p>x</p>").unwrap();
         }
         (root, other)
+    }
+
+    #[test]
+    fn a_file_outside_the_current_root_gets_back_the_root_it_had_in_recents() {
+        use crate::recent::Recent;
+        let (root, other) = layout_fixture("pick-root");
+        let blog = root.join("blog");
+        let page = blog.join("x.html");
+        let known = [Recent { path: page.clone(), root: Some(root.clone()) }];
+        // Abierta por argumento o con el diálogo (sin raíz, o con la de otro sitio): la recordada.
+        assert_eq!(super::pick_root(Some(&page), None, &known), Some(root.clone()));
+        assert_eq!(super::pick_root(Some(&page), Some(&other), &known), Some(root.clone()));
+        // Dentro de la raíz actual, esa manda.
+        assert_eq!(super::pick_root(Some(&page), Some(&blog), &known), Some(blog.clone()));
+        // Sin recuerdo, o si el archivo ya no está dentro de la raíz recordada: su carpeta.
+        assert_eq!(super::pick_root(Some(&page), None, &[]), Some(blog.clone()));
+        let stale = [Recent { path: page.clone(), root: Some(other) }];
+        assert_eq!(super::pick_root(Some(&page), None, &stale), Some(blog));
+        assert_eq!(super::pick_root(None, Some(&root), &known), None);
     }
 
     #[test]
@@ -4437,7 +4503,10 @@ fn run() -> wry::Result<()> {
     let startup = startup_file(arg_path, &cfg.recent);
     let from_arg = matches!(startup, Startup::Arg(_));
     let (wanted, wanted_root) = match startup {
-        Startup::Arg(p) => (Some(p), None),
+        Startup::Arg(p) => {
+            let root = recent::root_of(&cfg.recent, &p);
+            (Some(p), root)
+        }
         Startup::Last(last) => (Some(last.path), last.root),
         Startup::Start => (None, None),
     };

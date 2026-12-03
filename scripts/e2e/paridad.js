@@ -515,6 +515,15 @@ async function scenarioRecent(site) {
     ok('recientes: el idioma guardado sigue en config.json', cfg && cfg.language === 'fr');
   } finally { await close(s); }
 
+  // Abierta por argumento, sin pasar por el sitio: recupera la raíz que tenía en Recientes.
+  s = await launch(APP, path.join(site, 'blog', 'x.html'), site);
+  try {
+    const color = await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)' && c));
+    ok('por argumento: una página ya conocida recupera la raíz de su sitio (carga ../css/main.css)', color, color || 'sin el color de la hoja');
+    const first = (readConfig().recent || [])[0];
+    ok('…y la raíz guardada no se estrecha', first && first.root && first.root.toLowerCase() === site.toLowerCase(), JSON.stringify(first));
+  } finally { await close(s); }
+
   // Segunda sesión, sin argumento: se reabre blog/x.html con la raíz del sitio.
   s = await launch(APP, null, site);
   try {
@@ -550,6 +559,24 @@ async function scenarioRecent(site) {
   const startItems = (s) => s.popup.$$eval('#m-start .item.recent', (b) => b.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
   const seed = () => fs.writeFileSync(config, JSON.stringify({ recent: [
     { path: path.join(site, 'borrado.html'), root: site }, { path: path.join(site, 'orphan.html'), root: site }] }));
+  // Renombrar el documento abierto desde Archivos: el reciente sigue al archivo y al arrancar se
+  // reabre con su nombre nuevo (nadie enlaza a orphan.html, así que no hay diálogo).
+  const renamed = path.join(site, 'suelta.html');
+  s = await launch(APP, path.join(site, 'orphan.html'), site);
+  try {
+    await until(() => s.canvas.$('p >> text="Nadie me enlaza"'));
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'RenamePath', path: 'orphan.html', new_name: 'suelta.html' })));
+    ok('renombrar: el archivo cambia de nombre', await until(() => fs.existsSync(renamed) && !fs.existsSync(path.join(site, 'orphan.html'))));
+    const paths = await until(() => { const r = (readConfig().recent || []).map((x) => x.path); return /suelta\.html$/.test(r[0] || '') && r; }, 3000);
+    ok('renombrar: el reciente sigue al archivo', paths && !paths.some((p) => /orphan\.html$/.test(p)), JSON.stringify(readConfig().recent));
+  } finally { await close(s); }
+  s = await launch(APP, null, site);
+  try {
+    ok('…y al arrancar se reabre con su nombre nuevo', await until(() => s.canvas.$('p >> text="Nadie me enlaza"'), 4000));
+    ok('…sin pantalla de inicio', !(await startShown(s)));
+  } finally { await close(s); }
+  if (fs.existsSync(renamed)) fs.renameSync(renamed, path.join(site, 'orphan.html'));
+
   seed();
   s = await launch(APP, null, site);
   try {
@@ -598,6 +625,24 @@ async function scenarioRecent(site) {
     await s.popup.locator('#m-start .item.starter').nth(3).click();
     ok('pantalla de inicio: Portada crea la página', await until(async () => (await s.canvas.$$('section')).length === 3));
     ok('…y la pantalla se cierra', await until(async () => !(await startShown(s))));
+  } finally { await close(s); }
+
+  // Si no cabe en la ventana, la pantalla de inicio se desplaza: con la rueda se llega a «Abrir…».
+  seed();
+  s = await launch(APP, null, site);
+  try {
+    await until(() => startShown(s));
+    await s.popup.setViewportSize({ width: 440, height: 180 });
+    await s.popup.mouse.move(200, 90);
+    await s.popup.mouse.wheel(0, 2000);
+    const reached = await until(() => s.popup.evaluate(() => {
+      const items = document.querySelectorAll('#m-start .item');
+      const r = items[items.length - 1].getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight;
+    }), 3000);
+    ok('pantalla de inicio: si no cabe en la ventana, se desplaza hasta «Abrir…»', reached);
+    const bar = await s.popup.evaluate(() => { const m = document.getElementById('m-start'); return m.offsetWidth - m.clientWidth; });
+    ok('…y la barra de desplazamiento cabe en el margen de la lista (no tapa las opciones)', bar <= 12, bar + ' px');
   } finally { await close(s); }
 }
 
