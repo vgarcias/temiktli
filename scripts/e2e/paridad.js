@@ -525,6 +525,32 @@ async function scenarioRecent(site) {
     await s.popup.locator('#m-start .item.recent').nth(1).click();
     ok('pantalla de inicio: un clic en un reciente lo abre', await until(() => s.canvas.$('p >> text="Nadie me enlaza"')));
     ok('…y la pantalla se cierra', await until(async () => !(await startShown(s))));
+
+    // Archivo → Nuevo → Básica (sin cambios pendientes: no hay diálogo).
+    await sleep(500);
+    await openMenu(s, 'file');
+    await s.toolbar.waitForSelector('[data-menu="file"][aria-expanded="true"]');
+    await s.popup.click('#m-file [data-sub="new"]');
+    await s.popup.waitForSelector('#sub-new:not([hidden])');
+    await sleep(300);
+    const names = await s.popup.$$eval('#sub-new .item', (b) => b.map((x) => x.innerText.trim()));
+    ok('Archivo → Nuevo ofrece las cuatro maquetas', names.length === 4 && names[0] === 'Página en blanco' && /^Básica/.test(names[1]), names.join(' | '));
+    await s.popup.locator('#sub-new .item').nth(1).click();
+    ok('Nuevo → Básica: el lienzo tiene la cabecera', await until(() => s.canvas.$('header h1')));
+    ok('…el documento es nuevo, sin archivo y en inglés', /<html lang="en">/.test(await codeText(s)) && /<title>Untitled<\/title>/.test(await codeText(s)));
+    ok('…y se avisa', /Documento nuevo: Básica/.test(await status(s)), await status(s));
+  } finally { await close(s); }
+
+  // «Nuevo» también está en la pantalla de inicio.
+  seed();
+  s = await launch(APP, null, site);
+  try {
+    await until(() => startShown(s));
+    const names = await s.popup.$$eval('#m-start .item.starter', (b) => b.map((x) => x.innerText.trim()));
+    ok('pantalla de inicio: ofrece las maquetas', names.length === 4 && names[3] === 'Portada', names.join(' | '));
+    await s.popup.locator('#m-start .item.starter').nth(3).click();
+    ok('pantalla de inicio: Portada crea la página', await until(async () => (await s.canvas.$$('section')).length === 3));
+    ok('…y la pantalla se cierra', await until(async () => !(await startShown(s))));
   } finally { await close(s); }
 }
 

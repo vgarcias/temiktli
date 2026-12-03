@@ -44,6 +44,7 @@
 
   "menu": {
     "start": {
+      "new": "Nowy",
       "recent": "Ostatnie",
       "open": "Otwórz…",
       "no_recent": "Nie ma jeszcze ostatnich plików"
@@ -66,6 +67,11 @@
     },
     "page_title": "Menu",
     "file": {
+      "new": "Nowy",
+      "new_blank": "Pusta strona",
+      "new_basic": "Podstawowa: nagłówek, treść i stopka",
+      "new_sidebar": "Dwie kolumny z panelem bocznym",
+      "new_landing": "Strona startowa",
       "recent": "Ostatnie",
       "recent_empty": "Brak ostatnich plików",
       "recent_clear": "Wyczyść listę",
@@ -416,6 +422,8 @@
   },
 
   "status": {
+    "new_document": "Nowy dokument: {name}",
+    "unknown_layout": "⚠ Nieznany szablon startowy: {layout}",
     "recent_missing": "⚠ „{path}” już nie istnieje: usunięto z Ostatnich",
     "recent_cleared": "Wyczyszczono listę ostatnich plików",
     "recent_save_failed": "⚠ Nie udało się zapisać listy ostatnich plików: {error}",

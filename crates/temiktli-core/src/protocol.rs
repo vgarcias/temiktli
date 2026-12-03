@@ -36,6 +36,9 @@ pub enum FromWebview {
     DragEnd,
     /// Cierra el documento actual (pregunta por cambios sin guardar) y deja uno en blanco.
     CloseDocument,
+    /// Archivo → Nuevo: sustituye el documento por la maqueta `layout` (`blank`, `basic`,
+    /// `sidebar` o `landing`), tras preguntar por los cambios sin guardar.
+    NewDocument { layout: String },
     /// Abre el archivo reciente número `index` de la lista enviada en `PanelState::recent`.
     OpenRecent { index: usize },
     /// Vacía la lista de archivos recientes.

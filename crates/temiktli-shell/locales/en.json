@@ -44,6 +44,7 @@
 
   "menu": {
     "start": {
+      "new": "New",
       "recent": "Recent",
       "open": "Open…",
       "no_recent": "No recent files yet"
@@ -66,6 +67,11 @@
     },
     "page_title": "Menu",
     "file": {
+      "new": "New",
+      "new_blank": "Blank page",
+      "new_basic": "Basic: header, content, footer",
+      "new_sidebar": "Two columns with sidebar",
+      "new_landing": "Landing page",
       "recent": "Recent",
       "recent_empty": "No recent files",
       "recent_clear": "Clear list",
@@ -416,6 +422,8 @@
   },
 
   "status": {
+    "new_document": "New document: {name}",
+    "unknown_layout": "⚠ Unknown starter page: {layout}",
     "recent_missing": "⚠ “{path}” no longer exists: removed from Recent",
     "recent_cleared": "Recent list cleared",
     "recent_save_failed": "⚠ Could not save the recent files list: {error}",

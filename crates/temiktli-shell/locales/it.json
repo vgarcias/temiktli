@@ -44,6 +44,7 @@
 
   "menu": {
     "start": {
+      "new": "Nuovo",
       "recent": "Recenti",
       "open": "Apri…",
       "no_recent": "Ancora nessun file recente"
@@ -66,6 +67,11 @@
     },
     "page_title": "Menu",
     "file": {
+      "new": "Nuovo",
+      "new_blank": "Pagina vuota",
+      "new_basic": "Base: intestazione, contenuto e piè di pagina",
+      "new_sidebar": "Due colonne con barra laterale",
+      "new_landing": "Pagina di presentazione",
       "recent": "Recenti",
       "recent_empty": "Nessun file recente",
       "recent_clear": "Svuota elenco",
@@ -416,6 +422,8 @@
   },
 
   "status": {
+    "new_document": "Nuovo documento: {name}",
+    "unknown_layout": "⚠ Modello iniziale sconosciuto: {layout}",
     "recent_missing": "⚠ «{path}» non esiste più: rimosso dai Recenti",
     "recent_cleared": "Elenco dei recenti svuotato",
     "recent_save_failed": "⚠ Impossibile salvare l'elenco dei recenti: {error}",

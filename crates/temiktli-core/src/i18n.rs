@@ -404,6 +404,8 @@ mod tests {
         ("site.rs", include_str!("../../temiktli-shell/src/site.rs")),
         ("fileops.rs", include_str!("../../temiktli-shell/src/fileops.rs")),
         ("snippets.rs", include_str!("../../temiktli-shell/src/snippets.rs")),
+        ("starters.rs", include_str!("../../temiktli-shell/src/starters.rs")),
+        ("recent.rs", include_str!("../../temiktli-shell/src/recent.rs")),
         ("lint.rs", include_str!("lint.rs")),
         ("tags.rs", include_str!("tags.rs")),
         ("dom.rs", include_str!("dom.rs")),

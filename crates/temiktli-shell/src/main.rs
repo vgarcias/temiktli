@@ -11,6 +11,7 @@ mod recent;
 mod relink;
 mod site;
 mod snippets;
+mod starters;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -79,10 +80,13 @@ fn toolbar_page() -> String {
 /// (los nombres de las categorías ya en el idioma activo).
 fn popup_page() -> String {
     let categories = temiktli_core::tag_menu_json().to_string();
+    // Las maquetas de «Nuevo»: su clave y su nombre en el idioma activo.
+    let starters = serde_json::to_string(&starters::STARTERS.map(|(kind, name)| (kind, t(name)))).expect("json");
     with_i18n(POPUP_HTML_SRC)
         .replacen("/*FIND_JS*/", FIND_JS, 1)
-        // El marcador lleva su valor vacío (`[]`): se sustituyen juntos.
+        // Los marcadores llevan su valor vacío (`[]`): se sustituyen juntos.
         .replacen("/*TAGS_JSON*/[]", &categories, 1)
+        .replacen("/*STARTERS_JSON*/[]", &starters, 1)
 }
 
 /// Los textos del idioma activo (con el inglés debajo) incrustados en `i18n.js`.
@@ -2279,6 +2283,10 @@ impl App {
                 self.save(true);
             }
             FromWebview::CloseDocument => self.close_document(),
+            FromWebview::NewDocument { layout } => {
+                self.close_menu();
+                self.new_document(&layout);
+            }
             FromWebview::OpenRecent { index } => {
                 self.close_menu();
                 self.open_recent(index);
@@ -2857,6 +2865,21 @@ impl App {
         Ok(())
     }
 
+    /// Archivo → Nuevo: pregunta por lo pendiente y deja la maqueta `layout` como documento
+    /// nuevo, sin ruta (ver `starters`).
+    fn new_document(&mut self, layout: &str) {
+        let Some((_, name)) = starters::STARTERS.iter().find(|(kind, _)| *kind == layout) else {
+            self.status = t!("status.unknown_layout", layout = layout);
+            return;
+        };
+        if !self.confirm_discard() {
+            return;
+        }
+        let html = starters::starter_html(layout).unwrap_or_else(blank_html);
+        self.install_document(Document::parse(&html), None);
+        self.status = t!("status.new_document", name = t(name));
+    }
+
     // ---------- Archivos recientes ----------
 
     /// Aplica `change` a la lista de recientes y la guarda si cambió. La lista se lee de
@@ -3395,6 +3418,17 @@ mod tests {
         );
         let doc = Document::parse(&blank_html());
         assert!(doc.find_tag("head").is_some() && doc.find_tag("body").is_some());
+    }
+
+    #[test]
+    fn the_new_menu_gets_every_starter_with_its_name_in_the_active_language() {
+        let page = popup_page();
+        assert!(!page.contains("/*STARTERS_JSON*/"), "marcador sin sustituir");
+        assert!(
+            page.contains(r#"const STARTERS = [["blank","Blank page"],["basic","Basic: header, content, footer"],["sidebar","Two columns with sidebar"],["landing","Landing page"]];"#),
+            "el menú Nuevo no recibe las maquetas"
+        );
+        assert!(POPUP_HTML_SRC.contains("type: 'NewDocument'") && POPUP_HTML_SRC.contains("data-sub=\"new\""));
     }
 
     #[test]

@@ -128,6 +128,7 @@
 <body tabindex="-1">
 <div class="menu compact" id="m-file" hidden>
   <div class="list">
+    <button class="item sub" data-sub="new"><span class="grow" data-i18n="menu.file.new"></span><span class="arrow"></span></button>
     <button class="item" data-msg="Open"><span class="grow" data-i18n="menu.file.open"></span><kbd>Ctrl+O</kbd></button>
     <button class="item sub" data-sub="recent"><span class="grow" data-i18n="menu.file.recent"></span><span class="arrow"></span></button>
     <button class="item" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span><kbd>Ctrl+S</kbd></button>
@@ -140,6 +141,8 @@
   </div>
   <!-- Archivos recientes: lo rellena el JS con la lista que manda Rust (ver `renderRecent`). -->
   <div class="sublist" id="sub-recent" hidden></div>
+  <!-- Nuevo: las maquetas que manda Rust (ver `STARTERS`). -->
+  <div class="sublist" id="sub-new" hidden></div>
 </div>
 
 <!-- Pantalla de inicio: se abre sola al arrancar sin documento que reabrir. La rellena el JS
@@ -329,8 +332,18 @@
     return b;
   }
 
+  // ---------- Archivo → Nuevo ----------
+  // Las maquetas las pone Rust: [clave, nombre en el idioma activo]. Su contenido no se traduce.
+  const STARTERS = /*STARTERS_JSON*/[];
+  function starterItem([layout, name]) {
+    const b = el('button', { className: 'item starter' }, el('span', { className: 'grow', textContent: name }));
+    b.addEventListener('click', () => { close(); send({ type: 'NewDocument', layout }); });
+    return b;
+  }
+  STARTERS.forEach((s) => $('sub-new').append(starterItem(s)));
+
   // ---------- Pantalla de inicio ----------
-  // Los mismos recientes y «Abrir…», en una sola lista para recorrerla con las flechas.
+  // Los mismos recientes, las maquetas y «Abrir…», en una sola lista para recorrerla con las flechas.
   function renderStart(list) {
     const box = $('start-list');
     const disabledLine = (text) => el('button', { className: 'item disabled', disabled: true }, el('span', { className: 'grow', textContent: text }));
@@ -340,6 +353,8 @@
       el('div', { className: 'group-label', textContent: t('menu.start.recent') }));
     if (list.length) list.forEach((full, index) => box.append(recentItem(full, index)));
     else box.append(disabledLine(t('menu.start.no_recent')));
+    box.append(el('div', { className: 'group-label', textContent: t('menu.start.new') }));
+    STARTERS.forEach((s) => box.append(starterItem(s)));
     const open = el('button', { className: 'item' }, el('span', { className: 'grow', textContent: t('menu.start.open') }), el('kbd', { textContent: keys('Ctrl+O') }));
     open.addEventListener('click', () => { close(); send({ type: 'Open' }); });
     box.append(el('div', { className: 'rule' }), open);

@@ -44,6 +44,7 @@
 
   "menu": {
     "start": {
+      "new": "Neu",
       "recent": "Zuletzt geöffnet",
       "open": "Öffnen…",
       "no_recent": "Noch keine zuletzt geöffneten Dateien"
@@ -66,6 +67,11 @@
     },
     "page_title": "Menü",
     "file": {
+      "new": "Neu",
+      "new_blank": "Leere Seite",
+      "new_basic": "Einfach: Kopfbereich, Inhalt und Fußbereich",
+      "new_sidebar": "Zwei Spalten mit Seitenleiste",
+      "new_landing": "Startseite",
       "recent": "Zuletzt geöffnet",
       "recent_empty": "Keine zuletzt geöffneten Dateien",
       "recent_clear": "Liste leeren",
@@ -416,6 +422,8 @@
   },
 
   "status": {
+    "new_document": "Neues Dokument: {name}",
+    "unknown_layout": "⚠ Unbekannte Startseite: {layout}",
     "recent_missing": "⚠ „{path}“ existiert nicht mehr: aus „Zuletzt geöffnet“ entfernt",
     "recent_cleared": "Liste der zuletzt geöffneten Dateien geleert",
     "recent_save_failed": "⚠ Die Liste der zuletzt geöffneten Dateien konnte nicht gespeichert werden: {error}",

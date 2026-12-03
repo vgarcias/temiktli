@@ -44,6 +44,7 @@
 
   "menu": {
     "start": {
+      "new": "Nouveau",
       "recent": "Récents",
       "open": "Ouvrir…",
       "no_recent": "Pas encore de fichiers récents"
@@ -66,6 +67,11 @@
     },
     "page_title": "Menu",
     "file": {
+      "new": "Nouveau",
+      "new_blank": "Page vierge",
+      "new_basic": "Basique : en-tête, contenu et pied de page",
+      "new_sidebar": "Deux colonnes avec barre latérale",
+      "new_landing": "Page d'accueil",
       "recent": "Récents",
       "recent_empty": "Aucun fichier récent",
       "recent_clear": "Vider la liste",
@@ -416,6 +422,8 @@
   },
 
   "status": {
+    "new_document": "Nouveau document : {name}",
+    "unknown_layout": "⚠ Modèle de départ inconnu : {layout}",
     "recent_missing": "⚠ « {path} » n'existe plus : retiré des Récents",
     "recent_cleared": "Liste des fichiers récents vidée",
     "recent_save_failed": "⚠ Impossible d'enregistrer la liste des fichiers récents : {error}",
