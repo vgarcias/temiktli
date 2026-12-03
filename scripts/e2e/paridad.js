@@ -584,6 +584,9 @@ async function scenarioRecent(site) {
     const items = await startItems(s);
     ok('pantalla de inicio: lista los recientes', items.length === 2 && items[0].startsWith('borrado.html') && items[1].startsWith('orphan.html'), items.join(' | '));
     ok('pantalla de inicio: debajo queda la página en blanco', /<body>\s*<\/body>/.test(await codeText(s)));
+    // Como las maquetas: `lang="en"` aunque la interfaz esté en español.
+    const blankLang = (/<html lang="([^"]*)">/.exec(await codeText(s)) || [])[1];
+    ok('…y la página en blanco lleva lang="en", sea cual sea el idioma de la interfaz', blankLang === 'en', String(blankLang));
     ok('localizar: desactivado mientras el documento no esté guardado', await s.panel.$eval('#locate', (b) => b.disabled));
     await s.popup.keyboard.press('Escape');
     ok('pantalla de inicio: Esc la cierra', await until(async () => !(await startShown(s))));

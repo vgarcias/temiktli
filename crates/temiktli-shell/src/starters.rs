@@ -10,7 +10,7 @@ pub const STARTERS: [(&str, &str); 4] = [
 ];
 
 /// El HTML de la maqueta `kind`. `None` para una clave desconocida y para `"blank"`: la página
-/// en blanco la pone el editor (`blank_html`), con el `lang` del idioma activo.
+/// en blanco la pone el editor (`blank_html`), también con `lang="en"`.
 pub fn starter_html(kind: &str) -> Option<String> {
     let (style, body) = match kind {
         "basic" => (BASIC_CSS, BASIC_BODY),

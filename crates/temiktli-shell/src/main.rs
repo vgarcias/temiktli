@@ -38,13 +38,12 @@ use wry::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use wry::http::{Request, Response, header::CONTENT_TYPE};
 use wry::{Rect, WebView, WebViewBuilder};
 
-/// Documento nuevo: con el que arranca la aplicación y el que queda al cerrar el archivo. Su
-/// `lang` es el idioma de las páginas que crea el editor (bloque `content` del idioma activo).
+/// Documento nuevo: con el que arranca la aplicación, el de «Archivo → Nuevo → Página en blanco»
+/// y el que queda al cerrar el archivo. Como las maquetas (`starters.rs`), lleva siempre
+/// `lang="en"`, sea cual sea el idioma de la interfaz.
 fn blank_html() -> String {
-    format!(
-        "<!DOCTYPE html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<title></title>\n</head>\n<body>\n</body>\n</html>\n",
-        t("content.document_lang")
-    )
+    "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title></title>\n</head>\n<body>\n</body>\n</html>\n"
+        .to_string()
 }
 const INJECT_JS: &str = include_str!("../assets/editor-inject.js");
 const I18N_JS: &str = include_str!("../assets/i18n.js");
