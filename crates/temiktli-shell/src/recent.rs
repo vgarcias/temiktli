@@ -16,6 +16,15 @@ pub struct Recent {
     pub root: Option<PathBuf>,
 }
 
+impl Recent {
+    /// La entrada de un documento abierto. Las rutas se guardan (y se muestran) absolutas y sin
+    /// el prefijo `\\?\`.
+    pub fn of(path: &Path, root: Option<&Path>) -> Recent {
+        let tidy = |p: &Path| plain(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()));
+        Recent { path: tidy(path), root: root.map(tidy) }
+    }
+}
+
 /// La lista con `entry` la primera: quita la entrada anterior del mismo archivo y deja como
 /// mucho `MAX_RECENT`, descartando las más antiguas.
 pub fn remember(list: &[Recent], entry: Recent) -> Vec<Recent> {
@@ -97,6 +106,21 @@ mod tests {
         assert!(same_file(Path::new(r"\\?\UNC\nas\web\a.html"), Path::new(r"\\nas\web\a.html")));
         assert!(!same_file(Path::new(r"C:\Web\a.html"), Path::new(r"C:\Web\b.html")));
         assert!(!same_file(Path::new(r"C:\Web\a.html"), Path::new(r"D:\Web\a.html")));
+    }
+
+    #[test]
+    fn an_entry_is_stored_with_absolute_paths() {
+        let here = std::env::current_dir().unwrap();
+        let made = Recent::of(Path::new("pagina.html"), Some(Path::new("sitio")));
+        assert_eq!(made, Recent { path: here.join("pagina.html"), root: Some(here.join("sitio")) });
+        assert_eq!(Recent::of(&here.join("a.html"), None), Recent { path: here.join("a.html"), root: None });
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn an_entry_is_stored_without_the_verbatim_prefix() {
+        let made = Recent::of(Path::new(r"\\?\C:\Web\blog\a.html"), Some(Path::new(r"\\?\C:\Web")));
+        assert_eq!(made, Recent { path: PathBuf::from(r"C:\Web\blog\a.html"), root: Some(PathBuf::from(r"C:\Web")) });
     }
 
     #[test]

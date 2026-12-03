@@ -33,6 +33,10 @@ pub enum FromWebview {
     DragEnd,
     /// Cierra el documento actual (pregunta por cambios sin guardar) y deja uno en blanco.
     CloseDocument,
+    /// Abre el archivo reciente número `index` de la lista enviada en `PanelState::recent`.
+    OpenRecent { index: usize },
+    /// Vacía la lista de archivos recientes.
+    ClearRecent,
     /// Ancho del lienzo en píxeles lógicos para probar diseño responsivo; `None` = todo el espacio.
     SetViewport { width: Option<u32> },
     /// Esquema de color que ve la página (`prefers-color-scheme`): "system", "light" o "dark".
@@ -288,4 +292,7 @@ pub struct PanelState {
     pub css_open: Vec<OpenCss>,
     /// Pestaña activa de la vista de código (`None` = el documento HTML).
     pub active_file: Option<String>,
+    /// Archivos recientes (ruta completa), el último abierto el primero. `OpenRecent` los
+    /// nombra por su posición aquí.
+    pub recent: Vec<String>,
 }

@@ -61,6 +61,9 @@
     },
     "page_title": "Menu",
     "file": {
+      "recent": "Ostatnie",
+      "recent_empty": "Brak ostatnich plików",
+      "recent_clear": "Wyczyść listę",
       "save_template": "Zapisz jako szablon…",
       "save_template_title": "Zamienia tę stronę w szablon (.dwt) w folderze Templates witryny. Treść i tytuł stają się regionami edytowalnymi: dostosuj je potem.",
       "new_from_template": "Nowa strona z szablonu…",
@@ -408,6 +411,9 @@
   },
 
   "status": {
+    "recent_missing": "⚠ „{path}” już nie istnieje: usunięto z Ostatnich",
+    "recent_cleared": "Wyczyszczono listę ostatnich plików",
+    "recent_save_failed": "⚠ Nie udało się zapisać listy ostatnich plików: {error}",
     "template_locked": "⚠ Ta zmiana dotyczy części ustalonej przez szablon: edytować można tylko jego obszary edytowalne",
     "template_locked_select": "🔒 Ustalone przez szablon: nie można tego tutaj edytować",
     "rule_added": "Dodano regułę {selector}",

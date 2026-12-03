@@ -61,6 +61,9 @@
     },
     "page_title": "Menü",
     "file": {
+      "recent": "Zuletzt geöffnet",
+      "recent_empty": "Keine zuletzt geöffneten Dateien",
+      "recent_clear": "Liste leeren",
       "save_template": "Als Vorlage speichern…",
       "save_template_title": "Macht diese Seite zu einer Vorlage (.dwt) im Ordner Templates der Website. Inhalt und Titel werden bearbeitbare Bereiche: passen Sie sie danach an.",
       "new_from_template": "Neue Seite aus Vorlage…",
@@ -408,6 +411,9 @@
   },
 
   "status": {
+    "recent_missing": "⚠ „{path}“ existiert nicht mehr: aus „Zuletzt geöffnet“ entfernt",
+    "recent_cleared": "Liste der zuletzt geöffneten Dateien geleert",
+    "recent_save_failed": "⚠ Die Liste der zuletzt geöffneten Dateien konnte nicht gespeichert werden: {error}",
     "template_locked": "⚠ Diese Änderung betrifft einen Teil, den die Vorlage festlegt: Nur ihre bearbeitbaren Bereiche lassen sich bearbeiten",
     "template_locked_select": "🔒 Von der Vorlage festgelegt: hier nicht bearbeitbar",
     "rule_added": "Regel {selector} hinzugefügt",

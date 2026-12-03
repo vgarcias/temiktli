@@ -61,6 +61,9 @@
     },
     "page_title": "Menu",
     "file": {
+      "recent": "Récents",
+      "recent_empty": "Aucun fichier récent",
+      "recent_clear": "Vider la liste",
       "save_template": "Enregistrer comme modèle…",
       "save_template_title": "Transforme cette page en modèle (.dwt) dans le dossier Templates du site. Le corps et le titre deviennent des régions modifiables : ajustez-les ensuite.",
       "new_from_template": "Nouvelle page à partir d'un modèle…",
@@ -408,6 +411,9 @@
   },
 
   "status": {
+    "recent_missing": "⚠ « {path} » n'existe plus : retiré des Récents",
+    "recent_cleared": "Liste des fichiers récents vidée",
+    "recent_save_failed": "⚠ Impossible d'enregistrer la liste des fichiers récents : {error}",
     "template_locked": "⚠ Cette modification touche une partie fixée par le modèle : seules ses régions modifiables peuvent être modifiées",
     "template_locked_select": "🔒 Fixé par le modèle : impossible de le modifier ici",
     "rule_added": "Règle {selector} ajoutée",

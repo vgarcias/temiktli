@@ -11,9 +11,21 @@ const os = require('os');
 const path = require('path');
 
 const EXE = path.resolve(process.argv[2] || 'target/debug/temiktli-shell.exe');
-// Fuera del repo: cada ejecución rehace aquí el sitio de prueba (y una copia portable del programa).
+// Fuera del repo: cada ejecución rehace aquí el sitio de prueba y la copia portable del programa.
 const WORK = path.resolve(process.argv[3] || path.join(os.tmpdir(), 'temiktli-e2e'));
 const PORT = 9333;
+// Todos los escenarios usan una copia portable del programa (con `portable.txt` a su lado): sus
+// datos (`config.json` con los recientes, `snippets.json`) quedan en `data/`, junto a la copia, y
+// la prueba nunca escribe en la carpeta de datos del usuario.
+const APP_DIR = path.join(WORK, 'portable');
+const APP = path.join(APP_DIR, 'temiktli-shell.exe');
+function makeApp() {
+  fs.rmSync(APP_DIR, { recursive: true, force: true });
+  fs.mkdirSync(APP_DIR, { recursive: true });
+  fs.copyFileSync(EXE, APP);
+  fs.writeFileSync(path.join(APP_DIR, 'portable.txt'), '');
+}
+const resetData = () => fs.rmSync(path.join(APP_DIR, 'data'), { recursive: true, force: true });
 const results = [];
 const ok = (name, cond, detail = '') => {
   results.push({ name, ok: !!cond, detail });
@@ -90,8 +102,9 @@ function makeSite(root) {
   fs.writeFileSync(path.join(root, 'img/a.png'), PNG);
 }
 
+// `file = null` arranca sin argumento (se reabre el último documento, o la pantalla de inicio).
 async function launch(exe, file, cwd) {
-  const app = spawn(exe, [file], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: 'ignore' });
+  const app = spawn(exe, file ? [file] : [], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: 'ignore' });
   let browser;
   for (let i = 0; i < 60 && !browser; i++) {
     try { browser = await chromium.connectOverCDP('http://127.0.0.1:' + PORT); } catch (_) { await sleep(500); }
@@ -125,7 +138,7 @@ const codeTabs = (s) => s.code.$$eval('#tabs .tab', (ts) => ts.map((t) => t.text
 
 async function scenarioPage(root) {
   console.log('\n● Página normal (normal.html)');
-  const s = await launch(EXE, path.join(root, 'normal.html'), root);
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
   try {
     // Lienzo y selección.
     await s.canvas.click('h1');
@@ -223,7 +236,7 @@ async function scenarioPage(root) {
 
 async function scenarioTemplate(root) {
   console.log('\n● Plantilla (Templates/base.dwt)');
-  const s = await launch(EXE, path.join(root, 'Templates/base.dwt'), root);
+  const s = await launch(APP, path.join(root, 'Templates/base.dwt'), root);
   try {
     const color = await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)' && c));
     ok('abre .dwt y el lienzo carga ../css/main.css', color, color || 'sin el color de la hoja');
@@ -264,7 +277,7 @@ async function scenarioTemplate(root) {
 
 async function scenarioLocked(root) {
   console.log('\n● Página de plantilla: lo que fija la plantilla no se edita (index.html)');
-  const s = await launch(EXE, path.join(root, 'index.html'), root);
+  const s = await launch(APP, path.join(root, 'index.html'), root);
   const status = () => s.toolbar.textContent('#status');
   try {
     await until(() => s.canvas.$('footer'));
@@ -329,7 +342,7 @@ async function scenarioLocked(root) {
 
 async function scenarioSubfolder(root) {
   console.log('\n● Página de una subcarpeta (blog/x.html)');
-  const s = await launch(EXE, path.join(root, 'about.html'), root);
+  const s = await launch(APP, path.join(root, 'about.html'), root);
   try {
     await until(() => s.canvas.$('a'));
     // Abrir desde el panel Archivos (lo mismo que envía un clic en el árbol).
@@ -357,7 +370,7 @@ function answerDialog(pid, { pathValue = '', button = '1' } = {}) {
 async function scenarioDialogs(root) {
   console.log('\n● Diálogos nativos (plantillas y reemplazo en el sitio)');
   fs.mkdirSync(path.join(root, 'blog'), { recursive: true });
-  const s = await launch(EXE, path.join(root, 'index.html'), root);
+  const s = await launch(APP, path.join(root, 'index.html'), root);
   const pid = s.app.pid;
   try {
     // Nueva página desde plantilla, en una subcarpeta.
@@ -406,15 +419,10 @@ async function scenarioDialogs(root) {
   } finally { await close(s); }
 }
 
-async function scenarioPortable(work, site) {
+async function scenarioPortable(site) {
   console.log('\n● Modo portable');
-  const dir = path.join(work, 'portable');
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
-  const exe = path.join(dir, 'temiktli-shell.exe');
-  fs.copyFileSync(EXE, exe);
-  fs.writeFileSync(path.join(dir, 'portable.txt'), '');
-  const s = await launch(exe, path.join(site, 'about.html'), dir);
+  const dir = APP_DIR;
+  const s = await launch(APP, path.join(site, 'about.html'), dir);
   try {
     await s.canvas.click('a');
     await openMenu(s, 'snippets');
@@ -427,13 +435,78 @@ async function scenarioPortable(work, site) {
   } finally { await close(s); }
 }
 
+async function scenarioRecent(site) {
+  console.log('\n● Recientes y arranque');
+  const config = path.join(APP_DIR, 'data', 'config.json');
+  const readConfig = () => JSON.parse(fs.readFileSync(config, 'utf8'));
+  const status = (s) => s.toolbar.textContent('#status');
+  const recentItems = (s) => s.popup.$$eval('#sub-recent .item.recent', (b) => b.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+  const openRecentMenu = async (s) => {
+    // El shell toma por «cerrar» un clic en el botón de un menú cerrado hace menos de 400 ms.
+    await sleep(500);
+    await openMenu(s, 'file');
+    await s.toolbar.waitForSelector('[data-menu="file"][aria-expanded="true"]');
+    await s.popup.waitForSelector('#m-file:not([hidden])');
+    await s.popup.click('#m-file [data-sub="recent"]');
+    await s.popup.waitForSelector('#sub-recent:not([hidden])');
+    await sleep(300); // la ventana del menú crece para dar sitio al submenú
+  };
+  // Un idioma ya guardado: recordar archivos no debe borrarlo (la interfaz sigue en español por TEMIKTLI_LANG).
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(config, '{ "language": "fr" }');
+
+  // Primera sesión: about.html y, desde el sitio, blog/x.html (así su raíz es el sitio y no blog/).
+  let s = await launch(APP, path.join(site, 'about.html'), site);
+  try {
+    await until(() => s.canvas.$('a'));
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenPath', path: 'blog/x.html' })));
+    await until(() => s.canvas.$('h1.titulo'));
+    const cfg = await until(() => { const c = readConfig(); return c.recent && c.recent.length === 2 && c; });
+    const recent = (cfg && cfg.recent) || [];
+    ok('recientes: se guardan en config.json, el último abierto el primero',
+      recent.length === 2 && /blog[\\/]x\.html$/.test(recent[0].path) && /about\.html$/.test(recent[1].path), JSON.stringify(recent));
+    ok('recientes: cada uno guarda la raíz del sitio', recent.length === 2 && recent.every((r) => r.root && r.root.toLowerCase() === site.toLowerCase()), JSON.stringify(recent));
+    ok('recientes: el idioma guardado sigue en config.json', cfg && cfg.language === 'fr');
+  } finally { await close(s); }
+
+  // Segunda sesión, sin argumento: se reabre blog/x.html con la raíz del sitio.
+  s = await launch(APP, null, site);
+  try {
+    const color = await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)' && c));
+    ok('arranque: reabre el último documento con su raíz (carga ../css/main.css)', color, color || 'sin el color de la hoja');
+    await openRecentMenu(s);
+    const items = await recentItems(s);
+    ok('Archivo → Recientes lista los dos, el abierto el primero', items.length === 2 && items[0].startsWith('x.html') && items[1].startsWith('about.html'), items.join(' | '));
+    await s.popup.locator('#sub-recent .item.recent').nth(1).click();
+    ok('recientes: elegir uno lo abre', await until(() => s.canvas.$('a[href="index.html"]')));
+
+    // Un reciente cuyo archivo ya no existe: se avisa y se quita, sin cerrar lo abierto.
+    fs.rmSync(path.join(site, 'blog', 'x.html'));
+    await openRecentMenu(s);
+    await s.popup.locator('#sub-recent .item.recent').nth(1).click();
+    ok('recientes: uno que ya no existe se avisa', await until(async () => /ya no existe/.test(await status(s))), await status(s));
+    ok('…se quita de la lista', await until(() => readConfig().recent.length === 1), JSON.stringify(readConfig().recent));
+    ok('…y el documento abierto sigue ahí', await s.canvas.$('a[href="index.html"]'));
+
+    await openRecentMenu(s);
+    await s.popup.click('#recent-clear');
+    ok('recientes: «Vaciar lista» la vacía', await until(() => !readConfig().recent), JSON.stringify(readConfig()));
+    ok('…y conserva el idioma', readConfig().language === 'fr');
+    await openRecentMenu(s);
+    ok('…y el submenú dice que no hay', /Sin archivos recientes/.test(await s.popup.textContent('#sub-recent')), await s.popup.textContent('#sub-recent'));
+    await s.popup.keyboard.press('Escape');
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
+  makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(WORK, site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
+    resetData();
     try { await run(); } catch (e) { ok('escenario ' + name + ' sin errores', false, e.message.split('\n')[0]); }
   }
   const bad = results.filter((r) => !r.ok);

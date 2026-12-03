@@ -61,6 +61,9 @@
     },
     "page_title": "Menu",
     "file": {
+      "recent": "Recent",
+      "recent_empty": "No recent files",
+      "recent_clear": "Clear list",
       "save_template": "Save as template…",
       "save_template_title": "Turns this page into a template (.dwt) in the site's Templates folder. The body and the title become editable regions: adjust them afterwards.",
       "new_from_template": "New page from template…",
@@ -408,6 +411,9 @@
   },
 
   "status": {
+    "recent_missing": "⚠ “{path}” no longer exists: removed from Recent",
+    "recent_cleared": "Recent list cleared",
+    "recent_save_failed": "⚠ Could not save the recent files list: {error}",
     "template_locked": "⚠ This change touches a part fixed by the template: only its editable regions can be edited",
     "template_locked_select": "🔒 Fixed by the template: it can't be edited here",
     "rule_added": "Rule {selector} added",

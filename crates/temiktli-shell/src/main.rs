@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use recent::Recent;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
@@ -490,6 +491,8 @@ struct App {
     language: String,
     /// Dónde se guarda `config.json`; `None` si no hay carpeta de datos.
     config_path: Option<PathBuf>,
+    /// Archivos recientes tal como se mostraron por última vez (`OpenRecent` usa sus posiciones).
+    recent: Vec<Recent>,
     /// Reglas de todos los `<style>` tal como se enviaron al lienzo para comprobar coincidencias.
     probed_rules: Vec<RuleView>,
     /// De ellas, las que afectan al elemento seleccionado (respuesta del lienzo).
@@ -669,6 +672,7 @@ impl App {
                 .map(|c| OpenCss { path: c.rel.clone(), dirty: c.dirty() })
                 .collect(),
             active_file: self.active_file.clone(),
+            recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
         }
     }
 
@@ -2266,6 +2270,14 @@ impl App {
                 self.save(true);
             }
             FromWebview::CloseDocument => self.close_document(),
+            FromWebview::OpenRecent { index } => {
+                self.close_menu();
+                self.open_recent(index);
+            }
+            FromWebview::ClearRecent => {
+                self.close_menu();
+                self.clear_recent();
+            }
             FromWebview::SetViewport { width } => match width {
                 None => self.viewport = None,
                 Some(w) if VIEWPORT_PRESETS.contains(&w) => self.viewport = Some(w),
@@ -2836,6 +2848,70 @@ impl App {
         Ok(())
     }
 
+    // ---------- Archivos recientes ----------
+
+    /// Aplica `change` a la lista de recientes y la guarda si cambió. La lista se lee de
+    /// `config.json` en ese momento (otra ventana del programa puede haberla cambiado) y se
+    /// escribe con el resto de la configuración intacto. Sin carpeta de datos, la lista vive
+    /// solo en esta sesión.
+    fn update_recent(&mut self, change: impl FnOnce(&[Recent]) -> Vec<Recent>) -> Result<(), String> {
+        let Some(path) = self.config_path.clone() else {
+            self.recent = change(&self.recent);
+            return Ok(());
+        };
+        let mut cfg = config::load(&path);
+        self.recent = change(&cfg.recent);
+        if self.recent == cfg.recent {
+            return Ok(());
+        }
+        cfg.recent = self.recent.clone();
+        config::save(&path, &cfg)
+    }
+
+    /// Apunta el documento abierto, con su raíz de sitio, como el más reciente. No es una orden
+    /// del usuario: si no se puede guardar, no se avisa en la barra de estado.
+    fn remember_current(&mut self) {
+        let Some(path) = self.path.clone() else { return };
+        let entry = Recent::of(&path, self.root.as_deref());
+        if let Err(e) = self.update_recent(|list| recent::remember(list, entry)) {
+            eprintln!("no se pudo guardar la lista de recientes: {e}");
+        }
+    }
+
+    /// Archivo → Recientes: abre el número `index` de la lista con la raíz de sitio que tenía
+    /// (si el archivo sigue dentro de ella).
+    fn open_recent(&mut self, index: usize) {
+        let Some(entry) = self.recent.get(index).cloned() else { return };
+        if !entry.path.is_file() {
+            // Borrado o movido desde entonces: no se vuelve a ofrecer.
+            if let Err(e) = self.update_recent(|list| recent::forget(list, &entry.path)) {
+                eprintln!("no se pudo guardar la lista de recientes: {e}");
+            }
+            self.status = t!("status.recent_missing", path = entry.path.display());
+            return;
+        }
+        if !self.confirm_discard() {
+            return;
+        }
+        // Al cargar se conserva la raíz actual si el archivo está dentro: se le da la que tenía.
+        let root_before = std::mem::replace(&mut self.root, entry.root.clone());
+        match self.load_file(&entry.path) {
+            Ok(()) => self.status = t!("status.opened", path = entry.path.display()),
+            Err(e) => {
+                self.root = root_before;
+                self.status = format!("⚠ {e}");
+            }
+        }
+    }
+
+    /// Archivo → Recientes → Vaciar lista.
+    fn clear_recent(&mut self) {
+        match self.update_recent(|_| Vec::new()) {
+            Ok(()) => self.status = t("status.recent_cleared"),
+            Err(e) => self.status = t!("status.recent_save_failed", error = e),
+        }
+    }
+
     /// «Cerrar archivo»: pregunta por lo pendiente y deja un documento en blanco sin ruta.
     fn close_document(&mut self) {
         if !self.confirm_discard() {
@@ -2855,6 +2931,7 @@ impl App {
         self.redo_log.clear();
         self.selection = None;
         self.set_path(path);
+        self.remember_current();
         self.dirty = false;
         self.code_dirty = true;
         self.code_force = true;
@@ -2904,6 +2981,8 @@ impl App {
                 // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
                 let moved = self.doc_layout() != site_layout(Some(&target), self.root.as_deref());
                 self.set_path(Some(target.clone()));
+                // Un documento nuevo, o guardado con otro nombre, pasa a ser un archivo reciente.
+                self.remember_current();
                 self.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
                 self.doc.rebase_source(&saved.html);
@@ -3030,6 +3109,25 @@ mod tests {
             std::fs::write(f, "<p>x</p>").unwrap();
         }
         (root, other)
+    }
+
+    #[test]
+    fn startup_prefers_the_argument_then_the_last_file_if_it_still_exists() {
+        use super::{Startup, startup_file};
+        use crate::recent::Recent;
+        let (root, other) = layout_fixture("startup");
+        let here = Recent { path: root.join("blog/x.html"), root: Some(root.clone()) };
+        let also_here = Recent { path: other.join("p.html"), root: None };
+        let gone = Recent { path: root.join("borrado.html"), root: Some(root.clone()) };
+        let arg = PathBuf::from("pedido.html");
+
+        // El argumento manda, exista o no, y aunque haya recientes.
+        assert_eq!(startup_file(Some(arg.clone()), std::slice::from_ref(&here)), Startup::Arg(arg));
+        // Sin argumento se reabre el último, con su raíz.
+        assert_eq!(startup_file(None, &[here.clone(), also_here.clone()]), Startup::Last(here));
+        // Solo se intenta el último: si ya no existe, no se salta al anterior.
+        assert_eq!(startup_file(None, &[gone, also_here]), Startup::Start);
+        assert_eq!(startup_file(None, &[]), Startup::Start);
     }
 
     #[test]
@@ -4103,6 +4201,27 @@ fn forward(proxy: &EventLoopProxy<FromWebview>, body: &str) {
     }
 }
 
+/// Con qué documento arranca la aplicación.
+#[derive(Debug, PartialEq, Eq)]
+enum Startup {
+    /// El archivo pasado por argumento (exista o no: si falla, se avisa).
+    Arg(PathBuf),
+    /// El último que se abrió, con la raíz de sitio que tenía.
+    Last(Recent),
+    /// Nada que reabrir: página en blanco y pantalla de inicio.
+    Start,
+}
+
+/// Decide el arranque: manda el argumento; sin él, el reciente más nuevo si su archivo sigue
+/// existiendo. Solo se intenta ese: reabrir uno más antiguo no es «seguir donde estaba».
+fn startup_file(arg: Option<PathBuf>, recent: &[Recent]) -> Startup {
+    match (arg, recent.first()) {
+        (Some(path), _) => Startup::Arg(path),
+        (None, Some(last)) if last.path.is_file() => Startup::Last(last.clone()),
+        _ => Startup::Start,
+    }
+}
+
 /// Separa `--lang xx` del resto de argumentos: `(idioma pedido, primer argumento que no es
 /// una opción)`.
 fn parse_args(args: impl IntoIterator<Item = String>) -> (Option<String>, Option<String>) {
@@ -4176,12 +4295,19 @@ fn run() -> wry::Result<()> {
     i18n::set_language(&lang).expect("idioma incrustado");
     let language_setting = cfg.language.unwrap_or_else(|| "system".into());
 
-    // Documento inicial: el archivo pasado por argumento, o uno nuevo en blanco.
-    let arg_path = arg_path.map(PathBuf::from);
+    // Documento inicial: el archivo pasado por argumento; sin él, el último que se abrió (con su
+    // raíz de sitio); y si no hay o ya no existe, uno nuevo en blanco. Una ruta relativa se
+    // completa ya: la raíz del sitio y los recientes necesitan saber dónde está de verdad.
+    let arg_path = arg_path.map(|a| std::path::absolute(&a).unwrap_or_else(|_| PathBuf::from(a)));
+    let (wanted, wanted_root) = match startup_file(arg_path, &cfg.recent) {
+        Startup::Arg(p) => (Some(p), None),
+        Startup::Last(last) => (Some(last.path), last.root),
+        Startup::Start => (None, None),
+    };
     let mut doc = Document::parse(&blank_html());
     let mut path = None;
     let mut status = String::new();
-    if let Some(p) = arg_path {
+    if let Some(p) = wanted {
         match std::fs::read(&p).map(String::from_utf8) {
             Ok(Ok(text)) => {
                 doc = Document::parse(text.trim_start_matches('\u{feff}'));
@@ -4203,10 +4329,11 @@ fn run() -> wry::Result<()> {
         status = format!("⚠ {warning}");
     }
 
+    let (root, canvas_dir) = site_layout(path.as_deref(), wanted_root.as_deref());
     let shared: SharedRef = Arc::new(Mutex::new(Shared {
         canvas_html: doc.to_canvas_html(),
-        site_root: site_layout(path.as_deref(), None).0,
-        canvas_dir: site_layout(path.as_deref(), None).1,
+        site_root: root.clone(),
+        canvas_dir: canvas_dir.clone(),
         overrides: HashMap::new(),
     }));
 
@@ -4234,7 +4361,7 @@ fn run() -> wry::Result<()> {
     let canvas = webview_builder()
         .with_bounds(lay.canvas)
         .with_custom_protocol("tk".into(), move |_id, req| serve(&shared_for_protocol, &req))
-        .with_url(canvas_url(&site_layout(path.as_deref(), None).1, 0))
+        .with_url(canvas_url(&canvas_dir, 0))
         .with_initialization_script(inject_js())
         // Nunca salir del documento: enlaces y redirecciones de la página no navegan.
         .with_navigation_handler(|url| url.starts_with(ORIGIN))
@@ -4272,7 +4399,7 @@ fn run() -> wry::Result<()> {
         doc,
         history: History::default(),
         selection: None,
-        root: site_layout(path.as_deref(), None).0,
+        root,
         path,
         dirty: false,
         status,
@@ -4283,6 +4410,7 @@ fn run() -> wry::Result<()> {
         theme: "system".into(),
         language: language_setting,
         config_path,
+        recent: cfg.recent,
         probed_rules: Vec::new(),
         matched_rules: Vec::new(),
         css_files: Vec::new(),
@@ -4321,6 +4449,7 @@ fn run() -> wry::Result<()> {
         panel,
     };
     app.refresh_files();
+    app.remember_current();
     window.set_title(&app.title());
 
     event_loop.run(move |event, _, flow| {

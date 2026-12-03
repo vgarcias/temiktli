@@ -474,6 +474,14 @@ mod tests {
     }
 
     #[test]
+    fn the_recent_file_messages_are_read_from_json() {
+        let m: FromWebview = serde_json::from_str(r#"{"type":"OpenRecent","index":3}"#).unwrap();
+        assert!(matches!(m, FromWebview::OpenRecent { index: 3 }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"ClearRecent"}"#).unwrap();
+        assert!(matches!(m, FromWebview::ClearRecent));
+    }
+
+    #[test]
     fn message_roundtrip() {
         let m: FromWebview = serde_json::from_str(r#"{"type":"Ready"}"#).unwrap();
         assert!(matches!(m, FromWebview::Ready));

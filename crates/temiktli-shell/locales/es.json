@@ -61,6 +61,9 @@
     },
     "page_title": "Menú",
     "file": {
+      "recent": "Recientes",
+      "recent_empty": "Sin archivos recientes",
+      "recent_clear": "Vaciar lista",
       "save_template": "Guardar como plantilla…",
       "save_template_title": "Convierte esta página en una plantilla (.dwt) en la carpeta Templates del sitio. El cuerpo y el título quedan como regiones editables: ajústalas después.",
       "new_from_template": "Nueva página desde plantilla…",
@@ -408,6 +411,9 @@
   },
 
   "status": {
+    "recent_missing": "⚠ «{path}» ya no existe: se quitó de Recientes",
+    "recent_cleared": "Lista de recientes vaciada",
+    "recent_save_failed": "⚠ No se pudo guardar la lista de recientes: {error}",
     "template_locked": "⚠ Este cambio toca una parte que fija la plantilla: solo se editan sus regiones editables",
     "template_locked_select": "🔒 Fijado por la plantilla: no se puede editar aquí",
     "rule_added": "Regla {selector} añadida",

@@ -51,6 +51,8 @@
   .sublist .item.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
                               border-width: 0 0 1.75px 1.75px; transform: rotate(-45deg); }
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
+  /* Recientes: el nombre del archivo y, en gris, su carpeta (la ruta entera va en el `title`). */
+  .item .dir { color: var(--muted); font-size: 11px; max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 
   /* Ayuda: atajos de teclado, solo para leer */
   .keyrow { display: flex; align-items: center; gap: 24px; padding: 4px 10px 4px 22px; white-space: nowrap; }
@@ -124,6 +126,7 @@
 <div class="menu compact" id="m-file" hidden>
   <div class="list">
     <button class="item" data-msg="Open"><span class="grow" data-i18n="menu.file.open"></span><kbd>Ctrl+O</kbd></button>
+    <button class="item sub" data-sub="recent"><span class="grow" data-i18n="menu.file.recent"></span><span class="arrow"></span></button>
     <button class="item" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span><kbd>Ctrl+S</kbd></button>
     <button class="item" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span><kbd data-i18n="keys.save_as"></kbd></button>
     <div class="rule"></div>
@@ -132,6 +135,8 @@
     <div class="rule"></div>
     <button class="item" data-msg="CloseDocument" data-i18n-title="menu.file.close_title"><span class="grow" data-i18n="menu.file.close"></span></button>
   </div>
+  <!-- Archivos recientes: lo rellena el JS con la lista que manda Rust (ver `renderRecent`). -->
+  <div class="sublist" id="sub-recent" hidden></div>
 </div>
 
 <div class="menu compact" id="m-edit" hidden>
@@ -301,6 +306,37 @@
   }
   $('i-region').addEventListener('click', () => { if (!$('i-region').disabled) regionForm(); });
 
+  // ---------- Archivo → Recientes ----------
+  // Rust manda las rutas completas (`state.recent`), la última abierta la primera, y espera de
+  // vuelta la posición en esa lista. Solo se redibuja cuando la lista cambia: las actualizaciones
+  // de estado llegan con cada clic y cada tecla.
+  let recentShown = null;
+  function renderRecent() {
+    const list = (state && state.recent) || [];
+    const key = JSON.stringify(list);
+    if (key === recentShown) return;
+    recentShown = key;
+    const sub = $('sub-recent');
+    sub.textContent = '';
+    list.forEach((full, index) => {
+      const cut = Math.max(full.lastIndexOf('\\'), full.lastIndexOf('/'));
+      const b = el('button', { className: 'item recent', title: full },
+        el('span', { className: 'grow', textContent: full.slice(cut + 1) }),
+        el('span', { className: 'dir', textContent: full.slice(0, Math.max(cut, 0)) }));
+      b.addEventListener('click', () => { close(); send({ type: 'OpenRecent', index }); });
+      sub.append(b);
+    });
+    if (list.length) {
+      const clear = el('button', { className: 'item', id: 'recent-clear' }, el('span', { className: 'grow', textContent: t('menu.file.recent_clear') }));
+      clear.addEventListener('click', () => { close(); send({ type: 'ClearRecent' }); });
+      sub.append(el('div', { className: 'rule' }), clear);
+    } else {
+      sub.append(el('button', { className: 'item disabled', disabled: true }, el('span', { className: 'grow', textContent: t('menu.file.recent_empty') })));
+    }
+    roles(sub);
+    report();
+  }
+
   // ---------- Vista: submenús ----------
   const SUBMENUS = {
     viewport: (v) => send({ type: 'SetViewport', width: v ? Number(v) : null }),
@@ -360,6 +396,7 @@
     });
   }
   wireSubmenus('m-view');
+  wireSubmenus('m-file');
 
   // ---------- Insertar etiquetas ----------
   // El catálogo lo pone Rust (el mismo que decide qué etiquetas sabe crear el editor): una lista
@@ -747,7 +784,7 @@
       current = name;
       lastReported = '';   // Rust olvida el tamaño al abrir otro menú: hay que volver a decírselo
       MENUS.forEach((m) => { $('m-' + m).hidden = m !== name; });
-      if (name === 'view' || name === 'tags') showSub('m-' + name, null);
+      if (name === 'view' || name === 'tags' || name === 'file') showSub('m-' + name, null);
       if (name === 'snippets') { armedDelete = null; renderSnippets(); }
       if (name === 'edit') resetRegionForm();
       if (name === 'search') { $('sq').focus(); $('sq').select(); }
@@ -761,6 +798,7 @@
       state = s;
       refreshCommands();
       markChoices();
+      renderRecent();
       // El único cambio de estado que afecta a la lista de snippets es poder guardar la selección
       // o no. Solo entonces se redibuja (y nunca con un nombre a medio escribir): redibujar en
       // cada actualización, que llegan con cada clic y cada tecla, perdía el ratón y el foco.
