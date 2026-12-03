@@ -290,6 +290,31 @@ async function scenarioLocked(root) {
     await s.code.keyboard.type('Texto');
     ok('código: un cambio dentro de una región se acepta', await until(() => s.canvas.$('p >> text="Texto propio del inicio"')));
 
+    // Una etiqueta a medio escribir al final de una región no se rechaza ni se borra.
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      const at = ta.value.indexOf('<!-- InstanceEndEditable -->', ta.value.indexOf('Texto propio'));
+      ta.setSelectionRange(at, at);
+    });
+    await s.code.keyboard.type('<div');
+    await sleep(1500);
+    ok('código: una etiqueta a medio escribir en una región se conserva', (await codeText(s)).includes('<div<!-- InstanceEndEditable -->') && !/fija la plantilla/.test(await status()), await status());
+    await s.code.keyboard.type(' class="nuevo">x</div>');
+    ok('código: …y al terminarla llega al lienzo', await until(() => s.canvas.$('div.nuevo')));
+
+    // Una orden rechazada no anuncia que funcionó: añadir un script va fuera de las regiones.
+    await s.panel.click('#assets-tabs .atab:nth-child(3)');
+    await until(async () => (await s.panel.$$('#assets-list .asset')).length);
+    await s.panel.click('#assets-list .asset');
+    ok('Recursos: añadir un script fuera de las regiones avisa del rechazo', await until(async () => /fija la plantilla/.test(await status())), await status());
+
+    // Rechazar un borrado no quita las marcas del lienzo.
+    await s.canvas.click('footer');
+    await s.canvas.keyboard.press('Delete');
+    await until(async () => /fija la plantilla/.test(await status()));
+    await sleep(400);
+    ok('lienzo: tras rechazar un borrado, lo fijado sigue marcado', await until(() => s.canvas.$('footer[data-tk-locked]')));
+
     // En el lienzo: doble clic en el pie no lo edita; en el párrafo de la región, sí.
     ok('lienzo: marca lo que fija la plantilla', await until(() => s.canvas.$('footer[data-tk-locked]')));
     await s.canvas.dblclick('footer');

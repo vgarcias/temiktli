@@ -875,8 +875,9 @@ impl App {
         let html = self.doc.to_saved_html().html;
         match site::insert_in_head(&html, "<style>\n</style>") {
             Some(out) => {
-                self.run(Box::new(ReplaceDocument::new(&out)));
-                self.status = t("status.style_added");
+                if self.run(Box::new(ReplaceDocument::new(&out))).is_some() {
+                    self.status = t("status.style_added");
+                }
             }
             None => self.status = t("status.css_no_head"),
         }
@@ -946,9 +947,14 @@ impl App {
             }
         }
         self.code_dirty = true;
+        // Si el documento abierto rechazó el cambio, su aviso va detrás del resultado.
+        let refused = self.status == t("status.template_locked");
         let mut msg = t!("status.replaced_in_files", n = done);
         if stale > 0 {
             msg.push_str(&t!("status.replaced_stale", n = stale));
+        }
+        if refused {
+            msg = format!("{} {msg}", t("status.template_locked"));
         }
         self.status = msg;
     }
@@ -1062,11 +1068,12 @@ impl App {
         if site::is_linked(&html, &href) {
             self.status = t!("status.css_already_linked", path = rel);
         } else if let Some(linked) = site::insert_link(&html, &href) {
-            self.run(Box::new(ReplaceDocument::new(&linked)));
-            self.status = t!("status.css_linked", path = rel);
-            // Se muestra el HTML para que se vea la etiqueta insertada.
-            self.show_code();
-            self.activate(None);
+            if self.run(Box::new(ReplaceDocument::new(&linked))).is_some() {
+                self.status = t!("status.css_linked", path = rel);
+                // Se muestra el HTML para que se vea la etiqueta insertada.
+                self.show_code();
+                self.activate(None);
+            }
         } else {
             self.status = t("status.css_no_head");
         }
@@ -1134,8 +1141,9 @@ impl App {
             ("src".to_string(), relink::href_from(&self.doc_rel(), rel)),
             ("controls".to_string(), String::new()),
         ];
-        self.insert_with(tag.into(), attrs);
-        self.status = t!("status.media_inserted", path = rel);
+        if self.insert_with(tag.into(), attrs) {
+            self.status = t!("status.media_inserted", path = rel);
+        }
     }
 
     /// Carga un script del sitio en la página: `<script src>` antes de `</body>`.
@@ -1149,8 +1157,9 @@ impl App {
         if site::has_script(&html, &src) {
             self.status = t!("status.script_already", path = rel);
         } else if let Some(out) = site::insert_script(&html, &src) {
-            self.run(Box::new(ReplaceDocument::new(&out)));
-            self.status = t!("status.script_added", path = rel);
+            if self.run(Box::new(ReplaceDocument::new(&out))).is_some() {
+                self.status = t!("status.script_added", path = rel);
+            }
         } else {
             self.status = t("status.script_no_body");
         }
@@ -2025,11 +2034,14 @@ impl App {
             Ok(patches) if locked && guard_locked(&before, &self.doc.to_saved_html().html).is_err() => {
                 let back = self.history.discard_last(&mut self.doc).unwrap_or_default();
                 // El lienzo pudo mostrar ya el cambio (texto escrito en él): se le envía y se
-                // deshace, y la vista de código vuelve al texto del documento.
-                self.project(&patches);
+                // deshace (una recarga basta si alguno recarga), y la vista de código vuelve al
+                // texto del documento. Lo que se podía rehacer sigue igual (`discard_last`).
+                if !patches.contains(&Patch::Reload) {
+                    self.project(&patches);
+                }
                 self.project(&back);
-                // `execute` vació lo que se podía rehacer del documento.
-                self.redo_log.retain(|s| !matches!(s, Step::Doc));
+                // Los nodos vueltos a crear en el lienzo no llevan las marcas de bloqueo.
+                self.locks = None;
                 self.code_dirty = true;
                 self.code_force = true;
                 self.status = t("status.template_locked");
@@ -2477,8 +2489,9 @@ impl App {
             ("src".to_string(), relink::href_from(&self.doc_rel(), rel)),
             ("alt".to_string(), site::alt_from(rel)),
         ];
-        self.insert_with("img".into(), attrs);
-        self.status = t!("status.image_inserted", path = rel);
+        if self.insert_with("img".into(), attrs) {
+            self.status = t!("status.image_inserted", path = rel);
+        }
     }
 
     /// Crea una carpeta (si lo escrito termina en `/` o no tiene extensión) o un archivo nuevo
@@ -2723,8 +2736,9 @@ impl App {
                 let old = doc_old.clone().unwrap_or_else(|| now.clone());
                 let html = self.doc.to_saved_html().html;
                 let (new_html, n) = relink::retarget(&html, relink::Kind::Html, &old, now, from, to, is_dir);
-                if n > 0 {
-                    self.run(Box::new(ReplaceDocument::new(&new_html)));
+                // Reajustar enlaces no es editar lo que fija la plantilla: la plantilla y las
+                // demás páginas reciben el mismo cambio.
+                if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html))).is_some() {
                     in_memory += n;
                 }
             }
@@ -2750,25 +2764,28 @@ impl App {
         }
     }
 
-    fn insert_with(&mut self, tag: String, attrs: Vec<(String, String)>) {
+    /// Inserta el elemento donde corresponda; `true` si se insertó (si no, el aviso dice por qué).
+    fn insert_with(&mut self, tag: String, attrs: Vec<(String, String)>) -> bool {
         // Dónde cae lo decide el núcleo según lo seleccionado (una celda en una fila, un
         // <title> en el <head>…); si no hay sitio válido, dice qué hay que seleccionar.
         let (parent, index) = match self.doc.insertion_point(&tag, self.selection) {
             Ok(spot) => spot,
             Err(why) => {
                 self.status = format!("⚠ {why}");
-                return;
+                return false;
             }
         };
 
-        if let Some(patches) = self.run(Box::new(InsertElement::with_attrs(parent, index, tag, attrs))) {
-            if let Some(Patch::Insert { parent, index, .. }) = patches.first() {
-                if let Some(id) = self.doc.child_at(*parent, *index) {
-                    self.selection = Some(id);
-                    self.highlight();
-                }
+        let Some(patches) = self.run(Box::new(InsertElement::with_attrs(parent, index, tag, attrs))) else {
+            return false;
+        };
+        if let Some(Patch::Insert { parent, index, .. }) = patches.first() {
+            if let Some(id) = self.doc.child_at(*parent, *index) {
+                self.selection = Some(id);
+                self.highlight();
             }
         }
+        true
     }
 
     // ---------- Archivos ----------
