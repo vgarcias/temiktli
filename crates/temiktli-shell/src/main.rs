@@ -7,6 +7,7 @@
 
 mod config;
 mod fileops;
+mod recent;
 mod relink;
 mod site;
 mod snippets;

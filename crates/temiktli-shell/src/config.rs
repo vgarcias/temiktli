@@ -1,7 +1,9 @@
-//! Configuración persistente de Temiktli: por ahora, solo el idioma de la interfaz. Vive en
-//! `config.json`, en la carpeta de datos (`data_dir`), junto a `snippets.json`. Un archivo
-//! ausente o dañado se trata como configuración vacía: nunca impide arrancar.
+//! Configuración persistente de Temiktli: el idioma de la interfaz y los archivos recientes.
+//! Vive en `config.json`, en la carpeta de datos (`data_dir`), junto a `snippets.json`. Un
+//! archivo ausente o dañado se trata como configuración vacía: nunca impide arrancar. Quien
+//! cambia una parte lee el archivo, la modifica y lo escribe, para no pisar la otra.
 
+use crate::recent::Recent;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -11,6 +13,9 @@ pub struct Config {
     /// que equivale a `"system"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Archivos recientes, el último abierto el primero (ver `recent`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<Recent>,
 }
 
 /// Archivo que, junto al ejecutable, activa el modo portable.
@@ -65,10 +70,28 @@ mod tests {
     #[test]
     fn saves_and_loads_the_language_and_creates_the_folder() {
         let path = temp("roundtrip");
-        let cfg = Config { language: Some("es".into()) };
+        let cfg = Config { language: Some("es".into()), ..Config::default() };
         save(&path, &cfg).unwrap();
         assert_eq!(load(&path), cfg);
         assert!(std::fs::read_to_string(&path).unwrap().contains("\"language\": \"es\""));
+    }
+
+    #[test]
+    fn recent_and_language_live_together() {
+        let path = temp("recent");
+        let recent = vec![
+            Recent { path: PathBuf::from("sitio").join("blog").join("x.html"), root: Some(PathBuf::from("sitio")) },
+            Recent { path: PathBuf::from("suelto.html"), root: None },
+        ];
+        let cfg = Config { language: Some("es".into()), recent };
+        save(&path, &cfg).unwrap();
+        assert_eq!(load(&path), cfg);
+        // Sin recientes, el archivo no los menciona.
+        save(&path, &Config { language: Some("es".into()), ..Config::default() }).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("recent"));
+        // Un config.json anterior a los recientes: solo el idioma.
+        std::fs::write(&path, r#"{ "language": "fr" }"#).unwrap();
+        assert_eq!(load(&path), Config { language: Some("fr".into()), recent: Vec::new() });
     }
 
     #[test]

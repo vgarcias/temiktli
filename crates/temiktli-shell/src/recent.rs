@@ -1,0 +1,108 @@
+//! Archivos recientes: la lista que se guarda en `config.json` (ver `config::Config::recent`).
+//! Cada entrada lleva el archivo y la raíz del sitio con la que se abrió, para restaurarla al
+//! volver a abrirlo. Aquí solo se ordena la lista: nada de esto toca el disco.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Cuántos archivos se recuerdan.
+pub const MAX_RECENT: usize = 12;
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Recent {
+    pub path: PathBuf,
+    /// Raíz del sitio que tenía el documento; `None` si no tenía.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<PathBuf>,
+}
+
+/// La lista con `entry` la primera: quita la entrada anterior del mismo archivo y deja como
+/// mucho `MAX_RECENT`, descartando las más antiguas.
+pub fn remember(list: &[Recent], entry: Recent) -> Vec<Recent> {
+    let mut out = forget(list, &entry.path);
+    out.insert(0, entry);
+    out.truncate(MAX_RECENT);
+    out
+}
+
+/// La lista sin el archivo `path`.
+pub fn forget(list: &[Recent], path: &Path) -> Vec<Recent> {
+    list.iter().filter(|r| !same_file(&r.path, path)).cloned().collect()
+}
+
+/// ¿Nombran el mismo archivo? Sin mirar el disco (el archivo puede no existir ya): se quita el
+/// prefijo `\\?\` y, en Windows, no cuentan las mayúsculas ni el tipo de barra.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    let (a, b) = (plain(a), plain(b));
+    if cfg!(windows) {
+        let fold = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+        fold(&a) == fold(&b)
+    } else {
+        a == b
+    }
+}
+
+/// La ruta sin el prefijo `\\?\` de Windows (`\\?\UNC\servidor\…` pasa a `\\servidor\…`).
+fn plain(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(path: &str) -> Recent {
+        Recent { path: PathBuf::from(path), root: None }
+    }
+
+    #[test]
+    fn remember_puts_the_newest_first_and_caps_at_12() {
+        let mut list = Vec::new();
+        for i in 0..13 {
+            list = remember(&list, entry(&format!("sitio/pagina-{i}.html")));
+        }
+        assert_eq!(list.len(), MAX_RECENT);
+        assert_eq!(list.len(), 12);
+        assert_eq!(list[0], entry("sitio/pagina-12.html"));
+        // Se cae la más antigua, no la más nueva.
+        assert_eq!(list[11], entry("sitio/pagina-1.html"));
+    }
+
+    #[test]
+    fn remembering_a_known_file_moves_it_to_the_front_once() {
+        let list = vec![entry("a.html"), entry("b.html"), entry("c.html")];
+        let again = Recent { path: PathBuf::from("c.html"), root: Some(PathBuf::from("sitio")) };
+        assert_eq!(remember(&list, again.clone()), vec![again, entry("a.html"), entry("b.html")]);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn remember_dedupes_case_and_verbatim_prefix() {
+        let first = entry(r"C:\Web\A.html");
+        let again = Recent { path: PathBuf::from(r"\\?\c:\web\a.html"), root: Some(PathBuf::from(r"c:\web")) };
+        assert_eq!(remember(&remember(&[], first), again.clone()), vec![again]);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn same_file_ignores_the_separator_and_the_unc_verbatim_prefix() {
+        assert!(same_file(Path::new("C:/Web/a.html"), Path::new(r"C:\Web\a.html")));
+        assert!(same_file(Path::new(r"\\?\UNC\nas\web\a.html"), Path::new(r"\\nas\web\a.html")));
+        assert!(!same_file(Path::new(r"C:\Web\a.html"), Path::new(r"C:\Web\b.html")));
+        assert!(!same_file(Path::new(r"C:\Web\a.html"), Path::new(r"D:\Web\a.html")));
+    }
+
+    #[test]
+    fn forget_removes_only_that_path() {
+        let list = vec![entry("a.html"), entry("b.html"), entry("c.html")];
+        assert_eq!(forget(&list, Path::new("b.html")), vec![entry("a.html"), entry("c.html")]);
+        assert_eq!(forget(&list, Path::new("otro.html")), list);
+    }
+}
