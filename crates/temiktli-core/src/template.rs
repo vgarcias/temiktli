@@ -154,6 +154,29 @@ pub fn template_of(page: &str) -> Option<String> {
     })
 }
 
+/// Lo que la plantilla fija en una página creada desde ella: el texto sin el contenido de sus
+/// regiones (las marcas se quedan) y sin espacios en blanco, para que reindentar o partir
+/// líneas no cuente como cambio (añadir o quitar solo espacios fuera de las regiones tampoco). `None` si no es una página de plantilla o si sus marcas
+/// no cuadran: entonces no hay nada bloqueado.
+pub fn locked_text(page: &str) -> Option<String> {
+    template_of(page)?;
+    let regions = regions(page, Marks::Instance).ok()?;
+    let mut fixed = String::with_capacity(page.len());
+    let mut cur = 0;
+    for r in &regions {
+        fixed.push_str(&page[cur..r.content.start]);
+        cur = r.content.end;
+    }
+    fixed.push_str(&page[cur..]);
+    Some(fixed.split_whitespace().collect())
+}
+
+/// ¿Cambia `after` algo de lo que la plantilla fija en `before`? Romper las marcas, o
+/// quitarlas, también cuenta.
+pub fn changes_locked_text(before: &str, after: &str) -> bool {
+    locked_text(before).is_some_and(|b| locked_text(after).as_deref() != Some(b.as_str()))
+}
+
 fn begin_mark(marks: Marks, name: &str) -> String {
     format!("<!-- {}BeginEditable name=\"{name}\" -->", marks.prefix())
 }
@@ -476,5 +499,46 @@ mod tests {
         let page = instance_from_template(TPL, REL).unwrap();
         let back = make_template(&page).unwrap();
         assert_eq!(back, TPL);
+    }
+
+    const PAGE: &str = "<!-- InstanceBegin template=\"/Templates/b.dwt\" --><html><body><nav>Menú</nav>\
+        <!-- InstanceBeginEditable name=\"body\" --><p>Hola</p><!-- InstanceEndEditable --></body></html><!-- InstanceEnd -->";
+
+    #[test]
+    fn editing_inside_a_region_is_allowed() {
+        assert!(!changes_locked_text(PAGE, &PAGE.replace("<p>Hola</p>", "<p>Adiós</p><p>2</p>")));
+    }
+
+    #[test]
+    fn editing_outside_a_region_is_a_change() {
+        assert!(changes_locked_text(PAGE, &PAGE.replace("Menú", "Otro")));
+        assert!(changes_locked_text(PAGE, &PAGE.replace("<nav>", "<nav class=\"x\">")));
+        // Quitar la marca de página también cuenta.
+        assert!(changes_locked_text(PAGE, &PAGE.replace("<!-- InstanceEnd -->", "")));
+    }
+
+    #[test]
+    fn breaking_the_marks_is_a_change() {
+        assert!(changes_locked_text(PAGE, &PAGE.replace("<!-- InstanceEndEditable -->", "")));
+    }
+
+    #[test]
+    fn whitespace_outside_regions_is_not_a_change() {
+        assert!(!changes_locked_text(PAGE, &PAGE.replace("<body><nav>", "<body>\n  <nav>")));
+    }
+
+    #[test]
+    fn broken_marks_do_not_lock() {
+        let broken = PAGE.replace("<!-- InstanceEndEditable -->", "");
+        assert_eq!(locked_text(&broken), None);
+        assert!(!changes_locked_text(&broken, &broken.replace("Menú", "Otro")));
+    }
+
+    #[test]
+    fn pages_without_template_are_not_locked() {
+        assert_eq!(locked_text("<p>a</p>"), None);
+        assert!(!changes_locked_text("<p>a</p>", "<p>b</p>"));
+        // Una plantilla tampoco: se edita entera.
+        assert!(!changes_locked_text(TPL, &TPL.replace("Cabecera", "Otra")));
     }
 }
