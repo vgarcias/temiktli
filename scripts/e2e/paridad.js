@@ -65,6 +65,21 @@ function makeSite(root) {
 </body>
 <!-- InstanceEnd --></html>
 `);
+  // Como index.html pero sin plantilla: en ella todo es editable.
+  w('normal.html', `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Normal</title>
+<link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+<h1 class="titulo">Cabecera</h1>
+<p>Contenido propio</p><a href="about.html">Acerca</a><img src="img/falta.png" alt="x">
+<footer>Pie común</footer>
+</body>
+</html>
+`);
   w('about.html', '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Acerca</title></head><body><a href="index.html">Inicio</a></body></html>\n');
   w('orphan.html', '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Sola</title></head><body><p>Nadie me enlaza</p></body></html>\n');
   w('css/main.css', '.titulo { color: #336699; }\n');
@@ -109,8 +124,8 @@ const codeText = (s) => s.code.$eval('#src', (t) => t.value);
 const codeTabs = (s) => s.code.$$eval('#tabs .tab', (ts) => ts.map((t) => t.textContent));
 
 async function scenarioPage(root) {
-  console.log('\n● Página normal (index.html)');
-  const s = await launch(EXE, path.join(root, 'index.html'), root);
+  console.log('\n● Página normal (normal.html)');
+  const s = await launch(EXE, path.join(root, 'normal.html'), root);
   try {
     // Lienzo y selección.
     await s.canvas.click('h1');
@@ -247,6 +262,36 @@ async function scenarioTemplate(root) {
   } finally { await close(s); }
 }
 
+async function scenarioLocked(root) {
+  console.log('\n● Página de plantilla: lo que fija la plantilla no se edita (index.html)');
+  const s = await launch(EXE, path.join(root, 'index.html'), root);
+  const status = () => s.toolbar.textContent('#status');
+  try {
+    await until(() => s.canvas.$('footer'));
+    // En la vista de código: escribir en el pie (fuera de las regiones) se rechaza y el código
+    // vuelve al texto del documento.
+    await until(async () => (await codeText(s)).includes('Pie común'));
+    await s.code.focus('#src');
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      const at = ta.value.indexOf('común');
+      ta.setSelectionRange(at, at + 'común'.length);
+    });
+    await s.code.keyboard.type('cambiado');
+    const refused = await until(async () => /fija la plantilla/.test(await status()) && (await codeText(s)).includes('Pie común'));
+    ok('código: un cambio fuera de las regiones se rechaza y se repone', refused, await status());
+    ok('código: el lienzo no cambia', await s.canvas.$eval('footer', (f) => f.textContent) === 'Pie común');
+    // Dentro de una región sí se puede.
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      const at = ta.value.indexOf('Contenido propio');
+      ta.setSelectionRange(at, at + 'Contenido'.length);
+    });
+    await s.code.keyboard.type('Texto');
+    ok('código: un cambio dentro de una región se acepta', await until(() => s.canvas.$('p >> text="Texto propio del inicio"')));
+  } finally { await close(s); }
+}
+
 async function scenarioSubfolder(root) {
   console.log('\n● Página de una subcarpeta (blog/x.html)');
   const s = await launch(EXE, path.join(root, 'about.html'), root);
@@ -350,7 +395,7 @@ async function scenarioPortable(work, site) {
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(WORK, site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(WORK, site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
