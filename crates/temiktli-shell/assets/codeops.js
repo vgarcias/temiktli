@@ -219,23 +219,36 @@
 
   // ---------- Comentar y descomentar ----------
 
-  // Los comentarios «/* */» del CSS de [from, to), sin contar los signos de dentro de una cadena.
-  function cssComments(text, from, to) {
-    const out = [];
+  // Recorre el CSS o el JS de [from, to) sin entrar en las cadenas ni en los comentarios: avisa de
+  // cada comentario «/* */» con onComment(start, end, closed) y de cada carácter de código con
+  // onChar(i, c). En JS también son cadenas las plantillas y comentarios los de «//».
+  function walkCode(text, from, to, js, onComment, onChar) {
     let i = from;
     while (i < to) {
       const c = text[i];
-      if (c === '"' || c === "'") {
-        for (i++; i < to && text[i] !== c && text[i] !== '\n'; i++) if (text[i] === '\\') i++;
+      if (c === '"' || c === "'" || (js && c === '`')) {
+        for (i++; i < to && text[i] !== c && (c === '`' || text[i] !== '\n'); i++) if (text[i] === '\\') i++;
         i++;
       } else if (c === '/' && text[i + 1] === '*') {
         const k = text.indexOf('*/', i + 2);
         const closed = k >= 0 && k + 2 <= to;
         const end = closed ? k + 2 : to;
-        out.push({ start: i, end, closed });
+        onComment(i, end, closed);
         i = end;
-      } else i++;
+      } else if (js && c === '/' && text[i + 1] === '/') {
+        const k = text.indexOf('\n', i);
+        i = k < 0 || k > to ? to : k;
+      } else {
+        onChar(i, c);
+        i++;
+      }
     }
+  }
+
+  // Los comentarios «/* */» del CSS de [from, to).
+  function cssComments(text, from, to) {
+    const out = [];
+    walkCode(text, from, to, false, (start, end, closed) => out.push({ start, end, closed }), () => {});
     return out;
   }
 
@@ -312,9 +325,49 @@
     };
   }
 
+  // ---------- Equilibrar llaves ----------
+
+  const OPENERS = '([{', CLOSERS = ')]}';
+
+  // Crece la selección hasta el par de (), [] o {} que la rodea: primero lo de dentro del par,
+  // después el par con sus signos, después el par siguiente hacia fuera. Solo busca en el bloque
+  // del cursor: la hoja CSS, lo de dentro del style o del script en que está, o el HTML entero.
+  // Un cursor está en un par si queda entre sus dos signos.
+  function balance(text, a, b, base) {
+    let from = 0, to = text.length, lang = base;
+    if (base !== 'css') {
+      const block = scan(text).blocks.find((x) => x.start <= a && b <= x.end);
+      if (block) { from = block.start; to = block.end; lang = block.lang; }
+    }
+    // Un cierre se lleva la apertura más cercana de su tipo; si no la hay, se pasa por alto.
+    const pairs = [], stack = [];
+    const onChar = (i, c) => {
+      const kind = OPENERS.indexOf(c);
+      if (kind >= 0) { stack.push({ i, kind }); return; }
+      const shut = CLOSERS.indexOf(c);
+      if (shut < 0) return;
+      let k = stack.length - 1;
+      while (k >= 0 && stack[k].kind !== shut) k--;
+      if (k < 0) return;
+      pairs.push([stack[k].i, i]);
+      stack.length = k;
+    };
+    if (lang === 'html') for (let i = from; i < to; i++) onChar(i, text[i]);
+    else walkCode(text, from, to, lang === 'js', () => {}, onChar);
+
+    pairs.sort((p, q) => (p[1] - p[0]) - (q[1] - q[0]));
+    const size = b - a;
+    for (const [o, c] of pairs) {
+      if (a === b ? !(o < a && a <= c) : !(o <= a && b <= c + 1)) continue;
+      if (o + 1 <= a && b <= c && c - o - 1 > size) return { selStart: o + 1, selEnd: c };
+      if (c + 1 - o > size) return { selStart: o, selEnd: c + 1 };
+    }
+    return null;
+  }
+
   root.codeOps = {
     lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
-    PAIR_LIMIT, scanTags, matchingTag, selectParent, selectChild,
+    PAIR_LIMIT, scanTags, matchingTag, selectParent, selectChild, balance,
   };
   if (typeof module !== 'undefined') module.exports = root.codeOps;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -256,4 +256,63 @@ for (const x of ['<div', '<div class="a', '<!-- sin fin', '</p>', '<', '<<>>', '
   }
 }
 
+// --- Equilibrar llaves ---
+{
+  // Cada pulsación crece un paso: lo de dentro, el par con sus signos, el par siguiente…
+  const CSS = '.a { color: rgb(1, 2, 3); }\n.b { margin: 0; }';
+  const on2 = CSS.indexOf('2');
+  let s = C.balance(CSS, on2, on2, 'css');
+  assert.equal(picked(CSS, s), '1, 2, 3');
+  s = C.balance(CSS, s.selStart, s.selEnd, 'css');
+  assert.equal(picked(CSS, s), '(1, 2, 3)');
+  s = C.balance(CSS, s.selStart, s.selEnd, 'css');
+  assert.equal(picked(CSS, s), ' color: rgb(1, 2, 3); ');
+  s = C.balance(CSS, s.selStart, s.selEnd, 'css');
+  assert.equal(picked(CSS, s), '{ color: rgb(1, 2, 3); }');
+  assert.equal(C.balance(CSS, s.selStart, s.selEnd, 'css'), null, 'no hay nada por fuera');
+  // Entre dos reglas no hay par que rodee al cursor, tampoco justo detrás de una llave.
+  assert.equal(C.balance(CSS, CSS.indexOf('.b'), CSS.indexOf('.b'), 'css'), null);
+  assert.equal(C.balance(CSS, CSS.indexOf('\n'), CSS.indexOf('\n'), 'css'), null);
+  // Pegado por dentro a cualquiera de los dos signos, sí.
+  assert.equal(picked(CSS, C.balance(CSS, CSS.indexOf('(') + 1, CSS.indexOf('(') + 1, 'css')), '1, 2, 3');
+  assert.equal(picked(CSS, C.balance(CSS, CSS.indexOf(')'), CSS.indexOf(')'), 'css')), '1, 2, 3');
+  // Unas letras seleccionadas: lo de dentro del par que las contiene.
+  assert.equal(picked(CSS, C.balance(CSS, on2, on2 + 1, 'css')), '1, 2, 3');
+  // Un par vacío: se selecciona con sus signos.
+  assert.equal(picked('f() g', C.balance('f() g', 2, 2, 'css')), '()');
+
+  // Los signos de dentro de una cadena o de un comentario no cuentan.
+  const Q = '.a { content: "}"; /* } */ color: red; }';
+  const inRed = Q.indexOf('red') + 1;
+  assert.deepEqual(C.balance(Q, inRed, inRed, 'css'), { selStart: Q.indexOf('{') + 1, selEnd: Q.lastIndexOf('}') });
+  // En CSS «//» no es un comentario.
+  const U = 'a { background: url(//x/y.png); color: red; }';
+  assert.equal(picked(U, C.balance(U, U.indexOf('red'), U.indexOf('red'), 'css')), ' background: url(//x/y.png); color: red; ');
+
+  // JS dentro del HTML: cadenas, plantillas y comentarios de línea.
+  const J = '<script>\nfunction f(a) { return [a, "]"]; }\n</script>';
+  const inArr = J.indexOf('[a') + 1;
+  assert.equal(picked(J, C.balance(J, inArr, inArr, 'html')), 'a, "]"');
+  const K = '<script>\nif (x) { // }\n  y();\n}\n</script>';
+  assert.equal(picked(K, C.balance(K, K.indexOf('y('), K.indexOf('y('), 'html')), ' // }\n  y();\n');
+  const TPL = '<script>\nf(`)${a}`, b);\n</script>';
+  assert.equal(picked(TPL, C.balance(TPL, TPL.indexOf(', b') + 2, TPL.indexOf(', b') + 2, 'html')), '`)${a}`, b');
+
+  // Solo se busca en el bloque del cursor: una llave del HTML no cierra la del CSS.
+  const OUT = '<style>\n.a { color: red;\n</style>\n<p>}</p>';
+  assert.equal(C.balance(OUT, OUT.indexOf('red'), OUT.indexOf('red'), 'html'), null);
+  const IN = '<style>\n.a { color: red; }\n</style>';
+  assert.equal(picked(IN, C.balance(IN, IN.indexOf('red'), IN.indexOf('red'), 'html')), ' color: red; ');
+
+  // Sin cierre no hay par; un cierre de otro tipo se pasa por alto.
+  assert.equal(C.balance('a } b { c', 8, 8, 'css'), null);
+  assert.equal(picked('f(a] b)', C.balance('f(a] b)', 5, 5, 'css')), 'a] b');
+
+  // En el HTML no hay cadenas ni comentarios que saltar: un apóstrofo es una letra más.
+  const T = '<p>{nombre}</p>';
+  assert.equal(picked(T, C.balance(T, T.indexOf('nombre') + 2, T.indexOf('nombre') + 2, 'html')), 'nombre');
+  const A = "<p>don't (ver http://x) y'a</p>";
+  assert.equal(picked(A, C.balance(A, A.indexOf('ver'), A.indexOf('ver'), 'html')), 'ver http://x');
+}
+
 console.log('codeops: ok');
