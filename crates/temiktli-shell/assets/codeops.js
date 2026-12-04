@@ -74,7 +74,9 @@
   // Los signos del comentario HTML van partidos: este archivo se incrusta en una página, y
   // enteros cambiarían cómo lee el navegador el resto del bloque.
   const H_OPEN = '<!' + '--', H_CLOSE = '--' + '>';
-  const PARTS = H_OPEN + '|<(style|script)(?=[\\s>/])';
+  // Las etiquetas vacías, como en complete.js.
+  const VOID = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
+  const NAME = /[A-Za-z][\w:.-]*/y;
 
   // El final (justo tras «>») de la etiqueta que empieza en `i`, sin contar los «>» de dentro de
   // un valor entre comillas; -1 si no se cierra.
@@ -89,37 +91,130 @@
     return -1;
   }
 
-  // Los comentarios de un HTML y sus tramos de CSS y de JS (lo de dentro de cada elemento style
-  // y script). Un comentario o un tramo sin cerrar llega hasta el final.
-  function htmlParts(text) {
-    const comments = [], blocks = [];
-    const re = new RegExp(PARTS, 'gi');
-    for (let m = re.exec(text); m; m = re.exec(text)) {
-      if (!m[1]) {
-        const k = text.indexOf(H_CLOSE, m.index + H_OPEN.length);
-        const end = k < 0 ? text.length : k + H_CLOSE.length;
-        comments.push({ start: m.index, end, closed: k >= 0 });
-        re.lastIndex = end;
-        continue;
+  // Lee un HTML de una pasada: sus etiquetas, sus comentarios y sus tramos de CSS y de JS (lo de
+  // dentro de cada elemento style y script, que no es HTML). Una etiqueta es { kind, name, start,
+  // end, nameStart, nameEnd }, con `kind` 'open', 'close' o 'void' (vacía, o cerrada con «/>») y
+  // el nombre en minúsculas. Un comentario o un tramo sin cerrar llega hasta el final, y en una
+  // etiqueta a medio escribir se deja de leer.
+  function scan(text) {
+    const tags = [], comments = [], blocks = [];
+    let i = text.indexOf('<');
+    while (i >= 0) {
+      let next = i + 1;
+      if (text.startsWith(H_OPEN, i)) {
+        const k = text.indexOf(H_CLOSE, i + H_OPEN.length);
+        next = k < 0 ? text.length : k + H_CLOSE.length;
+        comments.push({ start: i, end: next, closed: k >= 0 });
+      } else if (text[i + 1] === '!' || text[i + 1] === '?') {
+        const k = text.indexOf('>', i);
+        if (k < 0) break;
+        next = k + 1;
+      } else {
+        const closing = text[i + 1] === '/';
+        NAME.lastIndex = i + (closing ? 2 : 1);
+        const m = NAME.exec(text);
+        if (m) {
+          const end = tagEnd(text, i);
+          if (end < 0) break;
+          const name = m[0].toLowerCase();
+          const kind = closing ? 'close' : VOID.has(name) || text[end - 2] === '/' ? 'void' : 'open';
+          tags.push({ kind, name, start: i, end, nameStart: m.index, nameEnd: m.index + m[0].length });
+          next = end;
+          if (kind === 'open' && (name === 'style' || name === 'script')) {
+            const shut = new RegExp('</' + name + '(?=[\\s>/])', 'gi');
+            shut.lastIndex = end;
+            const c = shut.exec(text);
+            next = c ? c.index : text.length;
+            blocks.push({ lang: name === 'style' ? 'css' : 'js', start: end, end: next });
+          }
+        }
       }
-      const start = tagEnd(text, m.index);
-      if (start < 0) break;
-      const name = m[1].toLowerCase();
-      const shut = new RegExp('</' + name + '(?=[\\s>/])', 'gi');
-      shut.lastIndex = start;
-      const c = shut.exec(text);
-      const end = c ? c.index : text.length;
-      blocks.push({ lang: name === 'style' ? 'css' : 'js', start, end });
-      re.lastIndex = end;
+      i = text.indexOf('<', next);
     }
-    return { comments, blocks };
+    return { tags, comments, blocks };
   }
+
+  const scanTags = (text) => scan(text).tags;
 
   // El lenguaje del carácter que está en `pos`. `base` es el de la pestaña: 'html' o 'css'.
   function languageAt(text, pos, base) {
     if (base === 'css') return 'css';
-    const block = htmlParts(text).blocks.find((b) => b.start <= pos && pos < b.end);
+    const block = scan(text).blocks.find((b) => b.start <= pos && pos < b.end);
     return block ? block.lang : 'html';
+  }
+
+  // ---------- Etiquetas: pareja, padre e hija ----------
+
+  // Por encima de este tamaño no se busca la pareja a cada movimiento del cursor.
+  const PAIR_LIMIT = 300000;
+
+  // Los elementos de un HTML, en el orden en que empiezan: { start, end, open, close }. Un cierre
+  // se lleva la apertura más cercana con su nombre; las que quedan sin cierre, como las vacías,
+  // ocupan solo su etiqueta. Un cierre sin apertura no cuenta.
+  function elements(text) {
+    const out = [], stack = [];
+    for (const tag of scanTags(text)) {
+      if (tag.kind === 'close') {
+        let k = stack.length - 1;
+        while (k >= 0 && stack[k].open.name !== tag.name) k--;
+        if (k < 0) continue;
+        stack[k].close = tag;
+        stack[k].end = tag.end;
+        stack.length = k;
+      } else {
+        const el = { start: tag.start, end: tag.end, open: tag, close: null };
+        out.push(el);
+        if (tag.kind === 'open') stack.push(el);
+      }
+    }
+    return out;
+  }
+
+  // Los nombres de la etiqueta que toca el cursor y de su pareja, como tramos { start, end }:
+  // primero el del cursor. `null` si el cursor no está en un nombre o la etiqueta no tiene pareja.
+  function matchingTag(text, pos) {
+    if (text.length > PAIR_LIMIT) return null;
+    const on = (tag) => tag.nameStart <= pos && pos <= tag.nameEnd;
+    const name = (tag) => ({ start: tag.nameStart, end: tag.nameEnd });
+    for (const el of elements(text)) {
+      if (!el.close) continue;
+      if (on(el.open)) return [name(el.open), name(el.close)];
+      if (on(el.close)) return [name(el.close), name(el.open)];
+    }
+    return null;
+  }
+
+  // ¿Está [a, b) dentro de `el` sin ser `el` entero? Un cursor tiene que estar dentro del todo: en
+  // el borde entre dos elementos es del que los contiene.
+  const holds = (el, a, b) => (a === b ? el.start < a && a < el.end : el.start <= a && b <= el.end && el.end - el.start > b - a);
+
+  // El elemento más pequeño que contiene la selección.
+  function around(list, a, b) {
+    let best = null;
+    for (const el of list) {
+      if (holds(el, a, b) && (!best || el.end - el.start < best.end - best.start)) best = el;
+    }
+    return best;
+  }
+
+  const asSel = (el) => (el ? { selStart: el.start, selEnd: el.end } : null);
+
+  // El elemento más pequeño que contiene la selección y no es ella misma.
+  function selectParent(text, a, b) {
+    return asSel(around(elements(text), a, b));
+  }
+
+  // El primer elemento de dentro de la selección; sin selección, del elemento que rodea al cursor.
+  function selectChild(text, a, b) {
+    const list = elements(text);
+    let from = a, to = b;
+    if (a === b) {
+      const outer = around(list, a, b);
+      if (!outer) return null;
+      from = outer.start;
+      to = outer.end;
+    }
+    return asSel(list.find((el) => el.start >= from && el.end <= to && el.end - el.start < to - from));
   }
 
   // ---------- Comentar y descomentar ----------
@@ -184,7 +279,7 @@
     let lang = base, spans, open = '/*', close = '*/';
     if (base === 'css') spans = cssComments(text, 0, text.length);
     else {
-      const parts = htmlParts(text);
+      const parts = scan(text);
       const block = parts.blocks.find((x) => x.start <= probe && probe < x.end);
       lang = block ? block.lang : 'html';
       if (lang === 'js') return blank ? null : toggleSlashes(text, a, b, lr);
@@ -217,6 +312,9 @@
     };
   }
 
-  root.codeOps = { lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment };
+  root.codeOps = {
+    lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
+    PAIR_LIMIT, scanTags, matchingTag, selectParent, selectChild,
+  };
   if (typeof module !== 'undefined') module.exports = root.codeOps;
 })(typeof window !== 'undefined' ? window : globalThis);

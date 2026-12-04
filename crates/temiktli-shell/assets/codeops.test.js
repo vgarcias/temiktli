@@ -159,4 +159,101 @@ assert.equal(C.languageAt('a { }', 2, 'css'), 'css');
   assert.deepEqual(sel(e), [onA + 3, onA + 3]);
 }
 
+// --- Lector de etiquetas ---
+const H = '<div class="a">\n  <p>uno <b>dos</b></p>\n  <img src="x>y.png">\n  <p>tres\n</div>';
+// El tramo de `word` dentro de la primera aparición de `needle`.
+const span = (text, needle, word) => {
+  const i = text.indexOf(needle) + needle.indexOf(word);
+  return { start: i, end: i + word.length };
+};
+{
+  const brief = (text) => C.scanTags(text).map((t) => t.kind + ' ' + t.name);
+  assert.deepEqual(brief(H), ['open div', 'open p', 'open b', 'close b', 'close p', 'void img', 'open p', 'close div']);
+  // Un «>» dentro de un valor entre comillas no acaba la etiqueta.
+  const img = C.scanTags(H)[5];
+  assert.equal(H.slice(img.start, img.end), '<img src="x>y.png">');
+  assert.equal(H.slice(img.nameStart, img.nameEnd), 'img');
+  const shut = C.scanTags(H)[3];
+  assert.equal(H.slice(shut.start, shut.end), '</b>');
+  assert.equal(H.slice(shut.nameStart, shut.nameEnd), 'b');
+  // Ni los comentarios ni lo de dentro de un script son etiquetas.
+  assert.deepEqual(brief('<!-- <div> -->\n<script>if (a<b) {}</script>\n<span>x</span>'),
+    ['open script', 'close script', 'open span', 'close span']);
+  assert.deepEqual(brief('<style>a > b { }</style><i>x</i>'), ['open style', 'close style', 'open i', 'close i']);
+  // DOCTYPE, mayúsculas, etiquetas que se cierran solas y un «<» suelto en el texto.
+  assert.deepEqual(brief('<!DOCTYPE html>\n<HTML lang="en">1 < 2<br/><path d="M0 0" /></HTML>'),
+    ['open html', 'void br', 'void path', 'close html']);
+}
+
+// --- Etiqueta pareja ---
+{
+  assert.deepEqual(C.matchingTag(H, 1), [{ start: 1, end: 4 }, span(H, '</div>', 'div')]);
+  assert.deepEqual(C.matchingTag(H, 4), [{ start: 1, end: 4 }, span(H, '</div>', 'div')], 'al final del nombre');
+  // Desde el cierre: primero el del cursor, después su apertura.
+  assert.deepEqual(C.matchingTag(H, H.indexOf('</b>') + 2), [span(H, '</b>', 'b'), span(H, '<b>', 'b')]);
+  assert.equal(C.matchingTag(H, H.indexOf('img') + 1), null, 'una etiqueta vacía no tiene pareja');
+  assert.equal(C.matchingTag(H, H.lastIndexOf('<p>') + 1), null, 'una etiqueta sin cerrar tampoco');
+  assert.equal(C.matchingTag(H, H.indexOf('uno') + 1), null, 'en el texto');
+  assert.equal(C.matchingTag(H, H.indexOf('class') + 2), null, 'en un atributo');
+  assert.deepEqual(C.matchingTag('<DIV></div>', 2), [{ start: 1, end: 4 }, { start: 7, end: 10 }]);
+  // Un cierre se lleva la apertura más cercana con su nombre; las de en medio quedan sin pareja.
+  const UL = '<ul><li>a<li>b</ul>';
+  assert.deepEqual(C.matchingTag(UL, 2), [{ start: 1, end: 3 }, span(UL, '</ul>', 'ul')]);
+  assert.equal(C.matchingTag(UL, UL.indexOf('li')), null);
+  assert.equal(C.matchingTag(UL, UL.lastIndexOf('li') + 1), null);
+  // Un documento enorme no se lee a cada movimiento del cursor.
+  assert.equal(C.PAIR_LIMIT, 300000);
+  assert.notEqual(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT), 1), null);
+  assert.equal(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT + 1), 1), null);
+}
+
+// --- Seleccionar etiqueta padre e hija ---
+{
+  const P1 = '<p>uno <b>dos</b></p>';
+  const inDos = H.indexOf('dos') + 1;
+  let s = C.selectParent(H, inDos, inDos);
+  assert.equal(picked(H, s), '<b>dos</b>');
+  s = C.selectParent(H, s.selStart, s.selEnd);
+  assert.equal(picked(H, s), P1);
+  s = C.selectParent(H, s.selStart, s.selEnd);
+  assert.deepEqual(s, { selStart: 0, selEnd: H.length });
+  assert.equal(C.selectParent(H, 0, H.length), null, 'no hay nada por encima');
+  // El cursor dentro de una etiqueta de apertura o de cierre: su elemento.
+  assert.equal(picked(H, C.selectParent(H, H.indexOf('<p>') + 1, H.indexOf('<p>') + 1)), P1);
+  assert.equal(picked(H, C.selectParent(H, H.indexOf('</p>') + 2, H.indexOf('</p>') + 2)), P1);
+  // El cursor entre dos etiquetas es del elemento que las contiene.
+  assert.equal(picked(H, C.selectParent(H, H.indexOf('<b>'), H.indexOf('<b>'))), P1);
+  assert.equal(picked(H, C.selectParent(H, H.indexOf('</p>'), H.indexOf('</p>'))), P1);
+  // Unas letras seleccionadas: el elemento que las contiene.
+  assert.equal(picked(H, C.selectParent(H, inDos, inDos + 1)), '<b>dos</b>');
+  // Un <p> sin cerrar ocupa solo su etiqueta: su texto es del <div>.
+  const inTres = H.indexOf('tres') + 1;
+  assert.deepEqual(C.selectParent(H, inTres, inTres), { selStart: 0, selEnd: H.length });
+
+  s = C.selectChild(H, 0, H.length);
+  assert.equal(picked(H, s), P1);
+  s = C.selectChild(H, s.selStart, s.selEnd);
+  assert.equal(picked(H, s), '<b>dos</b>');
+  assert.equal(C.selectChild(H, s.selStart, s.selEnd), null, 'no hay nada dentro');
+  // Sin selección: la primera hija del elemento que rodea al cursor.
+  const inUno = H.indexOf('uno') + 1;
+  assert.equal(picked(H, C.selectChild(H, inUno, inUno)), '<b>dos</b>');
+  assert.equal(picked(H, C.selectChild(H, inTres, inTres)), P1);
+  assert.equal(C.selectChild('x <b>y</b>', 0, 0), null, 'el cursor no está en ningún elemento');
+  // Con texto suelto seleccionado: el primer elemento que cabe entero.
+  assert.equal(picked('x <b>y</b> z', C.selectChild('x <b>y</b> z', 0, 12)), '<b>y</b>');
+}
+
+// --- HTML a medio escribir: ni excepciones ni resultados raros ---
+for (const x of ['<div', '<div class="a', '<!-- sin fin', '</p>', '<', '<<>>', '<script>sin fin', '<p', '</', '<p>a</']) {
+  assert.ok(Array.isArray(C.scanTags(x)), x);
+  assert.equal(C.matchingTag(x, 1), null, x);
+  assert.equal(C.selectParent(x, 0, 0), null, x);
+  assert.equal(C.selectChild(x, 0, 0), null, x);
+  for (let p = 0; p <= x.length; p++) {
+    C.matchingTag(x, p); C.selectParent(x, p, p); C.selectChild(x, p, p);
+    C.languageAt(x, p, 'html'); C.toggleComment(x, p, p, 'html');
+  }
+}
+
 console.log('codeops: ok');
