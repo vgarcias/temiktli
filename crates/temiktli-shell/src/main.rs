@@ -55,6 +55,7 @@ const CODE_HTML: &str = include_str!("../assets/code.html");
 const HIGHLIGHT_JS: &str = include_str!("../assets/highlight.js");
 const COMPLETE_JS: &str = include_str!("../assets/complete.js");
 const FIND_JS: &str = include_str!("../assets/find.js");
+const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
 
 /// La vista de código con coloreador y autocompletado incluidos (un solo documento, sin
 /// cargas externas).
@@ -63,6 +64,7 @@ fn code_page() -> String {
         .replacen("/*HIGHLIGHT_JS*/", HIGHLIGHT_JS, 1)
         .replacen("/*COMPLETE_JS*/", COMPLETE_JS, 1)
         .replacen("/*FIND_JS*/", FIND_JS, 1)
+        .replacen("/*CODEOPS_JS*/", CODEOPS_JS, 1)
 }
 
 /// El panel (un solo documento, sin cargas externas).
@@ -3472,14 +3474,14 @@ mod tests {
     #[test]
     fn code_page_embeds_the_highlighter_without_breaking_out_of_its_script() {
         let page = code_page();
-        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/"] {
+        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/"] {
             assert!(!page.contains(marker), "{marker} sin sustituir");
         }
         assert!(page.contains("root.highlightHtml") && page.contains("root.htmlComplete"));
-        assert!(page.contains("root.htmlFind"));
-        // Cinco bloques <script> (textos, coloreador, autocompletado, búsqueda y lógica):
-        // cualquier otro cierre dentro del JS insertado rompería la página.
-        assert_eq!(page.matches("</script").count(), 5);
+        assert!(page.contains("root.htmlFind") && page.contains("root.codeOps"));
+        // Seis bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos y
+        // lógica): cualquier otro cierre dentro del JS insertado rompería la página.
+        assert_eq!(page.matches("</script").count(), 6);
     }
 
     #[test]
