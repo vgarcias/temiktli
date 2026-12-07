@@ -48,8 +48,8 @@ Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por 
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código` y
 `tipos` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias veces, también sin
 archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un `.txt`, uno que no
-está en UTF-8 y uno de más de 1 MB; no cubre «Reemplazar en el sitio» ni renombrar con «actualizar
-enlaces», que pasan por diálogos nativos.
+está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre «Reemplazar en el
+sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 
