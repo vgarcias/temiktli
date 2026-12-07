@@ -72,13 +72,14 @@
     return matches.length - 1;
   }
 
-  // Texto escapado con <mark> en cada coincidencia; `cur` es la actual. El texto visible es
-  // exactamente el original (la capa se dibuja detrás del cuadro de texto).
-  function marksHtml(text, matches, cur) {
+  // Texto escapado con <mark> en cada coincidencia; `cur` es la actual y `cls`, la clase de las
+  // demás («m» si no se dice). El texto visible es exactamente el original (la capa se dibuja
+  // detrás del cuadro de texto).
+  function marksHtml(text, matches, cur, cls) {
     let out = '', last = 0;
     matches.forEach((m, i) => {
       out += escapeHtml(text.slice(last, m.start));
-      out += '<mark class="' + (i === cur ? 'cur' : 'm') + '">' + escapeHtml(text.slice(m.start, m.end)) + '</mark>';
+      out += '<mark class="' + (i === cur ? 'cur' : cls || 'm') + '">' + escapeHtml(text.slice(m.start, m.end)) + '</mark>';
       last = m.end;
     });
     return out + escapeHtml(text.slice(last));

@@ -85,6 +85,11 @@
   mark.cur { background: var(--find-cur); color: transparent; border-radius: 2px; }
   /* La etiqueta del elemento elegido en el lienzo: el mismo azul que su recuadro allí. */
   #mkc.ext mark.cur { background: var(--sel-mark); }
+  /* La etiqueta pareja de la que toca el cursor: un recuadro fino, que no mueve el texto. */
+  mark.pair {
+    background: var(--accent-soft); color: transparent; border-radius: 2px;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
 
   /* Barra de buscar y reemplazar */
   .findbar { padding: 4px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -515,11 +520,16 @@
 
   // Elemento que el lienzo tiene seleccionado: se marca en el código (sin tocar el foco).
   let extMark = null;
+  // Los nombres de la etiqueta que toca el cursor y de su pareja, por orden en el texto.
+  let pairMark = null;
 
+  // La capa de marcas enseña una sola cosa: las coincidencias de Buscar, si las hay; si no, el
+  // elemento elegido en el lienzo; y si no, la etiqueta pareja.
   function renderMarks() {
     mkc.classList.toggle('ext', !matches.length && !!extMark);
     if (matches.length) mkc.innerHTML = find.marksHtml(ta.value, matches, cur) + '\n';
     else if (extMark) mkc.innerHTML = find.marksHtml(ta.value, [extMark], 0) + '\n';
+    else if (pairMark) mkc.innerHTML = find.marksHtml(ta.value, pairMark, -1, 'pair') + '\n';
     else mkc.innerHTML = '';
     scrollSync();
   }
@@ -714,6 +724,28 @@
     return { d: 'duplicate', u: 'lower', g: 'goto', m: 'balance' }[k] || null;
   }
 
+  // Etiqueta pareja: se busca un momento después de que el cursor pare, solo en HTML y sin
+  // selección. Al cambiar el texto, la marca anterior se quita enseguida: sus posiciones ya no valen.
+  let pairTimer = null;
+  function dropPair() {
+    if (!pairMark) return;
+    pairMark = null;
+    renderMarks();
+  }
+  function updatePair() {
+    clearTimeout(pairTimer);
+    pairTimer = setTimeout(() => {
+      const at = ta.selectionStart;
+      const found = mode === 'html' && at === ta.selectionEnd ? ops.matchingTag(ta.value, at) : null;
+      const next = found && found.slice().sort((p, q) => p.start - q.start);
+      if (JSON.stringify(next) === JSON.stringify(pairMark)) return;
+      pairMark = next;
+      renderMarks();
+    }, 120);
+  }
+  // Cualquier movimiento del cursor, también los que hace el propio editor (ir a línea, Buscar).
+  document.addEventListener('selectionchange', () => { if (document.activeElement === ta) updatePair(); });
+
   function openGoto() {
     if (!fbar.hidden) hideFind();
     gbar.hidden = false;
@@ -748,6 +780,8 @@
   // ---------- Eventos del editor ----------
   ta.addEventListener('input', (e) => {
     clearExtMark();
+    dropPair();
+    updatePair();
     paint();
     refindIfOpen();
     setState(t('code.state_typing'), true);
@@ -770,8 +804,8 @@
     }, 120);
   }
   const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
-  ta.addEventListener('keyup', (e) => { if (NAV_KEYS.includes(e.key)) { clearExtMark(); reportCursor(); } });
-  ta.addEventListener('click', () => { hidePopup(); clearExtMark(); reportCursor(); });
+  ta.addEventListener('keyup', (e) => { if (NAV_KEYS.includes(e.key)) { clearExtMark(); reportCursor(); updatePair(); } });
+  ta.addEventListener('click', () => { hidePopup(); clearExtMark(); reportCursor(); updatePair(); });
   function clearExtMark() {
     if (!extMark) return;
     extMark = null;
@@ -915,6 +949,8 @@
       ta.value = text;
       ta.scrollTop = top; ta.scrollLeft = left;
       paint();
+      dropPair();
+      updatePair();
       refindIfOpen();
       hidePopup();
       applied = text;

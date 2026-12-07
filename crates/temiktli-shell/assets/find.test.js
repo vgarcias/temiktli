@@ -83,6 +83,9 @@ const marks = F.marksHtml(text, F.findAll(text, F.compile('<b>', {}).re).matches
 assert.equal(marks.replace(/<\/?mark[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), text);
 assert.match(marks, /<mark class="m">&lt;b&gt;<\/mark>/);
 assert.match(marks, /<mark class="cur">&lt;b&gt;<\/mark>/);
+// La clase de las marcas que no son la actual se puede elegir: la etiqueta pareja usa «pair».
+assert.equal(F.marksHtml('a<b>', [{ start: 1, end: 4 }], -1, 'pair'), 'a<mark class="pair">&lt;b&gt;</mark>');
+assert.equal(F.marksHtml('a<b>', [{ start: 1, end: 4 }], -1), 'a<mark class="m">&lt;b&gt;</mark>');
 
 // --- Línea y columna ---
 assert.deepEqual(F.lineCol('abc\n  de', 6), { line: 1, col: 2 });

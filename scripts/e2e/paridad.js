@@ -744,6 +744,25 @@ async function scenarioCode(root) {
     ok('…y Ctrl+F cierra Ir a línea', await s.code.evaluate(() => !document.getElementById('findbar').hidden && !!document.getElementById('gotobar') && document.getElementById('gotobar').hidden));
     await s.code.keyboard.press('Escape');
 
+    // La etiqueta pareja se resalta al poner el cursor en un nombre de etiqueta.
+    const pairs = () => s.code.$$eval('#mkc mark.pair', (ms) => ms.map((m) => m.textContent));
+    await codeCaret(s, '<h1 class', 2);
+    await s.code.keyboard.press('ArrowRight');
+    const pair = await until(async () => { const p = await pairs(); return p.length === 2 && p; }, 3000);
+    ok('el cursor en un nombre de etiqueta resalta la apertura y el cierre', pair && pair.join() === 'h1,h1', (pair || await pairs()).join());
+    await codeCaret(s, 'Cabecera', 2);
+    await s.code.keyboard.press('ArrowRight');
+    ok('…y fuera de un nombre no hay nada resaltado', await until(async () => (await pairs()).length === 0, 3000));
+    // Las coincidencias de Buscar mandan sobre la pareja.
+    await codeCaret(s, '<h1 class', 2);
+    await s.code.keyboard.press('ArrowRight');
+    await until(async () => (await pairs()).length === 2, 3000);
+    await s.code.keyboard.press('Control+F');
+    await s.code.keyboard.type('Cabecera');
+    const found = await until(() => s.code.$$eval('#mkc mark.cur, #mkc mark.m', (ms) => ms.length > 0), 3000);
+    ok('con coincidencias de Buscar a la vista no se pinta la pareja', found && (await pairs()).length === 0);
+    await s.code.keyboard.press('Escape');
+
     // Etiqueta padre e hija.
     await codeCaret(s, 'Contenido propio', 3);
     await s.code.keyboard.press('Alt+ArrowUp');
