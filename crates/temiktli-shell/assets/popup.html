@@ -862,7 +862,8 @@
       current = name;
       lastReported = '';   // Rust olvida el tamaño al abrir otro menú: hay que volver a decírselo
       MENUS.forEach((m) => { $('m-' + m).hidden = m !== name; });
-      if (name === 'view' || name === 'tags' || name === 'file') showSub('m-' + name, null);
+      // Un menú con submenús se abre siempre con todos cerrados, aunque se cerrase con uno abierto.
+      if (name === 'view' || name === 'tags' || name === 'file' || name === 'edit') showSub('m-' + name, null);
       if (name === 'snippets') { armedDelete = null; renderSnippets(); }
       if (name === 'edit') resetRegionForm();
       if (name === 'search') { $('sq').focus(); $('sq').select(); }

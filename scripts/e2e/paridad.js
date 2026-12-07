@@ -686,6 +686,27 @@ async function scenarioCode(root) {
     ok('Ctrl+D duplica la línea del cursor', count(await codeText(s), H1) === 2);
     await s.code.keyboard.press('Control+Z');
     ok('…y un solo Ctrl+Z la deshace', count(await codeText(s), H1) === 1);
+    // Duplicar justo después de escribir (lo más habitual) es un paso de deshacer aparte, y lo
+    // que se escribe a continuación, otro.
+    const FOOT = '<footer>Pie común</footer>';
+    await codeCaret(s, FOOT, FOOT.length);
+    await s.code.keyboard.type('x');
+    await s.code.keyboard.press('Control+D');
+    const twice = count(await codeText(s), FOOT + 'x');
+    await s.code.keyboard.press('Control+Z');
+    ok('Ctrl+D justo después de escribir se deshace sin llevarse lo escrito', twice === 2 && count(await codeText(s), FOOT + 'x') === 1, twice + ' → ' + count(await codeText(s), FOOT + 'x'));
+    await s.code.keyboard.press('Control+D');
+    await s.code.keyboard.type('y');
+    await s.code.keyboard.press('Control+Z');
+    ok('…y lo escrito después de duplicar se deshace sin llevarse la copia', count(await codeText(s), FOOT + 'x') === 2 && !(await codeText(s)).includes('xy'), JSON.stringify((await codeText(s)).slice(-80)));
+    await s.code.keyboard.press('Control+Z');
+    await s.code.evaluate((f) => {
+      const ta = document.getElementById('src');
+      const at = ta.value.indexOf(f + 'x') + f.length;
+      ta.setSelectionRange(at, at + 1);
+    }, FOOT);
+    await s.code.keyboard.press('Delete');
+    ok('(lo escrito para la prueba se quita)', count(await codeText(s), FOOT) === 1 && !(await codeText(s)).includes(FOOT + 'x'));
     // Con Alt pulsado (AltGr es Ctrl+Alt) no es un atajo.
     await s.code.keyboard.press('Control+Alt+d');
     ok('Ctrl+Alt+D no hace nada: así se escriben caracteres con AltGr', count(await codeText(s), H1) === 1);
@@ -826,6 +847,7 @@ async function scenarioCode(root) {
 
     // El menú sabe qué se puede hacer: sin etiquetas en una hoja de estilo, y nada sin código a la vista.
     await editMenu();
+    ok('al reabrir Edición, el submenú Código vuelve a estar cerrado', await s.popup.evaluate(() => document.getElementById('sub-code').hidden && !document.getElementById('i-code').classList.contains('open')));
     ok('Edición → Código: con una hoja de estilo, etiqueta padre e hija están desactivadas', await until(() => s.popup.evaluate(() => {
       const off = (id) => !!document.getElementById(id) && document.getElementById(id).disabled;
       return off('c-parent') && off('c-child') && !off('c-balance') && !off('i-code');
