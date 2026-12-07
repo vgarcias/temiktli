@@ -438,7 +438,7 @@ fn size_summary(before: usize, after: usize) -> String {
 }
 
 /// Texto del diálogo de borrado: qué va a la Papelera, qué enlaces se rompen y qué se pierde.
-fn delete_summary(rel: &str, is_dir: bool, im: &fileops::Impact, dirty_css: usize) -> String {
+fn delete_summary(rel: &str, is_dir: bool, im: &fileops::Impact, dirty_tabs: usize) -> String {
     let mut s = if is_dir {
         t!("dialog.delete_folder", path = rel, files = tn("units.file", im.files), folders = tn("units.folder", im.dirs))
     } else {
@@ -453,8 +453,8 @@ fn delete_summary(rel: &str, is_dir: bool, im: &fileops::Impact, dirty_css: usiz
     if im.not_checked > 0 {
         s.push_str(&t!("dialog.delete_unchecked", files = tn("units.file", im.not_checked)));
     }
-    if dirty_css > 0 {
-        s.push_str(&tnr("dialog.delete_dirty", dirty_css, &[("sheets", &tn("units.sheet", dirty_css))]));
+    if dirty_tabs > 0 {
+        s.push_str(&tnr("dialog.delete_dirty", dirty_tabs, &[("sheets", &tn("units.sheet", dirty_tabs))]));
     }
     s
 }
@@ -465,13 +465,24 @@ fn rename_open_path(open: &str, old: &str, new: &str, is_dir: bool) -> Option<St
     relink::points_into(open, old, is_dir).then(|| format!("{new}{}", open.get(old.len()..).unwrap_or("")))
 }
 
-/// Texto del diálogo «¿Reemplazar?»: avisa de las hojas abiertas con cambios sin guardar que
+/// Reajusta los enlaces de una pestaña abierta cuando se renombra `from` a `to` (un archivo, o
+/// una carpeta si `is_dir`), leyéndola como lo que es: una hoja de estilo o una página.
+/// `old_rel` y `new_rel` son la ruta de la pestaña antes y después del renombrado. `None` si su
+/// tipo no lleva enlaces que el editor entienda (un `.js`, un `.svg`: no se tocan) o si ninguno
+/// cambió; si no, el texto nuevo y cuántos enlaces cambió.
+fn retarget_tab(text: &str, old_rel: &str, new_rel: &str, from: &str, to: &str, is_dir: bool) -> Option<(String, usize)> {
+    let kind = relink::kind_of(new_rel)?;
+    let (new_text, n) = relink::retarget(text, kind, old_rel, new_rel, from, to, is_dir);
+    (n > 0).then_some((new_text, n))
+}
+
+/// Texto del diálogo «¿Reemplazar?»: avisa de las pestañas abiertas con cambios sin guardar que
 /// se cerrarían con lo reemplazado.
-fn replace_text(plan: &fileops::RenamePlan, dirty_css: usize) -> String {
+fn replace_text(plan: &fileops::RenamePlan, dirty_tabs: usize) -> String {
     let what = t(if plan.exists_is_dir { "dialog.replace_what_folder" } else { "dialog.replace_what_file" });
     let mut s = t!("dialog.replace_text", what = what, path = plan.to_rel);
-    if dirty_css > 0 {
-        s.push_str(&tnr("dialog.replace_dirty", dirty_css, &[("sheets", &tn("units.sheet", dirty_css))]));
+    if dirty_tabs > 0 {
+        s.push_str(&tnr("dialog.replace_dirty", dirty_tabs, &[("sheets", &tn("units.sheet", dirty_tabs))]));
     }
     s
 }
@@ -2707,12 +2718,12 @@ impl App {
         // Hay que medirlo antes de borrar: después ya no se puede canonicalizar la ruta.
         let open_rel = self.open_rel(&root);
         let im = fileops::impact(&root, rel, is_dir, true);
-        let dirty_css =
+        let dirty_tabs =
             self.text_files.iter().filter(|c| c.dirty() && relink::points_into(&c.rel, rel, is_dir)).count();
         let answer = MessageDialog::new()
             .set_level(MessageLevel::Warning)
             .set_title(t("dialog.delete_title"))
-            .set_description(delete_summary(rel, is_dir, &im, dirty_css))
+            .set_description(delete_summary(rel, is_dir, &im, dirty_tabs))
             .set_buttons(MessageButtons::OkCancel)
             .show();
         if answer != MessageDialogResult::Ok {
@@ -2793,12 +2804,12 @@ impl App {
         }
         if plan.exists {
             // Las pestañas abiertas dentro de lo reemplazado se cierran: que el usuario lo sepa.
-            let dirty_css = self
+            let dirty_tabs = self
                 .text_files
                 .iter()
                 .filter(|c| c.dirty() && relink::points_into(&c.rel, &plan.to_rel, plan.exists_is_dir))
                 .count();
-            if !confirm(&t("dialog.replace_title"), replace_text(&plan, dirty_css)) {
+            if !confirm(&t("dialog.replace_title"), replace_text(&plan, dirty_tabs)) {
                 return;
             }
         }
@@ -2898,8 +2909,8 @@ impl App {
             report = fileops::relink_site(&root, &plan, &skip);
             for c in &mut self.text_files {
                 let old = moved.iter().find(|(_, n)| *n == c.rel).map_or(c.rel.clone(), |(o, _)| o.clone());
-                let (text, n) = relink::retarget(&c.text, relink::Kind::Css, &old, &c.rel, from, to, is_dir);
-                if n > 0 {
+                // Cada pestaña según su tipo: las que no son hoja ni página no se tocan.
+                if let Some((text, n)) = retarget_tab(&c.text, &old, &c.rel, from, to, is_dir) {
                     c.text = text;
                     in_memory += n;
                 }
@@ -3480,8 +3491,29 @@ mod tests {
         p.exists_is_dir = true;
         let text = replace_text(&p, 2);
         assert!(text.contains("The folder “css/b.css”"), "{text}");
-        assert!(text.contains("2 open stylesheets") && text.contains("unsaved") && text.contains("lost"), "{text}");
-        assert!(replace_text(&p, 1).contains("1 open stylesheet with"), "{}", replace_text(&p, 1));
+        // Las pestañas ya no son solo hojas de estilo: el aviso habla de archivos abiertos.
+        assert!(text.contains("2 open files") && text.contains("unsaved") && text.contains("lost"), "{text}");
+        assert!(replace_text(&p, 1).contains("1 open file with"), "{}", replace_text(&p, 1));
+    }
+
+    #[test]
+    fn a_renamed_file_is_followed_by_sheets_and_pages_only() {
+        // Se renombra img/a.png a img/b.png con varias pestañas abiertas que no se mueven.
+        let go = |rel: &str, text: &str| retarget_tab(text, rel, rel, "img/a.png", "img/b.png", false);
+        assert_eq!(
+            go("css/main.css", "a { background: url(../img/a.png) }"),
+            Some(("a { background: url(../img/b.png) }".to_string(), 1))
+        );
+        // Una página abierta en pestaña se lee como página (antes se leía como hoja y no cambiaba).
+        assert_eq!(go("otra.html", r#"<img src="img/a.png">"#), Some((r#"<img src="img/b.png">"#.to_string(), 1)));
+        assert_eq!(go("Templates/base.dwt", r#"<img src="../img/a.png">"#), Some((r#"<img src="../img/b.png">"#.to_string(), 1)));
+        // Los demás tipos no llevan enlaces que el editor entienda: no se tocan, aunque lo parezcan.
+        assert_eq!(go("js/app.js", r#"const u = "url(../img/a.png)";"#), None);
+        assert_eq!(go("img/logo.svg", r#"<image href="a.png"/><style>.a { fill: url(a.png) }</style>"#), None);
+        assert_eq!(go("notas.txt", r#"<img src="img/a.png"> url(img/a.png)"#), None);
+        assert_eq!(go("css/tema.scss", "a { background: url(../img/a.png) }"), None);
+        // Una hoja que no enlaza el archivo se queda como está.
+        assert_eq!(go("css/otra.css", "a { color: red; background: url(../img/c.png) }"), None);
     }
 
     #[test]
@@ -3542,7 +3574,7 @@ mod tests {
         let text = delete_summary("a.png", false, &im, 0);
         assert!(text.contains("2 files") && text.contains("could not be checked"), "{text}");
         let text = delete_summary("css", true, &fileops::Impact::default(), 1);
-        assert!(text.contains("1 open stylesheet") && text.contains("unsaved"), "{text}");
+        assert!(text.contains("1 open file") && text.contains("unsaved"), "{text}");
     }
 
     #[test]
