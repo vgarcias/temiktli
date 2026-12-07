@@ -279,7 +279,8 @@
   // Comenta las líneas de la selección o, si ya son un comentario, lo quita. En HTML y en CSS es
   // un solo comentario, del primer carácter de la primera línea al último de la última; en JS,
   // «//» por línea. Sin selección y con el cursor en un comentario, quita ese comentario entero.
-  // Un comentario no puede llevar otro dentro: en ese caso devuelve { error: 'nested' }.
+  // Un comentario no puede llevar otro dentro: en ese caso devuelve { error: 'nested' }. Y si las
+  // líneas mezclan HTML con parte de un bloque de CSS o de JS, { error: 'mixed' }.
   function toggleComment(text, a, b, base) {
     const lr = lineRange(text, a, b);
     let s = lr.start, e = lr.end;
@@ -293,6 +294,10 @@
     if (base === 'css') spans = cssComments(text, 0, text.length);
     else {
       const parts = scan(text);
+      // Las líneas tienen que estar enteras dentro de un bloque de CSS o de JS, o enteras fuera
+      // (aunque lo contengan con sus etiquetas): a medias mezclan dos lenguajes.
+      const clean = (x) => (x.start <= s && e <= x.end) || (s < x.start && e > x.end) || e <= x.start || s >= x.end;
+      if (!blank && !parts.blocks.every(clean)) return { error: 'mixed' };
       const block = parts.blocks.find((x) => x.start <= probe && probe < x.end);
       lang = block ? block.lang : 'html';
       if (lang === 'js') return blank ? null : toggleSlashes(text, a, b, lr);
@@ -301,7 +306,10 @@
     }
 
     const exact = blank ? undefined : spans.find((c) => c.start === s && c.end === e);
-    const hit = exact || (a === b ? spans.find((c) => c.start <= a && a <= c.end) : undefined);
+    // Sin selección: el comentario en el que está metido el cursor, o el que cubre toda su línea.
+    // Pegado por fuera a un comentario que comparte línea con código no cuenta.
+    const inside = (c) => (c.start < a && a < c.end) || (!blank && c.start <= s && e <= c.end);
+    const hit = exact || (a === b ? spans.find(inside) : undefined);
     if (hit) {
       // Quitar: los signos y, si lo hay, un espacio a cada lado de lo comentado.
       let from = hit.start + open.length, to = hit.closed ? hit.end - close.length : hit.end;

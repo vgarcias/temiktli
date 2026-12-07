@@ -444,6 +444,7 @@
   },
 
   "status": {
+    "comment_mixed": "⚠ Impossibile commentare: la selezione mescola HTML e parte di un blocco di stile o di script",
     "comment_nested": "⚠ Impossibile commentare: la selezione contiene già un commento",
     "revert_no_file": "⚠ Il documento non è ancora stato salvato: non c'è nulla a cui tornare",
     "reverted": "Documento riletto dal disco: {path}",

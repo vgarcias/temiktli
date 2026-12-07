@@ -444,6 +444,7 @@
   },
 
   "status": {
+    "comment_mixed": "⚠ Nie można zakomentować: zaznaczenie łączy HTML z częścią bloku stylu lub skryptu",
     "comment_nested": "⚠ Nie można zakomentować: zaznaczenie zawiera już komentarz",
     "revert_no_file": "⚠ Dokument nie został jeszcze zapisany: nie ma do czego wracać",
     "reverted": "Dokument wczytano ponownie z dysku: {path}",

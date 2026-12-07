@@ -444,6 +444,7 @@
   },
 
   "status": {
+    "comment_mixed": "⚠ No se puede comentar: la selección mezcla HTML con parte de un bloque de estilo o de script",
     "comment_nested": "⚠ No se puede comentar: lo seleccionado ya contiene un comentario",
     "revert_no_file": "⚠ El documento aún no se ha guardado: no hay nada a lo que volver",
     "reverted": "Documento vuelto a leer del disco: {path}",

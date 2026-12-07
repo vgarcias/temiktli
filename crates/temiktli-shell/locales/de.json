@@ -444,6 +444,7 @@
   },
 
   "status": {
+    "comment_mixed": "⚠ Auskommentieren nicht möglich: Die Auswahl mischt HTML mit einem Teil eines Style- oder Script-Blocks",
     "comment_nested": "⚠ Auskommentieren nicht möglich: Die Auswahl enthält bereits einen Kommentar",
     "revert_no_file": "⚠ Das Dokument wurde noch nicht gespeichert: Es gibt nichts, wohin man zurückkehren könnte",
     "reverted": "Dokument neu vom Datenträger gelesen: {path}",

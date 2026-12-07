@@ -134,8 +134,8 @@ pub enum FromWebview {
     /// responde con `__code.expansion(…)`, o con `null` para sangrar como siempre.
     ExpandAbbreviation { before: String, unit: String },
     /// Desde la vista de código: un comando no se pudo hacer y hay que decirlo en la barra de
-    /// estado. `notice` dice cuál; hoy solo existe `"comment_nested"` (lo que se quería comentar
-    /// ya contiene un comentario).
+    /// estado. `notice` dice cuál: `"comment_nested"` (lo que se quería comentar ya contiene un
+    /// comentario) o `"comment_mixed"` (mezcla HTML con parte de un bloque de CSS o de JS).
     CodeNotice { notice: String },
     /// Desde el menú Edición → Código: ejecutar en la vista de código el comando `name`
     /// ("comment", "duplicate", "upper", "lower", "goto", "parent", "child" o "balance") sobre

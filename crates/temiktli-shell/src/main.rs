@@ -77,6 +77,17 @@ fn code_command_js(name: &str) -> Option<String> {
     CODE_COMMANDS.contains(&name).then(|| format!("window.__code && window.__code.command(\"{name}\")"))
 }
 
+/// El texto de la barra de estado para un aviso de la vista de código (`CodeNotice`), o `None`
+/// si no se conoce. Los da `toggleComment` de `codeops.js`: lo que se quería comentar ya lleva
+/// un comentario, o mezcla HTML con parte de un bloque de CSS o de JS.
+fn code_notice_key(notice: &str) -> Option<&'static str> {
+    match notice {
+        "comment_nested" => Some("status.comment_nested"),
+        "comment_mixed" => Some("status.comment_mixed"),
+        _ => None,
+    }
+}
+
 /// El panel (un solo documento, sin cargas externas).
 fn panel_page() -> String {
     with_i18n(PANEL_HTML_SRC)
@@ -2244,8 +2255,8 @@ impl App {
             }
             FromWebview::CodeNotice { notice } => {
                 // Un aviso desconocido (una vista más nueva que este código) se deja pasar.
-                if notice == "comment_nested" {
-                    self.status = t("status.comment_nested");
+                if let Some(key) = code_notice_key(&notice) {
+                    self.status = t(key);
                 }
             }
             FromWebview::Copy => self.copy_selection(),
@@ -3509,6 +3520,19 @@ mod tests {
         // Seis bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos y
         // lógica): cualquier otro cierre dentro del JS insertado rompería la página.
         assert_eq!(page.matches("</script").count(), 6);
+    }
+
+    #[test]
+    fn a_notice_from_the_code_view_names_its_status_text() {
+        assert_eq!(code_notice_key("comment_nested"), Some("status.comment_nested"));
+        assert_eq!(code_notice_key("comment_mixed"), Some("status.comment_mixed"));
+        // Los dos avisos que sabe dar codeops.js llegan con ese nombre desde la vista de código.
+        assert!(CODE_HTML.contains("'comment_' + r.error"));
+        for error in ["nested", "mixed"] {
+            assert!(CODEOPS_JS.contains(&format!("error: '{error}'")), "{error}");
+        }
+        assert_eq!(code_notice_key("otro"), None);
+        assert_eq!(code_notice_key(""), None);
     }
 
     #[test]

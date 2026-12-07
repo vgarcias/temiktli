@@ -444,6 +444,7 @@
   },
 
   "status": {
+    "comment_mixed": "⚠ Can't comment: the selection mixes HTML with part of a style or script block",
     "comment_nested": "⚠ Can't comment: the selection already contains a comment",
     "revert_no_file": "⚠ The document hasn't been saved yet: there is nothing to revert to",
     "reverted": "Document reread from disk: {path}",

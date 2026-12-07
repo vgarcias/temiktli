@@ -123,6 +123,32 @@ assert.equal(C.languageAt('a { }', 2, 'css'), 'css');
   // Un comentario sin cerrar pierde solo su apertura.
   assert.equal(apply('<!-- sin fin', C.toggleComment('<!-- sin fin', 8, 8, 'html')), 'sin fin');
 
+  // Con el cursor al final de una línea que tiene código y, detrás, un comentario, no se quita
+  // ese comentario (cambiaría la página sin haberlo pedido): se avisa, como al seleccionarla.
+  const TR = '  <li>uno</li> <!-- primero -->';
+  assert.deepEqual(C.toggleComment(TR, TR.length, TR.length, 'html'), { error: 'nested' });
+  assert.deepEqual(C.toggleComment(TR, TR.indexOf('<!--'), TR.indexOf('<!--'), 'html'), { error: 'nested' });
+  // Pero si toda la línea del cursor es parte de un comentario, se quita desde cualquier punto
+  // de ella: el final de la última línea, la sangría de la primera…
+  const ML = '<div>\n  <!-- <p>a</p>\n  <p>b</p> -->\n</div>';
+  const whole = '<div>\n  <p>a</p>\n  <p>b</p>\n</div>';
+  assert.equal(apply(ML, C.toggleComment(ML, ML.indexOf(' -->') + 4, ML.indexOf(' -->') + 4, 'html')), whole);
+  assert.equal(apply(ML, C.toggleComment(ML, ML.indexOf('  <!--'), ML.indexOf('  <!--'), 'html')), whole);
+  assert.equal(apply(ML, C.toggleComment(ML, ML.indexOf('  <p>b'), ML.indexOf('  <p>b'), 'html')), whole);
+
+  // Una selección que empieza dentro de un <style> o un <script> y acaba fuera (o al revés)
+  // mezcla dos lenguajes: ningún comentario la cubre sin romper el documento.
+  const MIX = '<style>\n.a { color: red; }\n</style>\n<p>x</p>';
+  assert.deepEqual(C.toggleComment(MIX, MIX.indexOf('.a'), MIX.length, 'html'), { error: 'mixed' });
+  assert.deepEqual(C.toggleComment(MIX, 0, MIX.indexOf('red'), 'html'), { error: 'mixed' });
+  const MJS = '<p>x</p>\n<script>\nlet a = 1;\n</script>\n<p>y</p>';
+  assert.deepEqual(C.toggleComment(MJS, MJS.indexOf('let'), MJS.length, 'html'), { error: 'mixed' });
+  assert.equal(apply('.a{}</style>', C.toggleComment('.a{}</style>', 0, 0, 'html')), '<!-- .a{}</style> -->', 'sin <style> abierto no hay bloque');
+  assert.deepEqual(C.toggleComment('<style>\n.a{}</style>', 9, 9, 'html'), { error: 'mixed' }, 'la línea acaba fuera del bloque');
+  // El elemento entero, con sus etiquetas, sí se puede comentar: es HTML.
+  assert.equal(apply(MIX, C.toggleComment(MIX, 0, MIX.indexOf('<p>'), 'html')), '<!-- <style>\n.a { color: red; }\n</style> -->\n<p>x</p>');
+  assert.equal(apply('<style>.a{}</style>', C.toggleComment('<style>.a{}</style>', 3, 3, 'html')), '<!-- <style>.a{}</style> -->');
+
   // Una línea en blanco no hace nada.
   assert.equal(C.toggleComment('a\n\nb', 2, 2, 'html'), null);
 
