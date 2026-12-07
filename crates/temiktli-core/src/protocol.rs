@@ -63,13 +63,14 @@ pub enum FromWebview {
     SetLayout { layout: String },
     /// Abre otro documento HTML del sitio (ruta relativa a la carpeta del documento).
     OpenPath { path: String },
-    /// Abre un `.css` del sitio como pestaña de la vista de código.
+    /// Abre un archivo de texto del sitio como pestaña de la vista de código: una hoja de
+    /// estilo o cualquier otro tipo que el editor trate (el nombre viene de cuando solo eran `.css`).
     OpenCss { path: String },
     /// Cambia de pestaña en la vista de código: `None` es el documento HTML.
     ActivateFile { path: Option<String> },
-    /// Cierra la pestaña de un `.css` (solo si no tiene cambios sin guardar).
+    /// Cierra la pestaña de un archivo (solo si no tiene cambios sin guardar).
     CloseFile { path: String },
-    /// Desde la vista de código: el usuario editó este `.css`.
+    /// Desde la vista de código: el usuario editó el archivo de esta pestaña.
     SetFileText { path: String, text: String },
     /// Cambia (`Some`) o quita (`None`) una declaración de una regla de un `.css` externo.
     SetFileDecl { path: String, rule: usize, name: String, value: Option<String> },

@@ -637,6 +637,26 @@ impl TextBuf {
     }
 }
 
+/// Por qué `rel`, que pesa `size` bytes, no se abre en una pestaña: la clave del aviso, o `None`
+/// si se puede. Solo los tipos de la tabla (`filekind`) se abren; los que no son páginas ni
+/// hojas tienen además un tope de tamaño.
+fn tab_refusal(rel: &str, size: u64) -> Option<&'static str> {
+    if filekind::of(rel).is_none() {
+        Some("status.tab_unsupported")
+    } else if filekind::size_capped(rel) && size > filekind::MAX_TAB_BYTES {
+        Some("status.tab_too_big")
+    } else {
+        None
+    }
+}
+
+/// Lo que el lienzo recibe de las pestañas en vez de lo que hay en disco: solo las hojas de
+/// estilo. Cualquier otra pestaña (una imagen `.svg`, un `.js`) le sigue llegando del disco,
+/// con su tipo: servida desde aquí saldría como hoja de estilo.
+fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<String, String> {
+    tabs.iter().filter(|c| filekind::is_sheet(&c.rel)).map(|c| (site::rel_key(&c.rel), c.text.clone())).collect()
+}
+
 /// Anchos que ofrece el selector del panel. Cualquier otro valor se rechaza.
 const VIEWPORT_PRESETS: &[u32] = &[375, 768, 1024];
 
@@ -761,10 +781,11 @@ impl App {
         self.files_dirty = true;
     }
 
-    /// Deja en `Shared` el contenido de las hojas abiertas, para que el lienzo vea lo editado.
+    /// Deja en `Shared` el contenido de las hojas de estilo abiertas, para que el lienzo vea lo
+    /// editado (las demás pestañas no: `sheet_overrides`).
     fn sync_overrides(&self) {
         let mut s = self.shared.lock().expect("estado compartido");
-        s.overrides = self.text_files.iter().map(|c| (site::rel_key(&c.rel), c.text.clone())).collect();
+        s.overrides = sheet_overrides(&self.text_files);
     }
 
     /// El lienzo vuelve a pedir sus hojas de estilo (sin recargar la página ni perder el scroll).
@@ -778,10 +799,10 @@ impl App {
         self.text_files.iter().position(|c| site::rel_key(&c.rel) == key)
     }
 
-    /// Carga un archivo de texto del sitio como pestaña (sin activarla) si aún no lo está: una
-    /// hoja de estilo, o un `.html` que no es el documento abierto (p. ej. para reemplazar en
-    /// él desde «Buscar en el sitio» y dejarlo sin guardar). Devuelve su posición, o `None`
-    /// explicando en la barra de estado por qué no.
+    /// Carga un archivo de texto del sitio como pestaña (sin activarla) si aún no lo está: uno
+    /// de los tipos de la tabla (`filekind`), incluido un `.html` que no es el documento
+    /// abierto (p. ej. para reemplazar en él desde «Buscar en el sitio» y dejarlo sin guardar).
+    /// Devuelve su posición, o `None` explicando en la barra de estado por qué no.
     fn load_buffer(&mut self, rel: &str) -> Option<usize> {
         if let Some(i) = self.tab_index(rel) {
             return Some(i);
@@ -790,17 +811,17 @@ impl App {
             self.status = t("status.css_no_folder");
             return None;
         };
-        let lower = rel.to_ascii_lowercase();
-        let is_html = site::is_page(rel);
-        if !lower.ends_with(".css") && !is_html {
-            self.status = t("status.css_only");
+        let abs = site::resolve_in_root(&root, rel);
+        let size = abs.as_deref().and_then(|a| std::fs::metadata(a).ok()).map_or(0, |m| m.len());
+        if let Some(key) = tab_refusal(rel, size) {
+            self.status = t!(key, path = rel);
             return None;
         }
         // El documento abierto se edita como documento, nunca como texto aparte.
-        if is_html && site::rel_key(rel) == site::rel_key(&self.doc_rel()) {
+        if site::is_page(rel) && site::rel_key(rel) == site::rel_key(&self.doc_rel()) {
             return None;
         }
-        let Some(abs) = site::resolve_in_root(&root, rel) else {
+        let Some(abs) = abs else {
             self.status = t!("status.cannot_open", path = rel);
             return None;
         };
@@ -957,8 +978,16 @@ impl App {
         let before = std::mem::replace(&mut self.text_files[i].text, new.clone());
         self.undo_log.push(Step::Text(TextEdit { rel: self.text_files[i].rel.clone(), before, after: new }));
         self.redo_log.clear();
-        self.sync_overrides();
-        self.refresh_canvas_css();
+        self.tab_text_changed(i);
+    }
+
+    /// El texto de la pestaña `i` cambió: si es una hoja de estilo, el lienzo la vuelve a pedir
+    /// para ver lo editado. Las demás no le llegan desde su pestaña, así que no hay nada que pedir.
+    fn tab_text_changed(&self, i: usize) {
+        if filekind::is_sheet(&self.text_files[i].rel) {
+            self.sync_overrides();
+            self.refresh_canvas_css();
+        }
     }
 
     /// Aplica a varios archivos el reemplazo calculado en el panel, tras confirmarlo. Lo
@@ -1023,8 +1052,7 @@ impl App {
             return false;
         }
         self.text_files[i].text = to.to_string();
-        self.sync_overrides();
-        self.refresh_canvas_css();
+        self.tab_text_changed(i);
         self.code_dirty = true;
         self.code_force = true;
         true
@@ -1107,13 +1135,12 @@ impl App {
     }
 
     fn set_file_text(&mut self, rel: &str, text: String) {
-        let Some(buf) = self.text_files.iter_mut().find(|c| c.rel == rel) else { return };
-        if buf.text == text {
+        let Some(i) = self.text_files.iter().position(|c| c.rel == rel) else { return };
+        if self.text_files[i].text == text {
             return;
         }
-        buf.text = text;
-        self.sync_overrides();
-        self.refresh_canvas_css();
+        self.text_files[i].text = text;
+        self.tab_text_changed(i);
     }
 
     fn link_css(&mut self, rel: &str) {
@@ -1919,10 +1946,10 @@ impl App {
         }
     }
 
-    /// Abre `rel` (.html o .css) en la vista de código y selecciona la coincidencia.
+    /// Abre `rel` en la vista de código (una página como documento; lo demás, en su pestaña) y
+    /// selecciona la coincidencia.
     fn go_to(&mut self, rel: &str, line: usize, col: usize, len: usize) {
-        let lower = rel.to_ascii_lowercase();
-        if lower.ends_with(".css") {
+        if filekind::opens_in_tab(rel) {
             self.open_tab(rel);
             if self.tab_index(rel).is_none() {
                 return;
@@ -1977,12 +2004,9 @@ impl App {
         if !self.code_open || !self.code_dirty {
             return;
         }
-        // Lo que se muestra es la pestaña activa: una hoja de estilo o el documento.
+        // Lo que se muestra es la pestaña activa (en el lenguaje de su tipo) o el documento.
         let (text, kind) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
-            Some(buf) => {
-                let kind = if buf.rel.to_ascii_lowercase().ends_with(".css") { "css" } else { "html" };
-                (buf.text.clone(), kind)
-            }
+            Some(buf) => (buf.text.clone(), filekind::tab_lang(&buf.rel).code()),
             None => {
                 self.code_text = self.doc.to_saved_html().html;
                 (self.code_text.clone(), "html")
@@ -4037,6 +4061,61 @@ mod tests {
         let (base, site) = fixture("none");
         assert!(read_site_file(None, "/index.css").is_none());
         assert!(read_site_file(Some(&site), "/nope.css").is_none());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    fn tab(rel: &str, text: &str) -> TextBuf {
+        TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into() }
+    }
+
+    #[test]
+    fn a_tab_is_refused_by_type_or_size() {
+        assert_eq!(tab_refusal("media/intro.mp4", 10), Some("status.tab_unsupported"));
+        assert_eq!(tab_refusal("grande.js", 1_000_001), Some("status.tab_too_big"));
+        assert_eq!(tab_refusal("grande.js", 1_000_000), None);
+        // Las hojas y las páginas ya se abrían sin límite, y así siguen.
+        assert_eq!(tab_refusal("css/enorme.css", 5_000_000), None);
+        assert_eq!(tab_refusal("otra.html", 5_000_000), None);
+        // Los dos avisos existen y nombran el archivo.
+        for key in ["status.tab_unsupported", "status.tab_too_big"] {
+            assert!(t!(key, path = "js/a.js").contains("js/a.js"), "{key}: {}", t!(key, path = "js/a.js"));
+        }
+    }
+
+    #[test]
+    fn only_sheets_reach_the_canvas() {
+        let tabs = [tab("css/Main.css", "p{}"), tab("img/logo.svg", "<svg/>"), tab("js/app.js", "x"), tab("otra.html", "<p>")];
+        let served = sheet_overrides(&tabs);
+        assert_eq!(served.len(), 1, "{served:?}");
+        assert_eq!(served.get(&site::rel_key("css/main.css")).map(String::as_str), Some("p{}"));
+    }
+
+    #[test]
+    fn an_open_svg_tab_is_served_from_disk_as_an_image() {
+        let (base, site) = fixture("svgtab");
+        fs::create_dir_all(site.join("img")).unwrap();
+        fs::write(site.join("img/logo.svg"), "<svg>disco</svg>").unwrap();
+        let tabs = [tab("img/logo.svg", "<svg>sin guardar</svg>"), tab("index.css", "p{}")];
+        let shared: SharedRef = Arc::new(Mutex::new(Shared {
+            canvas_html: String::new(),
+            site_root: Some(site.clone()),
+            canvas_dir: String::new(),
+            overrides: sheet_overrides(&tabs),
+        }));
+        let get = |path: &str| {
+            let req = Request::builder().uri(format!("{ORIGIN}{path}")).body(Vec::new()).unwrap();
+            let res = serve(&shared, &req);
+            let mime = res.headers().get(CONTENT_TYPE).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+            (String::from_utf8(res.body().to_vec()).unwrap(), mime)
+        };
+        // El lienzo ve la imagen del disco, como imagen: lo editado en su pestaña no es una hoja.
+        let (body, mime) = get("/img/logo.svg");
+        assert_eq!(body, "<svg>disco</svg>");
+        assert!(mime.starts_with("image/svg"), "{mime}");
+        // Una hoja abierta sí se sirve con lo editado (en disco dice «body{}»).
+        let (body, mime) = get("/index.css");
+        assert_eq!(body, "p{}");
+        assert!(mime.starts_with("text/css"), "{mime}");
         let _ = fs::remove_dir_all(base);
     }
 

@@ -769,8 +769,9 @@ async function scenarioCode(root) {
     const pairs = () => s.code.$$eval('#mkc mark.pair', (ms) => ms.map((m) => m.textContent));
     await codeCaret(s, '<h1 class', 2);
     await s.code.keyboard.press('ArrowRight');
-    const pair = await until(async () => { const p = await pairs(); return p.length === 2 && p; }, 3000);
-    ok('el cursor en un nombre de etiqueta resalta la apertura y el cierre', pair && pair.join() === 'h1,h1', (pair || await pairs()).join());
+    // (Se espera a la pareja de este cursor: la del anterior puede seguir pintada un instante.)
+    const pair = await until(async () => { const p = await pairs(); return p.join() === 'h1,h1' && p; }, 3000);
+    ok('el cursor en un nombre de etiqueta resalta la apertura y el cierre', !!pair, (pair || await pairs()).join());
     await codeCaret(s, 'Cabecera', 2);
     await s.code.keyboard.press('ArrowRight');
     ok('…y fuera de un nombre no hay nada resaltado', await until(async () => (await pairs()).length === 0, 3000));
@@ -863,11 +864,87 @@ async function scenarioCode(root) {
   } finally { await close(s); }
 }
 
+// Fase 8: los archivos de texto del sitio que no son páginas ni hojas se abren en pestañas.
+async function scenarioTypes(root) {
+  console.log('\n● Otros tipos de archivo en pestañas (normal.html)');
+  const w = (rel, data) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
+  const JS = '// app\nconst saludo = "hola-tipos";\n';
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g><circle r="4"/></g></svg>\n';
+  w('js/app.js', JS);
+  w('img/logo.svg', SVG);
+  w('notas.txt', 'apuntes\n');
+  w('datos.json', '{"a": [1, "}"]}\n');
+  w('latin.txt', Buffer.from([0x63, 0x61, 0x66, 0xe9]));   // «café» en Latin-1: no es UTF-8
+  w('grande.js', 'a'.repeat(1100000));
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const status = () => s.toolbar.textContent('#status');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const activeTab = () => s.code.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
+  const hasTab = async (name) => (await codeTabs(s)).some((x) => x.includes(name));
+  // Abre `rel` en su pestaña (el mensaje que manda el panel Archivos) y espera a verla activa.
+  const openTab = async (rel) => {
+    await post({ type: 'OpenCss', path: rel });
+    return !!(await until(async () => (await activeTab()).includes(rel.split('/').pop()), 4000));
+  };
+  // Escribe en la vista de código como lo hace el teclado (un `input`), sin los cierres automáticos:
+  // `all` sustituye todo el texto; si no, se añade al final.
+  const write = (text, all = false) => s.code.evaluate(([t, a]) => {
+    const ta = document.getElementById('src');
+    ta.focus();
+    ta.setSelectionRange(a ? 0 : ta.value.length, ta.value.length);
+    document.execCommand('insertText', false, t);
+  }, [text, all]);
+  const dirtyTab = (name) => until(async () => (await codeTabs(s)).some((x) => x.includes(name) && x.includes('●')), 4000);
+  try {
+    await until(() => s.canvas.$('h1'));
+
+    // Un .js del sitio se abre en una pestaña, igual que una hoja.
+    ok('un .js se abre en una pestaña', await openTab('js/app.js'));
+    ok('…con su texto', await until(async () => (await codeText(s)).startsWith('// app'), 3000));
+
+    // Lo que no es de la tabla, lo que no está en UTF-8 y lo enorme no se abren: se avisa.
+    await post({ type: 'OpenCss', path: 'media/intro.mp4' });
+    ok('un tipo de fuera de la tabla no se abre y se avisa', await until(async () => /tipo de archivo no compatible/.test(await status()), 3000) && !(await hasTab('intro.mp4')), await status());
+    await post({ type: 'OpenCss', path: 'latin.txt' });
+    ok('un .txt que no está en UTF-8 no se abre y se avisa', await until(async () => /no está en UTF-8/.test(await status()), 3000) && !(await hasTab('latin.txt')), await status());
+    await post({ type: 'OpenCss', path: 'grande.js' });
+    ok('un .js de más de 1 MB no se abre y se avisa', await until(async () => /más de 1 MB/.test(await status()), 3000) && !(await hasTab('grande.js')), await status());
+
+    // El lienzo solo ve desde su pestaña las hojas: un .svg abierto y sin guardar sigue llegándole
+    // del disco, como imagen.
+    await s.canvas.click('h1');
+    await post({ type: 'InsertImage', path: 'img/logo.svg' });
+    ok('(la imagen .svg está en la página)', await until(() => s.canvas.$('img[src="img/logo.svg"]'), 4000));
+    ok('un .svg se abre en una pestaña', await openTab('img/logo.svg'));
+    await write('<!-- x -->');
+    ok('…y lo escrito queda sin guardar', await dirtyTab('logo.svg'));
+    const got = await s.canvas.evaluate(async () => {
+      const r = await fetch('img/logo.svg', { cache: 'no-store' });
+      return [r.headers.get('content-type') || '', await r.text()];
+    }).catch((e) => ['', String(e)]);
+    ok('el lienzo sigue recibiendo el .svg del disco, como imagen', got[0].startsWith('image/svg') && got[1] === SVG, JSON.stringify(got).slice(0, 160));
+
+    // Las hojas, como siempre: el lienzo ve lo editado sin guardar.
+    ok('una hoja .css se abre en su pestaña', await openTab('css/main.css'));
+    await write('.titulo { color: rgb(1, 2, 3); }\n', true);
+    ok('el lienzo ve la hoja editada sin guardar', await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(1, 2, 3)'), 5000));
+
+    // Guardar: Ctrl+S guarda también las pestañas, cada una con su copia .bak.
+    ok('(vuelve a la pestaña del .js)', await openTab('js/app.js'));
+    await write('// fin\n');
+    await dirtyTab('app.js');
+    await s.code.keyboard.press('Control+S');
+    const jsFile = path.join(root, 'js/app.js');
+    ok('Ctrl+S guarda el .js', await until(() => fs.readFileSync(jsFile, 'utf8') === JS + '// fin\n', 5000), JSON.stringify(fs.readFileSync(jsFile, 'utf8')));
+    ok('…con su copia .bak de lo que había', fs.existsSync(jsFile + '.bak') && fs.readFileSync(jsFile + '.bak', 'utf8') === JS);
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

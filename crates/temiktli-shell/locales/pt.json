@@ -444,6 +444,8 @@
   },
 
   "status": {
+    "tab_unsupported": "⚠ O Temiktli não abre «{path}» em uma aba: tipo de arquivo não compatível",
+    "tab_too_big": "⚠ «{path}» tem mais de 1 MB e não é aberto em uma aba",
     "comment_mixed": "⚠ Não é possível comentar: a seleção mistura HTML com parte de um bloco de estilo ou de script",
     "comment_nested": "⚠ Não é possível comentar: a seleção já contém um comentário",
     "revert_no_file": "⚠ O documento ainda não foi salvo: não há nada para onde voltar",
@@ -521,7 +523,6 @@
     "invalid_declaration": "⚠ Propriedade ou valor inválidos",
 
     "css_no_folder": "⚠ Salve o documento para abrir arquivos da sua pasta",
-    "css_only": "⚠ Só se editam arquivos .css e .html",
     "cannot_open": "⚠ Não é possível abrir «{path}»",
     "not_utf8": "⚠ «{path}» não está em UTF-8",
     "cannot_read": "⚠ Não foi possível ler «{path}»: {error}",

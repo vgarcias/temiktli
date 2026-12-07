@@ -444,6 +444,8 @@
   },
 
   "status": {
+    "tab_unsupported": "⚠ Temiktli nie otwiera „{path}” na karcie: nieobsługiwany typ pliku",
+    "tab_too_big": "⚠ „{path}” ma ponad 1 MB i nie otwiera się na karcie",
     "comment_mixed": "⚠ Nie można zakomentować: zaznaczenie łączy HTML z częścią bloku stylu lub skryptu",
     "comment_nested": "⚠ Nie można zakomentować: zaznaczenie zawiera już komentarz",
     "revert_no_file": "⚠ Dokument nie został jeszcze zapisany: nie ma do czego wracać",
@@ -521,7 +523,6 @@
     "invalid_declaration": "⚠ Nieprawidłowa właściwość lub wartość",
 
     "css_no_folder": "⚠ Zapisz dokument, aby otwierać pliki z jego folderu",
-    "css_only": "⚠ Można edytować tylko pliki .css i .html",
     "cannot_open": "⚠ Nie można otworzyć „{path}”",
     "not_utf8": "⚠ „{path}” nie jest w UTF-8",
     "cannot_read": "⚠ Nie udało się odczytać „{path}”: {error}",
