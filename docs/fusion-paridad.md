@@ -37,7 +37,7 @@ reescriben.
 | Copia `.bak` antes de la primera sobrescritura | Sí (`main.rs:254-269`) | No | ✅ Temiktli |
 | Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli |
 | Varios documentos abiertos en pestañas | No: un HTML + sus CSS en pestañas de código | Sí (`ui_main.rs:776-834`) | ❓ Sin fase |
-| Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT) | No: solo HTML y CSS | Sí, 12 tipos (`data.rs:282`) | ❓ Sin fase |
+| Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT) | Sí, en pestañas de la vista de código: `.js .mjs .json .xml .svg .less .scss .php .txt .md`, además de `.css` y las páginas (`filekind.rs`) | Sí, 12 tipos (`data.rs:282`) | ✅ Hecho en la Fase 8. Solo archivos del sitio, en UTF-8 y de hasta 1 MB (las hojas y las páginas, sin tope). Color aproximado: JS y JSON con su lector, XML y SVG como marcado, LESS y SCSS como CSS, PHP, TXT y MD sin color. Solo las hojas `.css` llegan al lienzo desde su pestaña; un `.svg` abierto se sigue sirviendo del disco, como imagen |
 | Diálogo Nuevo con maquetas iniciales (5) | No: página en blanco | Sí (`data.rs:314-334`) | ✅ Hecho en la Fase 6: **Archivo → Nuevo** y la pantalla de inicio ofrecen cuatro maquetas (en blanco, básica, dos columnas y portada), con el texto de ejemplo siempre en inglés y `lang="en"` en las cuatro, también la página en blanco (`starters.rs`). La que dependía de un framework CSS externo no se portó |
 | Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ✅ Hecho en la Fase 6: al arrancar sin archivo se reabre el último documento; si no hay o ya no existe, aparece la pantalla de inicio (recientes, Nuevo y Abrir), que se cierra con Esc |
 | Archivos recientes | No | Sí, 12 (`settings.rs:237`) | ✅ Hecho en la Fase 6: 12, en **Archivo → Recientes** (con «Vaciar lista») y en la pantalla de inicio. Cada uno guarda la raíz de su sitio y la restaura al reabrirlo (`recent.rs`, en `config.json`) |
@@ -56,7 +56,7 @@ reescriben.
 | Concepto de sitio | Implícito: carpeta del documento abierto (`main.rs:594-596`) | Explícito: nombre + carpeta raíz guardados (`settings.rs:9`) | ✅ Temiktli (decidido: sitio implícito, §3.7) |
 | Gestor de sitios (nuevo, editar, quitar, cambiar) | No | Sí (`ui_dialogs.rs:425, 464`) | ⛔ No migrar (decidido: sitio implícito) |
 | Árbol de archivos del sitio | Sí, prof. ≤4, ≤800 entradas (`site.rs:8-51`) | Sí, perezoso, ≤20 000 | ✅ Temiktli |
-| Nuevo archivo / carpeta | Sí, solo .css/.html/.htm (`site.rs:159-219`) | Sí, cualquier tipo | ✅ Temiktli (ampliar tipos si se aprueba §1.1) |
+| Nuevo archivo / carpeta | Sí: los tipos de la tabla de `filekind.rs` menos `.dwt` (`site::new_file_target`); nacen vacíos, salvo las páginas, las hojas y los `.svg` | Sí, cualquier tipo | ✅ Temiktli (tipos ampliados en la Fase 8) |
 | Renombrar con reescritura de enlaces | Sí, en disco y búferes (`relink.rs`, `fileops.rs:153-232`) | Renombra sin tocar enlaces | ✅ Temiktli |
 | Borrar a la papelera con análisis de impacto | Sí (`fileops.rs:60-94, 246`) | Borra con confirmación simple | ✅ Temiktli |
 | Insertar imagen / enlace desde Archivos | Imagen sí (`site.rs:94-110`) | Enlace a cualquier archivo, según tipo | ✅ Completado (Fase 3): el panel Recursos inserta imágenes, vídeo/audio y scripts y vincula hojas |
@@ -90,7 +90,7 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Resaltado de sintaxis | HTML, CSS, JS embebido (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliar con §1.1) |
+| Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; PHP, TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lectores propios de PHP, LESS y SCSS, aplazados) |
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
 | Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
 | **Emmet con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
@@ -106,7 +106,7 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | En el documento (mayúsculas, palabra, regex) | Sí (`find.js`, `code.html:463-610`) | Sí | ✅ Temiktli |
-| **Buscar en los archivos del sitio** | **Sí** (`main.rs:906-942`): .html/.htm/.css, 1 MB/archivo, 8 MB total | Sí, más extensiones, también en carpeta elegida | ✅ Temiktli; más extensiones solo si se aprueba editar otros tipos (§3.4) |
+| **Buscar en los archivos del sitio** | **Sí** (`search_site` y `search_order` en `main.rs`): los tipos de la tabla de `filekind.rs`, 1 MB/archivo, 8 MB total; las páginas y las hojas se leen primero | Sí, más extensiones, también en carpeta elegida | ✅ Temiktli (extensiones ampliadas en la Fase 8; buscar y reemplazar) |
 | **Reemplazar en los archivos del sitio** | **Parcial**: CSS y el HTML abierto; los demás .html se omiten (`main.rs:712-765`) | Escribe en disco sin deshacer e ignora cambios sin guardar | ✅ Completado (Fase 2): los `.html` no abiertos quedan como pestañas sin guardar, deshacibles |
 | Ámbito "documentos abiertos" | N/A (un documento) | Sí | Depende de §1.1 |
 
@@ -275,7 +275,9 @@ especificación solo menciona `portable.txt`.
 ### 3.4 Funciones de Zahualli sin fase en el plan
 El objetivo dice "conservar todas las funcionalidades de ambos", pero las fases 1–3 no
 cubren lo marcado ❓ en la tabla. Las principales:
-- varios documentos en pestañas y edición de JS, PHP, JSON, etc.;
+- varios documentos en pestañas (sin fase) y edición de JS, PHP, JSON, etc. (hecha en la
+  Fase 8: se abren, se crean, se buscan y se editan en pestañas de la vista de código, con los
+  comandos de código según el lenguaje de cada una);
 - diálogo Nuevo con maquetas, pantalla de inicio y recientes (hechos en la Fase 6, con Revertir al disco y localizar en el árbol);
 - catálogo de inserción grande (Bootstrap, jQuery, PHP, formularios) y los ~64 fragmentos;
 - paneles DOM e Historial;

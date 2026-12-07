@@ -12,6 +12,8 @@
 - archivos recientes, reabrir el último al arrancar y pantalla de inicio;
 - Archivo → Nuevo con maquetas y Archivo → Revertir al disco;
 - comandos de la vista de código, con sus atajos y desde Edición → Código;
+- otros tipos de archivo en pestañas (`.js`, `.json`, `.svg`, `.txt`…): abrirlos desde Archivos, su
+  color, los comandos según el lenguaje, crearlos, buscarlos y lo que llega al lienzo;
 - modo portable.
 
 Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo. Todos
@@ -43,8 +45,11 @@ no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan t
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
-`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir` y `código`
-(p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias veces, también sin archivo.
+`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código` y
+`tipos` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias veces, también sin
+archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un `.txt`, uno que no
+está en UTF-8 y uno de más de 1 MB; no cubre «Reemplazar en el sitio» ni renombrar con «actualizar
+enlaces», que pasan por diálogos nativos.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 
