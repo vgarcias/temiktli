@@ -258,7 +258,6 @@ pub struct FileEntry {
     pub tab: bool,
 }
 
-/// Un `.css` abierto como pestaña de la vista de código.
 /// Una hoja de estilo de la página para el panel: un `<style>` (`style`) o un `.css` del
 /// sitio (`file`, ruta del sitio; `style` es 0).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -267,6 +266,7 @@ pub struct StyleSource {
     pub file: Option<String>,
 }
 
+/// Un archivo abierto como pestaña de la vista de código (el nombre viene de cuando solo eran `.css`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct OpenCss {
     pub path: String,

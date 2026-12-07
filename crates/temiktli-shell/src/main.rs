@@ -626,8 +626,9 @@ struct App {
     panel: WebView,
 }
 
-/// Un archivo abierto como pestaña (`.css`, o un `.html` que no es el documento): lo editado
-/// en memoria frente a lo último guardado en disco.
+/// Un archivo abierto como pestaña de la vista de código (una hoja de estilo, un `.js`, un
+/// `.svg`…, o una página que no es el documento): lo editado en memoria frente a lo último
+/// guardado en disco. Qué tipos se abren lo dice `filekind`.
 struct TextBuf {
     rel: String,
     abs: PathBuf,
@@ -1025,7 +1026,7 @@ impl App {
 
     /// Aplica a varios archivos el reemplazo calculado en el panel, tras confirmarlo. Lo
     /// aplicado queda sin guardar y se deshace paso a paso: el documento abierto como un
-    /// comando más, y las hojas y los demás `.html` como pestañas con cambios.
+    /// comando más, y los demás archivos (hojas, otras páginas, un `.js`…) como pestañas con cambios.
     fn replace_in_site(&mut self, count: usize, files: Vec<SiteEdit>) {
         if files.is_empty() {
             return;
@@ -1213,8 +1214,6 @@ impl App {
         }
     }
 
-    /// Envía al panel el texto de los archivos editables del sitio (.html, .htm, .css) para
-    /// buscar en ellos. Lo abierto y editado va con sus cambios sin guardar.
     /// Comprueba los enlaces de la carpeta del sitio y envía el informe al menú Revisión. El
     /// documento y las pestañas abiertas cuentan con sus cambios sin guardar.
     fn check_links(&mut self) {
@@ -1483,6 +1482,9 @@ impl App {
         }
     }
 
+    /// Envía al menú Buscar el texto de los archivos del sitio en los que se busca (los tipos de
+    /// la tabla, en el orden de `search_order`). Lo abierto y editado va con sus cambios sin
+    /// guardar; lo que pasa de un tamaño, o del total, se cuenta como omitido.
     fn search_site(&mut self) {
         const MAX_FILE: u64 = 1_000_000;
         const MAX_TOTAL: usize = 8_000_000;
@@ -3236,20 +3238,20 @@ impl App {
         }
     }
 
-    /// Escribe las hojas de estilo con cambios, cada una con su copia `.bak`. Añade el
-    /// resultado a la barra de estado; `false` si alguna no se pudo guardar.
+    /// Escribe las pestañas con cambios, cada una con su copia `.bak`. Añade el resultado a la
+    /// barra de estado; `false` si alguna no se pudo guardar.
     fn save_tabs(&mut self) -> bool {
         let mut saved = 0;
         let mut errors = Vec::new();
-        for css in self.text_files.iter_mut().filter(|c| c.dirty()) {
-            let result = backup_original(&css.abs)
-                .and_then(|_| std::fs::write(&css.abs, &css.text).map_err(|e| e.to_string()));
+        for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
+            let result = backup_original(&tab.abs)
+                .and_then(|_| std::fs::write(&tab.abs, &tab.text).map_err(|e| e.to_string()));
             match result {
                 Ok(()) => {
-                    css.saved = css.text.clone();
+                    tab.saved = tab.text.clone();
                     saved += 1;
                 }
-                Err(e) => errors.push(format!("{}: {e}", css.rel)),
+                Err(e) => errors.push(format!("{}: {e}", tab.rel)),
             }
         }
         if saved > 0 {
