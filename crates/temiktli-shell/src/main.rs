@@ -476,7 +476,7 @@ fn unchecked_text(plan: &fileops::RenamePlan, not_checked: usize) -> String {
 /// Actualiza la ruta de las hojas en los pasos de deshacer/rehacer tras un renombrado.
 fn remap_steps(steps: &mut [Step], from: &str, to: &str, is_dir: bool) {
     for step in steps {
-        if let Step::Css(edit) = step {
+        if let Step::Text(edit) = step {
             if let Some(new_rel) = rename_open_path(&edit.rel, from, to, is_dir) {
                 edit.rel = new_rel;
             }
@@ -590,7 +590,7 @@ struct App {
     code_text: String,
     /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
     /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
-    css_files: Vec<CssBuf>,
+    text_files: Vec<TextBuf>,
     /// El panel Estilos muestra todas las reglas de la página (diseñador de CSS).
     styles_all: bool,
     /// Pestaña activa (ruta relativa del `.css`); `None` = el documento HTML.
@@ -609,7 +609,7 @@ struct App {
 
 /// Un archivo abierto como pestaña (`.css`, o un `.html` que no es el documento): lo editado
 /// en memoria frente a lo último guardado en disco.
-struct CssBuf {
+struct TextBuf {
     rel: String,
     abs: PathBuf,
     text: String,
@@ -617,19 +617,20 @@ struct CssBuf {
 }
 
 /// Un paso del deshacer unificado: un comando del documento (que guarda `History`) o un
-/// cambio de declaración en un `.css` externo hecho desde el panel Estilos.
+/// cambio hecho desde fuera de la vista de código en el texto de una pestaña (una declaración
+/// desde el panel Estilos, o «Reemplazar en el sitio»).
 enum Step {
     Doc,
-    Css(CssEdit),
+    Text(TextEdit),
 }
 
-struct CssEdit {
+struct TextEdit {
     rel: String,
     before: String,
     after: String,
 }
 
-impl CssBuf {
+impl TextBuf {
     fn dirty(&self) -> bool {
         self.text != self.saved
     }
@@ -680,7 +681,7 @@ impl App {
 
     /// ¿Hay algo sin guardar, en el documento o en alguna hoja de estilo abierta?
     fn any_dirty(&self) -> bool {
-        self.dirty || self.css_files.iter().any(CssBuf::dirty)
+        self.dirty || self.text_files.iter().any(TextBuf::dirty)
     }
 
     fn title(&self) -> String {
@@ -714,7 +715,7 @@ impl App {
             files,
             has_folder: self.path.is_some(),
             css_open: self
-                .css_files
+                .text_files
                 .iter()
                 .map(|c| OpenCss { path: c.rel.clone(), dirty: c.dirty() })
                 .collect(),
@@ -762,7 +763,7 @@ impl App {
     /// Deja en `Shared` el contenido de las hojas abiertas, para que el lienzo vea lo editado.
     fn sync_overrides(&self) {
         let mut s = self.shared.lock().expect("estado compartido");
-        s.overrides = self.css_files.iter().map(|c| (site::rel_key(&c.rel), c.text.clone())).collect();
+        s.overrides = self.text_files.iter().map(|c| (site::rel_key(&c.rel), c.text.clone())).collect();
     }
 
     /// El lienzo vuelve a pedir sus hojas de estilo (sin recargar la página ni perder el scroll).
@@ -770,10 +771,10 @@ impl App {
         eval(&self.canvas, "window.__tk && window.__tk.refreshCss()");
     }
 
-    /// Posición de la hoja abierta `rel` (sin distinguir mayúsculas: Windows tampoco).
-    fn css_index(&self, rel: &str) -> Option<usize> {
+    /// Posición de la pestaña abierta `rel` (sin distinguir mayúsculas: Windows tampoco).
+    fn tab_index(&self, rel: &str) -> Option<usize> {
         let key = site::rel_key(rel);
-        self.css_files.iter().position(|c| site::rel_key(&c.rel) == key)
+        self.text_files.iter().position(|c| site::rel_key(&c.rel) == key)
     }
 
     /// Carga un archivo de texto del sitio como pestaña (sin activarla) si aún no lo está: una
@@ -781,7 +782,7 @@ impl App {
     /// él desde «Buscar en el sitio» y dejarlo sin guardar). Devuelve su posición, o `None`
     /// explicando en la barra de estado por qué no.
     fn load_buffer(&mut self, rel: &str) -> Option<usize> {
-        if let Some(i) = self.css_index(rel) {
+        if let Some(i) = self.tab_index(rel) {
             return Some(i);
         }
         let Some(root) = self.site_root() else {
@@ -805,9 +806,9 @@ impl App {
         match std::fs::read(&abs).map(String::from_utf8) {
             Ok(Ok(text)) => {
                 let text = text.trim_start_matches('\u{feff}').to_string();
-                self.css_files.push(CssBuf { rel: rel.to_string(), abs, saved: text.clone(), text });
+                self.text_files.push(TextBuf { rel: rel.to_string(), abs, saved: text.clone(), text });
                 self.sync_overrides();
-                Some(self.css_files.len() - 1)
+                Some(self.text_files.len() - 1)
             }
             Ok(Err(_)) => {
                 self.status = t!("status.not_utf8", path = rel);
@@ -820,11 +821,11 @@ impl App {
         }
     }
 
-    fn open_css(&mut self, rel: &str) {
+    fn open_tab(&mut self, rel: &str) {
         let Some(i) = self.load_buffer(rel) else { return };
         // La vista de código tiene que estar a la vista para editar.
         self.show_code();
-        let rel = self.css_files[i].rel.clone();
+        let rel = self.text_files[i].rel.clone();
         self.activate(Some(rel));
     }
 
@@ -841,8 +842,8 @@ impl App {
                     }
                 }
                 Some(rel) => {
-                    let text = match self.css_index(&rel) {
-                        Some(i) => Some(self.css_files[i].text.clone()),
+                    let text = match self.tab_index(&rel) {
+                        Some(i) => Some(self.text_files[i].text.clone()),
                         None => root
                             .as_deref()
                             .and_then(|r| site::resolve_in_root(r, &rel))
@@ -879,8 +880,8 @@ impl App {
         match file {
             Some(rel) => {
                 let Some(i) = self.load_buffer(rel) else { return false };
-                let Some(new) = edit(&self.css_files[i].text) else { return false };
-                self.commit_css(i, new);
+                let Some(new) = edit(&self.text_files[i].text) else { return false };
+                self.commit_text(i, new);
                 self.code_dirty = true;
                 true
             }
@@ -894,7 +895,7 @@ impl App {
     /// Las reglas de la hoja (para localizar la número `index`).
     fn sheet_rule(&mut self, style: NodeId, file: Option<&str>, index: usize) -> Option<temiktli_core::CssRule> {
         let css = match file {
-            Some(rel) => self.load_buffer(rel).map(|i| self.css_files[i].text.clone()),
+            Some(rel) => self.load_buffer(rel).map(|i| self.text_files[i].text.clone()),
             None => self.doc.style_css(style),
         }?;
         parse_rules(&css).into_iter().nth(index)
@@ -940,20 +941,20 @@ impl App {
     /// abierta (y con cambios sin guardar) como si se hubiera editado en su pestaña.
     fn set_file_decl(&mut self, rel: &str, rule: usize, name: &str, value: Option<&str>) {
         let Some(i) = self.load_buffer(rel) else { return };
-        let text = &self.css_files[i].text;
+        let text = &self.text_files[i].text;
         let edited = parse_rules(text).get(rule).and_then(|r| set_decl(text, r, name, value));
         let Some(new) = edited else {
             self.status = t("status.invalid_declaration");
             return;
         };
-        self.commit_css(i, new);
+        self.commit_text(i, new);
         self.code_dirty = true; // si esa hoja está en pantalla, se actualiza
     }
 
-    /// Cambia el texto de la hoja abierta `i` dejando el cambio en el historial.
-    fn commit_css(&mut self, i: usize, new: String) {
-        let before = std::mem::replace(&mut self.css_files[i].text, new.clone());
-        self.undo_log.push(Step::Css(CssEdit { rel: self.css_files[i].rel.clone(), before, after: new }));
+    /// Cambia el texto de la pestaña abierta `i` dejando el cambio en el historial.
+    fn commit_text(&mut self, i: usize, new: String) {
+        let before = std::mem::replace(&mut self.text_files[i].text, new.clone());
+        self.undo_log.push(Step::Text(TextEdit { rel: self.text_files[i].rel.clone(), before, after: new }));
         self.redo_log.clear();
         self.sync_overrides();
         self.refresh_canvas_css();
@@ -991,10 +992,10 @@ impl App {
                 }
             } else {
                 let Some(i) = self.load_buffer(&f.path) else { stale += 1; continue };
-                if self.css_files[i].text.encode_utf16().count() != f.from_len {
+                if self.text_files[i].text.encode_utf16().count() != f.from_len {
                     stale += 1;
                 } else {
-                    self.commit_css(i, f.text);
+                    self.commit_text(i, f.text);
                     done += 1;
                 }
             }
@@ -1012,15 +1013,15 @@ impl App {
         self.status = msg;
     }
 
-    /// Fija el texto de una hoja (abriéndola si hace falta) como resultado de deshacer o
+    /// Fija el texto de una pestaña (abriéndola si hace falta) como resultado de deshacer o
     /// rehacer; si no es lo que se esperaba, no la toca: hay ediciones posteriores que se perderían.
-    fn restore_css(&mut self, edit: &CssEdit, from: &str, to: &str) -> bool {
+    fn restore_text(&mut self, edit: &TextEdit, from: &str, to: &str) -> bool {
         let Some(i) = self.load_buffer(&edit.rel) else { return false };
-        if self.css_files[i].text != from {
+        if self.text_files[i].text != from {
             self.status = t!("status.css_changed_since", path = edit.rel);
             return false;
         }
-        self.css_files[i].text = to.to_string();
+        self.text_files[i].text = to.to_string();
         self.sync_overrides();
         self.refresh_canvas_css();
         self.code_dirty = true;
@@ -1053,10 +1054,10 @@ impl App {
                     self.restore_selection(&patches, key);
                 }
             }
-            Some(Step::Css(e)) => {
-                if self.restore_css(&e, &e.after, &e.before) {
+            Some(Step::Text(e)) => {
+                if self.restore_text(&e, &e.after, &e.before) {
                     self.status = t!("status.undo_css", file = e.rel);
-                    self.redo_log.push(Step::Css(e));
+                    self.redo_log.push(Step::Text(e));
                 }
             }
         }
@@ -1073,17 +1074,17 @@ impl App {
                     self.restore_selection(&patches, key);
                 }
             }
-            Some(Step::Css(e)) => {
-                if self.restore_css(&e, &e.before, &e.after) {
+            Some(Step::Text(e)) => {
+                if self.restore_text(&e, &e.before, &e.after) {
                     self.status = t!("status.redo_css", file = e.rel);
-                    self.undo_log.push(Step::Css(e));
+                    self.undo_log.push(Step::Text(e));
                 }
             }
         }
     }
 
     fn activate(&mut self, rel: Option<String>) {
-        if rel.as_ref().is_some_and(|r| !self.css_files.iter().any(|c| &c.rel == r)) {
+        if rel.as_ref().is_some_and(|r| !self.text_files.iter().any(|c| &c.rel == r)) {
             return;
         }
         self.active_file = rel;
@@ -1091,13 +1092,13 @@ impl App {
         self.code_force = true;
     }
 
-    fn close_css(&mut self, rel: &str) {
-        let Some(i) = self.css_files.iter().position(|c| c.rel == rel) else { return };
-        if self.css_files[i].dirty() {
+    fn close_tab(&mut self, rel: &str) {
+        let Some(i) = self.text_files.iter().position(|c| c.rel == rel) else { return };
+        if self.text_files[i].dirty() {
             self.status = t!("status.css_close_dirty", path = rel);
             return;
         }
-        self.css_files.remove(i);
+        self.text_files.remove(i);
         self.sync_overrides();
         if self.active_file.as_deref() == Some(rel) {
             self.activate(None);
@@ -1105,7 +1106,7 @@ impl App {
     }
 
     fn set_file_text(&mut self, rel: &str, text: String) {
-        let Some(buf) = self.css_files.iter_mut().find(|c| c.rel == rel) else { return };
+        let Some(buf) = self.text_files.iter_mut().find(|c| c.rel == rel) else { return };
         if buf.text == text {
             return;
         }
@@ -1158,7 +1159,7 @@ impl App {
     fn check_links(&mut self) {
         let report = self.site_root().map(|root| {
             let mut open = vec![(self.doc_rel(), self.doc.to_saved_html().html)];
-            open.extend(self.css_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
+            open.extend(self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
             fileops::check_site_links(&root, &open)
         });
         let json = serde_json::to_string(&report).expect("json");
@@ -1171,7 +1172,7 @@ impl App {
     fn list_assets(&mut self) {
         let report = self.site_root().map(|root| {
             let mut open = vec![(self.doc_rel(), self.doc.to_saved_html().html)];
-            open.extend(self.css_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
+            open.extend(self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
             fileops::site_assets(&root, &open)
         });
         let json = serde_json::to_string(&report).expect("json");
@@ -1387,7 +1388,7 @@ impl App {
             self.status.push_str(&format!(" ⚠ {e}"));
             return;
         }
-        let open: Vec<(String, String)> = self.css_files.iter().map(|c| (c.rel.clone(), c.text.clone())).collect();
+        let open: Vec<(String, String)> = self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())).collect();
         let (mut updated, mut dropped, mut failed) = (0, Vec::new(), Vec::new());
         for (rel, text) in fileops::template_pages(&root, &tpl_rel, &open) {
             let here = relink::rebase(&tpl_text, relink::Kind::Html, &tpl_rel, &rel).0;
@@ -1399,7 +1400,7 @@ impl App {
                     if up.html != text {
                         match self.load_buffer(&rel) {
                             Some(i) => {
-                                self.commit_css(i, up.html);
+                                self.commit_text(i, up.html);
                                 updated += 1;
                             }
                             None => failed.push(rel),
@@ -1438,8 +1439,8 @@ impl App {
             if !editable || site::rel_key(&f.path) == site::rel_key(&cur) {
                 continue;
             }
-            let text = match self.css_index(&f.path) {
-                Some(i) => Some(self.css_files[i].text.clone()),
+            let text = match self.tab_index(&f.path) {
+                Some(i) => Some(self.text_files[i].text.clone()),
                 None => root
                     .as_deref()
                     .and_then(|r| site::resolve_in_root(r, &f.path))
@@ -1921,14 +1922,14 @@ impl App {
     fn go_to(&mut self, rel: &str, line: usize, col: usize, len: usize) {
         let lower = rel.to_ascii_lowercase();
         if lower.ends_with(".css") {
-            self.open_css(rel);
-            if self.css_index(rel).is_none() {
+            self.open_tab(rel);
+            if self.tab_index(rel).is_none() {
                 return;
             }
-        } else if let Some(i) = self.css_index(rel) {
+        } else if let Some(i) = self.tab_index(rel) {
             // Un .html con cambios pendientes en su pestaña: se muestra esa pestaña.
             self.show_code();
-            let rel = self.css_files[i].rel.clone();
+            let rel = self.text_files[i].rel.clone();
             self.activate(Some(rel));
         } else if site::rel_key(rel) != site::rel_key(&self.doc_rel()) {
             self.open_path(rel);
@@ -1948,7 +1949,7 @@ impl App {
     fn push_tabs(&self) {
         let tabs = serde_json::json!({
             "main": { "name": self.file_name(), "dirty": self.dirty },
-            "files": self.css_files.iter().map(|c| serde_json::json!({ "path": c.rel, "dirty": c.dirty() })).collect::<Vec<_>>(),
+            "files": self.text_files.iter().map(|c| serde_json::json!({ "path": c.rel, "dirty": c.dirty() })).collect::<Vec<_>>(),
             "active": self.active_file,
         });
         eval(&self.code, &format!("window.__code && window.__code.tabs({tabs})"));
@@ -1976,7 +1977,7 @@ impl App {
             return;
         }
         // Lo que se muestra es la pestaña activa: una hoja de estilo o el documento.
-        let (text, kind) = match self.active_file.as_ref().and_then(|a| self.css_files.iter().find(|c| &c.rel == a)) {
+        let (text, kind) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
             Some(buf) => {
                 let kind = if buf.rel.to_ascii_lowercase().ends_with(".css") { "css" } else { "html" };
                 (buf.text.clone(), kind)
@@ -2151,9 +2152,9 @@ impl App {
             FromWebview::InsertImage { path } => self.insert_image(&path),
             FromWebview::NewFile { path } => self.new_file(&path),
             FromWebview::OpenPath { path } => self.open_path(&path),
-            FromWebview::OpenCss { path } => self.open_css(&path),
+            FromWebview::OpenCss { path } => self.open_tab(&path),
             FromWebview::ActivateFile { path } => self.activate(path),
-            FromWebview::CloseFile { path } => self.close_css(&path),
+            FromWebview::CloseFile { path } => self.close_tab(&path),
             FromWebview::SetFileText { path, text } => self.set_file_text(&path, text),
             FromWebview::LinkCss { path } => self.link_css(&path),
             FromWebview::DeletePath { path } => self.delete_path(&path),
@@ -2628,7 +2629,7 @@ impl App {
         }
         self.refresh_files();
         if rel.to_ascii_lowercase().ends_with(".css") {
-            self.open_css(rel);
+            self.open_tab(rel);
         } else {
             self.open_path(rel);
         }
@@ -2664,7 +2665,7 @@ impl App {
         let open_rel = self.open_rel(&root);
         let im = fileops::impact(&root, rel, is_dir, true);
         let dirty_css =
-            self.css_files.iter().filter(|c| c.dirty() && relink::points_into(&c.rel, rel, is_dir)).count();
+            self.text_files.iter().filter(|c| c.dirty() && relink::points_into(&c.rel, rel, is_dir)).count();
         let answer = MessageDialog::new()
             .set_level(MessageLevel::Warning)
             .set_title(t("dialog.delete_title"))
@@ -2678,10 +2679,10 @@ impl App {
             self.status = format!("⚠ {e}");
             return;
         }
-        // Las hojas abiertas dentro de lo borrado se cierran (sus pasos de deshacer, también).
+        // Las pestañas abiertas dentro de lo borrado se cierran (sus pasos de deshacer, también).
         let gone = |r: &str| relink::points_into(r, rel, is_dir);
-        self.css_files.retain(|c| !gone(&c.rel));
-        let keep = |s: &Step| !matches!(s, Step::Css(e) if gone(&e.rel));
+        self.text_files.retain(|c| !gone(&c.rel));
+        let keep = |s: &Step| !matches!(s, Step::Text(e) if gone(&e.rel));
         self.undo_log.retain(keep);
         self.redo_log.retain(keep);
         self.sync_overrides();
@@ -2748,9 +2749,9 @@ impl App {
             return;
         }
         if plan.exists {
-            // Las hojas abiertas dentro de lo reemplazado se cierran: que el usuario lo sepa.
+            // Las pestañas abiertas dentro de lo reemplazado se cierran: que el usuario lo sepa.
             let dirty_css = self
-                .css_files
+                .text_files
                 .iter()
                 .filter(|c| c.dirty() && relink::points_into(&c.rel, &plan.to_rel, plan.exists_is_dir))
                 .count();
@@ -2791,8 +2792,8 @@ impl App {
         // documento queda sin ruta, con sus cambios.
         let replaced = |r: &str| plan.exists && relink::points_into(r, to, plan.exists_is_dir);
         let active_replaced = self.active_file.as_deref().is_some_and(replaced);
-        self.css_files.retain(|c| !replaced(&c.rel));
-        let keep = |s: &Step| !matches!(s, Step::Css(e) if replaced(&e.rel));
+        self.text_files.retain(|c| !replaced(&c.rel));
+        let keep = |s: &Step| !matches!(s, Step::Text(e) if replaced(&e.rel));
         self.undo_log.retain(keep);
         self.redo_log.retain(keep);
         if active_replaced {
@@ -2827,9 +2828,9 @@ impl App {
         if let Err(e) = saved {
             eprintln!("no se pudo guardar la lista de recientes: {e}");
         }
-        // Rutas nuevas de las hojas abiertas (y la pestaña activa).
+        // Rutas nuevas de las pestañas abiertas (y la activa).
         let mut moved: Vec<(String, String)> = Vec::new();
-        for c in &mut self.css_files {
+        for c in &mut self.text_files {
             if let Some(n) = rename_open_path(&c.rel, from, to, is_dir) {
                 moved.push((c.rel.clone(), n.clone()));
                 if let Some(abs) = site::resolve_in_root(&root, &n) {
@@ -2849,10 +2850,10 @@ impl App {
         let mut in_memory = 0;
         if update_links {
             // Lo abierto se actualiza en memoria; el resto, en disco.
-            let mut skip: Vec<String> = self.css_files.iter().map(|c| c.rel.clone()).collect();
+            let mut skip: Vec<String> = self.text_files.iter().map(|c| c.rel.clone()).collect();
             skip.extend(doc_now.clone());
             report = fileops::relink_site(&root, &plan, &skip);
-            for c in &mut self.css_files {
+            for c in &mut self.text_files {
                 let old = moved.iter().find(|(_, n)| *n == c.rel).map_or(c.rel.clone(), |(o, _)| o.clone());
                 let (text, n) = relink::retarget(&c.text, relink::Kind::Css, &old, &c.rel, from, to, is_dir);
                 if n > 0 {
@@ -2985,8 +2986,8 @@ impl App {
         self.doc_version += 1;
         self.history = History::default();
         // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
-        self.undo_log.retain(|s| matches!(s, Step::Css(_)));
-        self.redo_log.retain(|s| matches!(s, Step::Css(_)));
+        self.undo_log.retain(|s| matches!(s, Step::Text(_)));
+        self.redo_log.retain(|s| matches!(s, Step::Text(_)));
         self.selection = None;
         self.dirty = false;
         self.code_dirty = true;
@@ -3085,7 +3086,7 @@ impl App {
         self.status = t!("status.closed", name = name);
     }
 
-    /// Sustituye el documento actual por otro, con historial, selección y hojas abiertas a cero.
+    /// Sustituye el documento actual por otro, con historial, selección y pestañas abiertas a cero.
     fn install_document(&mut self, doc: Document, path: Option<PathBuf>) {
         self.doc = doc;
         self.doc_version += 1;
@@ -3098,8 +3099,8 @@ impl App {
         self.dirty = false;
         self.code_dirty = true;
         self.code_force = true;
-        // Otro documento: sus hojas abiertas y su carpeta son otras.
-        self.css_files.clear();
+        // Otro documento: sus pestañas abiertas y su carpeta son otras.
+        self.text_files.clear();
         self.active_file = None;
         self.sync_overrides();
         self.refresh_files();
@@ -3151,11 +3152,11 @@ impl App {
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
                 self.doc.rebase_source(&saved.html);
                 self.status = save_status(&target, backup.as_deref(), &saved.mode);
-                let css_ok = self.save_css_files();
+                let css_ok = self.save_tabs();
                 if moved {
                     // Cambió la carpeta: los recursos relativos deben resolverse desde la nueva,
-                    // y las hojas abiertas (ya guardadas donde estaban) dejan de ser de este sitio.
-                    self.css_files.clear();
+                    // y las pestañas abiertas (ya guardadas donde estaban) dejan de ser de este sitio.
+                    self.text_files.clear();
                     self.undo_log.retain(|s| matches!(s, Step::Doc));
                     self.redo_log.retain(|s| matches!(s, Step::Doc));
                     self.active_file = None;
@@ -3183,10 +3184,10 @@ impl App {
 
     /// Escribe las hojas de estilo con cambios, cada una con su copia `.bak`. Añade el
     /// resultado a la barra de estado; `false` si alguna no se pudo guardar.
-    fn save_css_files(&mut self) -> bool {
+    fn save_tabs(&mut self) -> bool {
         let mut saved = 0;
         let mut errors = Vec::new();
-        for css in self.css_files.iter_mut().filter(|c| c.dirty()) {
+        for css in self.text_files.iter_mut().filter(|c| c.dirty()) {
             let result = backup_original(&css.abs)
                 .and_then(|_| std::fs::write(&css.abs, &css.text).map_err(|e| e.to_string()));
             match result {
@@ -3450,9 +3451,9 @@ mod tests {
 
     #[test]
     fn undo_steps_follow_a_renamed_sheet() {
-        let css = |rel: &str| Step::Css(CssEdit { rel: rel.into(), before: "a".into(), after: "b".into() });
+        let css = |rel: &str| Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into() });
         let rel_of = |s: &Step| match s {
-            Step::Css(e) => e.rel.clone(),
+            Step::Text(e) => e.rel.clone(),
             Step::Doc => "doc".into(),
         };
         let mut steps = vec![css("css/main.css"), Step::Doc, css("img2/x.css"), css("css/sub/b.css")];
@@ -4691,7 +4692,7 @@ fn run() -> wry::Result<()> {
         start_pending,
         probed_rules: Vec::new(),
         matched_rules: Vec::new(),
-        css_files: Vec::new(),
+        text_files: Vec::new(),
         styles_all: false,
         active_file: None,
         site_files: Vec::new(),
