@@ -102,6 +102,10 @@
   .frow button.opt[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .fcount { color: var(--muted); font-size: 12px; min-width: 76px; text-align: right; white-space: nowrap; }
   .fcount.err { color: var(--danger); }
+  /* Barra de «Ir a línea»: la misma fila, con un campo corto y el rango de líneas a su lado. */
+  .frow label { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .frow input.short { flex: 0 1 180px; }
+  .frow .range { flex: 1; text-align: left; }
   .c-tag { color: var(--c-tag); } .c-attr { color: var(--c-attr); } .c-str { color: var(--c-str); }
   .c-comment { color: var(--c-comment); font-style: italic; } .c-doctype { color: var(--c-doctype); }
   .c-ent { color: var(--c-ent); } .c-punct { color: var(--c-punct); } .c-prop { color: var(--c-prop); }
@@ -146,6 +150,14 @@
     <input id="fr" data-i18n-placeholder="code.find.replace_placeholder" spellcheck="false" autocomplete="off">
     <button id="frep" data-i18n="code.find.replace" data-i18n-title="code.find.replace_title"></button>
     <button id="frepall" data-i18n="code.find.replace_all" data-i18n-title="code.find.replace_all_title"></button>
+  </div>
+</div>
+<div id="gotobar" class="findbar" hidden>
+  <div class="frow">
+    <label for="gq" data-i18n="code.goto.label"></label>
+    <input id="gq" class="short" data-i18n-placeholder="code.goto.placeholder" spellcheck="false" autocomplete="off">
+    <span id="gcount" class="fcount range"></span>
+    <button id="gclose" data-i18n-title="code.goto.close">×</button>
   </div>
 </div>
 <div class="body">
@@ -535,12 +547,9 @@
 
   function charW() { return probe.getBoundingClientRect().width / 100 || 7.8; }
 
-  // Selecciona la coincidencia `i` y la trae a la vista, sin quitar el foco de la barra.
-  function reveal(i) {
-    const m = matches[i];
-    if (!m) return;
-    ta.setSelectionRange(m.start, m.end);
-    const { x, y } = locate(m.start);
+  // Trae a la vista la posición `pos` del texto, si no lo está ya.
+  function bringIntoView(pos) {
+    const { x, y } = locate(pos);
     if (y < ta.scrollTop || y > ta.scrollTop + ta.clientHeight - LINE_H * 3) {
       ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
     }
@@ -548,6 +557,14 @@
       ta.scrollLeft = Math.max(0, x - ta.clientWidth / 3);
     }
     scrollSync();
+  }
+
+  // Selecciona la coincidencia `i` y la trae a la vista, sin quitar el foco de la barra.
+  function reveal(i) {
+    const m = matches[i];
+    if (!m) return;
+    ta.setSelectionRange(m.start, m.end);
+    bringIntoView(m.start);
   }
 
   function step(dir) {
@@ -597,6 +614,7 @@
   }
 
   function openFind(withReplace) {
+    gbar.hidden = true;   // Buscar e Ir a línea no conviven
     fbar.hidden = false;
     $('freplace').hidden = !withReplace;
     const picked = ta.value.slice(ta.selectionStart, ta.selectionEnd);
@@ -606,10 +624,14 @@
     if (document.activeElement === fq) fq.select();
   }
 
-  function closeFind() {
+  function hideFind() {
     fbar.hidden = true;
     matches = []; cur = -1; findError = null;
     renderMarks();
+  }
+
+  function closeFind() {
+    hideFind();
     ta.focus();
   }
 
@@ -635,8 +657,93 @@
       else if (e.key === 'Enter' && box === fr) { e.preventDefault(); replaceOne(); }
       else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
       else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); }
+      else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); openGoto(); }
     });
   }
+
+  // ---------- Comandos de código (la lógica está en codeops.js) ----------
+  const ops = window.codeOps;
+  const gbar = $('gotobar'), gq = $('gq');
+
+  // Aplica un cambio de codeops.js de una vez: un solo Ctrl+Z lo deshace.
+  function applyEdit(edit) {
+    suppress = true;
+    ta.setSelectionRange(edit.start, edit.end);
+    if (edit.text) insert(edit.text);
+    else if (!document.execCommand('delete')) {
+      ta.setRangeText('', edit.start, edit.end, 'end');
+      ta.dispatchEvent(new Event('input'));
+    }
+    suppress = false;
+    ta.setSelectionRange(edit.selStart, edit.selEnd);
+  }
+
+  // Ejecuta un comando por su nombre (el mismo que usan el menú y Rust) sobre la selección.
+  function runCommand(name) {
+    if (name === 'goto') { openGoto(); return; }
+    const text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    let r = null;
+    if (name === 'comment') r = ops.toggleComment(text, a, b, mode);
+    else if (name === 'duplicate') r = ops.duplicateLines(text, a, b);
+    else if (name === 'upper' || name === 'lower') r = ops.changeCase(text, a, b, name === 'upper');
+    else if (name === 'balance') r = ops.balance(text, a, b, mode);
+    else if (name === 'parent' && mode === 'html') r = ops.selectParent(text, a, b);
+    else if (name === 'child' && mode === 'html') r = ops.selectChild(text, a, b);
+    hidePopup();
+    if (!r) return;
+    if (r.error) { send({ type: 'CodeNotice', notice: 'comment_' + r.error }); return; }
+    if (r.text === undefined) {
+      ta.setSelectionRange(r.selStart, r.selEnd);
+      bringIntoView(r.selStart);
+    } else applyEdit(r);
+  }
+
+  // El comando de una tecla, o null. Con Alt pulsado no hay atajos de Ctrl (AltGr es Ctrl+Alt y
+  // escribe caracteres), y Alt+flecha lo es solo sin Ctrl ni Mayús. La barra se mira por lo que
+  // escribe, no por su tecla: en muchos teclados es Mayús+7.
+  function codeKey(e) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.altKey) {
+      if (mod || e.shiftKey) return null;
+      return e.key === 'ArrowUp' ? 'parent' : e.key === 'ArrowDown' ? 'child' : null;
+    }
+    if (!mod) return null;
+    const k = e.key.toLowerCase();
+    if (k === '/') return 'comment';
+    if (e.shiftKey) return k === 'u' ? 'upper' : null;
+    return { d: 'duplicate', u: 'lower', g: 'goto', m: 'balance' }[k] || null;
+  }
+
+  function openGoto() {
+    if (!fbar.hidden) hideFind();
+    gbar.hidden = false;
+    $('gcount').textContent = '1–' + ops.lineCount(ta.value);
+    gq.value = '';
+    gq.focus();
+  }
+
+  function closeGoto() {
+    gbar.hidden = true;
+    ta.focus();
+  }
+
+  $('gclose').addEventListener('click', closeGoto);
+  gq.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'Escape') { e.preventDefault(); closeGoto(); }
+    else if (e.key === 'Enter') {
+      e.preventDefault();
+      const pos = ops.gotoTarget(ta.value, gq.value);
+      if (pos === null) return;   // no es un número: la barra espera
+      closeGoto();
+      caretAt(pos);
+      bringIntoView(pos);
+      reportCursor();
+    }
+    else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
+    else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); }
+    else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); gq.select(); }
+  });
 
   // ---------- Eventos del editor ----------
   ta.addEventListener('input', (e) => {
@@ -680,6 +787,9 @@
     const mod = e.ctrlKey || e.metaKey;
     const leaving = leaveNext;
     if (e.key !== 'Shift') leaveNext = false;
+    // Los comandos de código van antes que la lista de sugerencias: Alt+flecha usa sus flechas.
+    const command = codeKey(e);
+    if (command) { e.preventDefault(); runCommand(command); return; }
     if (!ac.hidden) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -793,6 +903,8 @@
     },
     // Respuesta de Rust a Tab: { start, text, caret } en unidades de JS, o null.
     expansion(r) { applyExpansion(r); },
+    // Un comando de código pedido desde el menú: actúa sobre la selección del cuadro de texto.
+    command(name) { ta.focus(); runCommand(name); },
     set(text, force, kind) {
       const typing = document.hasFocus() && document.activeElement === ta;
       if (typing && !force) return;

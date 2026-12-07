@@ -133,6 +133,10 @@ pub enum FromWebview {
     /// del cursor? `before` es el texto hasta el cursor y `unit`, la sangría de un nivel. Rust
     /// responde con `__code.expansion(…)`, o con `null` para sangrar como siempre.
     ExpandAbbreviation { before: String, unit: String },
+    /// Desde la vista de código: un comando no se pudo hacer y hay que decirlo en la barra de
+    /// estado. `notice` dice cuál; hoy solo existe `"comment_nested"` (lo que se quería comentar
+    /// ya contiene un comentario).
+    CodeNotice { notice: String },
     /// El panel pide los recursos del sitio; Rust responde con `__panel.assets(…)` (o `null`
     /// si el documento aún no tiene carpeta).
     ListAssets,

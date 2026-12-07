@@ -327,6 +327,11 @@
   },
 
   "code": {
+    "goto": {
+      "label": "Go to line",
+      "placeholder": "line or line:column",
+      "close": "Close (Esc)"
+    },
     "editor_label": "Source code. Tab indents: to leave the editor press Esc, then Tab.",
     "page_title": "Code",
     "tab_main": "Code",
@@ -427,6 +432,7 @@
   },
 
   "status": {
+    "comment_nested": "⚠ Can't comment: the selection already contains a comment",
     "revert_no_file": "⚠ The document hasn't been saved yet: there is nothing to revert to",
     "reverted": "Document reread from disk: {path}",
     "new_document": "New document: {name}",

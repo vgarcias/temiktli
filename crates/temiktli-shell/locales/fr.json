@@ -327,6 +327,11 @@
   },
 
   "code": {
+    "goto": {
+      "label": "Aller à la ligne",
+      "placeholder": "ligne ou ligne:colonne",
+      "close": "Fermer (Échap)"
+    },
     "editor_label": "Code source. Tab indente : pour quitter l'éditeur, appuyez sur Échap puis sur Tab.",
     "page_title": "Code",
     "tab_main": "Code",
@@ -427,6 +432,7 @@
   },
 
   "status": {
+    "comment_nested": "⚠ Impossible de commenter : la sélection contient déjà un commentaire",
     "revert_no_file": "⚠ Le document n'a pas encore été enregistré : il n'y a rien à quoi revenir",
     "reverted": "Document relu depuis le disque : {path}",
     "new_document": "Nouveau document : {name}",

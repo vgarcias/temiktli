@@ -327,6 +327,11 @@
   },
 
   "code": {
+    "goto": {
+      "label": "Ir a línea",
+      "placeholder": "línea o línea:columna",
+      "close": "Cerrar (Esc)"
+    },
     "editor_label": "Código fuente. Tab pone sangría: para salir del editor pulsa Esc y después Tab.",
     "page_title": "Código",
     "tab_main": "Código",
@@ -427,6 +432,7 @@
   },
 
   "status": {
+    "comment_nested": "⚠ No se puede comentar: lo seleccionado ya contiene un comentario",
     "revert_no_file": "⚠ El documento aún no se ha guardado: no hay nada a lo que volver",
     "reverted": "Documento vuelto a leer del disco: {path}",
     "new_document": "Documento nuevo: {name}",

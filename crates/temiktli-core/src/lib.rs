@@ -488,6 +488,12 @@ mod tests {
     }
 
     #[test]
+    fn the_code_view_messages_are_read_from_json() {
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CodeNotice","notice":"comment_nested"}"#).unwrap();
+        assert!(matches!(m, FromWebview::CodeNotice { ref notice } if notice == "comment_nested"));
+    }
+
+    #[test]
     fn message_roundtrip() {
         let m: FromWebview = serde_json::from_str(r#"{"type":"Ready"}"#).unwrap();
         assert!(matches!(m, FromWebview::Ready));

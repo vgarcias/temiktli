@@ -327,6 +327,11 @@
   },
 
   "code": {
+    "goto": {
+      "label": "Przejdź do wiersza",
+      "placeholder": "wiersz lub wiersz:kolumna",
+      "close": "Zamknij (Esc)"
+    },
     "editor_label": "Kod źródłowy. Tab wstawia wcięcie: aby wyjść z edytora, naciśnij Esc, a potem Tab.",
     "page_title": "Kod",
     "tab_main": "Kod",
@@ -427,6 +432,7 @@
   },
 
   "status": {
+    "comment_nested": "⚠ Nie można zakomentować: zaznaczenie zawiera już komentarz",
     "revert_no_file": "⚠ Dokument nie został jeszcze zapisany: nie ma do czego wracać",
     "reverted": "Dokument wczytano ponownie z dysku: {path}",
     "new_document": "Nowy dokument: {name}",

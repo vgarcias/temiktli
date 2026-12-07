@@ -327,6 +327,11 @@
   },
 
   "code": {
+    "goto": {
+      "label": "Vai alla riga",
+      "placeholder": "riga o riga:colonna",
+      "close": "Chiudi (Esc)"
+    },
     "editor_label": "Codice sorgente. Tab inserisce il rientro: per uscire dall'editor premi Esc e poi Tab.",
     "page_title": "Codice",
     "tab_main": "Codice",
@@ -427,6 +432,7 @@
   },
 
   "status": {
+    "comment_nested": "⚠ Impossibile commentare: la selezione contiene già un commento",
     "revert_no_file": "⚠ Il documento non è ancora stato salvato: non c'è nulla a cui tornare",
     "reverted": "Documento riletto dal disco: {path}",
     "new_document": "Nuovo documento: {name}",

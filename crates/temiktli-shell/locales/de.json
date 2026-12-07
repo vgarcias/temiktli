@@ -327,6 +327,11 @@
   },
 
   "code": {
+    "goto": {
+      "label": "Gehe zu Zeile",
+      "placeholder": "Zeile oder Zeile:Spalte",
+      "close": "Schließen (Esc)"
+    },
     "editor_label": "Quellcode. Tab rückt ein: Zum Verlassen des Editors Esc und dann Tab drücken.",
     "page_title": "Code",
     "tab_main": "Code",
@@ -427,6 +432,7 @@
   },
 
   "status": {
+    "comment_nested": "⚠ Auskommentieren nicht möglich: Die Auswahl enthält bereits einen Kommentar",
     "revert_no_file": "⚠ Das Dokument wurde noch nicht gespeichert: Es gibt nichts, wohin man zurückkehren könnte",
     "reverted": "Dokument neu vom Datenträger gelesen: {path}",
     "new_document": "Neues Dokument: {name}",

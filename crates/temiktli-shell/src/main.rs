@@ -2109,6 +2109,7 @@ impl App {
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
+                | FromWebview::CodeNotice { .. }
         );
         let status_before = self.status.clone();
         match msg {
@@ -2220,6 +2221,12 @@ impl App {
             FromWebview::ExpandAbbreviation { before, unit } => {
                 let reply = serde_json::to_string(&expansion_reply(&before, &unit)).expect("json");
                 eval(&self.code, &format!("window.__code && window.__code.expansion({reply})"));
+            }
+            FromWebview::CodeNotice { notice } => {
+                // Un aviso desconocido (una vista más nueva que este código) se deja pasar.
+                if notice == "comment_nested" {
+                    self.status = t("status.comment_nested");
+                }
             }
             FromWebview::Copy => self.copy_selection(),
             FromWebview::Paste => self.paste_clipboard(),

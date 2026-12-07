@@ -327,6 +327,11 @@
   },
 
   "code": {
+    "goto": {
+      "label": "Ir para a linha",
+      "placeholder": "linha ou linha:coluna",
+      "close": "Fechar (Esc)"
+    },
     "editor_label": "Código-fonte. Tab insere recuo: para sair do editor, prima Esc e depois Tab.",
     "page_title": "Código",
     "tab_main": "Código",
@@ -427,6 +432,7 @@
   },
 
   "status": {
+    "comment_nested": "⚠ Não é possível comentar: a seleção já contém um comentário",
     "revert_no_file": "⚠ O documento ainda não foi salvo: não há nada para onde voltar",
     "reverted": "Documento relido do disco: {path}",
     "new_document": "Novo documento: {name}",

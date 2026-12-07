@@ -135,6 +135,20 @@ async function close(s) {
 const openMenu = (s, name) => s.toolbar.click(`[data-menu="${name}"]`);
 const codeText = (s) => s.code.$eval('#src', (t) => t.value);
 const codeTabs = (s) => s.code.$$eval('#tabs .tab', (ts) => ts.map((t) => t.textContent));
+// En la vista de código: pone el cursor en `needle` (más `offset`), selecciona `needle` entero, y
+// lee lo seleccionado.
+const codeCaret = (s, needle, offset = 0) => s.code.evaluate(([n, o]) => {
+  const ta = document.getElementById('src');
+  const at = ta.value.indexOf(n) + o;
+  ta.setSelectionRange(at, at);
+}, [needle, offset]);
+const codeSelect = (s, needle) => s.code.evaluate((n) => {
+  const ta = document.getElementById('src');
+  const at = ta.value.indexOf(n);
+  ta.setSelectionRange(at, at + n.length);
+}, needle);
+const codePicked = (s) => s.code.$eval('#src', (t) => t.value.slice(t.selectionStart, t.selectionEnd));
+const count = (text, part) => text.split(part).length - 1;
 
 async function scenarioPage(root) {
   console.log('\n● Página normal (normal.html)');
@@ -294,6 +308,13 @@ async function scenarioLocked(root) {
     const refused = await until(async () => /fija la plantilla/.test(await status()) && (await codeText(s)).includes('Pie común'));
     ok('código: un cambio fuera de las regiones se rechaza y se repone', refused, await status());
     ok('código: el lienzo no cambia', await s.canvas.$eval('footer', (f) => f.textContent) === 'Pie común');
+    // Un comando de código es una edición más: duplicar una línea que fija la plantilla se rechaza.
+    const fixed = '<h1 class="titulo">Cabecera</h1>';
+    await codeCaret(s, 'Cabecera');
+    await s.code.keyboard.press('Control+D');
+    const doubled = count(await codeText(s), fixed);
+    const restored = await until(async () => count(await codeText(s), fixed) === 1);
+    ok('código: duplicar una línea que fija la plantilla se rechaza y se repone', doubled === 2 && restored, doubled + ' → ' + count(await codeText(s), fixed));
     // Dentro de una región sí se puede.
     await s.code.evaluate(() => {
       const ta = document.getElementById('src');
@@ -649,11 +670,129 @@ async function scenarioRecent(site) {
   } finally { await close(s); }
 }
 
+async function scenarioCode(root) {
+  console.log('\n● Comandos de la vista de código (normal.html)');
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const status = () => s.toolbar.textContent('#status');
+  const H1 = '<h1 class="titulo">Cabecera</h1>';
+  const P = '<p>Contenido propio</p>';
+  try {
+    await until(async () => (await codeText(s)).includes(H1));
+    await s.code.focus('#src');
+
+    // Duplicar línea, y un solo Ctrl+Z para deshacerla.
+    await codeCaret(s, 'Cabecera');
+    await s.code.keyboard.press('Control+D');
+    ok('Ctrl+D duplica la línea del cursor', count(await codeText(s), H1) === 2);
+    await s.code.keyboard.press('Control+Z');
+    ok('…y un solo Ctrl+Z la deshace', count(await codeText(s), H1) === 1);
+    // Con Alt pulsado (AltGr es Ctrl+Alt) no es un atajo.
+    await s.code.keyboard.press('Control+Alt+d');
+    ok('Ctrl+Alt+D no hace nada: así se escriben caracteres con AltGr', count(await codeText(s), H1) === 1);
+
+    // Comentar y descomentar.
+    await codeCaret(s, 'Cabecera');
+    await s.code.keyboard.press('Control+/');
+    ok('Ctrl+/ comenta la línea', (await codeText(s)).includes('\n<!-- ' + H1 + ' -->\n'));
+    await s.code.keyboard.press('Control+/');
+    ok('…y otra vez la deja como estaba', (await codeText(s)).includes('\n' + H1 + '\n'));
+    // Lo que ya lleva un comentario no se puede meter en otro.
+    await s.code.keyboard.press('Control+/');
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      ta.setSelectionRange(ta.value.indexOf('<!-- <h1'), ta.value.indexOf('<footer>') - 1);
+    });
+    const commented = await codeText(s);
+    await s.code.keyboard.press('Control+/');
+    const warned = await until(async () => /No se puede comentar/.test(await status()), 3000);
+    ok('Ctrl+/ sobre algo que ya lleva un comentario avisa y no cambia nada', warned && (await codeText(s)) === commented, await status());
+    await codeCaret(s, 'Cabecera');
+    await s.code.keyboard.press('Control+/');
+    ok('(el comentario de la prueba se quita)', (await codeText(s)).includes('\n' + H1 + '\n'));
+
+    // Mayúsculas y minúsculas.
+    await codeSelect(s, 'propio');
+    await s.code.keyboard.press('Control+Shift+U');
+    ok('Ctrl+Mayús+U pasa a mayúsculas y conserva la selección', (await codeText(s)).includes('Contenido PROPIO') && (await codePicked(s)) === 'PROPIO');
+    await s.code.keyboard.press('Control+U');
+    ok('Ctrl+U pasa a minúsculas', (await codeText(s)).includes(P) && (await codePicked(s)) === 'propio');
+
+    // Ir a línea.
+    await s.code.keyboard.press('Control+G');
+    ok('Ctrl+G abre la barra con el foco en su campo', await s.code.evaluate(() => !!document.getElementById('gotobar') && !document.getElementById('gotobar').hidden && document.activeElement.id === 'gq'));
+    const lines = (await codeText(s)).split('\n').length;
+    ok('…que dice cuántas líneas hay', await s.code.evaluate(() => (document.getElementById('gcount') || {}).textContent) === '1–' + lines);
+    await s.code.keyboard.type('3:2');
+    await s.code.keyboard.press('Enter');
+    const went = await s.code.evaluate(() => {
+      const ta = document.getElementById('src'), bar = document.getElementById('gotobar');
+      return { hidden: !!bar && bar.hidden, focus: document.activeElement === ta, at: ta.selectionStart, want: window.codeOps.gotoTarget(ta.value, '3:2') };
+    });
+    ok('Enter salta a la línea y columna y devuelve el foco al código', went.hidden && went.focus && went.at === went.want && went.at > 0, JSON.stringify(went));
+    await s.code.keyboard.press('Control+G');
+    await s.code.keyboard.press('Escape');
+    const left = await s.code.evaluate(() => {
+      const ta = document.getElementById('src'), bar = document.getElementById('gotobar');
+      return { hidden: !!bar && bar.hidden, focus: document.activeElement === ta, at: ta.selectionStart };
+    });
+    ok('Esc cierra la barra sin mover el cursor', left.hidden && left.focus && left.at === went.at, JSON.stringify(left));
+    // Buscar e Ir a línea no conviven: abrir una cierra la otra.
+    await s.code.keyboard.press('Control+F');
+    await s.code.keyboard.press('Control+G');
+    ok('Ctrl+G con Buscar abierto lo cierra', await s.code.evaluate(() => document.getElementById('findbar').hidden && !!document.getElementById('gotobar') && !document.getElementById('gotobar').hidden));
+    await s.code.keyboard.press('Control+F');
+    ok('…y Ctrl+F cierra Ir a línea', await s.code.evaluate(() => !document.getElementById('findbar').hidden && !!document.getElementById('gotobar') && document.getElementById('gotobar').hidden));
+    await s.code.keyboard.press('Escape');
+
+    // Etiqueta padre e hija.
+    await codeCaret(s, 'Contenido propio', 3);
+    await s.code.keyboard.press('Alt+ArrowUp');
+    ok('Alt+↑ selecciona la etiqueta que rodea al cursor', (await codePicked(s)) === P, await codePicked(s));
+    await s.code.keyboard.press('Alt+ArrowUp');
+    const body = await codePicked(s);
+    ok('…y otra vez, la de fuera', body.startsWith('<body>') && body.endsWith('</body>'), body.slice(0, 20));
+    await s.code.keyboard.press('Alt+ArrowDown');
+    ok('Alt+↓ baja a la primera de dentro', (await codePicked(s)) === H1, await codePicked(s));
+    // Con la lista de sugerencias abierta, mandan sobre las flechas de la lista.
+    await codeCaret(s, '<footer>');
+    await s.code.keyboard.type('<d');
+    const listed = await until(() => s.code.$eval('#ac', (a) => !a.hidden), 3000);
+    await s.code.keyboard.press('Alt+ArrowUp');
+    const shut = await s.code.$eval('#ac', (a) => a.hidden);
+    ok('Alt+↑ con la lista de sugerencias abierta la cierra y selecciona', listed && shut && (await codePicked(s)).length > 0, await codePicked(s));
+    await codeSelect(s, '<d');
+    await s.code.keyboard.press('Delete');
+
+    // Una hoja de estilo: llaves, comentario de CSS, y sin etiquetas que seleccionar.
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'css/main.css' })));
+    await until(async () => (await codeText(s)).startsWith('.titulo'));
+    await s.code.focus('#src');
+    await codeCaret(s, 'color');
+    await s.code.keyboard.press('Control+M');
+    ok('Ctrl+M selecciona lo de dentro de las llaves', (await codePicked(s)) === ' color: #336699; ', await codePicked(s));
+    await s.code.keyboard.press('Control+M');
+    ok('…y otra vez, también las llaves', (await codePicked(s)) === '{ color: #336699; }', await codePicked(s));
+    await s.code.keyboard.press('Alt+ArrowUp');
+    ok('Alt+↑ en una hoja de estilo no hace nada', (await codePicked(s)) === '{ color: #336699; }');
+    await s.code.keyboard.press('Control+/');
+    ok('Ctrl+/ en una hoja de estilo pone un comentario de CSS', (await codeText(s)).startsWith('/* .titulo { color: #336699; } */'));
+    await s.code.keyboard.press('Control+/');
+    ok('…y lo quita', (await codeText(s)).startsWith('.titulo { color: #336699; }'));
+    // Un comentario vacío se quita sin dejar nada: un cambio que no escribe ningún texto.
+    await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.setSelectionRange(ta.value.length, ta.value.length); });
+    await s.code.keyboard.type('/* */');
+    await s.code.keyboard.press('Control+/');
+    ok('Ctrl+/ sobre un comentario vacío lo quita entero', (await codeText(s)) === '.titulo { color: #336699; }\n', JSON.stringify(await codeText(s)));
+    await s.code.keyboard.press('Control+Z');
+    ok('…y Ctrl+Z lo devuelve', (await codeText(s)).endsWith('/* */'), JSON.stringify(await codeText(s)));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
