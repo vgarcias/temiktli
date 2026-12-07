@@ -285,7 +285,7 @@
       "no_folder": "Enregistrez le document pour voir les fichiers de son dossier.",
       "empty_folder": "Le dossier est vide.",
       "new_placeholder": "img/   css/styles.css   page.html",
-      "new_title": "Chemin relatif au dossier du document. Un dossier : « img/ » ou « assets/polices » (sans extension). Un fichier : se termine par .css, .html ou .htm",
+      "new_title": "Chemin relatif au dossier du document. Un dossier : « img/ » ou « assets/polices » (sans extension). Un fichier : avec son extension (.html, .css, .js, .json, .svg…)",
       "create": "Créer",
       "create_title": "Créer le dossier ou le fichier (les fichiers s'ouvrent)",
       "refresh": "Actualiser",
@@ -603,7 +603,7 @@
   },
 
   "site": {
-    "only_css_html": "Seuls des fichiers .css, .html ou .htm peuvent être créés",
+    "new_file_types": "Seuls les fichiers de ces types peuvent être créés : {list}",
     "relative_path_file": "Utilisez un chemin relatif avec « / » (par exemple css/styles.css)",
     "relative_path_folder": "Utilisez un chemin relatif avec « / » (par exemple img ou assets/polices)",
     "too_deep": "Trop de niveaux de dossiers ({max} au maximum)",

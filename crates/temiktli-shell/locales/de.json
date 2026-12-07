@@ -285,7 +285,7 @@
       "no_folder": "Speichern Sie das Dokument, um die Dateien seines Ordners zu sehen.",
       "empty_folder": "Der Ordner ist leer.",
       "new_placeholder": "img/   css/stile.css   seite.html",
-      "new_title": "Pfad relativ zum Dokumentordner. Ein Ordner: „img/“ oder „assets/schriften“ (ohne Erweiterung). Eine Datei: endet auf .css, .html oder .htm",
+      "new_title": "Pfad relativ zum Dokumentordner. Ein Ordner: „img/“ oder „assets/schriften“ (ohne Erweiterung). Eine Datei: mit ihrer Erweiterung (.html, .css, .js, .json, .svg …)",
       "create": "Erstellen",
       "create_title": "Ordner oder Datei erstellen (Dateien werden geöffnet)",
       "refresh": "Aktualisieren",
@@ -603,7 +603,7 @@
   },
 
   "site": {
-    "only_css_html": "Es können nur .css-, .html- oder .htm-Dateien erstellt werden",
+    "new_file_types": "Es können nur Dateien dieser Typen erstellt werden: {list}",
     "relative_path_file": "Verwenden Sie einen relativen Pfad mit „/“ (zum Beispiel css/stile.css)",
     "relative_path_folder": "Verwenden Sie einen relativen Pfad mit „/“ (zum Beispiel img oder assets/schriften)",
     "too_deep": "Zu viele Ordnerebenen (höchstens {max})",

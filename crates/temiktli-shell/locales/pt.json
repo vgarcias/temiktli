@@ -285,7 +285,7 @@
       "no_folder": "Salve o documento para ver os arquivos da sua pasta.",
       "empty_folder": "A pasta está vazia.",
       "new_placeholder": "img/   css/estilos.css   pagina.html",
-      "new_title": "Caminho relativo à pasta do documento. Uma pasta: «img/» ou «assets/fontes» (sem extensão). Um arquivo: termina em .css, .html ou .htm",
+      "new_title": "Caminho relativo à pasta do documento. Uma pasta: «img/» ou «assets/fontes» (sem extensão). Um arquivo: com sua extensão (.html, .css, .js, .json, .svg…)",
       "create": "Criar",
       "create_title": "Criar a pasta ou o arquivo (os arquivos são abertos)",
       "refresh": "Atualizar",
@@ -603,7 +603,7 @@
   },
 
   "site": {
-    "only_css_html": "Só é possível criar arquivos .css, .html ou .htm",
+    "new_file_types": "Só é possível criar arquivos destes tipos: {list}",
     "relative_path_file": "Use um caminho relativo com «/» (por exemplo css/estilos.css)",
     "relative_path_folder": "Use um caminho relativo com «/» (por exemplo img ou assets/fontes)",
     "too_deep": "Níveis de pasta demais (máximo {max})",

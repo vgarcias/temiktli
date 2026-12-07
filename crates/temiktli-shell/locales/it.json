@@ -285,7 +285,7 @@
       "no_folder": "Salva il documento per vedere i file della sua cartella.",
       "empty_folder": "La cartella è vuota.",
       "new_placeholder": "img/   css/stili.css   pagina.html",
-      "new_title": "Percorso relativo alla cartella del documento. Una cartella: «img/» o «assets/font» (senza estensione). Un file: termina in .css, .html o .htm",
+      "new_title": "Percorso relativo alla cartella del documento. Una cartella: «img/» o «assets/font» (senza estensione). Un file: con la sua estensione (.html, .css, .js, .json, .svg…)",
       "create": "Crea",
       "create_title": "Crea la cartella o il file (i file vengono aperti)",
       "refresh": "Aggiorna",
@@ -603,7 +603,7 @@
   },
 
   "site": {
-    "only_css_html": "Si possono creare solo file .css, .html o .htm",
+    "new_file_types": "Si possono creare solo file di questi tipi: {list}",
     "relative_path_file": "Usa un percorso relativo con «/» (per esempio css/stili.css)",
     "relative_path_folder": "Usa un percorso relativo con «/» (per esempio img o assets/font)",
     "too_deep": "Troppi livelli di cartelle (massimo {max})",

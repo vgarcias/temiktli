@@ -902,6 +902,10 @@ async function scenarioTypes(root) {
     return s.code.$eval('#hlc', (c) => c.innerHTML);
   };
   const has = (html, ...classes) => classes.every((c) => html.includes('class="' + c + '"'));
+  // Los errores de JavaScript de la vista de código, por si un comando falla en silencio.
+  const codeErrors = [];
+  s.code.on('pageerror', (e) => codeErrors.push(String(e && e.message || e)));
+  s.code.on('console', (m) => { if (m.type() === 'error') codeErrors.push(m.text()); });
   try {
     await until(() => s.canvas.$('h1'));
 
@@ -1022,6 +1026,23 @@ async function scenarioTypes(root) {
     const jsFile = path.join(root, 'js/app.js');
     ok('Ctrl+S guarda el .js', await until(() => fs.readFileSync(jsFile, 'utf8') === JS + '// fin\n', 5000), JSON.stringify(fs.readFileSync(jsFile, 'utf8')));
     ok('…con su copia .bak de lo que había', fs.existsSync(jsFile + '.bak') && fs.readFileSync(jsFile + '.bak', 'utf8') === JS);
+
+    // Crear: Archivos crea los tipos de la tabla; nacen vacíos (menos un .svg) y abiertos en su pestaña.
+    const made = (rel) => path.join(root, rel);
+    await post({ type: 'NewFile', path: 'config.json' });
+    ok('Archivos crea un .json vacío', await until(() => fs.existsSync(made('config.json')) && fs.statSync(made('config.json')).size === 0, 4000));
+    ok('…y lo abre en su pestaña, sin texto', await until(async () => (await activeTab()).includes('config.json') && (await codeText(s)) === '', 4000), JSON.stringify(await codeText(s)));
+    // Los comandos de código sobre un archivo vacío no rompen nada.
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+M');
+    await s.code.keyboard.press('Control+/');
+    await until(async () => /no tiene comentarios/.test(await status()), 3000);
+    await s.code.keyboard.press('Control+D');
+    ok('los comandos de código en un archivo vacío no dan errores', await until(async () => (await codeText(s)) === '\n', 3000) && codeErrors.length === 0, JSON.stringify([await codeText(s), codeErrors]));
+    await post({ type: 'NewFile', path: 'img/nuevo.svg' });
+    ok('un .svg nuevo nace con su elemento raíz, abierto en su pestaña', await until(async () => (await activeTab()).includes('nuevo.svg') && (await codeText(s)) === '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">\n</svg>\n', 4000), JSON.stringify(await codeText(s)));
+    await post({ type: 'NewFile', path: 'a.zip' });
+    ok('un tipo que no se puede crear se rechaza diciendo cuáles sí', await until(async () => /\.json/.test(await status()) && /\.svg/.test(await status()), 3000) && !fs.existsSync(made('a.zip')), await status());
   } finally { await close(s); }
 }
 

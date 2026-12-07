@@ -285,7 +285,7 @@
       "no_folder": "Save the document to see the files in its folder.",
       "empty_folder": "The folder is empty.",
       "new_placeholder": "img/   css/styles.css   page.html",
-      "new_title": "Path relative to the document folder. A folder: “img/” or “assets/fonts” (no extension). A file: ends in .css, .html or .htm",
+      "new_title": "Path relative to the document folder. A folder: “img/” or “assets/fonts” (no extension). A file: with its extension (.html, .css, .js, .json, .svg…)",
       "create": "Create",
       "create_title": "Create the folder or the file (files are opened)",
       "refresh": "Refresh",
@@ -603,7 +603,7 @@
   },
 
   "site": {
-    "only_css_html": "Only .css, .html or .htm files can be created",
+    "new_file_types": "Only files of these types can be created: {list}",
     "relative_path_file": "Use a relative path with “/” (for example css/styles.css)",
     "relative_path_folder": "Use a relative path with “/” (for example img or assets/fonts)",
     "too_deep": "Too many folder levels (at most {max})",

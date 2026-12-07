@@ -285,7 +285,7 @@
       "no_folder": "Zapisz dokument, aby zobaczyć pliki z jego folderu.",
       "empty_folder": "Folder jest pusty.",
       "new_placeholder": "img/   css/style.css   strona.html",
-      "new_title": "Ścieżka względem folderu dokumentu. Folder: „img/” lub „assets/czcionki” (bez rozszerzenia). Plik: kończy się na .css, .html lub .htm",
+      "new_title": "Ścieżka względem folderu dokumentu. Folder: „img/” lub „assets/czcionki” (bez rozszerzenia). Plik: z rozszerzeniem (.html, .css, .js, .json, .svg…)",
       "create": "Utwórz",
       "create_title": "Utwórz folder lub plik (pliki są otwierane)",
       "refresh": "Odśwież",
@@ -603,7 +603,7 @@
   },
 
   "site": {
-    "only_css_html": "Można tworzyć tylko pliki .css, .html lub .htm",
+    "new_file_types": "Można tworzyć tylko pliki tych typów: {list}",
     "relative_path_file": "Użyj ścieżki względnej z „/” (na przykład css/style.css)",
     "relative_path_folder": "Użyj ścieżki względnej z „/” (na przykład img lub assets/czcionki)",
     "too_deep": "Za dużo poziomów folderów (maksymalnie {max})",

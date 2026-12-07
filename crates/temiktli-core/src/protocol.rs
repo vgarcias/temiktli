@@ -78,7 +78,8 @@ pub enum FromWebview {
     LinkCss { path: String },
     /// Inserta una imagen del sitio (`<img src alt>`) relativa a la selección.
     InsertImage { path: String },
-    /// Crea un archivo nuevo (.css, .html o .htm) en la carpeta del sitio y lo abre.
+    /// Crea un archivo nuevo en la carpeta del sitio, de uno de los tipos que el editor abre, y
+    /// lo abre: una página como documento y lo demás en su pestaña.
     NewFile { path: String },
     /// Envía a la Papelera un archivo o carpeta del sitio (tras confirmarlo en un diálogo).
     DeletePath { path: String },

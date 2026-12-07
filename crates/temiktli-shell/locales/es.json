@@ -285,7 +285,7 @@
       "no_folder": "Guarda el documento para ver los archivos de su carpeta.",
       "empty_folder": "La carpeta está vacía.",
       "new_placeholder": "img/   css/estilos.css   pagina.html",
-      "new_title": "Ruta relativa a la carpeta del documento. Una carpeta: «img/» o «assets/fuentes» (sin extensión). Un archivo: termina en .css, .html o .htm",
+      "new_title": "Ruta relativa a la carpeta del documento. Una carpeta: «img/» o «assets/fuentes» (sin extensión). Un archivo: con su extensión (.html, .css, .js, .json, .svg…)",
       "create": "Crear",
       "create_title": "Crear la carpeta o el archivo (los archivos se abren)",
       "refresh": "Actualizar",
@@ -603,7 +603,7 @@
   },
 
   "site": {
-    "only_css_html": "Solo se pueden crear archivos .css, .html o .htm",
+    "new_file_types": "Solo se pueden crear archivos de estos tipos: {list}",
     "relative_path_file": "Usa una ruta relativa con «/» (por ejemplo css/estilos.css)",
     "relative_path_folder": "Usa una ruta relativa con «/» (por ejemplo img o assets/fuentes)",
     "too_deep": "Demasiados niveles de carpetas (máximo {max})",

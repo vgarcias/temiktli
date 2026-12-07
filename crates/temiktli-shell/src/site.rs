@@ -2,6 +2,7 @@
 //! vincular hojas de estilo al `<head>`. Todo lo que llega desde los webviews como "ruta de
 //! archivo" pasa por `resolve_in_root`.
 
+use crate::filekind;
 use std::path::{Path, PathBuf};
 use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::{FileEntry, t};
@@ -44,7 +45,7 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<FileEntry>) {
             return;
         }
         let rel = format!("{prefix}{name}");
-        let tab = !is_dir && crate::filekind::opens_in_tab(&rel);
+        let tab = !is_dir && filekind::opens_in_tab(&rel);
         out.push(FileEntry { path: rel.clone(), is_dir, tab });
         if is_dir {
             walk(&dir.join(&name), &format!("{rel}/"), depth + 1, out);
@@ -86,7 +87,6 @@ pub fn alt_from(rel: &str) -> String {
     stem.replace(['-', '_'], " ").trim().to_string()
 }
 
-const NEW_FILE_EXTS: &[&str] = &["css", "html", "htm"];
 const RESERVED_NAMES: &[&str] = &[
     "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
     "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -158,8 +158,8 @@ pub fn new_folder_target(root: &Path, rel: &str) -> Result<PathBuf, String> {
 /// nombre válido en Windows, carpeta existente dentro del sitio y sin pisar nada.
 pub fn new_file_target(root: &Path, rel: &str) -> Result<PathBuf, String> {
     let rel = rel.trim();
-    if !NEW_FILE_EXTS.contains(&ext_of(rel).as_str()) {
-        return Err(t("site.only_css_html"));
+    if !filekind::creatable(rel) {
+        return Err(t!("site.new_file_types", list = filekind::creatable_list()));
     }
     if rel.starts_with('/') || rel.contains('\\') {
         return Err(t("site.relative_path_file"));
@@ -179,19 +179,24 @@ pub fn new_file_target(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-/// Contenido inicial de un archivo nuevo.
+/// Contenido inicial de un archivo nuevo: una página nace con su esqueleto, una hoja de estilo
+/// con un comentario que la nombra y un `.svg` con su elemento raíz (sin él no es una imagen).
+/// Lo demás nace vacío.
 pub fn new_file_template(rel: &str) -> String {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
-    if ext_of(rel) == "css" {
-        format!("/* {stem} */\n")
-    } else {
-        format!(
+    if is_page(rel) {
+        return format!(
             "<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"utf-8\">\n  \
              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  \
              <title>{}</title>\n</head>\n<body>\n  \n</body>\n</html>\n",
             stem.replace('&', "&amp;").replace('<', "&lt;")
-        )
+        );
+    }
+    match ext_of(rel).as_str() {
+        "css" => format!("/* {stem} */\n"),
+        "svg" => "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n</svg>\n".to_string(),
+        _ => String::new(),
     }
 }
 
@@ -427,7 +432,7 @@ mod tests {
         for (bad, why) in [
             ("css/main.css", "ya existe"),
             ("INDEX.HTML", "ya existe (Windows no distingue mayúsculas)"),
-            ("a.js", "extensión no permitida"),
+            ("a.zip", "extensión no permitida"),
             ("sin-ext", "sin extensión"),
             ("../fuera.css", "sube de carpeta"),
             ("css/../../fuera.css", "sube de carpeta"),
@@ -442,6 +447,24 @@ mod tests {
             assert!(new_file_target(&root, bad).is_err(), "{bad}: {why}");
         }
         assert!(new_file_target(&root, "css/").is_err());
+    }
+
+    #[test]
+    fn new_files_can_be_of_any_type_the_editor_opens() {
+        let root = site("newtypes");
+        fs::create_dir_all(root.join("js")).unwrap();
+        for ok in [
+            "js/nuevo.js", "a.mjs", "a.json", "a.xml", "a.svg", "a.txt", "a.md", "a.php", "a.less", "a.scss",
+            "css/nuevo.css", "pagina.html", "otra.htm", "DATOS.JSON",
+        ] {
+            assert!(new_file_target(&root, ok).is_ok(), "{ok}");
+        }
+        // Lo demás se rechaza diciendo qué tipos sí: una plantilla nace con «Guardar como plantilla».
+        for bad in ["a.zip", "a.dwt", "a.png", ".json"] {
+            let err = new_file_target(&root, bad).expect_err(bad);
+            assert!(err.contains(".json") && err.contains(".scss") && err.contains(".html"), "{bad}: {err}");
+            assert!(!err.contains(".dwt"), "{bad}: {err}");
+        }
     }
 
     #[test]
@@ -490,6 +513,16 @@ mod tests {
         assert!(html.starts_with("<!DOCTYPE html>") && html.contains("<title>pagina</title>"));
         assert!(html.contains("<meta charset=\"utf-8\">"));
         assert!(new_file_template("a&b.html").contains("<title>a&amp;b</title>"));
+        assert!(new_file_template("OTRA.HTM").starts_with("<!DOCTYPE html>"));
+        // Los demás tipos nacen vacíos: un esqueleto de página dentro de un .js sería basura.
+        for empty in ["a.js", "a.mjs", "a.json", "notas.txt", "a.md", "a.php", "a.xml", "a.less", "a.scss", "A.JSON"] {
+            assert_eq!(new_file_template(empty), "", "{empty}");
+        }
+        // …menos un .svg, que sin su elemento raíz no es una imagen.
+        assert_eq!(
+            new_file_template("img/logo.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n</svg>\n"
+        );
     }
 
     #[test]

@@ -2661,7 +2661,8 @@ impl App {
             return;
         }
         self.refresh_files();
-        if rel.to_ascii_lowercase().ends_with(".css") {
+        // Una página se abre como documento; lo demás, en su pestaña de la vista de código.
+        if filekind::opens_in_tab(rel) {
             self.open_tab(rel);
         } else {
             self.open_path(rel);
