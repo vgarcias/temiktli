@@ -136,11 +136,20 @@
 
   const scanTags = (text) => scan(text).tags;
 
-  // El lenguaje del carácter que está en `pos`. `base` es el de la pestaña: 'html' o 'css'.
+  // Los lenguajes de una pestaña (`base`): 'html' y 'xml' tienen etiquetas y, dentro de ellas,
+  // tramos de CSS y de JS; 'css', 'js' y 'json' son enteros de su lenguaje, y 'text' no es de
+  // ninguno. Uno que no se conoce se trata como texto, nunca como HTML.
+  const TAGGED = new Set(['html', 'xml']);
+  const KNOWN = new Set(['html', 'xml', 'css', 'js', 'json', 'text']);
+  const baseOf = (base) => (KNOWN.has(base) ? base : 'text');
+
+  // El lenguaje del carácter que está en `pos`: el de la pestaña o, donde hay etiquetas, 'css' o
+  // 'js' dentro de un style o de un script.
   function languageAt(text, pos, base) {
-    if (base === 'css') return 'css';
+    base = baseOf(base);
+    if (!TAGGED.has(base)) return base;
     const block = scan(text).blocks.find((b) => b.start <= pos && pos < b.end);
-    return block ? block.lang : 'html';
+    return block ? block.lang : base;
   }
 
   // ---------- Etiquetas: pareja, padre e hija ----------
@@ -280,8 +289,11 @@
   // un solo comentario, del primer carácter de la primera línea al último de la última; en JS,
   // «//» por línea. Sin selección y con el cursor en un comentario, quita ese comentario entero.
   // Un comentario no puede llevar otro dentro: en ese caso devuelve { error: 'nested' }. Y si las
-  // líneas mezclan HTML con parte de un bloque de CSS o de JS, { error: 'mixed' }.
+  // líneas mezclan HTML con parte de un bloque de CSS o de JS, { error: 'mixed' }. En un lenguaje
+  // sin comentarios (JSON, texto plano) no se toca nada: { error: 'unsupported' }.
   function toggleComment(text, a, b, base) {
+    base = baseOf(base);
+    if (base === 'json' || base === 'text') return { error: 'unsupported' };
     const lr = lineRange(text, a, b);
     let s = lr.start, e = lr.end;
     while (s < e && /\s/.test(text[s])) s++;
@@ -289,6 +301,7 @@
     const blank = s === e;
     if (blank && a !== b) return null;
     const probe = blank ? a : s;
+    if (base === 'js') return blank ? null : toggleSlashes(text, a, b, lr);
 
     let lang = base, spans, open = '/*', close = '*/';
     if (base === 'css') spans = cssComments(text, 0, text.length);
@@ -339,11 +352,13 @@
 
   // Crece la selección hasta el par de (), [] o {} que la rodea: primero lo de dentro del par,
   // después el par con sus signos, después el par siguiente hacia fuera. Solo busca en el bloque
-  // del cursor: la hoja CSS, lo de dentro del style o del script en que está, o el HTML entero.
-  // Un cursor está en un par si queda entre sus dos signos.
+  // del cursor: donde hay etiquetas, lo de dentro del style o del script en que está, o todo lo
+  // demás; en los otros lenguajes, el archivo entero. Un cursor está en un par si queda entre sus
+  // dos signos.
   function balance(text, a, b, base) {
+    base = baseOf(base);
     let from = 0, to = text.length, lang = base;
-    if (base !== 'css') {
+    if (TAGGED.has(base)) {
       const block = scan(text).blocks.find((x) => x.start <= a && b <= x.end);
       if (block) { from = block.start; to = block.end; lang = block.lang; }
     }
@@ -360,8 +375,11 @@
       pairs.push([stack[k].i, i]);
       stack.length = k;
     };
-    if (lang === 'html') for (let i = from; i < to; i++) onChar(i, text[i]);
-    else walkCode(text, from, to, lang === 'js', () => {}, onChar);
+    // En CSS, JS y JSON los signos de dentro de una cadena o de un comentario no cuentan (JSON se
+    // lee como JS). Entre etiquetas y en el texto plano no hay nada que saltar: cuentan todos.
+    if (lang === 'css') walkCode(text, from, to, false, () => {}, onChar);
+    else if (lang === 'js' || lang === 'json') walkCode(text, from, to, true, () => {}, onChar);
+    else for (let i = from; i < to; i++) onChar(i, text[i]);
 
     pairs.sort((p, q) => (p[1] - p[0]) - (q[1] - q[0]));
     const size = b - a;

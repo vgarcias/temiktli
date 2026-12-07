@@ -85,8 +85,15 @@ fn code_notice_key(notice: &str) -> Option<&'static str> {
     match notice {
         "comment_nested" => Some("status.comment_nested"),
         "comment_mixed" => Some("status.comment_mixed"),
+        "comment_unsupported" => Some("status.comment_unsupported"),
         _ => None,
     }
+}
+
+/// El lenguaje de la pestaña activa de la vista de código, con el nombre que entienden las
+/// vistas: el del tipo de su archivo o, sin pestaña activa, el del documento.
+fn active_lang(active_file: Option<&str>) -> &'static str {
+    active_file.map_or(filekind::Lang::Html, filekind::tab_lang).code()
 }
 
 /// El panel (un solo documento, sin cargas externas).
@@ -741,6 +748,7 @@ impl App {
                 .map(|c| OpenCss { path: c.rel.clone(), dirty: c.dirty() })
                 .collect(),
             active_file: self.active_file.clone(),
+            active_lang: active_lang(self.active_file.as_deref()).to_string(),
             recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
         }
     }
@@ -2006,7 +2014,7 @@ impl App {
         }
         // Lo que se muestra es la pestaña activa (en el lenguaje de su tipo) o el documento.
         let (text, kind) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
-            Some(buf) => (buf.text.clone(), filekind::tab_lang(&buf.rel).code()),
+            Some(buf) => (buf.text.clone(), active_lang(Some(&buf.rel))),
             None => {
                 self.code_text = self.doc.to_saved_html().html;
                 (self.code_text.clone(), "html")
@@ -3552,13 +3560,33 @@ mod tests {
     fn a_notice_from_the_code_view_names_its_status_text() {
         assert_eq!(code_notice_key("comment_nested"), Some("status.comment_nested"));
         assert_eq!(code_notice_key("comment_mixed"), Some("status.comment_mixed"));
-        // Los dos avisos que sabe dar codeops.js llegan con ese nombre desde la vista de código.
+        assert_eq!(code_notice_key("comment_unsupported"), Some("status.comment_unsupported"));
+        // Los tres avisos que sabe dar codeops.js llegan con ese nombre desde la vista de código.
         assert!(CODE_HTML.contains("'comment_' + r.error"));
-        for error in ["nested", "mixed"] {
+        for error in ["nested", "mixed", "unsupported"] {
             assert!(CODEOPS_JS.contains(&format!("error: '{error}'")), "{error}");
+            // …y cada uno tiene su texto.
+            let key = code_notice_key(&format!("comment_{error}")).expect("aviso conocido");
+            assert!(t(key).starts_with('⚠'), "{key}: {}", t(key));
         }
         assert_eq!(code_notice_key("otro"), None);
         assert_eq!(code_notice_key(""), None);
+    }
+
+    #[test]
+    fn the_code_menu_knows_the_language_of_the_active_tab() {
+        // El menú decide por el lenguaje que le dice Rust, no por cómo acaba el nombre del archivo.
+        assert!(POPUP_HTML_SRC.contains("state.active_lang"));
+        assert!(!POPUP_HTML_SRC.contains(r"/\.css$/i.test(state.active_file"));
+        // Sin pestaña activa es el del documento; si no, el del tipo de su archivo.
+        assert_eq!(active_lang(None), "html");
+        assert_eq!(active_lang(Some("otra.html")), "html");
+        assert_eq!(active_lang(Some("css/main.css")), "css");
+        assert_eq!(active_lang(Some("js/app.js")), "js");
+        assert_eq!(active_lang(Some("datos.json")), "json");
+        assert_eq!(active_lang(Some("img/logo.svg")), "xml");
+        assert_eq!(active_lang(Some("notas.txt")), "text");
+        assert_eq!(active_lang(Some("renombrado.bin")), "text");
     }
 
     #[test]

@@ -444,6 +444,7 @@
   },
 
   "status": {
+    "comment_unsupported": "⚠ Questo tipo di file non ha commenti",
     "tab_unsupported": "⚠ Temiktli non apre «{path}» in una scheda: tipo di file non supportato",
     "tab_too_big": "⚠ «{path}» supera 1 MB e non si apre in una scheda",
     "comment_mixed": "⚠ Impossibile commentare: la selezione mescola HTML e parte di un blocco di stile o di script",

@@ -313,11 +313,11 @@
 
   function refreshCommands() {
     if (!state) return;
-    // Los comandos de código necesitan la vista de código a la vista; y en una hoja de estilo
-    // no hay etiquetas que seleccionar.
+    // Los comandos de código necesitan la vista de código a la vista; y solo en un HTML o en un
+    // XML hay etiquetas que seleccionar.
     $('i-code').disabled = !state.code_open;
     if (!state.code_open && !$('sub-code').hidden) showSub('m-edit', null);
-    $('c-parent').disabled = $('c-child').disabled = /\.css$/i.test(state.active_file || '');
+    $('c-parent').disabled = $('c-child').disabled = state.active_lang !== 'html' && state.active_lang !== 'xml';
     $('i-copy').disabled = !state.selection || !state.selection.can_delete;
     $('i-paste').disabled = !state.can_paste;
     $('i-undo').disabled = !state.can_undo;

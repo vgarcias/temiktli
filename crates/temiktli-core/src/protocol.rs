@@ -310,6 +310,9 @@ pub struct PanelState {
     pub css_open: Vec<OpenCss>,
     /// Pestaña activa de la vista de código (`None` = el documento HTML).
     pub active_file: Option<String>,
+    /// Lenguaje de la pestaña activa (`html`, `css`, `js`, `json`, `xml` o `text`; el documento es
+    /// `html`): las vistas no lo adivinan mirando cómo acaba el nombre del archivo.
+    pub active_lang: String,
     /// Archivos recientes (ruta completa), el último abierto el primero. `OpenRecent` los
     /// nombra por su posición aquí.
     pub recent: Vec<String>,

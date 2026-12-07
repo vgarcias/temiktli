@@ -220,6 +220,8 @@
   let activePath = null; // ruta del archivo de la pestaña activa; null = el documento
   let lastTabs = '';
   const complOpts = () => ({ css: mode === 'css' });
+  // ¿Tiene etiquetas el lenguaje de la pestaña? (padre, hija y pareja valen en HTML y en XML.)
+  const tagged = () => mode === 'html' || mode === 'xml';
 
   // ---------- Colores y números de línea ----------
   let lastLines = 0;
@@ -396,6 +398,8 @@
   }
 
   function updatePopup(force) {
+    // Las sugerencias son de HTML y de CSS: en otro lenguaje no hay lista.
+    if (mode !== 'html' && mode !== 'css') { hidePopup(); return; }
     if (ta.selectionStart !== ta.selectionEnd) { hidePopup(); return; }
     const a = window.htmlComplete.analyze(ta.value, ta.selectionStart, complOpts());
     items = window.htmlComplete.suggest(a, force);
@@ -705,8 +709,8 @@
     else if (name === 'duplicate') r = ops.duplicateLines(text, a, b);
     else if (name === 'upper' || name === 'lower') r = ops.changeCase(text, a, b, name === 'upper');
     else if (name === 'balance') r = ops.balance(text, a, b, mode);
-    else if (name === 'parent' && mode === 'html') r = ops.selectParent(text, a, b);
-    else if (name === 'child' && mode === 'html') r = ops.selectChild(text, a, b);
+    else if (name === 'parent' && tagged()) r = ops.selectParent(text, a, b);
+    else if (name === 'child' && tagged()) r = ops.selectChild(text, a, b);
     hidePopup();
     if (!r) return;
     if (r.error) { send({ type: 'CodeNotice', notice: 'comment_' + r.error }); return; }
@@ -744,7 +748,7 @@
     clearTimeout(pairTimer);
     pairTimer = setTimeout(() => {
       const at = ta.selectionStart;
-      const found = mode === 'html' && at === ta.selectionEnd ? ops.matchingTag(ta.value, at) : null;
+      const found = tagged() && at === ta.selectionEnd ? ops.matchingTag(ta.value, at) : null;
       const next = found && found.slice().sort((p, q) => p.start - q.start);
       if (JSON.stringify(next) === JSON.stringify(pairMark)) return;
       pairMark = next;

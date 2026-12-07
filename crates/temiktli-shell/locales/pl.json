@@ -444,6 +444,7 @@
   },
 
   "status": {
+    "comment_unsupported": "⚠ Ten typ pliku nie ma komentarzy",
     "tab_unsupported": "⚠ Temiktli nie otwiera „{path}” na karcie: nieobsługiwany typ pliku",
     "tab_too_big": "⚠ „{path}” ma ponad 1 MB i nie otwiera się na karcie",
     "comment_mixed": "⚠ Nie można zakomentować: zaznaczenie łączy HTML z częścią bloku stylu lub skryptu",

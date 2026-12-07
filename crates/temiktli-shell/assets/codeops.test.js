@@ -341,4 +341,87 @@ for (const x of ['<div', '<div class="a', '<!-- sin fin', '</p>', '<', '<<>>', '
   assert.equal(picked(A, C.balance(A, A.indexOf('ver'), A.indexOf('ver'), 'html')), 'ver http://x');
 }
 
+// --- Otros lenguajes: la pestaña dice el suyo ('js', 'json', 'xml', 'text') ---
+{
+  // JS: «//» en cada línea, y de vuelta.
+  const J = 'let a = 1;\nlet b = 2;';
+  let e = C.toggleComment(J, 0, 21, 'js');
+  const done = apply(J, e);
+  assert.equal(done, '// let a = 1;\n// let b = 2;');
+  assert.equal(apply(done, C.toggleComment(done, 0, done.length, 'js')), J);
+  // Sin selección, la línea del cursor.
+  assert.equal(apply(J, C.toggleComment(J, 14, 14, 'js')), 'let a = 1;\n// let b = 2;');
+  assert.equal(C.toggleComment('a;\n\nb;', 3, 3, 'js'), null, 'en una línea en blanco no hay nada que comentar');
+  // Lo que en un HTML serían etiquetas, en un .js es JavaScript: ni bloques ni comentarios de otro lenguaje.
+  const JH = 'const a = "<style>";\nlet b;\nconst c = "</style>";';
+  const inB = JH.indexOf('let b');
+  assert.equal(apply(JH, C.toggleComment(JH, inB, inB, 'js')), 'const a = "<style>";\n// let b;\nconst c = "</style>";');
+  assert.equal(apply(JH, C.toggleComment(JH, 0, JH.length, 'js')), '// const a = "<style>";\n// let b;\n// const c = "</style>";');
+
+  // Sin comentarios: se avisa y no se toca (un PHP nunca recibe un comentario de HTML).
+  assert.deepEqual(C.toggleComment('{"a": 1}', 2, 2, 'json'), { error: 'unsupported' });
+  assert.deepEqual(C.toggleComment('hola', 1, 1, 'text'), { error: 'unsupported' });
+  assert.deepEqual(C.toggleComment('<?php echo 1; ?>', 3, 3, 'text'), { error: 'unsupported' });
+  assert.deepEqual(C.toggleComment('<p>a</p>\n<p>b</p>', 0, 17, 'text'), { error: 'unsupported' });
+  assert.deepEqual(C.toggleComment('a\n\nb', 2, 2, 'json'), { error: 'unsupported' }, 'también en una línea en blanco');
+  // Un lenguaje que no se conoce es texto plano, nunca HTML.
+  assert.deepEqual(C.toggleComment('<p>a</p>', 1, 1, 'otro'), { error: 'unsupported' });
+  assert.deepEqual(C.toggleComment('<p>a</p>', 1, 1, undefined), { error: 'unsupported' });
+
+  // XML (y SVG): como el HTML, con su CSS dentro de style.
+  const X = '<svg>\n  <path d="M0 0"/>\n</svg>';
+  const inPath = X.indexOf('path');
+  assert.equal(apply(X, C.toggleComment(X, inPath, inPath, 'xml')), '<svg>\n  <!-- <path d="M0 0"/> -->\n</svg>');
+  const XS = '<svg>\n<style>\n.a { fill: red; }\n</style>\n</svg>';
+  const inA = XS.indexOf('.a');
+  assert.equal(apply(XS, C.toggleComment(XS, inA, inA, 'xml')), '<svg>\n<style>\n/* .a { fill: red; } */\n</style>\n</svg>');
+
+  // El lenguaje de un punto: sin etiquetas es el de la pestaña.
+  assert.equal(C.languageAt('{}', 1, 'json'), 'json');
+  assert.equal(C.languageAt('x', 0, 'text'), 'text');
+  assert.equal(C.languageAt('a', 0, 'js'), 'js');
+  assert.equal(C.languageAt('<style>a{}</style>', 8, 'js'), 'js', 'en un .js no hay bloques de CSS');
+  assert.equal(C.languageAt('<style>a{}</style>', 8, 'text'), 'text');
+  assert.equal(C.languageAt('x', 0, 'otro'), 'text', 'un lenguaje que no se conoce es texto');
+  assert.equal(C.languageAt(XS, inA, 'xml'), 'css');
+  assert.equal(C.languageAt(X, inPath, 'xml'), 'xml');
+
+  // Equilibrar en JS: las cadenas y los comentarios no cuentan.
+  const F = 'function f(a) { return [a, "]"]; } // }';
+  const inArr = F.indexOf('[a') + 1;
+  assert.equal(picked(F, C.balance(F, inArr, inArr, 'js')), 'a, "]"');
+  const inRet = F.indexOf('return');
+  assert.equal(picked(F, C.balance(F, inRet, inRet, 'js')), ' return [a, "]"]; ');
+  // …y lo que parece una etiqueta no parte el archivo en bloques.
+  const FS = 'f("<script>", [1, "</script>"]);';
+  assert.equal(picked(FS, C.balance(FS, FS.indexOf('1'), FS.indexOf('1'), 'js')), '1, "</script>"');
+  // En JSON: hacia fuera, par a par.
+  const N = '{"a": [1, "}"], "b": 2}';
+  let s = C.balance(N, N.indexOf('1'), N.indexOf('1'), 'json');
+  assert.equal(picked(N, s), '1, "}"');
+  s = C.balance(N, s.selStart, s.selEnd, 'json');
+  assert.equal(picked(N, s), '[1, "}"]');
+  s = C.balance(N, s.selStart, s.selEnd, 'json');
+  assert.equal(picked(N, s), '"a": [1, "}"], "b": 2');
+  // En texto plano todos los signos cuentan: ni las comillas ni un script esconden nada.
+  const P = '(a "b) c" d)';
+  assert.equal(picked(P, C.balance(P, 1, 1, 'text')), 'a "b');
+  const S = '<script>f(a)</script> (b)';
+  assert.equal(picked(S, C.balance(S, S.indexOf('(b)') + 1, S.indexOf('(b)') + 1, 'text')), 'b');
+  const SC = '<script>f("a)") </script>';
+  assert.equal(picked(SC, C.balance(SC, 10, 10, 'text')), '"a');
+  assert.equal(picked(SC, C.balance(SC, 10, 10, 'otro')), '"a');
+
+  // Etiquetas en XML: padre, hija y pareja valen igual.
+  const G = '<svg><g><path d="M0 0"/></g></svg>';
+  const onPath = G.indexOf('path') + 1;
+  let p = C.selectParent(G, onPath, onPath);
+  assert.equal(picked(G, p), '<path d="M0 0"/>');
+  p = C.selectParent(G, p.selStart, p.selEnd);
+  assert.equal(picked(G, p), '<g><path d="M0 0"/></g>');
+  assert.deepEqual(C.matchingTag(G, G.indexOf('<g>') + 1), [span(G, '<g>', 'g'), span(G, '</g>', 'g')]);
+  // Límite aceptado: un nombre que en HTML es de etiqueta vacía tampoco tiene pareja en un XML.
+  assert.equal(C.matchingTag('<link>x</link>', 1), null);
+}
+
 console.log('codeops: ok');

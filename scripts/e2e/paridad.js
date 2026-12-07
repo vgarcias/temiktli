@@ -912,13 +912,38 @@ async function scenarioTypes(root) {
     // Cada tipo, con el color de su lenguaje.
     let colors = await hl('// app');
     ok('un .js se colorea como JavaScript', has(colors, 'c-comment', 'c-kw', 'c-str') && !colors.includes('c-tag'), colors.slice(0, 200));
+    // Los comandos de código siguen el lenguaje de la pestaña: en un .js, «//»; y nada de HTML.
+    await s.code.focus('#src');
+    await codeCaret(s, 'const saludo', 3);
+    await s.code.keyboard.press('Control+/');
+    ok('Ctrl+/ en un .js pone «//» delante de la línea', await until(async () => (await codeText(s)) === '// app\n// const saludo = "hola-tipos";\n', 3000), JSON.stringify(await codeText(s)));
+    await s.code.keyboard.press('Control+Z');
+    ok('…y Ctrl+Z la devuelve', await until(async () => (await codeText(s)) === JS, 3000), JSON.stringify(await codeText(s)));
+    await codeCaret(s, JS, JS.length);
+    await s.code.keyboard.type('<p>');
+    ok('escribir una etiqueta en un .js no añade su cierre', (await codeText(s)) === JS + '<p>', JSON.stringify(await codeText(s)));
+    await s.code.keyboard.type('<d');
+    await sleep(400);
+    ok('…ni abre la lista de sugerencias de HTML', (await codeText(s)) === JS + '<p><d' && await s.code.$eval('#ac', (a) => a.hidden));
+    ok('Edición → Código: en un .js no hay etiqueta padre ni hija, pero sí comentar', await until(() => s.popup.evaluate(() => {
+      const off = (id) => !!document.getElementById(id) && document.getElementById(id).disabled;
+      return off('c-parent') && off('c-child') && !off('c-comment') && !off('c-balance');
+    }), 3000));
+    await write(JS, true);
+    ok('(el .js queda como estaba)', await until(async () => (await codeText(s)) === JS && !(await codeTabs(s)).some((x) => x.includes('app.js') && x.includes('●')), 3000));
+
     ok('un .json se abre en una pestaña', await openTab('datos.json'));
     colors = await hl('{"a"');
     ok('…y se colorea (cadenas y números)', has(colors, 'c-str', 'c-num') && !colors.includes('c-tag'), colors.slice(0, 200));
-    ok('un .txt se abre en una pestaña', await openTab('notas.txt'));
-    colors = await hl('apuntes');
-    ok('…sin colores, aunque su texto parezca HTML', !colors.includes('class="c-') && colors.includes('&lt;b&gt;'), colors.slice(0, 200));
-    ok('(vuelve al .js)', await openTab('js/app.js'));
+    const JSON_TEXT = '{"a": [1, "}"]}\n';
+    await s.code.focus('#src');
+    await codeCaret(s, '"a"', 1);
+    await s.code.keyboard.press('Control+/');
+    ok('Ctrl+/ en un .json avisa de que no tiene comentarios', await until(async () => /no tiene comentarios/.test(await status()), 3000), await status());
+    ok('…y no cambia nada', (await codeText(s)) === JSON_TEXT, JSON.stringify(await codeText(s)));
+    await codeCaret(s, '1,');
+    await s.code.keyboard.press('Control+M');
+    ok('Ctrl+M en un .json selecciona lo de dentro de los corchetes', (await codePicked(s)) === '1, "}"', await codePicked(s));
 
     // Lo que no es de la tabla, lo que no está en UTF-8 y lo enorme no se abren: se avisa.
     await post({ type: 'OpenCss', path: 'media/intro.mp4' });
@@ -928,6 +953,17 @@ async function scenarioTypes(root) {
     await post({ type: 'OpenCss', path: 'grande.js' });
     ok('un .js de más de 1 MB no se abre y se avisa', await until(async () => /más de 1 MB/.test(await status()), 3000) && !(await hasTab('grande.js')), await status());
 
+    // Texto plano: sin colores y sin comentarios.
+    const TXT = 'apuntes: <b>esto no es html</b> &amp; "tampoco"\n';
+    ok('un .txt se abre en una pestaña', await openTab('notas.txt'));
+    colors = await hl('apuntes');
+    ok('…sin colores, aunque su texto parezca HTML', !colors.includes('class="c-') && colors.includes('&lt;b&gt;'), colors.slice(0, 200));
+    await s.code.focus('#src');
+    await codeCaret(s, 'esto', 2);
+    await s.code.keyboard.press('Control+/');
+    ok('Ctrl+/ en un .txt avisa de que no tiene comentarios', await until(async () => /no tiene comentarios/.test(await status()), 3000), await status());
+    ok('…y no cambia nada', (await codeText(s)) === TXT, JSON.stringify(await codeText(s)));
+
     // El lienzo solo ve desde su pestaña las hojas: un .svg abierto y sin guardar sigue llegándole
     // del disco, como imagen.
     await s.canvas.click('h1');
@@ -936,6 +972,19 @@ async function scenarioTypes(root) {
     ok('un .svg se abre en una pestaña', await openTab('img/logo.svg'));
     colors = await hl('<svg');
     ok('…y se colorea como marcado (etiquetas y atributos)', has(colors, 'c-tag', 'c-attr'), colors.slice(0, 200));
+    // En un .svg hay etiquetas: padre, pareja y su entrada del menú; pero no es HTML (sin cierres automáticos).
+    await s.code.focus('#src');
+    await codeCaret(s, 'circle', 2);
+    await s.code.keyboard.press('Alt+ArrowUp');
+    ok('Alt+↑ en un .svg selecciona la etiqueta del cursor', (await codePicked(s)) === '<circle r="4"/>', await codePicked(s));
+    await codeCaret(s, '<g>', 1);
+    await s.code.keyboard.press('ArrowRight');
+    const svgPairs = () => s.code.$$eval('#mkc mark.pair', (ms) => ms.map((m) => m.textContent).join());
+    ok('…y el cursor en un nombre de etiqueta resalta su pareja', await until(async () => (await svgPairs()) === 'g,g', 3000), await svgPairs());
+    ok('Edición → Código: en un .svg, etiqueta padre e hija están disponibles', await until(() => s.popup.evaluate(() => ['c-parent', 'c-child', 'c-comment'].every((id) => document.getElementById(id) && !document.getElementById(id).disabled)), 3000));
+    await codeCaret(s, SVG, SVG.length);
+    await s.code.keyboard.type('<a>');
+    ok('escribir una etiqueta en un .svg no añade su cierre', (await codeText(s)) === SVG + '<a>', JSON.stringify((await codeText(s)).slice(-20)));
     await write('<!-- x -->');
     ok('…y lo escrito queda sin guardar', await dirtyTab('logo.svg'));
     const got = await s.canvas.evaluate(async () => {
