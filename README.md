@@ -39,7 +39,7 @@ Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --igno
 ## Qué puedes hacer
 
 - **Editar sobre la página**: seleccionar, escribir, arrastrar y anidar elementos con la vista de la página real, y el código a la vista. Al guardar se conserva tu formato: solo cambia lo que editaste.
-- **Vista de código** con colores, sugerencias, cierre de etiquetas y **abreviaturas con Tab** (`ul>li.item*3`, `nav>a{Inicio}*2`, `.tarjeta`).
+- **Vista de código** con colores, sugerencias, cierre de etiquetas y **abreviaturas con Tab** (`ul>li.item*3`, `nav>a{Inicio}*2`, `.tarjeta`). En **Edición → Código** y con atajos: comentar y descomentar (Ctrl+/), duplicar línea (Ctrl+D), pasar a mayúsculas o minúsculas (Ctrl+Mayús+U, Ctrl+U), ir a una línea (Ctrl+G), seleccionar la etiqueta padre o hija (Alt+↑, Alt+↓) y equilibrar llaves (Ctrl+M). Con el cursor en el nombre de una etiqueta se resalta su pareja.
 - **Estilos**: las reglas que afectan al elemento elegido o **todas las reglas** de cada hoja, por `@media`. Puedes añadir, renombrar y quitar reglas y editar sus propiedades, agrupadas y con selector de color.
 - **Recursos del sitio**: imágenes, vídeo y audio, scripts, hojas, fuentes, colores y direcciones. Un clic los inserta o los copia.
 - **Plantillas** (`Templates/*.dwt`) con **regiones editables**: guarda una página como plantilla, crea páginas nuevas a partir de ella y, al guardar la plantilla, sus páginas se actualizan conservando su contenido propio. Quedan como pestañas sin guardar para que las revises.

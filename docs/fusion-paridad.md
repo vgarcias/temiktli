@@ -94,11 +94,11 @@ reescriben.
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
 | Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
 | **Emmet con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
-| Comentar / descomentar | No | Sí, según lenguaje (`app.rs:904`) | ❓ Sin fase |
-| Seleccionar padre / hijo, equilibrar llaves | Padre/hijo en lienzo (Alt+flechas) | En código (`app.rs:840-867`) | ❓ Sin fase |
-| Duplicar línea, cambiar mayúsculas, ir a línea | No | Sí | ❓ Sin fase |
+| Comentar / descomentar | No | Sí, según lenguaje (`app.rs:904`) | ✅ Hecho en la Fase 7: **Ctrl+/** y **Edición → Código**. En HTML y CSS, un solo comentario para las líneas elegidas; dentro de un `<script>`, `//` por línea. Lo que ya contiene un comentario no se vuelve a comentar: se avisa en la barra de estado (`codeops.js`) |
+| Seleccionar padre / hijo, equilibrar llaves | Padre/hijo en lienzo (Alt+flechas) | En código (`app.rs:840-867`) | ✅ Hecho en la Fase 7: en el código, **Alt+↑** y **Alt+↓** seleccionan la etiqueta que rodea a la selección y la primera de dentro (solo en HTML), y **Ctrl+M** crece hasta el par de `()`, `[]` o `{}` que la rodea, sin contar cadenas ni comentarios. En el lienzo, Alt+flechas siguen como estaban |
+| Duplicar línea, cambiar mayúsculas, ir a línea | No | Sí | ✅ Hecho en la Fase 7: **Ctrl+D**, **Ctrl+Mayús+U** / **Ctrl+U** (la selección o la palabra del cursor) y **Ctrl+G**, que abre una barra donde se escribe `línea` o `línea:columna`. Cada cambio se deshace con un solo Ctrl+Z |
 | Editor rápido de etiqueta (Ctrl+T) | Propiedades cubre atributos | Sí (`ui_dialogs.rs:560`) | ⛔ No migrar (equivalente) |
-| Resaltar etiqueta pareja | No | Sí (`ui_main.rs:1114`) | ❓ Sin fase |
+| Resaltar etiqueta pareja | No | Sí (`ui_main.rs:1114`) | ✅ Hecho en la Fase 7: con el cursor en el nombre de una etiqueta se recuadran ese nombre y el de su pareja. Las coincidencias de Buscar y la marca del elemento elegido en el lienzo tienen preferencia, y por encima de 300 000 caracteres no se calcula |
 | Formatear fuente | Indentar/Reducir todo el HTML (`reformat.rs`) | HTML (espacios, ignora tabulaciones), CSS, JSON | ✅ Temiktli; ➕ CSS/JSON si se aprueba §1.1 |
 
 ### 1.6 Buscar y reemplazar
@@ -279,8 +279,10 @@ cubren lo marcado ❓ en la tabla. Las principales:
 - diálogo Nuevo con maquetas, pantalla de inicio y recientes (hechos en la Fase 6, con Revertir al disco y localizar en el árbol);
 - catálogo de inserción grande (Bootstrap, jQuery, PHP, formularios) y los ~64 fragmentos;
 - paneles DOM e Historial;
-- importar y exportar CSV, Propiedades de página, Externalizar JS, vista previa en
-  navegador, comandos de código (comentar, duplicar línea, ir a línea, mayúsculas…);
+- importar y exportar CSV, Propiedades de página, Externalizar JS y vista previa en
+  navegador;
+- comandos de código (hechos en la Fase 7: comentar, duplicar línea, mayúsculas, ir a línea,
+  etiqueta padre e hija, equilibrar llaves y resaltar la etiqueta pareja);
 - preferencias y tema;
 - paquetes de idioma externos.
 

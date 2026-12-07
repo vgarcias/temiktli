@@ -11,6 +11,7 @@
 - páginas de subcarpetas que usan recursos de fuera de su carpeta, y localizar el documento en el árbol;
 - archivos recientes, reabrir el último al arrancar y pantalla de inicio;
 - Archivo → Nuevo con maquetas y Archivo → Revertir al disco;
+- comandos de la vista de código, con sus atajos y desde Edición → Código;
 - modo portable.
 
 Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo. Todos
@@ -42,8 +43,10 @@ no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan t
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
-`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes` y `revertir` (p. ej.
-`E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias veces, también sin archivo.
+`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir` y `código`
+(p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias veces, también sin archivo.
+`código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
+que no prueba que el teclado real las entregue: eso se comprueba a mano.
 
 ## Cómo funciona
 
