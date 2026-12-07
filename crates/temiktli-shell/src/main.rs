@@ -657,6 +657,20 @@ fn tab_refusal(rel: &str, size: u64) -> Option<&'static str> {
     }
 }
 
+/// Los archivos en los que busca «Buscar en el sitio», en el orden en que se leen: primero las
+/// páginas y las hojas de estilo y después los demás tipos de la tabla, cada grupo en el orden
+/// del árbol. Si el tope de tamaño corta la lectura, lo que queda fuera es lo que menos se
+/// busca. El documento abierto no entra: va aparte, con lo editado.
+fn search_order<'a>(files: &'a [FileEntry], doc_rel: &str) -> Vec<&'a FileEntry> {
+    let doc = site::rel_key(doc_rel);
+    let (mut first, rest): (Vec<_>, Vec<_>) = files
+        .iter()
+        .filter(|f| !f.is_dir && filekind::searchable(&f.path) && site::rel_key(&f.path) != doc)
+        .partition(|f| filekind::of(&f.path).is_some_and(|k| k.class != filekind::Class::Text));
+    first.extend(rest);
+    first
+}
+
 /// Lo que el lienzo recibe de las pestañas en vez de lo que hay en disco: solo las hojas de
 /// estilo. Cualquier otra pestaña (una imagen `.svg`, un `.js`) le sigue llegando del disco,
 /// con su tipo: servida desde aquí saldría como hoja de estilo.
@@ -1017,8 +1031,8 @@ impl App {
         }
         let (mut done, mut stale) = (0, 0);
         for f in files {
-            let lower = f.path.to_ascii_lowercase();
-            if !lower.ends_with(".css") && !site::is_page(&f.path) {
+            // Solo los tipos en los que busca «Buscar en el sitio»: el panel no manda otros.
+            if !filekind::searchable(&f.path) {
                 continue;
             }
             if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
@@ -1469,12 +1483,7 @@ impl App {
         let mut total = files[0]["text"].as_str().map_or(0, str::len);
         let mut skipped = 0usize;
         let root = self.site_root();
-        for f in self.site_files.iter().filter(|f| !f.is_dir) {
-            let lower = f.path.to_ascii_lowercase();
-            let editable = lower.ends_with(".css") || site::is_page(&f.path);
-            if !editable || site::rel_key(&f.path) == site::rel_key(&cur) {
-                continue;
-            }
+        for f in search_order(&self.site_files, &cur) {
             let text = match self.tab_index(&f.path) {
                 Some(i) => Some(self.text_files[i].text.clone()),
                 None => root
@@ -3604,6 +3613,29 @@ mod tests {
         assert_eq!(code_command_js(r#"x");alert(1)//"#), None);
         assert_eq!(code_command_js(""), None);
         assert_eq!(code_command_js("Duplicate"), None);
+    }
+
+    #[test]
+    fn the_site_search_reads_pages_and_sheets_first() {
+        let entry = |path: &str, is_dir: bool| FileEntry { path: path.into(), is_dir, tab: false };
+        let files = [
+            entry("a.js", false),
+            entry("css", true),
+            entry("css/main.css", false),
+            entry("datos.json", false),
+            entry("index.html", false),
+            entry("logo.png", false),
+            entry("normal.html", false),
+        ];
+        let order = |doc: &str| search_order(&files, doc).iter().map(|f| f.path.as_str()).collect::<Vec<_>>();
+        // Lo que más se busca va primero, por si el tope de tamaño corta la lectura; el documento
+        // no se lee del disco (va aparte, con lo editado) y lo que no es de la tabla no se lee.
+        assert_eq!(order("index.html"), ["css/main.css", "normal.html", "a.js", "datos.json"]);
+        assert_eq!(order("INDEX.HTML"), ["css/main.css", "normal.html", "a.js", "datos.json"]);
+        assert_eq!(order("fuera/otro.html"), ["css/main.css", "index.html", "normal.html", "a.js", "datos.json"]);
+        // Una carpeta con nombre de archivo no se lee; lo de dentro, según su tipo.
+        let odd = [entry("v1.js", true), entry("v1.js/LEEME", false), entry("v1.js/app.mjs", false)];
+        assert_eq!(search_order(&odd, "index.html").iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["v1.js/app.mjs"]);
     }
 
     #[test]

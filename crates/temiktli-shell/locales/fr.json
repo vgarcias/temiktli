@@ -136,7 +136,7 @@
     },
     "search": {
       "title": "Rechercher dans les fichiers",
-      "placeholder": "Texte à rechercher dans les .html et .css",
+      "placeholder": "Texte à rechercher dans les fichiers du site",
       "case": "Respecter la casse",
       "word": "Mot entier",
       "regex": "Expression régulière",

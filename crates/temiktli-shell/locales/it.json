@@ -136,7 +136,7 @@
     },
     "search": {
       "title": "Cerca nei file",
-      "placeholder": "Testo da cercare in .html e .css",
+      "placeholder": "Testo da cercare nei file del sito",
       "case": "Maiuscole/minuscole",
       "word": "Parola intera",
       "regex": "Espressione regolare",

@@ -1027,6 +1027,23 @@ async function scenarioTypes(root) {
     ok('Ctrl+S guarda el .js', await until(() => fs.readFileSync(jsFile, 'utf8') === JS + '// fin\n', 5000), JSON.stringify(fs.readFileSync(jsFile, 'utf8')));
     ok('…con su copia .bak de lo que había', fs.existsSync(jsFile + '.bak') && fs.readFileSync(jsFile + '.bak', 'utf8') === JS);
 
+    // Buscar en el sitio también lee los tipos nuevos, y un resultado lleva a su pestaña.
+    ok('(otra pestaña activa antes de buscar)', await openTab('notas.txt'));
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])');
+    const hint = await s.popup.$eval('#sq', (i) => i.placeholder);
+    ok('Buscar en el sitio ya no dice que solo mira .html y .css', hint.length > 0 && !/\.css/.test(hint), hint);
+    await s.popup.fill('#sq', 'hola-tipos');
+    const found = await until(async () => {
+      const f = await s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.textContent));
+      return f.length >= 1 && f;
+    }, 5000);
+    const hitCount = (await s.popup.$$('#sresults .hit')).length;
+    ok('Buscar en el sitio encuentra el texto en un .js', !!found && found.length === 1 && found[0].includes('js/app.js') && hitCount === 1, (found || []).join(' | ') + ' · ' + hitCount);
+    await s.popup.click('#sresults .hit', { timeout: 3000 }).catch(() => {});
+    ok('…y el resultado lleva a su pestaña, con el texto seleccionado', await until(async () => (await activeTab()).includes('app.js') && (await codePicked(s)) === 'hola-tipos', 4000), await codePicked(s));
+    await s.popup.keyboard.press('Escape').catch(() => {});
+
     // Crear: Archivos crea los tipos de la tabla; nacen vacíos (menos un .svg) y abiertos en su pestaña.
     const made = (rel) => path.join(root, rel);
     await post({ type: 'NewFile', path: 'config.json' });

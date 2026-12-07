@@ -136,7 +136,7 @@
     },
     "search": {
       "title": "Buscar en archivos",
-      "placeholder": "Texto a buscar en .html y .css",
+      "placeholder": "Texto a buscar en los archivos del sitio",
       "case": "Distinguir mayúsculas",
       "word": "Palabra completa",
       "regex": "Expresión regular",

@@ -4,9 +4,6 @@
 //! de repetir la lista. No clasifica recursos para el panel Recursos: eso es `assets::kind_of`,
 //! donde un `.svg` es una imagen y aquí es un texto.
 
-// Las tareas de la Fase 8 van usando estas funciones una a una: se retira con la última.
-#![allow(dead_code)]
-
 use temiktli_core::template::TEMPLATE_EXT;
 
 /// Lenguaje con el que la vista de código muestra un archivo.

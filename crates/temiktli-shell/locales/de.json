@@ -136,7 +136,7 @@
     },
     "search": {
       "title": "In Dateien suchen",
-      "placeholder": "Text, der in .html und .css gesucht wird",
+      "placeholder": "Text, der in den Dateien der Website gesucht wird",
       "case": "Groß-/Kleinschreibung beachten",
       "word": "Ganzes Wort",
       "regex": "Regulärer Ausdruck",

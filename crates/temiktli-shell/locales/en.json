@@ -136,7 +136,7 @@
     },
     "search": {
       "title": "Find in files",
-      "placeholder": "Text to find in .html and .css",
+      "placeholder": "Text to find in the site's files",
       "case": "Match case",
       "word": "Whole word",
       "regex": "Regular expression",
