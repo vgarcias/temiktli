@@ -876,6 +876,10 @@ async function scenarioTypes(root) {
   w('datos.json', '{"a": [1, "}"]}\n');
   w('latin.txt', Buffer.from([0x63, 0x61, 0x66, 0xe9]));   // «café» en Latin-1: no es UTF-8
   w('grande.js', 'a'.repeat(1100000));
+  // Dos archivos con los fines de línea de Windows: uno se abre y se guarda; el otro solo se busca.
+  const WIN = '// uno\r\n// dos\r\nconst marca = "crlf-abierto";\r\n';
+  w('js/win.js', WIN);
+  w('js/cerrado.js', '// uno\r\n// dos\r\nconst otra = "crlf-cerrado";\r\n');
   const s = await launch(APP, path.join(root, 'normal.html'), root);
   const status = () => s.toolbar.textContent('#status');
   const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
@@ -1027,6 +1031,24 @@ async function scenarioTypes(root) {
     ok('Ctrl+S guarda el .js', await until(() => fs.readFileSync(jsFile, 'utf8') === JS + '// fin\n', 5000), JSON.stringify(fs.readFileSync(jsFile, 'utf8')));
     ok('…con su copia .bak de lo que había', fs.existsSync(jsFile + '.bak') && fs.readFileSync(jsFile + '.bak', 'utf8') === JS);
 
+    // Los fines de línea de Windows se conservan: abrir y guardar no reescribe el archivo, y
+    // editarlo los mantiene en todas sus líneas.
+    const winFile = path.join(root, 'js/win.js');
+    const winDirty = async () => (await codeTabs(s)).some((x) => x.includes('win.js') && x.includes('●'));
+    ok('un .js con fines de línea de Windows se abre en su pestaña', await openTab('js/win.js') && !!(await until(async () => (await codeText(s)) === WIN.replace(/\r\n/g, '\n'), 3000)), JSON.stringify(await codeText(s)));
+    // Otro aviso en la barra de estado, para ver llegar el de guardado.
+    await post({ type: 'OpenCss', path: 'media/intro.mp4' });
+    await until(async () => /tipo de archivo no compatible/.test(await status()), 3000);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    const savedAgain = await until(async () => /^Guardado/.test(await status()), 5000);
+    ok('guardarlo sin tocarlo no lo reescribe ni lo marca con cambios', !!savedAgain && fs.readFileSync(winFile, 'utf8') === WIN && !fs.existsSync(winFile + '.bak') && !(await winDirty()), JSON.stringify([await status(), fs.readFileSync(winFile, 'utf8'), fs.existsSync(winFile + '.bak')]));
+    await write('// fin\n');
+    await dirtyTab('win.js');
+    await s.code.keyboard.press('Control+S');
+    ok('editarlo y guardar conserva sus fines de línea', await until(() => fs.readFileSync(winFile, 'utf8') === WIN + '// fin\r\n', 5000), JSON.stringify(fs.readFileSync(winFile, 'utf8')));
+    ok('…y su copia .bak guarda el original tal cual', fs.existsSync(winFile + '.bak') && fs.readFileSync(winFile + '.bak', 'utf8') === WIN);
+
     // Buscar en el sitio también lee los tipos nuevos, y un resultado lleva a su pestaña.
     ok('(otra pestaña activa antes de buscar)', await openTab('notas.txt'));
     await openMenu(s, 'search');
@@ -1042,6 +1064,20 @@ async function scenarioTypes(root) {
     ok('Buscar en el sitio encuentra el texto en un .js', !!found && found.length === 1 && found[0].includes('js/app.js') && hitCount === 1, (found || []).join(' | ') + ' · ' + hitCount);
     await s.popup.click('#sresults .hit', { timeout: 3000 }).catch(() => {});
     ok('…y el resultado lleva a su pestaña, con el texto seleccionado', await until(async () => (await activeTab()).includes('app.js') && (await codePicked(s)) === 'hola-tipos', 4000), await codePicked(s));
+    await s.popup.keyboard.press('Escape').catch(() => {});
+    // En un archivo con fines de línea de Windows que no está abierto, el resultado cae justo en su
+    // texto. Ir a un resultado cierra el menú, y reabrir uno recién cerrado se ignora durante 400 ms.
+    await until(async () => !(await s.popup.$('#m-search:not([hidden])')), 3000);
+    await sleep(600);
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])', { timeout: 5000 });
+    await s.popup.fill('#sq', 'crlf-cerrado');
+    const foundWin = await until(async () => {
+      const f = await s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.textContent));
+      return f.length === 1 && f[0].includes('js/cerrado.js') && (await s.popup.$$('#sresults .hit')).length === 1;
+    }, 5000);
+    await s.popup.click('#sresults .hit', { timeout: 3000 }).catch(() => {});
+    ok('un resultado en un archivo con fines de línea de Windows selecciona justo su texto', !!foundWin && !!(await until(async () => (await activeTab()).includes('cerrado.js') && (await codePicked(s)) === 'crlf-cerrado', 4000)), JSON.stringify([!!foundWin, await activeTab(), await codePicked(s)]));
     await s.popup.keyboard.press('Escape').catch(() => {});
 
     // Crear: Archivos crea los tipos de la tabla; nacen vacíos (menos un .svg) y abiertos en su pestaña.
