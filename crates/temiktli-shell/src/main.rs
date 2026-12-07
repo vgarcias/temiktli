@@ -67,6 +67,16 @@ fn code_page() -> String {
         .replacen("/*CODEOPS_JS*/", CODEOPS_JS, 1)
 }
 
+/// Los comandos de la vista de código, con el nombre que usan sus teclas y el menú Edición →
+/// Código (la lógica está en `codeops.js`).
+const CODE_COMMANDS: [&str; 8] = ["comment", "duplicate", "upper", "lower", "goto", "parent", "child", "balance"];
+
+/// El JS que ejecuta el comando `name` en la vista de código, o `None` si no es uno de los
+/// suyos: lo que llega de una vista no se evalúa sin mirarlo.
+fn code_command_js(name: &str) -> Option<String> {
+    CODE_COMMANDS.contains(&name).then(|| format!("window.__code && window.__code.command(\"{name}\")"))
+}
+
 /// El panel (un solo documento, sin cargas externas).
 fn panel_page() -> String {
     with_i18n(PANEL_HTML_SRC)
@@ -2222,6 +2232,16 @@ impl App {
                 let reply = serde_json::to_string(&expansion_reply(&before, &unit)).expect("json");
                 eval(&self.code, &format!("window.__code && window.__code.expansion({reply})"));
             }
+            FromWebview::CodeCommand { name } => {
+                self.close_menu();
+                // Sin la vista de código a la vista no hay sobre qué actuar.
+                if self.code_open
+                    && let Some(js) = code_command_js(&name)
+                {
+                    let _ = self.code.focus();
+                    eval(&self.code, &js);
+                }
+            }
             FromWebview::CodeNotice { notice } => {
                 // Un aviso desconocido (una vista más nueva que este código) se deja pasar.
                 if notice == "comment_nested" {
@@ -3489,6 +3509,22 @@ mod tests {
         // Seis bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos y
         // lógica): cualquier otro cierre dentro del JS insertado rompería la página.
         assert_eq!(page.matches("</script").count(), 6);
+    }
+
+    #[test]
+    fn a_code_command_from_the_menu_runs_only_if_its_name_is_a_known_one() {
+        let js = code_command_js("duplicate").expect("comando conocido");
+        assert!(js.contains(r#"__code.command("duplicate")"#), "{js}");
+        // Los ocho del menú, con el nombre que entiende la vista de código.
+        for name in ["comment", "duplicate", "upper", "lower", "goto", "parent", "child", "balance"] {
+            assert!(code_command_js(name).is_some(), "{name}");
+            assert!(CODE_HTML.contains(&format!("'{name}'")), "{name} no está en code.html");
+            assert!(POPUP_HTML_SRC.contains(&format!(r#"data-code="{name}""#)), "{name} no está en el menú");
+        }
+        // Lo que llega de una vista no se evalúa sin mirarlo.
+        assert_eq!(code_command_js(r#"x");alert(1)//"#), None);
+        assert_eq!(code_command_js(""), None);
+        assert_eq!(code_command_js("Duplicate"), None);
     }
 
     #[test]

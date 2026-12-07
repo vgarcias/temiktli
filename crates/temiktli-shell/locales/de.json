@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "to_upper": "Strg+Umschalt+U",
     "space": "Leertaste",
     "ctrl": "Strg",
     "shift": "Umschalt",
@@ -43,6 +44,16 @@
   },
 
   "menu": {
+    "code": {
+      "comment": "Kommentar ein/aus",
+      "duplicate": "Zeile duplizieren",
+      "upper": "In Großbuchstaben",
+      "lower": "In Kleinbuchstaben",
+      "goto": "Gehe zu Zeile…",
+      "parent": "Übergeordnetes Tag auswählen",
+      "child": "Untergeordnetes Tag auswählen",
+      "balance": "Klammerpaar auswählen"
+    },
     "start": {
       "new": "Neu",
       "recent": "Zuletzt geöffnet",
@@ -88,6 +99,7 @@
       "close_title": "Schließt die aktuelle Datei und lässt ein leeres Dokument zurück"
     },
     "edit": {
+      "code": "Code",
       "region": "Bearbeitbarer Bereich…",
       "region_title": "Markiert das ausgewählte Element einer Vorlage als bearbeitbaren Bereich: den Teil, den daraus erstellte Seiten ändern dürfen.",
       "region_title_disabled": "Öffnen Sie eine Vorlage (.dwt) und wählen Sie ein Element",

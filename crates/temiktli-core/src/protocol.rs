@@ -137,6 +137,10 @@ pub enum FromWebview {
     /// estado. `notice` dice cuál; hoy solo existe `"comment_nested"` (lo que se quería comentar
     /// ya contiene un comentario).
     CodeNotice { notice: String },
+    /// Desde el menú Edición → Código: ejecutar en la vista de código el comando `name`
+    /// ("comment", "duplicate", "upper", "lower", "goto", "parent", "child" o "balance") sobre
+    /// lo que haya seleccionado allí.
+    CodeCommand { name: String },
     /// El panel pide los recursos del sitio; Rust responde con `__panel.assets(…)` (o `null`
     /// si el documento aún no tiene carpeta).
     ListAssets,

@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "to_upper": "Ctrl+Mayús+U",
     "space": "Espacio",
     "ctrl": "Ctrl",
     "shift": "Mayús",
@@ -43,6 +44,16 @@
   },
 
   "menu": {
+    "code": {
+      "comment": "Comentar / descomentar",
+      "duplicate": "Duplicar línea",
+      "upper": "A mayúsculas",
+      "lower": "A minúsculas",
+      "goto": "Ir a línea…",
+      "parent": "Seleccionar etiqueta padre",
+      "child": "Seleccionar etiqueta hija",
+      "balance": "Equilibrar llaves"
+    },
     "start": {
       "new": "Nuevo",
       "recent": "Recientes",
@@ -88,6 +99,7 @@
       "close_title": "Cierra el archivo actual y deja un documento en blanco"
     },
     "edit": {
+      "code": "Código",
       "region": "Región editable…",
       "region_title": "Marca el elemento seleccionado de una plantilla como región editable: la parte que podrán cambiar las páginas creadas con ella.",
       "region_title_disabled": "Abre una plantilla (.dwt) y selecciona un elemento",

@@ -163,6 +163,9 @@
     <button class="item" data-msg="Undo" id="i-undo"><span class="grow" data-i18n="menu.edit.undo"></span><kbd>Ctrl+Z</kbd></button>
     <button class="item" data-msg="Redo" id="i-redo"><span class="grow" data-i18n="menu.edit.redo"></span><kbd>Ctrl+Y</kbd></button>
     <div class="rule"></div>
+    <!-- Comandos de la vista de código: actúan sobre lo que haya seleccionado allí (ver `refreshCommands`). -->
+    <button class="item sub" data-sub="code" id="i-code"><span class="grow" data-i18n="menu.edit.code"></span><span class="arrow"></span></button>
+    <div class="rule"></div>
     <!-- Órdenes que reescriben el código del documento (antes estaban en Revisión, que solo comprueba). -->
     <button class="item" data-msg="CleanHtml" id="cleanhtml" data-i18n-title="menu.review.clean_title"><span class="grow" data-i18n="menu.review.clean"></span></button>
     <button class="item" data-msg="IndentHtml" id="indenthtml" data-i18n-title="menu.review.indent_title"><span class="grow" data-i18n="menu.review.indent"></span></button>
@@ -170,6 +173,20 @@
     <div class="rule"></div>
     <!-- Solo en plantillas (.dwt): el nombre se pide ahí mismo (ver `regionForm`). -->
     <button class="item" id="i-region"><span class="grow" data-i18n="menu.edit.region"></span></button>
+  </div>
+  <!-- Código: cada opción lleva en `data-code` el nombre del comando, el mismo que usan las
+       teclas de la vista de código. -->
+  <div class="sublist" id="sub-code" hidden>
+    <button class="item" data-code="comment" id="c-comment"><span class="grow" data-i18n="menu.code.comment"></span><kbd>Ctrl+/</kbd></button>
+    <button class="item" data-code="duplicate" id="c-duplicate"><span class="grow" data-i18n="menu.code.duplicate"></span><kbd>Ctrl+D</kbd></button>
+    <button class="item" data-code="upper" id="c-upper"><span class="grow" data-i18n="menu.code.upper"></span><kbd data-i18n="keys.to_upper"></kbd></button>
+    <button class="item" data-code="lower" id="c-lower"><span class="grow" data-i18n="menu.code.lower"></span><kbd>Ctrl+U</kbd></button>
+    <div class="rule"></div>
+    <button class="item" data-code="goto" id="c-goto"><span class="grow" data-i18n="menu.code.goto"></span><kbd>Ctrl+G</kbd></button>
+    <div class="rule"></div>
+    <button class="item" data-code="parent" id="c-parent"><span class="grow" data-i18n="menu.code.parent"></span><kbd>Alt+↑</kbd></button>
+    <button class="item" data-code="child" id="c-child"><span class="grow" data-i18n="menu.code.child"></span><kbd>Alt+↓</kbd></button>
+    <button class="item" data-code="balance" id="c-balance"><span class="grow" data-i18n="menu.code.balance"></span><kbd>Ctrl+M</kbd></button>
   </div>
 </div>
 
@@ -290,9 +307,17 @@
   // aparece con el menú todavía encima.
   document.querySelectorAll('[data-msg]').forEach((b) =>
     b.addEventListener('click', () => { close(); send({ type: b.dataset.msg }); }));
+  // Edición → Código: Rust devuelve el foco a la vista de código y ejecuta allí el comando.
+  document.querySelectorAll('[data-code]').forEach((b) =>
+    b.addEventListener('click', () => { close(); send({ type: 'CodeCommand', name: b.dataset.code }); }));
 
   function refreshCommands() {
     if (!state) return;
+    // Los comandos de código necesitan la vista de código a la vista; y en una hoja de estilo
+    // no hay etiquetas que seleccionar.
+    $('i-code').disabled = !state.code_open;
+    if (!state.code_open && !$('sub-code').hidden) showSub('m-edit', null);
+    $('c-parent').disabled = $('c-child').disabled = /\.css$/i.test(state.active_file || '');
     $('i-copy').disabled = !state.selection || !state.selection.can_delete;
     $('i-paste').disabled = !state.can_paste;
     $('i-undo').disabled = !state.can_undo;
@@ -439,12 +464,14 @@
 
   function wireSubmenus(menuId) {
     $(menuId).querySelectorAll('.item.sub').forEach((b) => {
-      b.addEventListener('mouseenter', () => showSub(menuId, b.dataset.sub));
+      // Una opción desactivada no abre su submenú (el ratón sí le llega, aunque no el clic).
+      b.addEventListener('mouseenter', () => { if (!b.disabled) showSub(menuId, b.dataset.sub); });
       b.addEventListener('click', () => showSub(menuId, b.dataset.sub));
     });
   }
   wireSubmenus('m-view');
   wireSubmenus('m-file');
+  wireSubmenus('m-edit');
 
   // ---------- Insertar etiquetas ----------
   // El catálogo lo pone Rust (el mismo que decide qué etiquetas sabe crear el editor): una lista
@@ -790,6 +817,9 @@
       [t('menu.help.find'), 'Ctrl+F'], [t('menu.help.replace'), 'Ctrl+H'], [t('menu.help.next_match'), 'F3'],
       [t('menu.help.complete'), 'Ctrl+' + t('keys.space')], [t('menu.help.expand'), 'Tab'], [t('menu.help.outdent'), SHIFT + '+Tab'],
       [t('menu.help.leave_editor'), t('keys.esc') + ' · Tab'],
+      [t('menu.code.comment'), 'Ctrl+/'], [t('menu.code.duplicate'), 'Ctrl+D'],
+      [t('menu.code.upper'), t('keys.to_upper')], [t('menu.code.lower'), 'Ctrl+U'], [t('menu.code.goto'), 'Ctrl+G'],
+      [t('menu.code.parent'), 'Alt+↑'], [t('menu.code.child'), 'Alt+↓'], [t('menu.code.balance'), 'Ctrl+M'],
     ]);
     group(t('panel.files.title'), [[t('panel.files.rename'), 'F2'], [t('panel.files.delete'), t('keys.delete')]]);
   })();

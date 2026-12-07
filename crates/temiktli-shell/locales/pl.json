@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "to_upper": "Ctrl+Shift+U",
     "space": "Spacja",
     "ctrl": "Ctrl",
     "shift": "Shift",
@@ -43,6 +44,16 @@
   },
 
   "menu": {
+    "code": {
+      "comment": "Zakomentuj / odkomentuj",
+      "duplicate": "Duplikuj wiersz",
+      "upper": "Na wielkie litery",
+      "lower": "Na małe litery",
+      "goto": "Przejdź do wiersza…",
+      "parent": "Zaznacz znacznik nadrzędny",
+      "child": "Zaznacz znacznik podrzędny",
+      "balance": "Zaznacz parę nawiasów"
+    },
     "start": {
       "new": "Nowy",
       "recent": "Ostatnie",
@@ -88,6 +99,7 @@
       "close_title": "Zamyka bieżący plik i pozostawia pusty dokument"
     },
     "edit": {
+      "code": "Kod",
       "region": "Region edytowalny…",
       "region_title": "Oznacza zaznaczony element szablonu jako region edytowalny: część, którą strony utworzone z szablonu będą mogły zmieniać.",
       "region_title_disabled": "Otwórz szablon (.dwt) i zaznacz element",

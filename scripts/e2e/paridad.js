@@ -782,6 +782,25 @@ async function scenarioCode(root) {
     await codeSelect(s, '<d');
     await s.code.keyboard.press('Delete');
 
+    // Edición → Código lanza los mismos comandos sobre la selección del código.
+    const editMenu = async () => {
+      await sleep(500);   // un menú recién cerrado no se reabre al instante
+      await openMenu(s, 'edit');
+      await s.popup.waitForSelector('#m-edit:not([hidden])');
+    };
+    await codeCaret(s, 'Cabecera');
+    await editMenu();
+    await s.popup.click('#i-code', { timeout: 3000 }).catch(() => {});
+    const kbds = await s.popup.$$eval('#sub-code:not([hidden]) kbd', (ks) => ks.map((k) => k.textContent.trim()));
+    ok('Edición → Código: ocho comandos, cada uno con su atajo', kbds.length === 8 && kbds.every(Boolean), kbds.join(' · '));
+    ok('…con etiqueta padre e hija disponibles en un HTML', await s.popup.evaluate(() => ['c-parent', 'c-child'].every((id) => document.getElementById(id) && !document.getElementById(id).disabled)));
+    await s.popup.click('#c-duplicate', { timeout: 3000 }).catch(() => {});
+    ok('Edición → Código → Duplicar línea duplica la del cursor', await until(async () => count(await codeText(s), H1) === 2, 3000));
+    ok('…el menú se cierra y el foco queda en el código', await until(() => s.popup.$eval('#m-edit', (m) => m.hidden), 3000) && await s.code.evaluate(() => document.activeElement.id === 'src'));
+    await s.code.keyboard.press('Control+Z');
+    ok('…y se deshace con Ctrl+Z', count(await codeText(s), H1) === 1);
+    ok('Ayuda: los atajos de código están en la lista', await s.popup.evaluate(() => ['Duplicar línea', 'Equilibrar llaves', 'Ir a línea', 'Seleccionar etiqueta padre'].every((x) => document.getElementById('help-list').textContent.includes(x))));
+
     // Una hoja de estilo: llaves, comentario de CSS, y sin etiquetas que seleccionar.
     await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'css/main.css' })));
     await until(async () => (await codeText(s)).startsWith('.titulo'));
@@ -804,6 +823,21 @@ async function scenarioCode(root) {
     ok('Ctrl+/ sobre un comentario vacío lo quita entero', (await codeText(s)) === '.titulo { color: #336699; }\n', JSON.stringify(await codeText(s)));
     await s.code.keyboard.press('Control+Z');
     ok('…y Ctrl+Z lo devuelve', (await codeText(s)).endsWith('/* */'), JSON.stringify(await codeText(s)));
+
+    // El menú sabe qué se puede hacer: sin etiquetas en una hoja de estilo, y nada sin código a la vista.
+    await editMenu();
+    ok('Edición → Código: con una hoja de estilo, etiqueta padre e hija están desactivadas', await until(() => s.popup.evaluate(() => {
+      const off = (id) => !!document.getElementById(id) && document.getElementById(id).disabled;
+      return off('c-parent') && off('c-child') && !off('c-balance') && !off('i-code');
+    }), 3000));
+    await s.popup.keyboard.press('Escape');
+    await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'SetLayout', layout: 'canvas' })));
+    await editMenu();
+    ok('Edición → Código: sin la vista de código a la vista, está desactivado', await until(() => s.popup.evaluate(() => !!document.getElementById('i-code') && document.getElementById('i-code').disabled), 3000));
+    await s.popup.hover('#i-code', { timeout: 3000 }).catch(() => {});
+    await sleep(300);
+    ok('…y pasar el ratón por encima no abre el submenú', await s.popup.evaluate(() => !!document.getElementById('sub-code') && document.getElementById('sub-code').hidden));
+    await s.popup.keyboard.press('Escape');
   } finally { await close(s); }
 }
 

@@ -491,6 +491,8 @@ mod tests {
     fn the_code_view_messages_are_read_from_json() {
         let m: FromWebview = serde_json::from_str(r#"{"type":"CodeNotice","notice":"comment_nested"}"#).unwrap();
         assert!(matches!(m, FromWebview::CodeNotice { ref notice } if notice == "comment_nested"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CodeCommand","name":"duplicate"}"#).unwrap();
+        assert!(matches!(m, FromWebview::CodeCommand { ref name } if name == "duplicate"));
     }
 
     #[test]

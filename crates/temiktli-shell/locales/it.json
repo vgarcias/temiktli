@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "to_upper": "Ctrl+Maiusc+U",
     "space": "Spazio",
     "ctrl": "Ctrl",
     "shift": "Maiusc",
@@ -43,6 +44,16 @@
   },
 
   "menu": {
+    "code": {
+      "comment": "Commenta / decommenta",
+      "duplicate": "Duplica riga",
+      "upper": "In maiuscolo",
+      "lower": "In minuscolo",
+      "goto": "Vai alla riga…",
+      "parent": "Seleziona il tag padre",
+      "child": "Seleziona il tag figlio",
+      "balance": "Seleziona la coppia di parentesi"
+    },
     "start": {
       "new": "Nuovo",
       "recent": "Recenti",
@@ -88,6 +99,7 @@
       "close_title": "Chiude il file corrente e lascia un documento vuoto"
     },
     "edit": {
+      "code": "Codice",
       "region": "Regione modificabile…",
       "region_title": "Segna l'elemento selezionato di un modello come regione modificabile: la parte che le pagine create con esso potranno cambiare.",
       "region_title_disabled": "Apri un modello (.dwt) e seleziona un elemento",

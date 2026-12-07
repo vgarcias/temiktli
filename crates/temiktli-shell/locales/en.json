@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "to_upper": "Ctrl+Shift+U",
     "space": "Space",
     "ctrl": "Ctrl",
     "shift": "Shift",
@@ -43,6 +44,16 @@
   },
 
   "menu": {
+    "code": {
+      "comment": "Toggle comment",
+      "duplicate": "Duplicate line",
+      "upper": "To uppercase",
+      "lower": "To lowercase",
+      "goto": "Go to line…",
+      "parent": "Select parent tag",
+      "child": "Select child tag",
+      "balance": "Balance braces"
+    },
     "start": {
       "new": "New",
       "recent": "Recent",
@@ -88,6 +99,7 @@
       "close_title": "Closes the current file and leaves a blank document"
     },
     "edit": {
+      "code": "Code",
       "region": "Editable region…",
       "region_title": "Marks the selected element of a template as an editable region: the part that pages made from the template can change.",
       "region_title_disabled": "Open a template (.dwt) and select an element",
