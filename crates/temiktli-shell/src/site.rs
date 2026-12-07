@@ -44,7 +44,8 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<FileEntry>) {
             return;
         }
         let rel = format!("{prefix}{name}");
-        out.push(FileEntry { path: rel.clone(), is_dir });
+        let tab = !is_dir && crate::filekind::opens_in_tab(&rel);
+        out.push(FileEntry { path: rel.clone(), is_dir, tab });
         if is_dir {
             walk(&dir.join(&name), &format!("{rel}/"), depth + 1, out);
         }
@@ -307,6 +308,25 @@ mod tests {
         fs::write(root.join("img/a.png"), "").unwrap();
         fs::write(base.join("secreto.txt"), "no sirvas esto").unwrap();
         root
+    }
+
+    #[test]
+    fn the_listing_says_which_files_open_in_a_tab() {
+        let root = site("tab");
+        fs::create_dir_all(root.join("js")).unwrap();
+        fs::create_dir_all(root.join("media")).unwrap();
+        fs::write(root.join("js/app.js"), "").unwrap();
+        fs::write(root.join("img/logo.svg"), "<svg/>").unwrap();
+        fs::write(root.join("media/v.mp4"), "").unwrap();
+        let listing = list_site(&root);
+        // Ni las páginas (se abren como documento), ni las imágenes, ni las carpetas.
+        let tabs: Vec<&str> = listing.iter().filter(|e| e.tab).map(|e| e.path.as_str()).collect();
+        assert_eq!(tabs, ["css/main.css", "img/logo.svg", "js/app.js"]);
+        assert!(listing.iter().any(|e| e.path == "js" && e.is_dir && !e.tab));
+        assert!(listing.iter().any(|e| e.path == "media/v.mp4" && !e.tab));
+        // Un listado sin el dato (de antes de que existiera) se lee como «no».
+        let old: FileEntry = serde_json::from_str(r#"{"path":"a.js","is_dir":false}"#).unwrap();
+        assert!(!old.tab);
     }
 
     #[test]

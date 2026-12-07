@@ -277,6 +277,8 @@
       "delete": "Excluir elemento"
     },
     "files": {
+      "open_code": "Abrir no código",
+      "open_code_title": "Abre o arquivo como texto em uma aba da visualização de código",
       "locate": "Mostrar o documento na árvore",
       "unsupported": "O Temiktli não abre este tipo de ficheiro",
       "title": "Arquivos",

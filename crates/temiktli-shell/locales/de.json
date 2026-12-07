@@ -277,6 +277,8 @@
       "delete": "Element löschen"
     },
     "files": {
+      "open_code": "Im Code öffnen",
+      "open_code_title": "Öffnet die Datei als Text in einem Tab der Codeansicht",
       "locate": "Dokument in der Dateiliste anzeigen",
       "unsupported": "Temiktli öffnet diesen Dateityp nicht",
       "title": "Dateien",

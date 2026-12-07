@@ -277,6 +277,8 @@
       "delete": "Usuń element"
     },
     "files": {
+      "open_code": "Otwórz w kodzie",
+      "open_code_title": "Otwiera plik jako tekst na karcie widoku kodu",
       "locate": "Pokaż dokument w drzewie plików",
       "unsupported": "Temiktli nie otwiera plików tego typu",
       "title": "Pliki",

@@ -277,6 +277,8 @@
       "delete": "Supprimer l'élément"
     },
     "files": {
+      "open_code": "Ouvrir dans le code",
+      "open_code_title": "Ouvre le fichier comme texte dans un onglet de la vue du code",
       "locate": "Afficher le document dans l'arborescence",
       "unsupported": "Temiktli n'ouvre pas ce type de fichier",
       "title": "Fichiers",

@@ -251,6 +251,10 @@ pub struct SelectionInfo {
 pub struct FileEntry {
     pub path: String,
     pub is_dir: bool,
+    /// Se abre como texto en una pestaña de la vista de código (una hoja de estilo, un `.js`,
+    /// un `.svg`…): lo decide quien hace el listado, para que el panel no repita la lista de tipos.
+    #[serde(default)]
+    pub tab: bool,
 }
 
 /// Un `.css` abierto como pestaña de la vista de código.

@@ -3606,6 +3606,14 @@ mod tests {
     }
 
     #[test]
+    fn the_files_panel_opens_in_a_tab_what_the_listing_marks() {
+        // El panel no repite la lista de tipos: abre en pestaña lo que el listado marca con `tab`,
+        // y lo ofrece también en el menú contextual (un .svg, con un clic, se inserta como imagen).
+        assert!(PANEL_HTML_SRC.contains("f.tab"));
+        assert!(PANEL_HTML_SRC.contains(r#"id="ctx-open""#));
+    }
+
+    #[test]
     fn the_properties_breadcrumb_selects_through_the_same_message_as_the_canvas() {
         assert!(PANEL_HTML_SRC.contains("sel.crumbs") && PANEL_HTML_SRC.contains("className: 'crumb"));
         assert!(PANEL_HTML_SRC.contains("type: 'Select', id: c.id"));

@@ -905,8 +905,14 @@ async function scenarioTypes(root) {
   try {
     await until(() => s.canvas.$('h1'));
 
-    // Un .js del sitio se abre en una pestaña, igual que una hoja.
-    ok('un .js se abre en una pestaña', await openTab('js/app.js'));
+    // El panel Archivos: un .js del sitio se abre en una pestaña, igual que una hoja.
+    const rowBtn = (rel) => '#files .f[data-path="' + rel + '"] .name';
+    await until(() => s.panel.$(rowBtn('js/app.js')), 5000);
+    const jsRow = await s.panel.$eval(rowBtn('js/app.js'), (b) => [b.disabled, b.title]).catch(() => []);
+    ok('Archivos: la fila de un .js está activa y dice su ruta', jsRow[0] === false && jsRow[1] === 'js/app.js', JSON.stringify(jsRow));
+    ok('…y la de un tipo de fuera de la tabla sigue desactivada', await s.panel.$eval(rowBtn('media/intro.mp4'), (b) => b.disabled).catch(() => false));
+    await s.panel.click(rowBtn('js/app.js'), { timeout: 3000 }).catch(() => {});
+    ok('un clic en la fila de un .js lo abre en una pestaña', await until(async () => (await activeTab()).includes('app.js'), 4000));
     ok('…con su texto', await until(async () => (await codeText(s)).startsWith('// app'), 3000));
 
     // Cada tipo, con el color de su lenguaje.
@@ -967,9 +973,19 @@ async function scenarioTypes(root) {
     // El lienzo solo ve desde su pestaña las hojas: un .svg abierto y sin guardar sigue llegándole
     // del disco, como imagen.
     await s.canvas.click('h1');
-    await post({ type: 'InsertImage', path: 'img/logo.svg' });
-    ok('(la imagen .svg está en la página)', await until(() => s.canvas.$('img[src="img/logo.svg"]'), 4000));
-    ok('un .svg se abre en una pestaña', await openTab('img/logo.svg'));
+    await s.panel.click(rowBtn('img/logo.svg'), { timeout: 3000 }).catch(() => {});
+    ok('Archivos: un clic en un .svg lo sigue insertando como imagen', await until(() => s.canvas.$('img[src="img/logo.svg"]'), 4000));
+    ok('…sin abrirlo en una pestaña', !(await hasTab('logo.svg')));
+    // «Abrir en el código» está en el menú contextual de lo que se abre en pestaña, y solo ahí.
+    const ctxOpenHidden = () => s.panel.$eval('#ctx-open', (b) => b.hidden || document.getElementById('ctx').hidden).catch(() => null);
+    await s.panel.click('#files .f[data-path="img/a.png"]', { button: 'right', timeout: 3000 }).catch(() => {});
+    await until(() => s.panel.$eval('#ctx', (c) => !c.hidden), 3000);
+    ok('Archivos: el menú de una imagen .png no ofrece «Abrir en el código»', (await s.panel.$eval('#ctx-open', (b) => b.hidden).catch(() => null)) === true);
+    await s.panel.keyboard.press('Escape');
+    await s.panel.click('#files .f[data-path="img/logo.svg"]', { button: 'right', timeout: 3000 }).catch(() => {});
+    ok('…y el de un .svg sí', await until(async () => (await ctxOpenHidden()) === false, 3000));
+    await s.panel.click('#ctx-open', { timeout: 3000 }).catch(() => {});
+    ok('«Abrir en el código» abre el .svg en una pestaña', await until(async () => (await activeTab()).includes('logo.svg'), 4000));
     colors = await hl('<svg');
     ok('…y se colorea como marcado (etiquetas y atributos)', has(colors, 'c-tag', 'c-attr'), colors.slice(0, 200));
     // En un .svg hay etiquetas: padre, pareja y su entrada del menú; pero no es HTML (sin cierres automáticos).

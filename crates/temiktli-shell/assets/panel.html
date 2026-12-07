@@ -240,6 +240,7 @@
   </section>
 </main>
 <div id="ctx" role="menu" hidden>
+  <button id="ctx-open" role="menuitem" data-i18n-title="panel.files.open_code_title"><span data-i18n="panel.files.open_code"></span></button>
   <button id="ctx-link" role="menuitem" data-i18n-title="panel.files.link_title"><span data-i18n="panel.files.link"></span></button>
   <button id="ctx-rename" role="menuitem" data-i18n-title="panel.files.rename_title"><span data-i18n="panel.files.rename"></span><span class="key">F2</span></button>
   <button id="ctx-delete" role="menuitem" data-i18n-title="panel.files.delete_title"><span data-i18n="panel.files.delete"></span><span class="key" data-i18n="keys.delete"></span></button>
@@ -379,20 +380,24 @@
         const kind = ext(f.path);
         const isHtml = kind === 'html' || kind === 'htm' || kind === 'dwt';   // .dwt: plantilla
         const isImage = IMAGE_EXTS.includes(kind);
+        // `f.tab`: el archivo se abre como texto en una pestaña de la vista de código (lo dice el
+        // listado). Una imagen que además es texto (.svg) se inserta con el clic y se abre en su
+        // pestaña desde el menú contextual.
+        const opens = isHtml || isImage || f.tab;
         const css = cssState.get(f.path);
         const btn = el('button', {
           className: 'name' + (f.path === s.doc_path ? ' cur' : ''),
           title: isImage ? t('panel.files.insert_image_title', { path: f.path })
-            : isHtml || kind === 'css' ? f.path : f.path + ' · ' + t('panel.files.unsupported'),
-          disabled: !(isHtml || kind === 'css' || isImage),
+            : opens ? f.path : f.path + ' · ' + t('panel.files.unsupported'),
+          disabled: !opens,
           tabIndex: -1,   // la fila ya es la parada del teclado: Enter la abre
         });
         if (css && css.dirty) btn.append(el('span', { className: 'dot', textContent: '● ' }));
         if (isImage) btn.append(icon('img'));
         btn.append(name);
         if (isHtml) btn.addEventListener('click', () => send({ type: 'OpenPath', path: f.path }));
-        else if (kind === 'css') btn.addEventListener('click', () => send({ type: 'OpenCss', path: f.path }));
         else if (isImage) btn.addEventListener('click', () => send({ type: 'InsertImage', path: f.path }));
+        else if (f.tab) btn.addEventListener('click', () => send({ type: 'OpenCss', path: f.path }));
         row.append(btn);
         if (kind === 'css') {
           // Fuera del recorrido de Tab (la fila es la única parada): con teclado, la misma orden está
@@ -487,6 +492,8 @@
   let ctxPath = null;
   function showMenu(x, y, path) {
     ctxPath = path;
+    const entry = files.find((f) => f.path === path);
+    $('ctx-open').hidden = !(entry && entry.tab);
     $('ctx-link').hidden = ext(path) !== 'css';
     ctx.hidden = false;
     ctx.style.left = Math.max(2, Math.min(x, window.innerWidth - ctx.offsetWidth - 4)) + 'px';
@@ -501,6 +508,7 @@
       items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
     } else if (e.key === 'Escape') { e.preventDefault(); hideMenu(); focusRow(); }
   });
+  $('ctx-open').addEventListener('click', () => { const p = ctxPath; hideMenu(); send({ type: 'OpenCss', path: p }); focusRow(); });
   $('ctx-rename').addEventListener('click', () => { const p = ctxPath; hideMenu(); startRename(p); });
   $('ctx-delete').addEventListener('click', () => { const p = ctxPath; hideMenu(); deletePath(p); });
   $('ctx-link').addEventListener('click', () => { const p = ctxPath; hideMenu(); send({ type: 'LinkCss', path: p }); focusRow(); });
