@@ -1,5 +1,6 @@
-// Coloreado de sintaxis para la vista de código: HTML, con CSS dentro de <style> y
-// JavaScript dentro de <script>. Convierte texto en HTML escapado con <span class="c-…">.
+// Coloreado de sintaxis para la vista de código: HTML (con CSS dentro de <style> y JavaScript
+// dentro de <script>), y hojas de estilo, JavaScript o JSON sueltos. Convierte texto en HTML
+// escapado con <span class="c-…">.
 // Invariante: el texto visible del resultado es exactamente el texto de entrada.
 'use strict';
 (function (root) {
@@ -221,7 +222,22 @@
     return sink.done();
   }
 
+  // JavaScript suelto (un archivo .js). También vale para JSON: cadenas, números y
+  // true/false/null son los mismos.
+  function highlightJs(src) {
+    const sink = makeSink();
+    js(src, sink);
+    return sink.done();
+  }
+
+  // Texto sin lenguaje (.txt, .md, .php…): escapado y nada más.
+  function highlightPlain(src) {
+    return esc(src);
+  }
+
   root.highlightHtml = highlight;
   root.highlightCss = highlightCss;
-  if (typeof module !== 'undefined') module.exports = { highlight, highlightCss };
+  root.highlightJs = highlightJs;
+  root.highlightPlain = highlightPlain;
+  if (typeof module !== 'undefined') module.exports = { highlight, highlightCss, highlightJs, highlightPlain };
 })(typeof window !== 'undefined' ? window : globalThis);

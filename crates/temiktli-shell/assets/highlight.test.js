@@ -71,4 +71,45 @@ for (let n = 0; n < 200; n++) {
   assert.equal(textOf(highlightCss(s)), s, JSON.stringify(s));
 }
 
+// 6. Otros lenguajes (pestañas .js, .json, .txt…): sus colores, sin pasar por HTML.
+const { highlightJs, highlightPlain } = require('./highlight.js');
+const loose = samples.concat([
+  'x = "<' + '/script>"; y = 1',   // un cierre de script dentro de un .js es texto como otro cualquiera
+  'const a = "<div>"; // <b>',
+  '{"a": [1, "}"]}',
+  '`sin cerrar',
+  '/* sin cerrar',
+  '"sin cerrar\\',
+]);
+for (const s of loose) {
+  assert.equal(textOf(highlightJs(s)), s, JSON.stringify(s));
+  assert.equal(textOf(highlightPlain(s)), s, JSON.stringify(s));
+}
+for (let n = 0; n < 200; n++) {
+  let s = '';
+  for (let k = 0, len = Math.floor(rnd() * 50); k < len; k++) s += alphabet[Math.floor(rnd() * alphabet.length)];
+  assert.equal(textOf(highlightJs(s)), s, JSON.stringify(s));
+  assert.equal(textOf(highlightPlain(s)), s, JSON.stringify(s));
+}
+
+const script = highlightJs('const a = "x"; // nota');
+assert.match(script, /<span class="c-kw">const<\/span>/);
+assert.match(script, /<span class="c-str">"x"<\/span>/);
+assert.match(script, /<span class="c-comment">\/\/ nota<\/span>/);
+// Lo que parece HTML dentro de un .js no se lee como etiquetas.
+const tricky = highlightJs('const a = "<div>"; // <b>');
+assert.ok(!/c-tag|c-attr/.test(tricky), tricky);
+assert.match(tricky, /<span class="c-str">"&lt;div&gt;"<\/span>/);
+
+const json = highlightJs('{"a": true, "n": 1.5}');
+assert.match(json, /<span class="c-str">"a"<\/span>/);
+assert.match(json, /<span class="c-kw">true<\/span>/);
+assert.match(json, /<span class="c-num">1\.5<\/span>/);
+// Una llave dentro de una cadena sigue siendo cadena.
+assert.match(highlightJs('{"a": [1, "}"]}'), /<span class="c-str">"}"<\/span>/);
+
+// Texto plano: el texto escapado y nada más.
+assert.equal(highlightPlain('<b> & "x"'), '&lt;b&gt; &amp; "x"');
+assert.equal(highlightPlain(''), '');
+
 console.log('highlight: ok');

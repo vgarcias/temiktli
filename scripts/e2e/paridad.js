@@ -872,7 +872,7 @@ async function scenarioTypes(root) {
   const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g><circle r="4"/></g></svg>\n';
   w('js/app.js', JS);
   w('img/logo.svg', SVG);
-  w('notas.txt', 'apuntes\n');
+  w('notas.txt', 'apuntes: <b>esto no es html</b> &amp; "tampoco"\n');
   w('datos.json', '{"a": [1, "}"]}\n');
   w('latin.txt', Buffer.from([0x63, 0x61, 0x66, 0xe9]));   // «café» en Latin-1: no es UTF-8
   w('grande.js', 'a'.repeat(1100000));
@@ -895,12 +895,30 @@ async function scenarioTypes(root) {
     document.execCommand('insertText', false, t);
   }, [text, all]);
   const dirtyTab = (name) => until(async () => (await codeTabs(s)).some((x) => x.includes(name) && x.includes('●')), 4000);
+  // El HTML de la capa de colores de la vista de código, una vez que muestra el texto que empieza por `start`.
+  const hl = async (start) => {
+    await until(async () => (await codeText(s)).startsWith(start), 3000);
+    await until(() => s.code.$eval('#hlc', (c, st) => c.textContent.startsWith(st), start), 3000);
+    return s.code.$eval('#hlc', (c) => c.innerHTML);
+  };
+  const has = (html, ...classes) => classes.every((c) => html.includes('class="' + c + '"'));
   try {
     await until(() => s.canvas.$('h1'));
 
     // Un .js del sitio se abre en una pestaña, igual que una hoja.
     ok('un .js se abre en una pestaña', await openTab('js/app.js'));
     ok('…con su texto', await until(async () => (await codeText(s)).startsWith('// app'), 3000));
+
+    // Cada tipo, con el color de su lenguaje.
+    let colors = await hl('// app');
+    ok('un .js se colorea como JavaScript', has(colors, 'c-comment', 'c-kw', 'c-str') && !colors.includes('c-tag'), colors.slice(0, 200));
+    ok('un .json se abre en una pestaña', await openTab('datos.json'));
+    colors = await hl('{"a"');
+    ok('…y se colorea (cadenas y números)', has(colors, 'c-str', 'c-num') && !colors.includes('c-tag'), colors.slice(0, 200));
+    ok('un .txt se abre en una pestaña', await openTab('notas.txt'));
+    colors = await hl('apuntes');
+    ok('…sin colores, aunque su texto parezca HTML', !colors.includes('class="c-') && colors.includes('&lt;b&gt;'), colors.slice(0, 200));
+    ok('(vuelve al .js)', await openTab('js/app.js'));
 
     // Lo que no es de la tabla, lo que no está en UTF-8 y lo enorme no se abren: se avisa.
     await post({ type: 'OpenCss', path: 'media/intro.mp4' });
@@ -916,6 +934,8 @@ async function scenarioTypes(root) {
     await post({ type: 'InsertImage', path: 'img/logo.svg' });
     ok('(la imagen .svg está en la página)', await until(() => s.canvas.$('img[src="img/logo.svg"]'), 4000));
     ok('un .svg se abre en una pestaña', await openTab('img/logo.svg'));
+    colors = await hl('<svg');
+    ok('…y se colorea como marcado (etiquetas y atributos)', has(colors, 'c-tag', 'c-attr'), colors.slice(0, 200));
     await write('<!-- x -->');
     ok('…y lo escrito queda sin guardar', await dirtyTab('logo.svg'));
     const got = await s.canvas.evaluate(async () => {

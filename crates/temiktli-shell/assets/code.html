@@ -216,7 +216,7 @@
   let timer = null;
   let applied = ''; // último texto que coincide con el documento de Rust
   let suppress = false; // true mientras el propio editor inserta texto (no reabrir sugerencias)
-  let mode = 'html';    // lenguaje de la pestaña activa: 'html' o 'css'
+  let mode = 'html';    // lenguaje de la pestaña activa: 'html', 'css', 'js', 'json', 'xml' o 'text'
   let activePath = null; // ruta del archivo de la pestaña activa; null = el documento
   let lastTabs = '';
   const complOpts = () => ({ css: mode === 'css' });
@@ -310,11 +310,19 @@
   }
   wrapBox.addEventListener('change', () => setWrap(wrapBox.checked, true));
 
+  // El texto con los colores de su lenguaje. XML y SVG se leen como HTML (etiquetas, atributos
+  // y comentarios son los mismos); lo que no tiene lector propio va sin colores.
+  function colorize(text) {
+    if (mode === 'html' || mode === 'xml') return window.highlightHtml(text);
+    if (mode === 'css') return window.highlightCss(text);
+    if (mode === 'js' || mode === 'json') return window.highlightJs(text);
+    return window.highlightPlain(text);
+  }
+
   // Repinta los colores y alinea las capas con el desplazamiento del cuadro de texto.
   // El salto final evita que la última línea vacía del texto quede sin altura.
   function paint() {
-    const colored = mode === 'css' ? window.highlightCss(ta.value) : window.highlightHtml(ta.value);
-    hlc.innerHTML = colored + '\n';
+    hlc.innerHTML = colorize(ta.value) + '\n';
     // Las capas de color miden como el cuadro de texto: se les descuenta su barra de desplazamiento.
     if (wrapOn) document.documentElement.style.setProperty('--sbw', (ta.offsetWidth - ta.clientWidth) + 'px');
     lineNumbers();
