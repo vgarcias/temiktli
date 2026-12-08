@@ -38,9 +38,9 @@ Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --igno
 
 ## Qué puedes hacer
 
-- **Editar sobre la página**: seleccionar, escribir, arrastrar y anidar elementos con la vista de la página real, y el código a la vista. Al guardar se conserva tu formato: solo cambia lo que editaste.
+- **Editar sobre la página**: seleccionar, escribir, arrastrar y anidar elementos con la vista de la página real, y el código a la vista. Al guardar se conserva tu formato: solo cambia lo que editaste, y una página con fines de línea de Windows los mantiene, también si la editas en la vista de código.
 - **Vista de código** con colores, sugerencias, cierre de etiquetas y **abreviaturas con Tab** (`ul>li.item*3`, `nav>a{Inicio}*2`, `.tarjeta`). En **Edición → Código** y con atajos: comentar y descomentar (Ctrl+/), duplicar línea (Ctrl+D), pasar a mayúsculas o minúsculas (Ctrl+Mayús+U, Ctrl+U), ir a una línea (Ctrl+G), seleccionar la etiqueta padre o hija (Alt+↑, Alt+↓) y equilibrar llaves (Ctrl+M). Con el cursor en el nombre de una etiqueta se resalta su pareja.
-- **Otros archivos del sitio en pestañas**: además de las hojas `.css`, se abren, se editan y se crean `.js`, `.mjs`, `.json`, `.xml`, `.svg`, `.less`, `.scss`, `.php`, `.txt` y `.md`, cada uno con los colores y los comandos de su lenguaje. En **Archivos**, un clic los abre; un `.svg` se inserta como imagen con el clic y se abre como texto con **Abrir en el código** (clic derecho). Al guardar se conservan los fines de línea de cada archivo y, la primera vez, queda a su lado una copia `.bak` del original: no la subas al servidor (la de un `.php` se entregaría como texto, con todo su código).
+- **Otros archivos del sitio en pestañas**: además de las hojas `.css`, se abren, se editan y se crean `.js`, `.mjs`, `.json`, `.xml`, `.svg`, `.less`, `.scss`, `.php`, `.txt` y `.md`, cada uno con los colores y los comandos de su lenguaje. En **Archivos**, un clic los abre; un `.svg` se inserta como imagen con el clic y se abre como texto con **Abrir en el código** (clic derecho). Al guardar se conservan los fines de línea de cada archivo.
 - **Estilos**: las reglas que afectan al elemento elegido o **todas las reglas** de cada hoja, por `@media`. Puedes añadir, renombrar y quitar reglas y editar sus propiedades, agrupadas y con selector de color.
 - **Recursos del sitio**: imágenes, vídeo y audio, scripts, hojas, fuentes, colores y direcciones. Un clic los inserta o los copia.
 - **Plantillas** (`Templates/*.dwt`) con **regiones editables**: guarda una página como plantilla, crea páginas nuevas a partir de ella y, al guardar la plantilla, sus páginas se actualizan conservando su contenido propio. Quedan como pestañas sin guardar para que las revises.
@@ -48,10 +48,11 @@ Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --igno
 - **Revisión**: validación y accesibilidad con arreglos de un clic, y **comprobación de enlaces rotos** y de páginas a las que nadie enlaza.
 - **Archivos**: crear, renombrar (reescribiendo los enlaces que apuntan al archivo) y enviar a la Papelera. Un botón localiza en el árbol el documento abierto.
 - **Empezar y retomar**: **Archivo → Nuevo** ofrece una página en blanco y tres maquetas (básica, dos columnas y portada). **Archivo → Recientes** recuerda los últimos 12 archivos con la carpeta de su sitio, y al arrancar se reabre el último; si no hay, una pantalla de inicio ofrece recientes, Nuevo y Abrir. **Archivo → Revertir al disco** descarta los cambios del documento y lo vuelve a leer.
+- **Copia del original, fuera del sitio**: la primera vez que Temiktli va a sobrescribir un archivo (una página, una hoja o cualquier otro que edite) guarda antes su original en la carpeta de copias, no junto al archivo: así no se sube nada de más con el sitio. **Archivo → Abrir la carpeta de copias** la enseña. Ver [Copias de los originales](#copias-de-los-originales).
 
 ## Tus datos
 
-Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json`: idioma y archivos recientes) aquí. Se conservan al actualizar o desinstalar:
+Temiktli guarda tus snippets (`snippets.json`), tu configuración (`config.json`: idioma y archivos recientes) y las copias de los originales (carpeta `backups`) aquí. Se conservan al actualizar o desinstalar:
 
 | Sistema | Carpeta |
 |---|---|
@@ -61,7 +62,16 @@ Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json
 
 ### Modo portable
 
-Para llevar Temiktli y tus datos juntos (por ejemplo, en una memoria USB), crea un archivo vacío llamado `portable.txt` junto al ejecutable. Mientras exista, Temiktli guarda `snippets.json` y `config.json` en una carpeta `data` al lado del programa, en lugar de en la carpeta del sistema.
+Para llevar Temiktli y tus datos juntos (por ejemplo, en una memoria USB), crea un archivo vacío llamado `portable.txt` junto al ejecutable. Mientras exista, Temiktli guarda `snippets.json`, `config.json` y la carpeta `backups` en una carpeta `data` al lado del programa, en lugar de en la carpeta del sistema.
+
+### Copias de los originales
+
+Antes de sobrescribir un archivo por primera vez, Temiktli guarda su original, byte a byte, en la carpeta `backups` de sus datos, repitiendo debajo la ruta completa del archivo: el original de `D:\sitio\css\main.css` queda en `backups\D\sitio\css\main.css`. Hay una copia por archivo —la de antes del primer guardado— y los guardados siguientes no la tocan. Para recuperarla, cópiala de vuelta a su sitio.
+
+- **Archivo → Abrir la carpeta de copias** abre la carpeta de copias del sitio en el que estás.
+- **Archivo → Mudar las copias .bak del sitio** lleva allí las `.bak` que versiones anteriores dejaron junto a los archivos del sitio; el menú dice cuántas quedan. Solo mueve las de archivos que Temiktli edita (`index.html.bak`, `config.php.bak`), no un `datos.sql.bak`. Mientras un archivo conserve su `.bak` al lado, esa sigue siendo su copia y no se hace otra.
+- La carpeta de copias puede contener archivos delicados (el original de un `.php` con contraseñas). No forma parte de ningún sitio, y Temiktli no la vacía: bórrala tú cuando ya no la necesites.
+- Si la carpeta de copias no puede recibir una copia (sin permiso, por ejemplo), Temiktli la deja junto al archivo como `.bak` y lo dice en la barra de estado.
 
 ## Actualizar
 
