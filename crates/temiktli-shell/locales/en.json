@@ -446,6 +446,7 @@
   },
 
   "status": {
+    "saved_backup_beside": " · original in {name}",
     "comment_unsupported": "⚠ This kind of file has no comments",
     "tab_unsupported": "⚠ Temiktli can't open “{path}” in a tab: unsupported file type",
     "tab_too_big": "⚠ “{path}” is larger than 1 MB and can't be opened in a tab",
@@ -489,7 +490,7 @@
     "saved": "Saved: {path}",
     "saved_preserved": " (original formatting kept)",
     "saved_normalized": " ⚠ fully reformatted: {why}",
-    "saved_backup": " · original in {name}",
+    "saved_backup": " · original in the backups folder",
     "save_backup_failed": "⚠ Not saved: the backup copy failed ({error})",
     "save_failed": "⚠ Could not save: {error}",
     "save_path_without_name": "path without a file name",

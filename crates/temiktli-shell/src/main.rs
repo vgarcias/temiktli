@@ -295,33 +295,30 @@ fn snippet_menu(all: &[snippets::Snippet], builtin_count: usize) -> Vec<serde_js
 }
 
 /// Mensaje de la barra de estado tras guardar: avisa si el archivo se reformateó entero.
-fn save_status(target: &Path, backup: Option<&Path>, mode: &SaveMode) -> String {
+/// Si se acaba de guardar una copia del original (`kept`), dice dónde quedó: en la carpeta de
+/// copias o, si no pudo ser, con qué nombre al lado del archivo.
+fn save_status(target: &Path, kept: Option<&backups::Kept>, mode: &SaveMode) -> String {
     let mut msg = t!("status.saved", path = target.display());
     match mode {
         SaveMode::Preserved => msg.push_str(&t("status.saved_preserved")),
         SaveMode::Normalized(why) => msg.push_str(&t!("status.saved_normalized", why = why)),
     }
-    if let Some(name) = backup.and_then(Path::file_name) {
-        msg.push_str(&t!("status.saved_backup", name = name.to_string_lossy()));
+    match kept {
+        Some(backups::Kept::Stored(_)) => msg.push_str(&t("status.saved_backup")),
+        Some(backups::Kept::Beside(bak)) => {
+            if let Some(name) = bak.file_name() {
+                msg.push_str(&t!("status.saved_backup_beside", name = name.to_string_lossy()));
+            }
+        }
+        None => {}
     }
     msg
 }
 
-/// Guarda una copia byte a byte del archivo antes de que Temiktli lo reescriba normalizado.
-/// Devuelve la ruta de la copia si la creó. Nunca pisa un `.bak` existente: así la copia
-/// sigue siendo el original aunque se guarde varias veces. Un error debe impedir guardar.
-fn backup_original(target: &Path) -> Result<Option<PathBuf>, String> {
-    if !target.is_file() {
-        return Ok(None); // archivo nuevo: no hay nada que proteger
-    }
-    let mut name = target.file_name().ok_or_else(|| t("status.save_path_without_name"))?.to_os_string();
-    name.push(".bak");
-    let bak = target.with_file_name(name);
-    if bak.exists() {
-        return Ok(None);
-    }
-    std::fs::copy(target, &bak).map_err(|e| e.to_string())?;
-    Ok(Some(bak))
+/// La carpeta de copias: `backups`, en la carpeta de datos de Temiktli (junto al programa en
+/// modo portable). `None` si el sistema no da una carpeta de datos.
+fn backup_store() -> Option<PathBuf> {
+    config::data_dir().map(|dir| dir.join("backups"))
 }
 
 /// El texto de una página en disco: UTF-8, sin la marca de orden de bytes (BOM). Si no se
@@ -1433,7 +1430,8 @@ impl App {
                 return;
             }
         };
-        let written = backup_original(&page).and_then(|_| std::fs::write(&page, &html).map_err(|e| e.to_string()));
+        let written = backups::keep_original(backup_store().as_deref(), &page)
+            .and_then(|_| std::fs::write(&page, &html).map_err(|e| e.to_string()));
         if let Err(e) = written {
             self.status = t!("status.save_failed", error = e);
             return;
@@ -3229,8 +3227,9 @@ impl App {
     /// actualiza las páginas hechas con ella, que quedan como pestañas sin guardar.
     fn save_to(&mut self, target: PathBuf) -> bool {
         // Temiktli reescribe el archivo normalizado: antes se conserva el original.
-        let backup = match backup_original(&target) {
-            Ok(b) => b,
+        let store = backup_store();
+        let kept = match backups::keep_original(store.as_deref(), &target) {
+            Ok(k) => k,
             Err(e) => {
                 self.status = t!("status.save_backup_failed", error = e);
                 return false;
@@ -3249,7 +3248,7 @@ impl App {
                 self.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
                 self.doc.rebase_source(&saved.html);
-                self.status = save_status(&target, backup.as_deref(), &saved.mode);
+                self.status = save_status(&target, kept.as_ref(), &saved.mode);
                 let css_ok = self.save_tabs();
                 if moved {
                     // Cambió la carpeta: los recursos relativos deben resolverse desde la nueva,
@@ -3280,14 +3279,15 @@ impl App {
         }
     }
 
-    /// Escribe las pestañas con cambios, cada una con su copia `.bak` y con el fin de línea que
-    /// tenía su archivo. Añade el resultado a la barra de estado; `false` si alguna no se pudo
-    /// guardar.
+    /// Escribe las pestañas con cambios, cada una con la copia de su original (la primera vez)
+    /// y con el fin de línea que tenía su archivo. Añade el resultado a la barra de estado;
+    /// `false` si alguna no se pudo guardar.
     fn save_tabs(&mut self) -> bool {
         let mut saved = 0;
         let mut errors = Vec::new();
+        let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
-            let result = backup_original(&tab.abs)
+            let result = backups::keep_original(store.as_deref(), &tab.abs)
                 .and_then(|_| std::fs::write(&tab.abs, to_disk(&tab.text, tab.eol)).map_err(|e| e.to_string()));
             match result {
                 Ok(()) => {
@@ -4196,11 +4196,29 @@ mod tests {
     #[test]
     fn save_status_warns_only_when_the_file_was_reformatted() {
         let t = Path::new("a.html");
-        let ok = save_status(t, Some(Path::new("a.html.bak")), &SaveMode::Preserved);
+        let kept = backups::Kept::Beside(PathBuf::from("a.html.bak"));
+        let ok = save_status(t, Some(&kept), &SaveMode::Preserved);
         assert!(ok.contains("original formatting kept") && ok.contains("a.html.bak"));
         assert!(!ok.contains('⚠'));
         let bad = save_status(t, None, &SaveMode::Normalized("motivo".into()));
         assert!(bad.contains('⚠') && bad.contains("motivo"));
+    }
+
+    #[test]
+    fn save_status_says_where_the_original_went() {
+        let target = Path::new("a.html");
+        // En la carpeta de copias: se dice eso, sin la ruta (es larga y no cabe en la barra).
+        let stored = backups::Kept::Stored(PathBuf::from("copias").join("a.html"));
+        let msg = save_status(target, Some(&stored), &SaveMode::Preserved);
+        assert!(msg.ends_with(&t("status.saved_backup")), "{msg}");
+        assert!(!msg.contains('{') && !msg.contains("copias"), "{msg}");
+        // Al lado del archivo (el caso de reserva): se dice el nombre de la copia.
+        let beside = backups::Kept::Beside(PathBuf::from("sitio").join("index.html.bak"));
+        let msg = save_status(target, Some(&beside), &SaveMode::Preserved);
+        assert!(msg.ends_with("index.html.bak"), "{msg}");
+        // Sin copia nueva, el aviso no habla de ninguna.
+        let msg = save_status(target, None, &SaveMode::Preserved);
+        assert!(!msg.contains(".bak") && !msg.contains(t("status.saved_backup").trim()), "{msg}");
     }
 
     /// Carpeta temporal única con `site/index.css` y un `secreto.txt` fuera de `site`.
@@ -4291,34 +4309,6 @@ mod tests {
         let (body, mime) = get("/index.css");
         assert_eq!(body, "p{}");
         assert!(mime.starts_with("text/css"), "{mime}");
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn backup_copies_original_bytes_once_and_never_overwrites() {
-        let (base, site) = fixture("bak");
-        let file = site.join("index.html");
-        let original = "<HTML lang=es>\r\n<p>sin cerrar".as_bytes(); // CRLF y mayúsculas intactos
-        fs::write(&file, original).unwrap();
-
-        let bak = backup_original(&file).unwrap().expect("primera vez: crea la copia");
-        assert_eq!(bak.file_name().unwrap(), "index.html.bak");
-        assert_eq!(fs::read(&bak).unwrap(), original);
-
-        // Tras guardar (el archivo cambia), una segunda copia NO debe pisar el original.
-        fs::write(&file, "<html>normalizado</html>").unwrap();
-        assert_eq!(backup_original(&file).unwrap(), None);
-        assert_eq!(fs::read(&bak).unwrap(), original);
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn backup_is_skipped_for_new_files_and_directories() {
-        let (base, site) = fixture("bak2");
-        assert_eq!(backup_original(&site.join("nuevo.html")).unwrap(), None);
-
-        // Un directorio no es un archivo: no se finge una copia.
-        assert_eq!(backup_original(&site).unwrap(), None);
         let _ = fs::remove_dir_all(base);
     }
 

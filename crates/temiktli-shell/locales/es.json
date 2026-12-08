@@ -446,6 +446,7 @@
   },
 
   "status": {
+    "saved_backup_beside": " · original en {name}",
     "comment_unsupported": "⚠ Este tipo de archivo no tiene comentarios",
     "tab_unsupported": "⚠ Temiktli no abre «{path}» en una pestaña: tipo de archivo no compatible",
     "tab_too_big": "⚠ «{path}» pesa más de 1 MB y no se abre en una pestaña",
@@ -489,7 +490,7 @@
     "saved": "Guardado: {path}",
     "saved_preserved": " (formato original conservado)",
     "saved_normalized": " ⚠ reformateado por completo: {why}",
-    "saved_backup": " · original en {name}",
+    "saved_backup": " · original en la carpeta de copias",
     "save_backup_failed": "⚠ No se guardó: falló la copia de seguridad ({error})",
     "save_failed": "⚠ No se pudo guardar: {error}",
     "save_path_without_name": "ruta sin nombre de archivo",

@@ -446,6 +446,7 @@
   },
 
   "status": {
+    "saved_backup_beside": " · oryginał w {name}",
     "comment_unsupported": "⚠ Ten typ pliku nie ma komentarzy",
     "tab_unsupported": "⚠ Temiktli nie otwiera „{path}” na karcie: nieobsługiwany typ pliku",
     "tab_too_big": "⚠ „{path}” ma ponad 1 MB i nie otwiera się na karcie",
@@ -489,7 +490,7 @@
     "saved": "Zapisano: {path}",
     "saved_preserved": " (zachowano oryginalne formatowanie)",
     "saved_normalized": " ⚠ całkowicie przeformatowano: {why}",
-    "saved_backup": " · oryginał w {name}",
+    "saved_backup": " · oryginał w folderze kopii",
     "save_backup_failed": "⚠ Nie zapisano: kopia zapasowa się nie powiodła ({error})",
     "save_failed": "⚠ Nie udało się zapisać: {error}",
     "save_path_without_name": "ścieżka bez nazwy pliku",
