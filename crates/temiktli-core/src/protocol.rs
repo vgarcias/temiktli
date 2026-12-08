@@ -39,6 +39,12 @@ pub enum FromWebview {
     /// Archivo → Revertir al disco: descarta los cambios del documento y vuelve a leer su
     /// archivo. No se puede deshacer: el historial del documento queda vacío.
     Revert,
+    /// Archivo → Abrir la carpeta de copias: enseña, en el explorador de archivos del sistema,
+    /// dónde guarda Temiktli el original de cada archivo antes de sobrescribirlo por primera vez.
+    OpenBackups,
+    /// Archivo → Mudar las copias .bak del sitio: lleva a la carpeta de copias las `.bak` que
+    /// quedaron junto a los archivos del sitio (las de antes de que las copias salieran de él).
+    MoveBackups,
     /// Archivo → Nuevo: sustituye el documento por la maqueta `layout` (`blank`, `basic`,
     /// `sidebar` o `landing`), tras preguntar por los cambios sin guardar.
     NewDocument { layout: String },

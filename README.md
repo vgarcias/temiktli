@@ -40,9 +40,9 @@ Also download `SHA256SUMS.txt` and run `sha256sum -c SHA256SUMS.txt --ignore-mis
 
 ## What you can do
 
-- **Edit on the page**: select, type, drag and nest elements on a view of the real page, with the code in sight. Saving keeps your formatting: only what you edited changes.
+- **Edit on the page**: select, type, drag and nest elements on a view of the real page, with the code in sight. Saving keeps your formatting: only what you edited changes, and a page with Windows line endings keeps them, also when you edit it in the code view.
 - **Code view** with syntax colors, suggestions, tag closing and **abbreviations with Tab** (`ul>li.item*3`, `nav>a{Home}*2`, `.card`). Under **Edit → Code** and with shortcuts: comment and uncomment (Ctrl+/), duplicate line (Ctrl+D), convert to uppercase or lowercase (Ctrl+Shift+U, Ctrl+U), go to a line (Ctrl+G), select the parent or child tag (Alt+↑, Alt+↓) and balance braces (Ctrl+M). With the cursor on a tag name, its matching tag is highlighted.
-- **Other site files in tabs**: besides `.css` stylesheets, you can open, edit and create `.js`, `.mjs`, `.json`, `.xml`, `.svg`, `.less`, `.scss`, `.php`, `.txt` and `.md` files, each with the colors and commands of its language. In **Files**, one click opens them; an `.svg` is inserted as an image on click and opens as text with **Open in code** (right-click). Saving keeps each file's line endings and, the first time, leaves a `.bak` copy of the original next to it: do not upload it to the server (the copy of a `.php` would be served as plain text, with all its code).
+- **Other site files in tabs**: besides `.css` stylesheets, you can open, edit and create `.js`, `.mjs`, `.json`, `.xml`, `.svg`, `.less`, `.scss`, `.php`, `.txt` and `.md` files, each with the colors and commands of its language. In **Files**, one click opens them; an `.svg` is inserted as an image on click and opens as text with **Open in code** (right-click). Saving keeps each file's line endings.
 - **Styles**: the rules that affect the selected element or **all rules** of each stylesheet, by `@media`. You can add, rename and remove rules and edit their properties, grouped and with a color picker.
 - **Site assets**: images, video and audio, scripts, stylesheets, fonts, colors and URLs. One click inserts or copies them.
 - **Templates** (`Templates/*.dwt`) with **editable regions**: save a page as a template, create new pages from it and, when you save the template, its pages are updated while keeping their own content. They are left as unsaved tabs for you to review.
@@ -50,10 +50,11 @@ Also download `SHA256SUMS.txt` and run `sha256sum -c SHA256SUMS.txt --ignore-mis
 - **Review**: validation and accessibility with one-click fixes, and **checking for broken links** and for pages that nothing links to.
 - **Files**: create, rename (rewriting the links that point to the file) and send to the Recycle Bin or Trash. A button locates the open document in the tree.
 - **Start and resume**: **File → New** offers a blank page and three layouts (basic, two columns and landing page). **File → Recent** remembers the last 12 files along with their site folder, and on startup the last one is reopened; if there is none, a start screen offers recent files, New and Open. **File → Revert to saved** discards the document's changes and reads it again from disk.
+- **A copy of the original, outside the site**: the first time Temiktli is about to overwrite a file (a page, a stylesheet or any other file it edits), it first saves the original in the backups folder, not next to the file: so nothing extra gets uploaded with the site. **File → Open the backups folder** shows it. See [Copies of the originals](#copies-of-the-originals).
 
 ## Your data
 
-Temiktli stores your snippets (`snippets.json`) and your settings (`config.json`: language and recent files) here. They are kept when you update or uninstall:
+Temiktli stores your snippets (`snippets.json`), your settings (`config.json`: language and recent files) and the copies of the originals (the `backups` folder) here. They are kept when you update or uninstall:
 
 | System | Folder |
 |---|---|
@@ -63,7 +64,16 @@ Temiktli stores your snippets (`snippets.json`) and your settings (`config.json`
 
 ### Portable mode
 
-To carry Temiktli and your data together (for example, on a USB drive), create an empty file named `portable.txt` next to the executable. As long as it exists, Temiktli stores `snippets.json` and `config.json` in a `data` folder next to the program, instead of in the system folder.
+To carry Temiktli and your data together (for example, on a USB drive), create an empty file named `portable.txt` next to the executable. As long as it exists, Temiktli stores `snippets.json`, `config.json` and the `backups` folder in a `data` folder next to the program, instead of in the system folder.
+
+### Copies of the originals
+
+Before overwriting a file for the first time, Temiktli saves its original, byte for byte, in the `backups` folder of its data, repeating the file's full path underneath: the original of `D:\site\css\main.css` ends up in `backups\D\site\css\main.css`. There is one copy per file —the one from before the first save— and later saves do not touch it. To recover it, copy it back to where it was.
+
+- **File → Open the backups folder** opens the backups folder of the site you are in.
+- **File → Move the site's .bak copies** moves there the `.bak` files that earlier versions left next to the site's files; the menu says how many are left (in a very large folder, the command shows no number). It asks for a second click that names the folder: the copies in that folder and all its subfolders are moved. It only moves those of files Temiktli edits (`index.html.bak`, `config.php.bak`), not a `data.sql.bak`. While a file keeps its `.bak` next to it, that is still its copy and no other is made.
+- The backups folder may contain sensitive files (the original of a `.php` with passwords). It is not part of any site, and Temiktli does not empty it: delete it yourself when you no longer need it.
+- If the backups folder cannot take a copy (no permission, for example), Temiktli leaves it next to the file as `.bak` and says so in the status bar.
 
 ## Updating
 

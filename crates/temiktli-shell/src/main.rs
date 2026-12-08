@@ -5,7 +5,9 @@
 // Sin consola en Windows al abrir la aplicación; en desarrollo (debug) se conserva para ver los logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backups;
 mod config;
+mod eol;
 mod filekind;
 mod fileops;
 mod recent;
@@ -20,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use eol::{Eol, from_disk, lf, to_disk};
 use recent::Recent;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
@@ -264,25 +267,6 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Línea y columna (desde 0, en unidades UTF-16 como las de JavaScript) de un byte de `text`.
-fn line_col_utf16(text: &str, byte: usize) -> (usize, usize) {
-    let before = &text[..byte];
-    let line = before.matches('\n').count();
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    (line, before[start..].encode_utf16().count())
-}
-
-/// Byte de `text` que corresponde a la posición `offset` en unidades UTF-16 (acotada al final).
-fn utf16_to_byte(text: &str, offset: usize) -> usize {
-    let mut units = 0;
-    for (i, c) in text.char_indices() {
-        if units >= offset {
-            return i;
-        }
-        units += c.len_utf16();
-    }
-    text.len()
-}
 
 /// Lo que ve el menú de cada snippet: su nombre y si es de serie (esos no se borran). El HTML
 /// no viaja: el menú solo devuelve la posición del que se elige.
@@ -294,33 +278,50 @@ fn snippet_menu(all: &[snippets::Snippet], builtin_count: usize) -> Vec<serde_js
 }
 
 /// Mensaje de la barra de estado tras guardar: avisa si el archivo se reformateó entero.
-fn save_status(target: &Path, backup: Option<&Path>, mode: &SaveMode) -> String {
+/// Si se acaba de guardar una copia del original (`kept`), dice dónde quedó: en la carpeta de
+/// copias o, si no pudo ser, con qué nombre al lado del archivo.
+fn save_status(target: &Path, kept: Option<&backups::Kept>, mode: &SaveMode) -> String {
     let mut msg = t!("status.saved", path = target.display());
     match mode {
         SaveMode::Preserved => msg.push_str(&t("status.saved_preserved")),
         SaveMode::Normalized(why) => msg.push_str(&t!("status.saved_normalized", why = why)),
     }
-    if let Some(name) = backup.and_then(Path::file_name) {
-        msg.push_str(&t!("status.saved_backup", name = name.to_string_lossy()));
+    match kept {
+        Some(backups::Kept::Stored(_)) => msg.push_str(&t("status.saved_backup")),
+        Some(backups::Kept::Beside(bak)) => {
+            if let Some(name) = bak.file_name() {
+                msg.push_str(&t!("status.saved_backup_beside", name = name.to_string_lossy()));
+            }
+        }
+        None => {}
     }
     msg
 }
 
-/// Guarda una copia byte a byte del archivo antes de que Temiktli lo reescriba normalizado.
-/// Devuelve la ruta de la copia si la creó. Nunca pisa un `.bak` existente: así la copia
-/// sigue siendo el original aunque se guarde varias veces. Un error debe impedir guardar.
-fn backup_original(target: &Path) -> Result<Option<PathBuf>, String> {
-    if !target.is_file() {
-        return Ok(None); // archivo nuevo: no hay nada que proteger
+/// Nota para la barra de estado con las copias que se quedaron al lado de su archivo (la
+/// reserva cuando la carpeta de copias no pudo recibirlas). Vacía si no hay ninguna.
+fn beside_note(kept: &[backups::Kept]) -> String {
+    let names: Vec<String> = kept
+        .iter()
+        .filter_map(|k| match k {
+            backups::Kept::Beside(bak) => bak.file_name().map(|n| n.to_string_lossy().into_owned()),
+            backups::Kept::Stored(_) => None,
+        })
+        .collect();
+    if names.is_empty() {
+        return String::new();
     }
-    let mut name = target.file_name().ok_or_else(|| t("status.save_path_without_name"))?.to_os_string();
-    name.push(".bak");
-    let bak = target.with_file_name(name);
-    if bak.exists() {
-        return Ok(None);
-    }
-    std::fs::copy(target, &bak).map_err(|e| e.to_string())?;
-    Ok(Some(bak))
+    t!("status.saved_backup_beside", name = names.join(", "))
+}
+
+/// Hasta dónde se cuentan las copias de antes al abrir el menú Archivo.
+const BACKUPS_COUNT_ENTRIES: usize = 5_000;
+const BACKUPS_COUNT_TIME: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// La carpeta de copias: `backups`, en la carpeta de datos de Temiktli (junto al programa en
+/// modo portable). `None` si el sistema no da una carpeta de datos.
+fn backup_store() -> Option<PathBuf> {
+    config::data_dir().map(|dir| dir.join("backups"))
 }
 
 /// El texto de una página en disco: UTF-8, sin la marca de orden de bytes (BOM). Si no se
@@ -605,7 +606,9 @@ struct App {
     code_dirty: bool,
     /// El próximo envío debe pisar el texto aunque el usuario tenga el foco allí.
     code_force: bool,
-    /// Último texto enviado (o recibido) de la vista de código.
+    /// El documento tal como lo conoce la vista de código: su texto, con sus fines de línea, la
+    /// última vez que se le envió o que ella lo devolvió. La vista no tiene este texto sino su
+    /// texto de vista (`eol::view_text`), sin ningún `\r`.
     code_text: String,
     /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
     /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
@@ -637,39 +640,6 @@ struct TextBuf {
     saved: String,
     /// El fin de línea del archivo, para reponerlo al guardar.
     eol: Eol,
-}
-
-/// Fin de línea de un archivo abierto en pestaña. El cuadro de texto de la vista de código
-/// convierte `\r\n` y `\r` en `\n`, así que en memoria una pestaña lleva siempre `\n`: el fin de
-/// línea del archivo se recuerda al leerlo (`from_disk`) y se repone al guardarlo (`to_disk`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Eol {
-    Lf,
-    CrLf,
-}
-
-/// `text` con `\n` en cada línea.
-fn lf(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-/// Un texto leído del disco como lo tiene la vista de código —sin la marca de orden de bytes
-/// y con `\n` en cada línea— y el fin de línea que tenía: `\r\n` si es el de la mayoría de sus
-/// líneas.
-fn from_disk(raw: &str) -> (String, Eol) {
-    let raw = raw.trim_start_matches('\u{feff}');
-    let crlf = raw.matches("\r\n").count();
-    let bare = raw.matches('\n').count() - crlf;
-    (lf(raw), if crlf > bare { Eol::CrLf } else { Eol::Lf })
-}
-
-/// El texto de una pestaña como se escribe en el disco: con el fin de línea de su archivo.
-fn to_disk(text: &str, eol: Eol) -> String {
-    match eol {
-        Eol::Lf => text.to_string(),
-        // Pasando antes por `lf`, un `\r\n` que se hubiera colado no se duplica.
-        Eol::CrLf => lf(text).replace('\n', "\r\n"),
-    }
 }
 
 /// Un paso del deshacer unificado: un comando del documento (que guarda `History`) o un
@@ -1087,11 +1057,16 @@ impl App {
                 continue;
             }
             if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
-                if self.doc.to_saved_html().html.encode_utf16().count() != f.from_len {
-                    stale += 1;
-                } else if self.run(Box::new(ReplaceDocument::new(&f.text))).is_some() {
-                    self.code_force = true;
-                    done += 1;
+                // El menú leyó el texto de vista del documento: con él se mide, y lo que
+                // devuelve recibe el fin de línea del documento.
+                match eol::replacement(&self.doc.to_saved_html().html, f.from_len, &f.text) {
+                    None => stale += 1,
+                    Some(text) => {
+                        if self.run(Box::new(ReplaceDocument::new(&text))).is_some() {
+                            self.code_force = true;
+                            done += 1;
+                        }
+                    }
                 }
             } else {
                 let Some(i) = self.load_buffer(&f.path) else { stale += 1; continue };
@@ -1432,13 +1407,22 @@ impl App {
                 return;
             }
         };
-        let written = backup_original(&page).and_then(|_| std::fs::write(&page, &html).map_err(|e| e.to_string()));
-        if let Err(e) = written {
-            self.status = t!("status.save_failed", error = e);
-            return;
-        }
+        let written = backups::keep_original(backup_store().as_deref(), &page).and_then(|k| {
+            std::fs::write(&page, &html).map_err(|e| e.to_string())?;
+            Ok(k)
+        });
+        let kept = match written {
+            Ok(k) => k,
+            Err(e) => {
+                self.status = t!("status.save_failed", error = e);
+                return;
+            }
+        };
         match self.load_file(&page) {
-            Ok(()) => self.status = t!("status.page_from_template", path = page_rel, template = tpl_rel),
+            Ok(()) => {
+                self.status = t!("status.page_from_template", path = page_rel, template = tpl_rel);
+                self.status.push_str(&beside_note(kept.as_slice()));
+            }
             Err(e) => self.status = format!("⚠ {e}"),
         }
     }
@@ -1531,7 +1515,10 @@ impl App {
             self.refresh_files();
         }
         let cur = self.doc_rel();
-        let mut files = vec![serde_json::json!({ "path": cur, "text": self.doc.to_saved_html().html })];
+        // El documento va como lo tiene la vista de código (su texto de vista): las posiciones
+        // y los largos que calcula el menú tienen que valer allí.
+        let doc_html = self.doc.to_saved_html().html;
+        let mut files = vec![serde_json::json!({ "path": cur, "text": eol::view_text(&doc_html) })];
         let mut total = files[0]["text"].as_str().map_or(0, str::len);
         let mut skipped = 0usize;
         let root = self.site_root();
@@ -1597,6 +1584,23 @@ impl App {
         if just_closed {
             self.menu_closed = None;
             return;
+        }
+        if name == "file" {
+            // Cuántas copias de antes quedan en el sitio: el menú lo dice en la orden de mudarlas.
+            // Va antes de abrirlo, para que se mida ya con su texto. Se cuenta con límite: la
+            // raíz puede ser la carpeta de un documento suelto, y recorrerla entera en cada clic
+            // en Archivo sería lento. Si no da tiempo, va `null` y la orden sale sin número.
+            // La carpeta va para la segunda pulsación, que la nombra.
+            let (n, folder) = match self.site_root() {
+                Some(root) => (
+                    backups::count_legacy(&root, BACKUPS_COUNT_ENTRIES, BACKUPS_COUNT_TIME),
+                    recent::plain(&root).display().to_string(),
+                ),
+                None => (Some(0), String::new()),
+            };
+            let n = n.map_or_else(|| "null".to_string(), |n| n.to_string());
+            let folder = serde_json::to_string(&folder).expect("json");
+            eval(&self.popup, &format!("window.__popup && window.__popup.backups({n}, {folder})"));
         }
         let json = serde_json::to_string(&name).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.open({json})"));
@@ -1996,8 +2000,9 @@ impl App {
             return;
         }
         let Some(r) = self.source_index().and_then(|ix| ix.tag_range(id)) else { return };
-        let (line, col) = line_col_utf16(&self.code_text, r.start);
-        let len = self.code_text[r.clone()].encode_utf16().count();
+        // La vista tiene el texto de vista (sin `\r`): la posición y el largo se dan sobre él.
+        let (line, col) = eol::view_line_col(&self.code_text, r.start);
+        let len = eol::view_len(&self.code_text[r]);
         eval(&self.code, &format!("window.__code && window.__code.show({line}, {col}, {len})"));
     }
 
@@ -2006,7 +2011,7 @@ impl App {
         if !self.code_shows_html() {
             return;
         }
-        let pos = utf16_to_byte(&self.code_text, offset);
+        let pos = eol::view_offset_to_byte(&self.code_text, offset);
         if let Some(id) = self.source_index().and_then(|ix| ix.element_at(pos))
             && self.selection != Some(id)
         {
@@ -2079,8 +2084,10 @@ impl App {
         let (text, kind) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
             Some(buf) => (buf.text.clone(), active_lang(Some(&buf.rel))),
             None => {
+                // `code_text` es el documento tal cual, con sus fines de línea; a la vista va su
+                // texto de vista, que es lo que el cuadro de texto tendrá y devolverá.
                 self.code_text = self.doc.to_saved_html().html;
-                (self.code_text.clone(), "html")
+                (eol::view_text(&self.code_text).into_owned(), "html")
             }
         };
         let json = serde_json::to_string(&text).expect("json");
@@ -2225,7 +2232,7 @@ impl App {
         let reports = matches!(
             msg,
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
-                | FromWebview::Revert
+                | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. }
         );
@@ -2288,8 +2295,9 @@ impl App {
                 self.go_to(&path, line, col, len);
             }
             FromWebview::SetSource { html } => {
-                // Lo que ya muestra la vista de código no es un cambio.
-                if html != self.code_text {
+                // Lo que ya muestra la vista de código no es un cambio. Lo que sí lo es vuelve
+                // con `\n` en cada línea: recibe el fin de línea del documento.
+                if let Some(html) = eol::from_view(&self.code_text, &html) {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
@@ -2443,6 +2451,14 @@ impl App {
             FromWebview::Revert => {
                 self.close_menu();
                 self.revert();
+            }
+            FromWebview::OpenBackups => {
+                self.close_menu();
+                self.open_backups();
+            }
+            FromWebview::MoveBackups => {
+                self.close_menu();
+                self.move_backups();
             }
             FromWebview::NewDocument { layout } => {
                 self.close_menu();
@@ -3228,8 +3244,9 @@ impl App {
     /// actualiza las páginas hechas con ella, que quedan como pestañas sin guardar.
     fn save_to(&mut self, target: PathBuf) -> bool {
         // Temiktli reescribe el archivo normalizado: antes se conserva el original.
-        let backup = match backup_original(&target) {
-            Ok(b) => b,
+        let store = backup_store();
+        let kept = match backups::keep_original(store.as_deref(), &target) {
+            Ok(k) => k,
             Err(e) => {
                 self.status = t!("status.save_backup_failed", error = e);
                 return false;
@@ -3248,7 +3265,7 @@ impl App {
                 self.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
                 self.doc.rebase_source(&saved.html);
-                self.status = save_status(&target, backup.as_deref(), &saved.mode);
+                self.status = save_status(&target, kept.as_ref(), &saved.mode);
                 let css_ok = self.save_tabs();
                 if moved {
                     // Cambió la carpeta: los recursos relativos deben resolverse desde la nueva,
@@ -3279,30 +3296,68 @@ impl App {
         }
     }
 
-    /// Escribe las pestañas con cambios, cada una con su copia `.bak` y con el fin de línea que
-    /// tenía su archivo. Añade el resultado a la barra de estado; `false` si alguna no se pudo
-    /// guardar.
+    /// Escribe las pestañas con cambios, cada una con la copia de su original (la primera vez)
+    /// y con el fin de línea que tenía su archivo. Añade el resultado a la barra de estado;
+    /// `false` si alguna no se pudo guardar.
     fn save_tabs(&mut self) -> bool {
         let mut saved = 0;
         let mut errors = Vec::new();
+        let mut kept = Vec::new();
+        let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
-            let result = backup_original(&tab.abs)
-                .and_then(|_| std::fs::write(&tab.abs, to_disk(&tab.text, tab.eol)).map_err(|e| e.to_string()));
+            let result = backups::keep_original(store.as_deref(), &tab.abs).and_then(|k| {
+                std::fs::write(&tab.abs, to_disk(&tab.text, tab.eol)).map_err(|e| e.to_string())?;
+                Ok(k)
+            });
             match result {
-                Ok(()) => {
+                Ok(k) => {
                     tab.saved = tab.text.clone();
                     saved += 1;
+                    kept.extend(k);
                 }
                 Err(e) => errors.push(format!("{}: {e}", tab.rel)),
             }
         }
         if saved > 0 {
             self.status.push_str(&t!("status.css_saved", n = saved));
+            self.status.push_str(&beside_note(&kept));
         }
         if !errors.is_empty() {
             self.status.push_str(&t!("status.css_save_failed", list = errors.join("; ")));
         }
         errors.is_empty()
+    }
+
+    /// Archivo → Abrir la carpeta de copias: la del sitio si ya tiene alguna copia; si no, la de
+    /// todas. Si se abre, no queda aviso (ya se ve); si no hay nada que abrir, se dice.
+    fn open_backups(&mut self) {
+        self.status = match backup_store() {
+            None => t("status.backups_no_store"),
+            Some(store) => match backups::folder_to_open(&store, self.site_root().as_deref()) {
+                None => t("status.backups_none"),
+                Some(dir) => match backups::open_folder(&dir) {
+                    Ok(()) => String::new(),
+                    Err(e) => t!("status.backups_open_failed", error = e),
+                },
+            },
+        };
+    }
+
+    /// Archivo → Mudar las copias .bak del sitio: lleva a la carpeta de copias las que quedaron
+    /// junto a los archivos del sitio y dice cuántas. La confirmación la pide el menú (una
+    /// segunda pulsación que nombra la carpeta): aquí ya no se pregunta.
+    fn move_backups(&mut self) {
+        let Some(store) = backup_store() else {
+            self.status = t("status.backups_no_store");
+            return;
+        };
+        let Some(root) = self.site_root() else { return };
+        let done = backups::move_legacy(&store, &root);
+        let mut msg = tn("status.backups_moved", done.moved);
+        if done.failed > 0 {
+            msg.push_str(&tn("status.backups_move_failed", done.failed));
+        }
+        self.status = msg;
     }
 
     /// `true` si se puede continuar (nada pendiente, guardado, o descartado a propósito).
@@ -3558,35 +3613,6 @@ mod tests {
         assert_eq!(go("css/tema.scss", "a { background: url(../img/a.png) }"), None);
         // Una hoja que no enlaza el archivo se queda como está.
         assert_eq!(go("css/otra.css", "a { color: red; background: url(../img/c.png) }"), None);
-    }
-
-    #[test]
-    fn a_tab_keeps_the_line_endings_of_its_file() {
-        // La vista de código trabaja con «\n»: el fin de línea del archivo se recuerda al
-        // leerlo y se repone al guardarlo.
-        let raw = "// a\r\nlet b;\r\n";
-        let (text, eol) = from_disk(raw);
-        assert_eq!((text.as_str(), eol), ("// a\nlet b;\n", Eol::CrLf));
-        assert_eq!(to_disk(&text, eol), raw, "abrir y guardar no cambia el archivo");
-        assert_eq!(to_disk("// a\nlet c;\n// fin\n", Eol::CrLf), "// a\r\nlet c;\r\n// fin\r\n");
-        // Con «\n», o sin saltos, todo sigue como estaba.
-        for raw in ["a\nb\n", "una sola línea", "", "\n"] {
-            let (text, eol) = from_disk(raw);
-            assert_eq!((text.as_str(), eol), (raw, Eol::Lf), "{raw:?}");
-            assert_eq!(to_disk(&text, eol), raw, "{raw:?}");
-        }
-        // La marca de orden de bytes se quita al abrir.
-        assert_eq!(from_disk("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf));
-        // Mezclados: manda el de la mayoría de las líneas. Un «\r» suelto cuenta como salto,
-        // igual que en el cuadro de texto de la vista de código.
-        assert_eq!(from_disk("a\r\nb\r\nc\n"), ("a\nb\nc\n".to_string(), Eol::CrLf));
-        assert_eq!(from_disk("a\nb\nc\r\n"), ("a\nb\nc\n".to_string(), Eol::Lf));
-        assert_eq!(from_disk("a\rb"), ("a\nb".to_string(), Eol::Lf));
-        // Lo que entra en una pestaña desde fuera de la vista de código (un reemplazo en el
-        // sitio, una página rehecha desde su plantilla) se deja también con «\n»…
-        assert_eq!(lf("a\r\nb\rc\n"), "a\nb\nc\n");
-        // …y un «\r\n» que se hubiera colado no se duplica al guardar.
-        assert_eq!(to_disk("a\r\nb\n", Eol::CrLf), "a\r\nb\r\n");
     }
 
     #[test]
@@ -4030,16 +4056,6 @@ mod tests {
         assert!(Arrangement::Side.canvas_visible() && !Arrangement::CodeOnly.canvas_visible());
     }
 
-    #[test]
-    fn utf16_positions_round_trip_with_multibyte_text() {
-        let t = "ñ<a>\n😀<b>";
-        let b = t.find("<b>").unwrap();
-        assert_eq!(line_col_utf16(t, b), (1, 2)); // 😀 ocupa 2 unidades UTF-16
-        assert_eq!(line_col_utf16(t, t.find("<a>").unwrap()), (0, 1));
-        assert_eq!(utf16_to_byte(t, 1), "ñ".len());
-        assert_eq!(utf16_to_byte(t, 5 + 2), b); // «ñ<a>\n» son 5 unidades, más 😀
-        assert_eq!(utf16_to_byte(t, 999), t.len());
-    }
 
     #[test]
     fn popup_page_embeds_the_search_engine_without_breaking_out_of_its_script() {
@@ -4195,11 +4211,43 @@ mod tests {
     #[test]
     fn save_status_warns_only_when_the_file_was_reformatted() {
         let t = Path::new("a.html");
-        let ok = save_status(t, Some(Path::new("a.html.bak")), &SaveMode::Preserved);
+        let kept = backups::Kept::Beside(PathBuf::from("a.html.bak"));
+        let ok = save_status(t, Some(&kept), &SaveMode::Preserved);
         assert!(ok.contains("original formatting kept") && ok.contains("a.html.bak"));
         assert!(!ok.contains('⚠'));
         let bad = save_status(t, None, &SaveMode::Normalized("motivo".into()));
         assert!(bad.contains('⚠') && bad.contains("motivo"));
+    }
+
+    #[test]
+    fn save_status_says_where_the_original_went() {
+        let target = Path::new("a.html");
+        // En la carpeta de copias: se dice eso, sin la ruta (es larga y no cabe en la barra).
+        let stored = backups::Kept::Stored(PathBuf::from("copias").join("a.html"));
+        let msg = save_status(target, Some(&stored), &SaveMode::Preserved);
+        assert!(msg.ends_with(&t("status.saved_backup")), "{msg}");
+        assert!(!msg.contains('{') && !msg.contains("copias"), "{msg}");
+        // Al lado del archivo (el caso de reserva): se dice el nombre de la copia.
+        let beside = backups::Kept::Beside(PathBuf::from("sitio").join("index.html.bak"));
+        let msg = save_status(target, Some(&beside), &SaveMode::Preserved);
+        assert!(msg.ends_with("index.html.bak"), "{msg}");
+        // Sin copia nueva, el aviso no habla de ninguna.
+        let msg = save_status(target, None, &SaveMode::Preserved);
+        assert!(!msg.contains(".bak") && !msg.contains(t("status.saved_backup").trim()), "{msg}");
+    }
+
+    #[test]
+    fn beside_note_names_the_copies_left_beside_their_files() {
+        use backups::Kept::{Beside, Stored};
+        let kept = [
+            Stored(PathBuf::from("copias").join("main.css")),
+            Beside(PathBuf::from("sitio").join("config.php.bak")),
+            Beside(PathBuf::from("sitio").join("js").join("app.js.bak")),
+        ];
+        assert_eq!(beside_note(&kept), t!("status.saved_backup_beside", name = "config.php.bak, app.js.bak"));
+        // Solo en la carpeta de copias, o sin copia nueva: no hay nada que decir.
+        assert_eq!(beside_note(&kept[..1]), "");
+        assert_eq!(beside_note(&[]), "");
     }
 
     /// Carpeta temporal única con `site/index.css` y un `secreto.txt` fuera de `site`.
@@ -4290,34 +4338,6 @@ mod tests {
         let (body, mime) = get("/index.css");
         assert_eq!(body, "p{}");
         assert!(mime.starts_with("text/css"), "{mime}");
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn backup_copies_original_bytes_once_and_never_overwrites() {
-        let (base, site) = fixture("bak");
-        let file = site.join("index.html");
-        let original = "<HTML lang=es>\r\n<p>sin cerrar".as_bytes(); // CRLF y mayúsculas intactos
-        fs::write(&file, original).unwrap();
-
-        let bak = backup_original(&file).unwrap().expect("primera vez: crea la copia");
-        assert_eq!(bak.file_name().unwrap(), "index.html.bak");
-        assert_eq!(fs::read(&bak).unwrap(), original);
-
-        // Tras guardar (el archivo cambia), una segunda copia NO debe pisar el original.
-        fs::write(&file, "<html>normalizado</html>").unwrap();
-        assert_eq!(backup_original(&file).unwrap(), None);
-        assert_eq!(fs::read(&bak).unwrap(), original);
-        let _ = fs::remove_dir_all(base);
-    }
-
-    #[test]
-    fn backup_is_skipped_for_new_files_and_directories() {
-        let (base, site) = fixture("bak2");
-        assert_eq!(backup_original(&site.join("nuevo.html")).unwrap(), None);
-
-        // Un directorio no es un archivo: no se finge una copia.
-        assert_eq!(backup_original(&site).unwrap(), None);
         let _ = fs::remove_dir_all(base);
     }
 

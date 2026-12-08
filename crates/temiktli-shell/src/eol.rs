@@ -1,0 +1,252 @@
+//! Fines de línea. El cuadro de texto de la vista de código convierte `\r\n` y `\r` en `\n`, así
+//! que lo que la vista tiene nunca lleva `\r`. Una pestaña guarda su texto así en memoria y
+//! recuerda el fin de línea de su archivo (`from_disk`, `to_disk`). El documento, en cambio, se
+//! queda en memoria tal como está en disco: aquí se convierte solo al cruzar hacia la vista de
+//! código o el menú Buscar —su «texto de vista»— y al volver, junto con las posiciones que van
+//! y vienen entre los dos textos.
+
+use std::borrow::Cow;
+
+/// Fin de línea de un archivo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Eol {
+    Lf,
+    CrLf,
+}
+
+/// `text` con `\n` en cada línea.
+pub fn lf(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// El fin de línea de un texto: `\r\n` si es el de la mayoría de sus saltos de línea.
+pub fn eol_of(raw: &str) -> Eol {
+    let crlf = raw.matches("\r\n").count();
+    let bare = raw.matches('\n').count() - crlf;
+    if crlf > bare { Eol::CrLf } else { Eol::Lf }
+}
+
+// ---------- El documento visto desde la vista de código ----------
+
+/// ¿Es este `\r` (el byte `i` de `raw`) la primera mitad de un `\r\n`? Ese no está en la vista.
+fn cr_of_crlf(raw: &str, i: usize) -> bool {
+    raw.as_bytes().get(i..).is_some_and(|rest| rest.starts_with(b"\r\n"))
+}
+
+/// El texto de vista de `raw`: con `\n` en cada línea, como lo tiene la vista de código. Si no
+/// lleva ningún `\r` es el mismo texto, sin copiarlo.
+pub fn view_text(raw: &str) -> Cow<'_, str> {
+    if raw.contains('\r') { Cow::Owned(lf(raw)) } else { Cow::Borrowed(raw) }
+}
+
+/// Lo que devuelve la vista de código (`edited`, con `\n`) frente al documento `raw`: `None` si
+/// es lo que ya mostraba —no es un cambio—; si no, el texto nuevo con el fin de línea del
+/// documento.
+pub fn from_view(raw: &str, edited: &str) -> Option<String> {
+    (view_text(raw) != edited).then(|| to_disk(edited, eol_of(raw)))
+}
+
+/// Un reemplazo del menú Buscar sobre el documento `raw`: `new_text` con el fin de línea del
+/// documento. `None` si el documento ya no mide lo que medía cuando el menú lo leyó (`from_len`,
+/// en unidades UTF-16 de su texto de vista): cambió desde entonces.
+pub fn replacement(raw: &str, from_len: usize, new_text: &str) -> Option<String> {
+    (view_len(raw) == from_len).then(|| to_disk(new_text, eol_of(raw)))
+}
+
+/// El byte de `raw` que corresponde a la posición `offset` (en unidades UTF-16, como las de
+/// JavaScript) de su texto de vista. La posición de un salto de línea cae en su primer byte;
+/// una más allá del final, en el final.
+pub fn view_offset_to_byte(raw: &str, offset: usize) -> usize {
+    let mut units = 0;
+    for (i, c) in raw.char_indices() {
+        if units >= offset {
+            return i;
+        }
+        if !cr_of_crlf(raw, i) {
+            units += c.len_utf16();
+        }
+    }
+    raw.len()
+}
+
+/// Línea y columna (desde 0, en unidades UTF-16) que tiene en el texto de vista el byte `byte`
+/// de `raw`. Son saltos de línea `\r\n`, `\n` y un `\r` suelto.
+pub fn view_line_col(raw: &str, byte: usize) -> (usize, usize) {
+    let before = &raw[..byte];
+    let (mut line, mut start) = (0, 0);
+    for (i, b) in before.bytes().enumerate() {
+        if b == b'\n' || (b == b'\r' && !cr_of_crlf(raw, i)) {
+            line += 1;
+            start = i + 1;
+        }
+    }
+    // Justo entre el `\r` y el `\n` de un salto, ese `\r` no es una columna más.
+    let end = if byte > start && cr_of_crlf(raw, byte - 1) { byte - 1 } else { byte };
+    (line, raw[start..end].encode_utf16().count())
+}
+
+/// Lo que mide `part` en el texto de vista, en unidades UTF-16.
+pub fn view_len(part: &str) -> usize {
+    part.char_indices().filter(|&(i, _)| !cr_of_crlf(part, i)).map(|(_, c)| c.len_utf16()).sum()
+}
+
+/// Un texto leído del disco como lo tiene la vista de código —sin la marca de orden de bytes
+/// y con `\n` en cada línea— y el fin de línea que tenía.
+pub fn from_disk(raw: &str) -> (String, Eol) {
+    let raw = raw.trim_start_matches('\u{feff}');
+    (lf(raw), eol_of(raw))
+}
+
+/// El texto de una pestaña como se escribe en el disco: con el fin de línea de su archivo.
+pub fn to_disk(text: &str, eol: Eol) -> String {
+    match eol {
+        Eol::Lf => text.to_string(),
+        // Pasando antes por `lf`, un `\r\n` que se hubiera colado no se duplica.
+        Eol::CrLf => lf(text).replace('\n', "\r\n"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tab_keeps_the_line_endings_of_its_file() {
+        // La vista de código trabaja con «\n»: el fin de línea del archivo se recuerda al
+        // leerlo y se repone al guardarlo.
+        let raw = "// a\r\nlet b;\r\n";
+        let (text, eol) = from_disk(raw);
+        assert_eq!((text.as_str(), eol), ("// a\nlet b;\n", Eol::CrLf));
+        assert_eq!(to_disk(&text, eol), raw, "abrir y guardar no cambia el archivo");
+        assert_eq!(to_disk("// a\nlet c;\n// fin\n", Eol::CrLf), "// a\r\nlet c;\r\n// fin\r\n");
+        // Con «\n», o sin saltos, todo sigue como estaba.
+        for raw in ["a\nb\n", "una sola línea", "", "\n"] {
+            let (text, eol) = from_disk(raw);
+            assert_eq!((text.as_str(), eol), (raw, Eol::Lf), "{raw:?}");
+            assert_eq!(to_disk(&text, eol), raw, "{raw:?}");
+        }
+        // La marca de orden de bytes se quita al abrir.
+        assert_eq!(from_disk("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf));
+        // Mezclados: manda el de la mayoría de las líneas. Un «\r» suelto cuenta como salto,
+        // igual que en el cuadro de texto de la vista de código.
+        assert_eq!(from_disk("a\r\nb\r\nc\n"), ("a\nb\nc\n".to_string(), Eol::CrLf));
+        assert_eq!(from_disk("a\nb\nc\r\n"), ("a\nb\nc\n".to_string(), Eol::Lf));
+        assert_eq!(from_disk("a\rb"), ("a\nb".to_string(), Eol::Lf));
+        // Lo que entra en una pestaña desde fuera de la vista de código (un reemplazo en el
+        // sitio, una página rehecha desde su plantilla) se deja también con «\n»…
+        assert_eq!(lf("a\r\nb\rc\n"), "a\nb\nc\n");
+        // …y un «\r\n» que se hubiera colado no se duplica al guardar.
+        assert_eq!(to_disk("a\r\nb\n", Eol::CrLf), "a\r\nb\r\n");
+    }
+
+    #[test]
+    fn the_view_text_has_only_newlines() {
+        assert_eq!(view_text("a\r\nb\rc\nd"), "a\nb\nc\nd");
+        // Sin ningún «\r» no hay nada que convertir: no se copia.
+        assert!(matches!(view_text("a\nb"), Cow::Borrowed("a\nb")));
+        assert!(matches!(view_text(""), Cow::Borrowed("")));
+    }
+
+    #[test]
+    fn the_majority_decides_the_line_ending() {
+        assert_eq!(eol_of("a\r\nb\r\nc\n"), Eol::CrLf);
+        assert_eq!(eol_of("a\r\nb\nc\n"), Eol::Lf);
+        assert_eq!(eol_of("a\r\nb\n"), Eol::Lf); // empate: no se añade ningún «\r»
+        assert_eq!(eol_of(""), Eol::Lf);
+        assert_eq!(eol_of("una sola línea"), Eol::Lf);
+    }
+
+    #[test]
+    fn what_the_view_shows_is_not_a_change() {
+        assert_eq!(from_view("a\r\nb\r\n", "a\nb\n"), None);
+        assert_eq!(from_view("a\nb\n", "a\nb\n"), None);
+        // Tampoco con fines de línea mezclados, ni con un «\r» suelto.
+        assert_eq!(from_view("a\r\nb\nc\rd", "a\nb\nc\nd"), None);
+    }
+
+    #[test]
+    fn an_edit_takes_the_line_ending_of_the_document() {
+        assert_eq!(from_view("a\r\nb\r\n", "a\nX\nb\n").as_deref(), Some("a\r\nX\r\nb\r\n"));
+        assert_eq!(from_view("a\nb\n", "a\nX\n").as_deref(), Some("a\nX\n"));
+        // Mezclados: al editarlo, todo queda con el de la mayoría.
+        assert_eq!(from_view("a\r\nb\r\nc\n", "a\nb\nc\nd\n").as_deref(), Some("a\r\nb\r\nc\r\nd\r\n"));
+        assert_eq!(from_view("a\r\nb\nc\n", "a\nb\nc\nd\n").as_deref(), Some("a\nb\nc\nd\n"));
+        // Un documento vacío (o de una línea) no tiene fin de línea que imponer.
+        assert_eq!(from_view("", "a\nb\n").as_deref(), Some("a\nb\n"));
+    }
+
+    /// Línea y columna de un byte de `text` como se calculaban cuando el documento iba tal cual
+    /// a la vista de código: la referencia para un texto sin `\r`.
+    fn line_col_utf16(text: &str, byte: usize) -> (usize, usize) {
+        let before = &text[..byte];
+        let line = before.matches('\n').count();
+        let start = before.rfind('\n').map_or(0, |i| i + 1);
+        (line, before[start..].encode_utf16().count())
+    }
+
+    /// Byte de `text` de una posición en unidades UTF-16, como se calculaba entonces.
+    fn utf16_to_byte(text: &str, offset: usize) -> usize {
+        let mut units = 0;
+        for (i, c) in text.char_indices() {
+            if units >= offset {
+                return i;
+            }
+            units += c.len_utf16();
+        }
+        text.len()
+    }
+
+    #[test]
+    fn utf16_positions_round_trip_with_multibyte_text() {
+        let t = "ñ<a>\n😀<b>";
+        let b = t.find("<b>").unwrap();
+        assert_eq!(view_line_col(t, b), (1, 2)); // 😀 ocupa 2 unidades UTF-16
+        assert_eq!(view_line_col(t, t.find("<a>").unwrap()), (0, 1));
+        assert_eq!(view_offset_to_byte(t, 1), "ñ".len());
+        assert_eq!(view_offset_to_byte(t, 5 + 2), b); // «ñ<a>\n» son 5 unidades, más 😀
+        assert_eq!(view_offset_to_byte(t, 999), t.len());
+    }
+
+    #[test]
+    fn a_page_without_cr_is_untouched() {
+        let page = "<p>á</p>\n<p>😀</p>\n";
+        assert!(matches!(view_text(page), Cow::Borrowed(_)));
+        assert_eq!(view_len(page), page.encode_utf16().count());
+        for offset in 0..=page.encode_utf16().count() + 2 {
+            assert_eq!(view_offset_to_byte(page, offset), utf16_to_byte(page, offset), "{offset}");
+        }
+        for (byte, _) in page.char_indices().chain([(page.len(), ' ')]) {
+            assert_eq!(view_line_col(page, byte), line_col_utf16(page, byte), "{byte}");
+        }
+        assert_eq!(from_view(page, "<p>a</p>\n").as_deref(), Some("<p>a</p>\n"));
+    }
+
+    #[test]
+    fn a_replacement_is_measured_on_the_view_text() {
+        assert_eq!(replacement("a\r\nb", 3, "a\nc").as_deref(), Some("a\r\nc"));
+        // La longitud con los «\r» no es la que vio el menú: el texto cambió desde la búsqueda.
+        assert_eq!(replacement("a\r\nb", 4, "a\nc"), None);
+        assert_eq!(replacement("a\nb", 3, "a\nc").as_deref(), Some("a\nc"));
+        assert_eq!(replacement("a\nb", 2, "a\nc"), None);
+    }
+
+    #[test]
+    fn positions_cross_line_endings_and_wide_letters() {
+        // Del cursor de la vista al byte del documento: el «\r» de un «\r\n» no está en la vista.
+        for (offset, byte) in [(0, 0), (1, 1), (2, 3), (3, 4), (9, 4)] {
+            assert_eq!(view_offset_to_byte("a\r\nb", offset), byte, "{offset}");
+        }
+        assert_eq!(view_offset_to_byte("😀\r\nb", 3), 6); // 😀 ocupa 2 unidades UTF-16 y 4 bytes
+        assert_eq!(view_offset_to_byte("a\rb", 2), 2); // un «\r» suelto es un salto de línea más
+        assert_eq!(view_offset_to_byte("", 5), 0);
+        // Del byte del documento a la línea y la columna de la vista.
+        assert_eq!(view_line_col("á\r\nbc", 5), (1, 1));
+        assert_eq!(view_line_col("a\rbc", 3), (1, 1));
+        assert_eq!(view_line_col("á😀x", 6), (0, 3));
+        assert_eq!(view_line_col("a\r\n\r\nb", 5), (2, 0));
+        assert_eq!(view_line_col("ab\r\nc", 3), (0, 2)); // entre el «\r» y el «\n»: fin de la línea
+        // Lo que mide en la vista un trozo del documento.
+        assert_eq!(view_len("<p\r\n  class=\"x\">"), 15);
+        assert_eq!(view_len("a\rb😀"), 5);
+    }
+}

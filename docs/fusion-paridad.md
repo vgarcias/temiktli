@@ -33,8 +33,8 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | Abrir / Guardar / Guardar como (HTML) | Sí (`main.rs:2244-2380`) | Sí | ✅ Temiktli |
-| Guardado que conserva el formato | Sí: parchea el texto original y verifica (`source.rs:1-8, 590`) | Guarda el búfer tal cual, pero normaliza fin de línea a CRLF y decodifica con pérdida (`doc.rs:70`, `settings.rs:95`) | ✅ Temiktli |
-| Copia `.bak` antes de la primera sobrescritura | Sí (`main.rs:254-269`) | No | ✅ Temiktli |
+| Guardado que conserva el formato | Sí: parchea el texto original y verifica (`source.rs:1-8, 590`). Desde la Fase 9, una página con `\r\n` los conserva también editada desde la vista de código o reemplazada desde Buscar (`eol.rs`) | Guarda el búfer tal cual, pero normaliza fin de línea a CRLF y decodifica con pérdida (`doc.rs:70`, `settings.rs:95`) | ✅ Temiktli |
+| Copia del original antes de la primera sobrescritura | Sí, fuera del sitio: en `backups`, dentro de la carpeta de datos, con la ruta completa del archivo (`backups.rs`). **Archivo** abre esa carpeta y muda allí las `.bak` que quedaron junto a los archivos | No | ✅ Temiktli (fuera del sitio desde la Fase 9; antes, una `.bak` junto al archivo) |
 | Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli |
 | Varios documentos abiertos en pestañas | No: un HTML + sus CSS en pestañas de código | Sí (`ui_main.rs:776-834`) | ❓ Sin fase |
 | Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT) | Sí, en pestañas de la vista de código: `.js .mjs .json .xml .svg .less .scss .php .txt .md`, además de `.css` y las páginas (`filekind.rs`) | Sí, 12 tipos (`data.rs:282`) | ✅ Hecho en la Fase 8. Solo archivos del sitio, en UTF-8 y de hasta 1 MB (las hojas y las páginas, sin tope). Color aproximado: JS y JSON con su lector, XML y SVG como marcado, LESS y SCSS como CSS, PHP, TXT y MD sin color. Solo las hojas `.css` llegan al lienzo desde su pestaña; un `.svg` abierto se sigue sirviendo del disco, como imagen |
@@ -287,6 +287,11 @@ cubren lo marcado ❓ en la tabla. Las principales:
   etiqueta padre e hija, equilibrar llaves y resaltar la etiqueta pareja);
 - preferencias y tema;
 - paquetes de idioma externos.
+
+La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
+la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
+sitio se entregaría como texto) y una página con fines de línea de Windows deja de perderlos al
+pasar por la vista de código.
 
 Hace falta decidir cuáles entran (¿una fase 3b?) y cuáles se descartan.
 

@@ -29,9 +29,33 @@ pub struct Impact {
 /// Todo lo que hay bajo `dir` (carpetas y archivos, con ruta del sitio), sin los límites de
 /// profundidad y número de `site::list_site`. Se omiten lo oculto, las carpetas pesadas y
 /// los enlaces simbólicos (podrían apuntar fuera del sitio).
-fn walk_all(dir: &Path, prefix: &str, out: &mut Vec<(String, bool)>) {
-    let Ok(read) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<(String, bool)> = read
+pub(crate) fn walk_all(dir: &Path, prefix: &str, out: &mut Vec<(String, bool)>) {
+    let mut left = usize::MAX;
+    walk_within(dir, prefix, out, &mut left, None);
+}
+
+/// Como `walk_all`, pero mirando como mucho `left` entradas (las omitidas también cuentan) y
+/// hasta `until`. `false` si se agotan las entradas o pasa el plazo: entonces `out` está a
+/// medias. El plazo se comprueba al entrar en cada carpeta, y de una carpeta enorme no se lee
+/// más de lo que queda.
+pub(crate) fn walk_within(
+    dir: &Path,
+    prefix: &str,
+    out: &mut Vec<(String, bool)>,
+    left: &mut usize,
+    until: Option<std::time::Instant>,
+) -> bool {
+    if until.is_some_and(|u| std::time::Instant::now() >= u) {
+        return false;
+    }
+    let Ok(read) = std::fs::read_dir(dir) else { return true };
+    let raw: Vec<_> = read.take(left.saturating_add(1)).collect();
+    if raw.len() > *left {
+        return false;
+    }
+    *left -= raw.len();
+    let mut entries: Vec<(String, bool)> = raw
+        .into_iter()
         .filter_map(Result::ok)
         .filter_map(|e| {
             let ty = e.file_type().ok()?;
@@ -47,10 +71,11 @@ fn walk_all(dir: &Path, prefix: &str, out: &mut Vec<(String, bool)>) {
     for (name, is_dir) in entries {
         let rel = format!("{prefix}{name}");
         out.push((rel.clone(), is_dir));
-        if is_dir {
-            walk_all(&dir.join(&name), &format!("{rel}/"), out);
+        if is_dir && !walk_within(&dir.join(&name), &format!("{rel}/"), out, left, until) {
+            return false;
         }
     }
+    true
 }
 
 /// Qué archivos enlazan a `target_rel` (o a algo dentro, si `is_dir`) y qué contiene.

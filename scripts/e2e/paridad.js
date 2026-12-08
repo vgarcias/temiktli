@@ -26,6 +26,12 @@ function makeApp() {
   fs.writeFileSync(path.join(APP_DIR, 'portable.txt'), '');
 }
 const resetData = () => fs.rmSync(path.join(APP_DIR, 'data'), { recursive: true, force: true });
+// Dónde guarda Temiktli la copia del original de `file` (un archivo que existe): en `data/backups`
+// de la copia portable, repitiendo debajo su ruta completa (la unidad, como una carpeta más).
+const copyOf = (file) => {
+  const real = fs.realpathSync.native(file);
+  return path.join(APP_DIR, 'data', 'backups', real[0].toUpperCase(), real.slice(3));
+};
 const results = [];
 const ok = (name, cond, detail = '') => {
   results.push({ name, ok: !!cond, detail });
@@ -1022,14 +1028,15 @@ async function scenarioTypes(root) {
     await write('.titulo { color: rgb(1, 2, 3); }\n', true);
     ok('el lienzo ve la hoja editada sin guardar', await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(1, 2, 3)'), 5000));
 
-    // Guardar: Ctrl+S guarda también las pestañas, cada una con su copia .bak.
+    // Guardar: Ctrl+S guarda también las pestañas, cada una con la copia de su original (fuera
+    // del sitio, en la carpeta de copias).
     ok('(vuelve a la pestaña del .js)', await openTab('js/app.js'));
     await write('// fin\n');
     await dirtyTab('app.js');
     await s.code.keyboard.press('Control+S');
     const jsFile = path.join(root, 'js/app.js');
     ok('Ctrl+S guarda el .js', await until(() => fs.readFileSync(jsFile, 'utf8') === JS + '// fin\n', 5000), JSON.stringify(fs.readFileSync(jsFile, 'utf8')));
-    ok('…con su copia .bak de lo que había', fs.existsSync(jsFile + '.bak') && fs.readFileSync(jsFile + '.bak', 'utf8') === JS);
+    ok('…con su copia del original en la carpeta de copias', fs.existsSync(copyOf(jsFile)) && fs.readFileSync(copyOf(jsFile), 'utf8') === JS && !fs.existsSync(jsFile + '.bak'), copyOf(jsFile));
 
     // Los fines de línea de Windows se conservan: abrir y guardar no reescribe el archivo, y
     // editarlo los mantiene en todas sus líneas.
@@ -1042,12 +1049,12 @@ async function scenarioTypes(root) {
     await s.code.focus('#src');
     await s.code.keyboard.press('Control+S');
     const savedAgain = await until(async () => /^Guardado/.test(await status()), 5000);
-    ok('guardarlo sin tocarlo no lo reescribe ni lo marca con cambios', !!savedAgain && fs.readFileSync(winFile, 'utf8') === WIN && !fs.existsSync(winFile + '.bak') && !(await winDirty()), JSON.stringify([await status(), fs.readFileSync(winFile, 'utf8'), fs.existsSync(winFile + '.bak')]));
+    ok('guardarlo sin tocarlo no lo reescribe ni lo marca con cambios', !!savedAgain && fs.readFileSync(winFile, 'utf8') === WIN && !fs.existsSync(copyOf(winFile)) && !fs.existsSync(winFile + '.bak') && !(await winDirty()), JSON.stringify([await status(), fs.readFileSync(winFile, 'utf8'), fs.existsSync(copyOf(winFile)), fs.existsSync(winFile + '.bak')]));
     await write('// fin\n');
     await dirtyTab('win.js');
     await s.code.keyboard.press('Control+S');
     ok('editarlo y guardar conserva sus fines de línea', await until(() => fs.readFileSync(winFile, 'utf8') === WIN + '// fin\r\n', 5000), JSON.stringify(fs.readFileSync(winFile, 'utf8')));
-    ok('…y su copia .bak guarda el original tal cual', fs.existsSync(winFile + '.bak') && fs.readFileSync(winFile + '.bak', 'utf8') === WIN);
+    ok('…y su copia guarda el original tal cual, en la carpeta de copias', fs.existsSync(copyOf(winFile)) && fs.readFileSync(copyOf(winFile), 'utf8') === WIN && !fs.existsSync(winFile + '.bak'), copyOf(winFile));
 
     // Buscar en el sitio también lee los tipos nuevos, y un resultado lleva a su pestaña.
     ok('(otra pestaña activa antes de buscar)', await openTab('notas.txt'));
@@ -1099,11 +1106,210 @@ async function scenarioTypes(root) {
   } finally { await close(s); }
 }
 
+async function scenarioBackups(root) {
+  console.log('\n● Copias fuera del sitio (normal.html)');
+  const at = (rel) => path.join(root, rel);
+  const w = (rel, data) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), data); };
+  const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+  const page = at('normal.html');
+  const ORIG = fs.readFileSync(page, 'utf8');
+  // Copias de antes de esta fase, junto a sus archivos: tres de archivos que Temiktli edita, y
+  // cuatro que no son suyas (otros tipos, y lo que el sitio oculta).
+  w('about.html.bak', 'copia vieja de about');
+  w('css/main.css.bak', '.vieja {}\n');
+  w('Templates/base.dwt.bak', 'plantilla vieja');
+  w('datos.sql.bak', 'select 1;');
+  w('img/a.png.bak', PNG);
+  w('node_modules/x/a.js.bak', 'x');
+  w('.oculto/b.html.bak', 'x');
+  // Un archivo delicado, para el caso en que su copia no cabe en la carpeta de copias.
+  const PHP = '<?php // secreto\n';
+  w('datos/config.php', PHP);
+  const s = await launch(APP, page, root);
+  const status = () => s.toolbar.textContent('#status');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const activeTab = () => s.code.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
+  const openTab = async (rel) => {
+    await post({ type: 'OpenCss', path: rel });
+    return !!(await until(async () => (await activeTab()).includes(rel.split('/').pop()), 4000));
+  };
+  // Añade `text` al final de lo que muestra la vista de código, como lo haría el teclado.
+  const write = (text) => s.code.evaluate((t) => {
+    const ta = document.getElementById('src');
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    document.execCommand('insertText', false, t);
+  }, text);
+  try {
+    await until(async () => (await codeText(s)).includes('<h1'));
+
+    // La página: su original va a la carpeta de copias, una sola vez.
+    await write('<!-- uno -->\n');
+    await s.code.keyboard.press('Control+S');
+    ok('guardar una página deja su original en la carpeta de copias', await until(() => (read(page) || '').includes('<!-- uno -->') && read(copyOf(page)) === ORIG, 5000), JSON.stringify([copyOf(page), read(copyOf(page))]));
+    ok('…y ninguna .bak a su lado', !fs.existsSync(page + '.bak'));
+    ok('la barra de estado dice dónde quedó el original', /original en la carpeta de copias/.test(await status()), await status());
+    await write('<!-- dos -->\n');
+    await s.code.keyboard.press('Control+S');
+    const second = await until(() => (read(page) || '').includes('<!-- dos -->'), 5000);
+    ok('un segundo guardado no toca la copia', !!second && read(copyOf(page)) === ORIG && !/original en/.test(await status()), JSON.stringify([read(copyOf(page)), await status()]));
+
+    // Una pestaña, igual.
+    const js = at('js/app.js');
+    ok('(abre el .js en su pestaña)', await openTab('js/app.js'));
+    await write('// fin\n');
+    await s.code.keyboard.press('Control+S');
+    ok('una pestaña guarda su original en la carpeta de copias', await until(() => read(js) === '// app\n// fin\n' && read(copyOf(js)) === '// app\n', 5000) && !fs.existsSync(js + '.bak'), JSON.stringify([read(js), read(copyOf(js)), fs.existsSync(js + '.bak')]));
+
+    // Un archivo que ya tenía su .bak al lado: su original es esa, no se hace otra copia.
+    const css = at('css/main.css');
+    ok('(abre la hoja en su pestaña)', await openTab('css/main.css'));
+    await write('.nueva { color: red; }\n');
+    await s.code.keyboard.press('Control+S');
+    ok('un archivo con su .bak al lado no recibe otra copia', await until(() => (read(css) || '').includes('.nueva'), 5000) && !fs.existsSync(copyOf(css)) && read(css + '.bak') === '.vieja {}\n', JSON.stringify([read(css), fs.existsSync(copyOf(css)), read(css + '.bak')]));
+
+    // Archivo → Mudar las copias .bak del sitio: las de antes pasan a la carpeta de copias.
+    const moveItem = () => s.popup.$eval('#i-bak-move', (b) => ({ text: b.textContent.trim(), off: b.disabled })).catch(() => null);
+    const openFile = async () => {
+      await sleep(600);   // reabrir un menú recién cerrado se ignora durante 400 ms
+      await openMenu(s, 'file');
+      await s.popup.waitForSelector('#m-file:not([hidden])', { timeout: 5000 });
+    };
+    const fileClosed = () => until(async () => !(await s.popup.$('#m-file:not([hidden])')), 3000);
+    await openFile();
+    const offer = await until(async () => { const m = await moveItem(); return m && /\(3\)$/.test(m.text) && m; }, 3000);
+    ok('Archivo ofrece mudar las .bak del sitio y dice cuántas', !!offer && !offer.off && !!(await s.popup.$('#i-bak-open')), JSON.stringify(await moveItem()));
+    // Mudar pide una segunda pulsación, con la carpeta a la vista: se mudan las de todo lo que
+    // cuelga de ella, y la carpeta de un documento suelto puede ser mucho más que un sitio.
+    const OLD = ['about.html.bak', 'css/main.css.bak', 'Templates/base.dwt.bak'];
+    const WHERE = path.join(path.basename(path.dirname(root)), path.basename(root));
+    const armed = () => until(async () => { const m = await moveItem(); return m && m.text.includes(WHERE) && m; }, 3000);
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    const asked = await armed();
+    await sleep(500);
+    ok('mudar pide una segunda pulsación y nombra la carpeta: la primera no mueve nada', !!asked && OLD.every((r) => fs.existsSync(at(r))) && !!(await s.popup.$('#m-file:not([hidden])')),
+      JSON.stringify([await moveItem(), OLD.filter((r) => !fs.existsSync(at(r)))]));
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    const moved = await until(async () => /3 copias \.bak mudadas/.test(await status()), 5000);
+    ok('la orden las muda', !!moved && read(copyOf(at('about.html'))) === 'copia vieja de about' && read(copyOf(css)) === '.vieja {}\n' && read(copyOf(at('Templates/base.dwt'))) === 'plantilla vieja' && !OLD.some((r) => fs.existsSync(at(r))),
+      JSON.stringify([await status(), read(copyOf(at('about.html'))), read(copyOf(css)), read(copyOf(at('Templates/base.dwt'))), OLD.filter((r) => fs.existsSync(at(r)))]));
+    const KEPT = ['datos.sql.bak', 'img/a.png.bak', 'node_modules/x/a.js.bak', '.oculto/b.html.bak'];
+    ok('…y deja las que no son de archivos que Temiktli edita', KEPT.every((r) => fs.existsSync(at(r))), KEPT.filter((r) => !fs.existsSync(at(r))).join(' '));
+    await fileClosed();
+    await openFile();
+    const none = await until(async () => { const m = await moveItem(); return m && m.off && m; }, 3000);
+    ok('sin .bak que mudar, la orden queda desactivada y sin número', !!none && !none.text.includes('('), JSON.stringify(await moveItem()));
+    // Un sitio demasiado grande para contarlas al abrir el menú (Rust manda `null` en vez del
+    // número): la orden se ofrece igual, sin número.
+    await s.popup.evaluate(() => window.__popup.backups(null, 'X:\\enorme'));
+    const unknown = await moveItem();
+    ok('si no se pudieron contar, la orden se ofrece sin número', !!unknown && !unknown.off && !unknown.text.includes('('), JSON.stringify(unknown));
+    await s.popup.keyboard.press('Escape').catch(() => {});
+    await fileClosed();
+
+    // Una .bak que aparece cuando su archivo ya tiene copia: se muda sin pisarla.
+    fs.writeFileSync(page + '.bak', 'otra copia');
+    await openFile();
+    const one = await until(async () => { const m = await moveItem(); return m && /\(1\)$/.test(m.text) && m; }, 3000);
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    await armed();
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    const again = await until(async () => /1 copia \.bak mudada/.test(await status()), 5000);
+    ok('una .bak cuyo destino ya existe se muda con otro nombre, sin pisar la copia', !!one && !!again && read(copyOf(page) + '.2') === 'otra copia' && read(copyOf(page)) === ORIG && !fs.existsSync(page + '.bak'),
+      JSON.stringify([!!one, await status(), read(copyOf(page) + '.2'), read(copyOf(page)) === ORIG, fs.existsSync(page + '.bak')]));
+
+    // La carpeta de copias no puede recibir la copia de una pestaña (donde iría su carpeta hay un
+    // archivo): el original se queda junto al archivo, dentro del sitio, y la barra de estado lo dice.
+    const php = at('datos/config.php');
+    fs.writeFileSync(copyOf(at('datos')), 'estorbo');
+    ok('(abre el .php en su pestaña)', await openTab('datos/config.php'));
+    await write('// fin\n');
+    await s.code.keyboard.press('Control+S');
+    const beside = await until(async () => read(php) === PHP + '// fin\n' && /original en config\.php\.bak/.test(await status()), 5000);
+    ok('si la copia de una pestaña se queda a su lado, la barra de estado lo dice', !!beside && read(php + '.bak') === PHP, JSON.stringify([await status(), read(php), read(php + '.bak')]));
+  } finally { await close(s); }
+}
+
+async function scenarioEol(root) {
+  console.log('\n● Una página con fines de línea de Windows (win.html)');
+  // Una etiqueta partida en dos líneas, y letras que ocupan más de un byte (y el emoji, dos
+  // unidades UTF-16) antes de lo que se va a tocar.
+  const WINP = ['<!DOCTYPE html>', '<html lang="es">', '<head>', '<meta charset="utf-8">', '<title>Ventanas 😀</title>', '</head>', '<body>',
+    '<h1 class="titulo">Cabecera</h1>', '<p', '  class="nota">Contenido — año</p>', '<footer class="pie">Pie</footer>', '</body>', '</html>', ''].join('\r\n');
+  const VIEW = WINP.replace(/\r\n/g, '\n');
+  const file = path.join(root, 'win.html');
+  fs.writeFileSync(file, WINP);
+  const s = await launch(APP, file, root);
+  const status = () => s.toolbar.textContent('#status');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const disk = () => fs.readFileSync(file, 'utf8');
+  const mainDirty = async () => ((await codeTabs(s))[0] || '').includes('●');
+  // El elemento seleccionado, como lo dice el panel (el último tramo de su ruta).
+  const selected = () => s.panel.$eval('#path .crumb.cur', (c) => c.textContent).catch(() => '');
+  // Lo que la vista de código marca como «el elemento elegido en el lienzo».
+  const marked = () => s.code.$$eval('#mkc mark', (ms) => ms.map((m) => m.textContent).join(''));
+  // Inserta `text` en el cursor de la vista de código, como lo haría el teclado.
+  const insert = (text) => s.code.evaluate((t) => { document.getElementById('src').focus(); document.execCommand('insertText', false, t); }, text);
+  // Ctrl+S en la vista de código. Antes pone otro aviso en la barra de estado, para ver llegar el de guardado.
+  const save = async () => {
+    await post({ type: 'OpenCss', path: 'media/intro.mp4' });
+    await until(async () => /tipo de archivo no compatible/.test(await status()), 3000);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    return !!(await until(async () => /^Guardado/.test(await status()), 5000));
+  };
+  try {
+    ok('la vista de código muestra la página', await until(async () => (await codeText(s)) === VIEW, 5000), JSON.stringify(await codeText(s)).slice(0, 120));
+
+    // El cursor y la marca, antes de guardar nada: la página sigue con sus fines de línea.
+    const before = await selected();
+    await s.code.focus('#src');
+    await codeCaret(s, '<footer', 3);
+    await s.code.keyboard.press('ArrowRight');
+    const picked = await until(async () => (await selected()) === 'footer.pie', 4000);
+    ok('el cursor del código selecciona el elemento en el lienzo', before !== 'footer.pie' && !!picked, JSON.stringify([before, await selected()]));
+
+    await s.canvas.click('p.nota');
+    const TAG = '<p\n  class="nota">';
+    ok('el elemento elegido en el lienzo se marca en el código sin un carácter de más', await until(async () => (await selected()) === 'p.nota' && (await marked()) === TAG, 4000), JSON.stringify([await selected(), await marked()]));
+
+    const untouched = await save();
+    ok('Ctrl+S en el código sin tocarla no cambia el archivo', untouched && disk() === WINP && !(await mainDirty()), JSON.stringify([await status(), disk() === WINP, disk().includes('\r\n'), await mainDirty()]));
+
+    await s.code.focus('#src');
+    await codeCaret(s, '<footer');
+    await insert('<p>nuevo</p>\n');
+    const edited = await save();
+    const WANT = WINP.replace('<footer', '<p>nuevo</p>\r\n<footer');
+    ok('editar en el código y guardar conserva \\r\\n en todas las líneas', edited && disk() === WANT, JSON.stringify([await status(), disk()]));
+
+    await post({ type: 'Undo' });
+    const undone = await until(async () => !(await codeText(s)).includes('nuevo'), 4000);
+    const resaved = await save();
+    ok('deshacer esa edición y guardar deja el archivo como estaba', !!undone && resaved && disk() === WINP, JSON.stringify([!!undone, await status(), disk()]));
+
+    // Buscar en el sitio ve la página como la vista de código: un resultado que cruza un salto de
+    // línea mide lo mismo en los dos sitios.
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])', { timeout: 5000 });
+    await s.popup.click('#sregex');
+    await s.popup.fill('#sq', 'Ventanas 😀</title>\\s+</head>');
+    const hit = await until(async () => {
+      const f = await s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.textContent));
+      return f.length === 1 && f[0].includes('win.html') && (await s.popup.$$('#sresults .hit')).length === 1;
+    }, 5000);
+    await s.popup.click('#sresults .hit', { timeout: 3000 }).catch(() => {});
+    const HIT = 'Ventanas 😀</title>\n</head>';
+    ok('un resultado de varias líneas en una página con \\r\\n selecciona justo su texto', !!hit && !!(await until(async () => (await codePicked(s)) === HIT, 4000)), JSON.stringify([!!hit, await codePicked(s)]));
+    await s.popup.keyboard.press('Escape').catch(() => {});
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

@@ -14,11 +14,16 @@
 - comandos de la vista de código, con sus atajos y desde Edición → Código;
 - otros tipos de archivo en pestañas (`.js`, `.json`, `.svg`, `.txt`…): abrirlos desde Archivos, su
   color, los comandos según el lenguaje, crearlos, buscarlos y lo que llega al lienzo;
+- la copia del original de cada archivo, fuera del sitio, y la orden de Archivo que muda las `.bak`
+  de antes;
+- una página con fines de línea de Windows: el cursor, la marca, guardar, editar y buscar desde la
+  vista de código sin perderlos;
 - modo portable.
 
 Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo. Todos
 usan una **copia portable** del programa (con `portable.txt` a su lado), así que los archivos
-recientes y los snippets de la prueba se guardan junto a esa copia y nunca en tu carpeta de datos.
+recientes, los snippets y las copias de los originales de la prueba se guardan junto a esa copia
+(en `data\`) y nunca en tu carpeta de datos.
 
 No forma parte de la CI: necesita Windows, una compilación de depuración y Playwright instalado
 aparte.
@@ -45,11 +50,17 @@ no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan t
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
-`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código` y
-`tipos` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias veces, también sin
-archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un `.txt`, uno que no
-está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre «Reemplazar en el
-sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
+`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
+`tipos`, `copias` y `fines` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
+veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
+`.txt`, uno que no está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
+«Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
+`copias` deja en el sitio varias `.bak` de antes y comprueba dónde quedan los originales (en
+`data\backups` de la copia portable, con la ruta completa de cada archivo), qué muda la orden de
+Archivo (con su segunda pulsación, que nombra la carpeta), que sin número sale igual activa, y que
+la barra de estado avisa cuando la copia de una pestaña se queda junto al archivo; no pulsa «Abrir la carpeta de copias», que abriría el explorador de archivos. `fines` abre
+una página con `\r\n` (con una etiqueta partida en dos líneas y un emoji); no cubre «Reemplazar en
+el sitio» sobre ella, por el mismo diálogo nativo.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 
