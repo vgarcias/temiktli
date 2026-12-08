@@ -1125,6 +1125,9 @@ async function scenarioBackups(root) {
   // Un archivo delicado, para el caso en que su copia no cabe en la carpeta de copias.
   const PHP = '<?php // secreto\n';
   w('datos/config.php', PHP);
+  // Y otro para el caso en que su copia no cabe en ningún sitio.
+  const KEY = '<?php // clave\n';
+  w('llaves/clave.php', KEY);
   const s = await launch(APP, page, root);
   const status = () => s.toolbar.textContent('#status');
   const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
@@ -1167,6 +1170,17 @@ async function scenarioBackups(root) {
     await write('.nueva { color: red; }\n');
     await s.code.keyboard.press('Control+S');
     ok('un archivo con su .bak al lado no recibe otra copia', await until(() => (read(css) || '').includes('.nueva'), 5000) && !fs.existsSync(copyOf(css)) && read(css + '.bak') === '.vieja {}\n', JSON.stringify([read(css), fs.existsSync(copyOf(css)), read(css + '.bak')]));
+
+    // Sin sitio para la copia (donde iría en la carpeta de copias, y a su lado, hay carpetas): no
+    // se guarda, y la barra de estado lo dice.
+    const key = at('llaves/clave.php');
+    fs.mkdirSync(copyOf(key), { recursive: true });
+    fs.mkdirSync(key + '.bak');
+    ok('(abre el otro .php en su pestaña)', await openTab('llaves/clave.php'));
+    await write('// x\n');
+    await s.code.keyboard.press('Control+S');
+    const refused = await until(async () => /no se guardó: llaves\/clave\.php/.test(await status()), 5000);
+    ok('si no hay sitio para la copia, no se guarda y la barra lo dice', !!refused && read(key) === KEY, JSON.stringify([await status(), read(key)]));
 
     // Archivo → Mudar las copias .bak del sitio: las de antes pasan a la carpeta de copias.
     const moveItem = () => s.popup.$eval('#i-bak-move', (b) => ({ text: b.textContent.trim(), off: b.disabled })).catch(() => null);

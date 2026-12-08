@@ -53,14 +53,20 @@ pub fn beside(target: &Path) -> Option<PathBuf> {
     Some(target.with_file_name(name))
 }
 
-/// Copia `from` en `to`, creando sus carpetas. Si falla, no deja en `to` una copia a medias,
-/// que más adelante pasaría por el original. `to` no debe existir como archivo.
+/// Copia `from` en `to`, creando sus carpetas. La copia se escribe en un temporal junto a `to`
+/// (`<nombre>.temiktli-tmp`) y solo entera pasa a llamarse `to`: ni un error ni un corte a media
+/// copia dejan en `to` algo a medias, que más adelante pasaría por el original. Un temporal que
+/// quedó de un corte anterior se descarta. `to` no debe existir como archivo.
 fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::copy(from, to).map(drop).inspect_err(|_| {
-        let _ = std::fs::remove_file(to);
+    let mut tmp = to.as_os_str().to_os_string();
+    tmp.push(".temiktli-tmp");
+    let tmp = PathBuf::from(tmp);
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::copy(from, &tmp).and_then(|_| std::fs::rename(&tmp, to)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
     })
 }
 
@@ -74,8 +80,9 @@ pub fn keep_original(store: Option<&Path>, target: &Path) -> Result<Option<Kept>
     if !target.is_file() {
         return Ok(None); // archivo nuevo: no hay nada que proteger
     }
+    // Solo un archivo es una copia: una carpeta con ese nombre no guarda ningún original.
     let bak = beside(target);
-    if bak.as_deref().is_some_and(Path::exists) {
+    if bak.as_deref().is_some_and(Path::is_file) {
         return Ok(None);
     }
     // La ruta se resuelve para que el mismo archivo, se llegue a él por donde se llegue, tenga
@@ -300,6 +307,89 @@ mod tests {
         fs::write(&file, "<html>normalizado</html>").unwrap();
         assert_eq!(keep_original(Some(&store), &file), Ok(None));
         assert_eq!(fs::read(&want).unwrap(), ORIGINAL);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn copy_whole_replaces_a_stale_temporary() {
+        let (base, site, _) = fixture("staletmp");
+        let to = site.join("css").join("copia.html");
+        // Un corte anterior dejó el temporal a medias.
+        fs::write(site.join("css").join("copia.html.temiktli-tmp"), "basura").unwrap();
+        copy_whole(&site.join("index.html"), &to).unwrap();
+        assert_eq!(fs::read(&to).unwrap(), ORIGINAL);
+        assert!(!site.join("css").join("copia.html.temiktli-tmp").exists());
+        // El temporal no pasa nunca por una copia de antes.
+        assert!(!is_legacy("copia.html.temiktli-tmp") && !is_legacy("index.html.bak.temiktli-tmp"));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn copy_whole_leaves_nothing_when_the_source_is_missing() {
+        let (base, site, _) = fixture("nosource");
+        let to = site.join("css").join("copia.html");
+        assert!(copy_whole(&site.join("no-existe.html"), &to).is_err());
+        assert!(!to.exists());
+        assert!(!site.join("css").join("copia.html.temiktli-tmp").exists());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_folder_named_like_the_bak_is_not_a_copy() {
+        let (base, site, store) = fixture("bakdir");
+        fs::create_dir(site.join("index.html.bak")).unwrap();
+        let file = site.join("index.html");
+        let want = stored(&store, &file);
+        assert_eq!(keep_original(Some(&store), &file), Ok(Some(Kept::Stored(want.clone()))));
+        assert_eq!(fs::read(&want).unwrap(), ORIGINAL);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn without_any_place_for_the_copy_keep_original_fails() {
+        let (base, site, store) = fixture("noplace");
+        // Ni la carpeta de copias (es un archivo) ni el lado del archivo (hay una carpeta .bak).
+        fs::write(&store, "no soy una carpeta").unwrap();
+        fs::create_dir(site.join("index.html.bak")).unwrap();
+        let file = site.join("index.html");
+        assert!(keep_original(Some(&store), &file).is_err());
+        assert_eq!(fs::read(&file).unwrap(), ORIGINAL);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copy_then_remove_undoes_the_copy_when_the_source_stays() {
+        let (base, site, _) = fixture("ctrro");
+        let from = site.join("index.html");
+        let to = site.join("css").join("copia.html");
+        // Otro programa tiene el origen abierto sin dejar borrarlo (Rust sí borra un archivo de
+        // solo lectura en Windows, así que eso no serviría).
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let held = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&from).unwrap();
+        let result = copy_then_remove(&from, &to);
+        drop(held);
+        assert!(result.is_err());
+        assert!(!to.exists());
+        assert_eq!(fs::read(&from).unwrap(), ORIGINAL);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_then_remove_undoes_the_copy_when_the_source_stays() {
+        use std::os::unix::fs::PermissionsExt;
+        let (base, site, _) = fixture("ctrro");
+        let from = site.join("index.html");
+        let to = base.join("fuera").join("copia.html");
+        // Sin permiso de escritura en su carpeta, el origen no se puede borrar.
+        fs::set_permissions(&site, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = copy_then_remove(&from, &to);
+        fs::set_permissions(&site, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(result.is_err());
+        assert!(!to.exists());
+        assert_eq!(fs::read(&from).unwrap(), ORIGINAL);
         let _ = fs::remove_dir_all(base);
     }
 
