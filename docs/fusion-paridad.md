@@ -288,6 +288,8 @@ cubren lo marcado ❓ en la tabla. Las principales:
 - preferencias y tema;
 - paquetes de idioma externos.
 
+Hace falta decidir cuáles entran (¿una fase 3b?) y cuáles se descartan.
+
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
 sitio se entregaría como texto) y una página con fines de línea de Windows deja de perderlos al
@@ -297,7 +299,10 @@ La Fase 10 cierra el último hueco de esa copia: renombrar con «actualizar enla
 disco las páginas y hojas cerradas que enlazan a lo renombrado sin guardar su original. Ahora cada
 una pasa antes por la copia, y la que no puede tenerla no se reescribe.
 
-Hace falta decidir cuáles entran (¿una fase 3b?) y cuáles se descartan.
+La Fase 11 cierra los menores que dejó la revisión de la Fase 9: la copia es atómica (un temporal
+que se renombra) y solo un archivo `.bak` cuenta como copia; vaciar una página `\r\n` en el código y
+pegar conserva su fin de línea; el aviso de la copia de reserva lleva `⚠`; abrir la carpeta de
+copias lo dice; mudar dice por qué falló; y el explorador se lanza desde la carpeta del sistema.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La

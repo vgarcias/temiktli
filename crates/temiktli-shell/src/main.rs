@@ -267,7 +267,6 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-
 /// Lo que ve el menú de cada snippet: su nombre y si es de serie (esos no se borran). El HTML
 /// no viaja: el menú solo devuelve la posición del que se elige.
 fn snippet_menu(all: &[snippets::Snippet], builtin_count: usize) -> Vec<serde_json::Value> {
@@ -4080,7 +4079,6 @@ mod tests {
         assert!(Arrangement::Below.code_visible() && !Arrangement::CanvasOnly.code_visible());
         assert!(Arrangement::Side.canvas_visible() && !Arrangement::CodeOnly.canvas_visible());
     }
-
 
     #[test]
     fn popup_page_embeds_the_search_engine_without_breaking_out_of_its_script() {
