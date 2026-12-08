@@ -314,6 +314,12 @@ fn beside_note(kept: &[backups::Kept]) -> String {
     t!("status.saved_backup_beside", name = names.join(", "))
 }
 
+/// Motivo de un archivo que «actualizar enlaces» no reescribió porque no se pudo copiar su
+/// original: dice que fue la copia, no la escritura.
+fn relink_copy_failed(error: String) -> String {
+    t!("status.relink_backup_failed", error = error)
+}
+
 /// Hasta dónde se cuentan las copias de antes al abrir el menú Archivo.
 const BACKUPS_COUNT_ENTRIES: usize = 5_000;
 const BACKUPS_COUNT_TIME: std::time::Duration = std::time::Duration::from_millis(200);
@@ -2967,7 +2973,9 @@ impl App {
             skip.extend(doc_now.clone());
             // Cada archivo que se reescribe en disco guarda antes su original, como al guardar.
             let store = backup_store();
-            report = fileops::relink_site(&root, &plan, &skip, &mut |p| backups::keep_original(store.as_deref(), p));
+            report = fileops::relink_site(&root, &plan, &skip, &mut |p| {
+                backups::keep_original(store.as_deref(), p).map_err(relink_copy_failed)
+            });
             for c in &mut self.text_files {
                 let old = moved.iter().find(|(_, n)| *n == c.rel).map_or(c.rel.clone(), |(o, _)| o.clone());
                 // Cada pestaña según su tipo: las que no son hoja ni página no se tocan.
@@ -4237,6 +4245,14 @@ mod tests {
         // Sin copia nueva, el aviso no habla de ninguna.
         let msg = save_status(target, None, &SaveMode::Preserved);
         assert!(!msg.contains(".bak") && !msg.contains(t("status.saved_backup").trim()), "{msg}");
+    }
+
+    #[test]
+    fn a_failed_copy_while_relinking_says_it_was_the_copy() {
+        let msg = relink_copy_failed("Acceso denegado".to_string());
+        assert_eq!(msg, t!("status.relink_backup_failed", error = "Acceso denegado"));
+        assert!(!msg.starts_with('['), "falta la clave: {msg}");
+        assert!(msg.contains("Acceso denegado"), "{msg}");
     }
 
     #[test]

@@ -451,6 +451,7 @@
   },
 
   "status": {
+    "relink_backup_failed": "la copie de l'original a échoué ({error})",
     "backups_none": "Il n'y a pas encore de copies",
     "backups_no_store": "⚠ Il n'y a pas de dossier de données où conserver les copies",
     "backups_open_failed": "⚠ Impossible d'ouvrir le dossier des copies : {error}",

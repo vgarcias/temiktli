@@ -451,6 +451,7 @@
   },
 
   "status": {
+    "relink_backup_failed": "a cópia do original falhou ({error})",
     "backups_none": "Ainda não há cópias",
     "backups_no_store": "⚠ Não há pasta de dados onde guardar as cópias",
     "backups_open_failed": "⚠ Não foi possível abrir a pasta de cópias: {error}",

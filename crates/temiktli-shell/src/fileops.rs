@@ -912,6 +912,55 @@ mod tests {
         assert_eq!(report.kept, [crate::backups::Kept::Beside(root.join("index.html.bak"))]);
     }
 
+    #[test]
+    fn relink_site_with_the_real_copy_falls_back_beside_and_never_copies_twice() {
+        let root = site("relinkreal");
+        let base = root.parent().unwrap().to_path_buf();
+        let link = "<link href=\"css/main.css\">";
+        fs::write(root.join("index.html"), link).unwrap();
+        fs::write(root.join("blog/p.html"), "<link href=\"../css/main.css\">").unwrap();
+        // Donde debería estar la carpeta de copias hay un archivo: la copia va al lado, como .bak.
+        let store = base.join("store");
+        fs::write(&store, "no soy una carpeta").unwrap();
+        // `blog/p.html` ya tiene su copia de antes: no recibe otra.
+        fs::write(root.join("blog/p.html.bak"), "la de antes").unwrap();
+        let t = FakeTrash::new(&root, false);
+        let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
+        apply_rename(&plan, false, &t).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |p| crate::backups::keep_original(Some(&store), p));
+        assert_eq!(report.updated, ["blog/p.html", "index.html"]);
+        let bak = root.join("index.html.bak");
+        assert_eq!(report.kept, [crate::backups::Kept::Beside(bak.clone())]);
+        assert_eq!(fs::read_to_string(&bak).unwrap(), link);
+        assert_eq!(fs::read_to_string(root.join("blog/p.html.bak")).unwrap(), "la de antes");
+    }
+
+    #[test]
+    fn relink_site_keeps_the_copy_of_a_file_it_could_not_write() {
+        let root = site("relinkro");
+        let store = root.parent().unwrap().join("store");
+        let link = "<link href=\"css/main.css\">";
+        fs::write(root.join("index.html"), link).unwrap();
+        let mut perms = fs::metadata(root.join("index.html")).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(root.join("index.html"), perms).unwrap();
+        let t = FakeTrash::new(&root, false);
+        let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
+        apply_rename(&plan, false, &t).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |p| crate::backups::keep_original(Some(&store), p));
+        let mut perms = fs::metadata(root.join("index.html")).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(root.join("index.html"), perms).unwrap();
+        assert!(report.updated.is_empty());
+        assert_eq!(report.failed.len(), 1);
+        // La copia se hizo antes de que fallase la escritura: es el original, y se informa.
+        assert_eq!(report.kept.len(), 1);
+        let copy = crate::backups::mirror(&store, &fs::canonicalize(root.join("index.html")).unwrap()).unwrap();
+        assert_eq!(fs::read_to_string(copy).unwrap(), link);
+        assert_eq!(fs::read_to_string(root.join("index.html")).unwrap(), link);
+    }
+
     #[cfg(windows)]
     #[test]
     fn relink_site_handles_a_verbatim_root() {

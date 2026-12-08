@@ -451,6 +451,7 @@
   },
 
   "status": {
+    "relink_backup_failed": "copying the original failed ({error})",
     "backups_none": "There are no backups yet",
     "backups_no_store": "⚠ There is no data folder to keep the backups in",
     "backups_open_failed": "⚠ Could not open the backups folder: {error}",
