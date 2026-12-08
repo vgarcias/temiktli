@@ -73,6 +73,7 @@
   .del { flex: none; min-width: 24px; border: 0; background: none; color: var(--muted); padding: 0 7px; border-radius: 3px; }
   .del:hover:not(:disabled) { color: var(--danger); }
   .del.armed { color: var(--danger); font-size: 11px; }
+  .item.armed .grow { color: var(--danger); }
   .snipform { display: flex; gap: 4px; padding: 6px 10px; }
   .snipform input { flex: 1; min-width: 0; }
   .item.disabled { color: var(--off); cursor: default; }
@@ -139,8 +140,9 @@
     <button class="item" data-msg="Revert" data-i18n-title="menu.file.revert_title"><span class="grow" data-i18n="menu.file.revert"></span></button>
     <div class="rule"></div>
     <button class="item" data-msg="OpenBackups" id="i-bak-open" data-i18n-title="menu.file.backups_open_title"><span class="grow" data-i18n="menu.file.backups_open"></span></button>
-    <!-- El texto lo pone el JS: lleva entre paréntesis cuántas copias quedan (ver `refreshBackups`). -->
-    <button class="item" data-msg="MoveBackups" id="i-bak-move" data-i18n-title="menu.file.backups_move_title" disabled><span class="grow"></span></button>
+    <!-- El texto lo pone el JS: lleva entre paréntesis cuántas copias quedan (ver `refreshBackups`).
+         Sin `data-msg`: pide una segunda pulsación antes de enviar la orden. -->
+    <button class="item" id="i-bak-move" data-i18n-title="menu.file.backups_move_title" disabled><span class="grow"></span></button>
     <div class="rule"></div>
     <button class="item" data-msg="NewFromTemplate" data-i18n-title="menu.file.new_from_template_title"><span class="grow" data-i18n="menu.file.new_from_template"></span></button>
     <button class="item" data-msg="SaveAsTemplate" data-i18n-title="menu.file.save_template_title"><span class="grow" data-i18n="menu.file.save_template"></span></button>
@@ -316,13 +318,50 @@
     b.addEventListener('click', () => { close(); send({ type: 'CodeCommand', name: b.dataset.code }); }));
 
   // Archivo → Mudar las copias .bak del sitio: cuántas quedan junto a los archivos del sitio. Lo
-  // dice Rust justo antes de abrir el menú (`__popup.backups`), y sin ninguna la orden se apaga.
+  // dice Rust justo antes de abrir el menú (`__popup.backups`): sin ninguna la orden se apaga, y
+  // con `null` (un sitio demasiado grande para contarlas) se ofrece sin número.
+  // Mudar se lleva las de toda la carpeta, que puede ser la de un documento suelto: la primera
+  // pulsación «arma» la orden y nombra la carpeta; la segunda la envía.
   let legacyBackups = 0;
+  let backupsFolder = '';
+  let backupsArmed = false;
+  let backupsTimer = null;
+
+  // La cola de la ruta, con `…` delante si no cabe en `max` caracteres (por caracteres, no por
+  // unidades UTF-16: no se parte una letra en dos).
+  function tail(text, max) {
+    const chars = Array.from(text);
+    return chars.length <= max ? text : '…' + chars.slice(chars.length - max + 1).join('');
+  }
+
+  function disarmBackups() {
+    backupsArmed = false;
+    clearTimeout(backupsTimer);
+    backupsTimer = null;
+  }
+
   function refreshBackups() {
     const item = $('i-bak-move');
-    item.firstElementChild.textContent = t('menu.file.backups_move') + (legacyBackups ? ' (' + legacyBackups + ')' : '');
-    item.disabled = !legacyBackups;
+    item.classList.toggle('armed', backupsArmed);
+    item.firstElementChild.textContent = backupsArmed
+      ? t('menu.file.backups_move_confirm', { folder: tail(backupsFolder, 48) })
+      : t('menu.file.backups_move') + (legacyBackups ? ' (' + legacyBackups + ')' : '');
+    item.disabled = legacyBackups === 0;
   }
+
+  $('i-bak-move').addEventListener('click', () => {
+    if (!backupsArmed) {
+      backupsArmed = true;
+      backupsTimer = setTimeout(() => { disarmBackups(); refreshBackups(); report(); }, 6000);
+      refreshBackups();
+      report();
+      return;
+    }
+    disarmBackups();
+    refreshBackups();
+    close();
+    send({ type: 'MoveBackups' });
+  });
 
   function refreshCommands() {
     refreshBackups();
@@ -874,6 +913,7 @@
   window.__popup = {
     open(name) {
       current = name;
+      disarmBackups();
       lastReported = '';   // Rust olvida el tamaño al abrir otro menú: hay que volver a decírselo
       MENUS.forEach((m) => { $('m-' + m).hidden = m !== name; });
       // Un menú con submenús se abre siempre con todos cerrados, aunque se cerrase con uno abierto.
@@ -887,8 +927,9 @@
       markChoices();
       report();
     },
-    backups(n) {
+    backups(n, folder) {
       legacyBackups = n;
+      backupsFolder = folder || '';
       refreshBackups();
     },
     // Rust cerró el menú (esta vista deja de verse): no queda ninguno abierto ni nada que medir.

@@ -1122,6 +1122,9 @@ async function scenarioBackups(root) {
   w('img/a.png.bak', PNG);
   w('node_modules/x/a.js.bak', 'x');
   w('.oculto/b.html.bak', 'x');
+  // Un archivo delicado, para el caso en que su copia no cabe en la carpeta de copias.
+  const PHP = '<?php // secreto\n';
+  w('datos/config.php', PHP);
   const s = await launch(APP, page, root);
   const status = () => s.toolbar.textContent('#status');
   const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
@@ -1176,9 +1179,18 @@ async function scenarioBackups(root) {
     await openFile();
     const offer = await until(async () => { const m = await moveItem(); return m && /\(3\)$/.test(m.text) && m; }, 3000);
     ok('Archivo ofrece mudar las .bak del sitio y dice cuántas', !!offer && !offer.off && !!(await s.popup.$('#i-bak-open')), JSON.stringify(await moveItem()));
+    // Mudar pide una segunda pulsación, con la carpeta a la vista: se mudan las de todo lo que
+    // cuelga de ella, y la carpeta de un documento suelto puede ser mucho más que un sitio.
+    const OLD = ['about.html.bak', 'css/main.css.bak', 'Templates/base.dwt.bak'];
+    const WHERE = path.join(path.basename(path.dirname(root)), path.basename(root));
+    const armed = () => until(async () => { const m = await moveItem(); return m && m.text.includes(WHERE) && m; }, 3000);
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    const asked = await armed();
+    await sleep(500);
+    ok('mudar pide una segunda pulsación y nombra la carpeta: la primera no mueve nada', !!asked && OLD.every((r) => fs.existsSync(at(r))) && !!(await s.popup.$('#m-file:not([hidden])')),
+      JSON.stringify([await moveItem(), OLD.filter((r) => !fs.existsSync(at(r)))]));
     await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
     const moved = await until(async () => /3 copias \.bak mudadas/.test(await status()), 5000);
-    const OLD = ['about.html.bak', 'css/main.css.bak', 'Templates/base.dwt.bak'];
     ok('la orden las muda', !!moved && read(copyOf(at('about.html'))) === 'copia vieja de about' && read(copyOf(css)) === '.vieja {}\n' && read(copyOf(at('Templates/base.dwt'))) === 'plantilla vieja' && !OLD.some((r) => fs.existsSync(at(r))),
       JSON.stringify([await status(), read(copyOf(at('about.html'))), read(copyOf(css)), read(copyOf(at('Templates/base.dwt'))), OLD.filter((r) => fs.existsSync(at(r)))]));
     const KEPT = ['datos.sql.bak', 'img/a.png.bak', 'node_modules/x/a.js.bak', '.oculto/b.html.bak'];
@@ -1187,6 +1199,11 @@ async function scenarioBackups(root) {
     await openFile();
     const none = await until(async () => { const m = await moveItem(); return m && m.off && m; }, 3000);
     ok('sin .bak que mudar, la orden queda desactivada y sin número', !!none && !none.text.includes('('), JSON.stringify(await moveItem()));
+    // Un sitio demasiado grande para contarlas al abrir el menú (Rust manda `null` en vez del
+    // número): la orden se ofrece igual, sin número.
+    await s.popup.evaluate(() => window.__popup.backups(null, 'X:\\enorme'));
+    const unknown = await moveItem();
+    ok('si no se pudieron contar, la orden se ofrece sin número', !!unknown && !unknown.off && !unknown.text.includes('('), JSON.stringify(unknown));
     await s.popup.keyboard.press('Escape').catch(() => {});
     await fileClosed();
 
@@ -1195,9 +1212,21 @@ async function scenarioBackups(root) {
     await openFile();
     const one = await until(async () => { const m = await moveItem(); return m && /\(1\)$/.test(m.text) && m; }, 3000);
     await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    await armed();
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
     const again = await until(async () => /1 copia \.bak mudada/.test(await status()), 5000);
     ok('una .bak cuyo destino ya existe se muda con otro nombre, sin pisar la copia', !!one && !!again && read(copyOf(page) + '.2') === 'otra copia' && read(copyOf(page)) === ORIG && !fs.existsSync(page + '.bak'),
       JSON.stringify([!!one, await status(), read(copyOf(page) + '.2'), read(copyOf(page)) === ORIG, fs.existsSync(page + '.bak')]));
+
+    // La carpeta de copias no puede recibir la copia de una pestaña (donde iría su carpeta hay un
+    // archivo): el original se queda junto al archivo, dentro del sitio, y la barra de estado lo dice.
+    const php = at('datos/config.php');
+    fs.writeFileSync(copyOf(at('datos')), 'estorbo');
+    ok('(abre el .php en su pestaña)', await openTab('datos/config.php'));
+    await write('// fin\n');
+    await s.code.keyboard.press('Control+S');
+    const beside = await until(async () => read(php) === PHP + '// fin\n' && /original en config\.php\.bak/.test(await status()), 5000);
+    ok('si la copia de una pestaña se queda a su lado, la barra de estado lo dice', !!beside && read(php + '.bak') === PHP, JSON.stringify([await status(), read(php), read(php + '.bak')]));
   } finally { await close(s); }
 }
 

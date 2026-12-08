@@ -78,6 +78,7 @@
     },
     "page_title": "Menu",
     "file": {
+      "backups_move_confirm": "Kliknij ponownie: przeniesie te z {folder} i jego podfolderów",
       "backups_open": "Otwórz folder kopii",
       "backups_open_title": "Otwiera folder, w którym Temiktli przechowuje oryginał każdego pliku przed jego pierwszym nadpisaniem",
       "backups_move": "Przenieś kopie .bak witryny",

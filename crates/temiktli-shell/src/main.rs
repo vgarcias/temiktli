@@ -314,6 +314,10 @@ fn beside_note(kept: &[backups::Kept]) -> String {
     t!("status.saved_backup_beside", name = names.join(", "))
 }
 
+/// Hasta dónde se cuentan las copias de antes al abrir el menú Archivo.
+const BACKUPS_COUNT_ENTRIES: usize = 5_000;
+const BACKUPS_COUNT_TIME: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// La carpeta de copias: `backups`, en la carpeta de datos de Temiktli (junto al programa en
 /// modo portable). `None` si el sistema no da una carpeta de datos.
 fn backup_store() -> Option<PathBuf> {
@@ -1583,9 +1587,20 @@ impl App {
         }
         if name == "file" {
             // Cuántas copias de antes quedan en el sitio: el menú lo dice en la orden de mudarlas.
-            // Va antes de abrirlo, para que se mida ya con su texto.
-            let n = self.site_root().map_or(0, |root| backups::legacy_in(&root).len());
-            eval(&self.popup, &format!("window.__popup && window.__popup.backups({n})"));
+            // Va antes de abrirlo, para que se mida ya con su texto. Se cuenta con límite: la
+            // raíz puede ser la carpeta de un documento suelto, y recorrerla entera en cada clic
+            // en Archivo sería lento. Si no da tiempo, va `null` y la orden sale sin número.
+            // La carpeta va para la segunda pulsación, que la nombra.
+            let (n, folder) = match self.site_root() {
+                Some(root) => (
+                    backups::count_legacy(&root, BACKUPS_COUNT_ENTRIES, BACKUPS_COUNT_TIME),
+                    recent::plain(&root).display().to_string(),
+                ),
+                None => (Some(0), String::new()),
+            };
+            let n = n.map_or_else(|| "null".to_string(), |n| n.to_string());
+            let folder = serde_json::to_string(&folder).expect("json");
+            eval(&self.popup, &format!("window.__popup && window.__popup.backups({n}, {folder})"));
         }
         let json = serde_json::to_string(&name).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.open({json})"));
@@ -3329,7 +3344,8 @@ impl App {
     }
 
     /// Archivo → Mudar las copias .bak del sitio: lleva a la carpeta de copias las que quedaron
-    /// junto a los archivos del sitio y dice cuántas. No pregunta: no borra nada.
+    /// junto a los archivos del sitio y dice cuántas. La confirmación la pide el menú (una
+    /// segunda pulsación que nombra la carpeta): aquí ya no se pregunta.
     fn move_backups(&mut self) {
         let Some(store) = backup_store() else {
             self.status = t("status.backups_no_store");

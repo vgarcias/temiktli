@@ -92,7 +92,7 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// La ruta sin el prefijo `\\?\` de Windows (`\\?\UNC\servidor\…` pasa a `\\servidor\…`).
-fn plain(path: &Path) -> PathBuf {
+pub(crate) fn plain(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{rest}"))

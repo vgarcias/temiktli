@@ -78,6 +78,7 @@
     },
     "page_title": "Menü",
     "file": {
+      "backups_move_confirm": "Erneut klicken: verschiebt die aus {folder} und seinen Unterordnern",
       "backups_open": "Kopienordner öffnen",
       "backups_open_title": "Öffnet den Ordner, in dem Temiktli das Original jeder Datei aufbewahrt, bevor es sie zum ersten Mal überschreibt",
       "backups_move": ".bak-Kopien der Website verschieben",

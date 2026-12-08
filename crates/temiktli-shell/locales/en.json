@@ -78,6 +78,7 @@
     },
     "page_title": "Menu",
     "file": {
+      "backups_move_confirm": "Click again: moves those in {folder} and its subfolders",
       "backups_open": "Open the backups folder",
       "backups_open_title": "Opens the folder where Temiktli keeps the original of each file before overwriting it for the first time",
       "backups_move": "Move the site's .bak copies",

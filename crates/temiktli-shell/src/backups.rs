@@ -112,10 +112,25 @@ pub fn is_legacy(rel: &str) -> bool {
 pub fn legacy_in(root: &Path) -> Vec<PathBuf> {
     let mut all = Vec::new();
     fileops::walk_all(root, "", &mut all);
+    legacy_among(root, &all)
+}
+
+/// Las copias de antes entre las entradas `all` del sitio `root`, con su ruta ya resuelta.
+fn legacy_among(root: &Path, all: &[(String, bool)]) -> Vec<PathBuf> {
     all.iter()
         .filter(|(rel, is_dir)| !is_dir && is_legacy(rel))
         .filter_map(|(rel, _)| site::resolve_in_root(root, rel))
         .collect()
+}
+
+/// Cuántas copias de antes hay en `root`, como `legacy_in`, si se pueden contar mirando como
+/// mucho `max_entries` entradas y durante `max_time`. `None` si el sitio es demasiado grande
+/// para contarlo al abrir un menú.
+pub fn count_legacy(root: &Path, max_entries: usize, max_time: std::time::Duration) -> Option<usize> {
+    let until = std::time::Instant::now() + max_time;
+    let mut all = Vec::new();
+    let mut left = max_entries;
+    fileops::walk_within(root, "", &mut all, &mut left, Some(until)).then(|| legacy_among(root, &all).len())
 }
 
 /// `dest` si ahí no hay nada; si no, `dest.2`, `dest.3`… el primero libre. Así mudar una copia
@@ -386,6 +401,23 @@ mod tests {
             fs::canonicalize(site.join("css").join("b.css.bak")).unwrap(),
         ];
         assert_eq!(legacy_in(&site), want);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn count_legacy_counts_like_legacy_in_within_its_limits() {
+        let (base, site, _) = fixture("count");
+        for rel in ["a.html.bak", "css/b.css.bak", "datos.sql.bak", "node_modules/x/c.js.bak", ".oculto/d.html.bak"] {
+            let file = rel.split('/').fold(site.clone(), |p, part| p.join(part));
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "x").unwrap();
+        }
+        let roomy = std::time::Duration::from_secs(60);
+        assert_eq!(count_legacy(&site, 1000, roomy), Some(legacy_in(&site).len()));
+        // El sitio tiene más entradas que el límite: no se sabe cuántas hay.
+        assert_eq!(count_legacy(&site, 2, roomy), None);
+        // Sin tiempo, tampoco.
+        assert_eq!(count_legacy(&site, 1000, std::time::Duration::ZERO), None);
         let _ = fs::remove_dir_all(base);
     }
 

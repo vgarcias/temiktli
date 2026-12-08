@@ -78,6 +78,7 @@
     },
     "page_title": "Menu",
     "file": {
+      "backups_move_confirm": "Fai clic di nuovo: sposta quelle di {folder} e delle sue sottocartelle",
       "backups_open": "Apri la cartella delle copie",
       "backups_open_title": "Apre la cartella in cui Temiktli conserva l'originale di ogni file prima di sovrascriverlo per la prima volta",
       "backups_move": "Sposta le copie .bak del sito",
