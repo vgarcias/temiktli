@@ -5,6 +5,7 @@
 // Sin consola en Windows al abrir la aplicación; en desarrollo (debug) se conserva para ver los logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backups;
 mod config;
 mod filekind;
 mod fileops;
