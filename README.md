@@ -1,91 +1,91 @@
-**Español** · [English](README.en.md)
+[Español](README.md) · **English**
 
 # Temiktli
 
-Editor visual de HTML y CSS para escritorio (Windows, macOS y Linux). Código abierto bajo licencia MIT.
+A visual HTML and CSS editor for the desktop (Windows, macOS and Linux). Open source under the MIT license.
 
 <img src="logo.jpg" width="260">
 
 
-## Descargar
+## Download
 
-Los instaladores están en [Releases](https://github.com/vgarcias/temiktli/releases). Elige el de tu sistema; las instrucciones de cada uno están justo debajo.
+The installers are on the [Releases](https://github.com/vgarcias/temiktli/releases) page. Pick the one for your system; the instructions for each are right below.
 
-> Los instaladores **no están firmados**. Tu sistema mostrará un aviso la primera vez; es normal en proyectos de código abierto sin certificado de pago.
+> The installers are **not signed**. Your system will show a warning the first time; that is normal for open source projects without a paid certificate.
 
 ### Windows
-1. Descarga [`Temiktli-<versión>-windows-x64-setup.exe`](https://github.com/vgarcias/temiktli/releases/download/untagged-822b24e49fdda6865d39/Temiktli-0.1.0-rc.1-windows-x64-setup.exe) y ábrelo. 
-2. SmartScreen dirá «Windows protegió su PC»: pulsa **Más información** → **Ejecutar de todas formas**.
-3. Windows 11 ya incluye WebView2. En Windows 10 sin él, instala el [runtime de WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+1. Download [`Temiktli-<version>-windows-x64-setup.exe`](https://github.com/vgarcias/temiktli/releases/download/untagged-822b24e49fdda6865d39/Temiktli-0.1.0-rc.1-windows-x64-setup.exe) and open it.
+2. SmartScreen will say "Windows protected your PC": click **More info** → **Run anyway**.
+3. Windows 11 already includes WebView2. On Windows 10 without it, install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ### macOS
-1. Descarga el `.dmg` de tu Mac (`arm64` para Apple Silicon, `x64` para Intel) y arrastra Temiktli a **Aplicaciones**.
-2. La primera vez, **clic derecho → Abrir**.
-3. Si macOS dice que la aplicación está «dañada» o no se puede verificar:
+1. Download the `.dmg` for your Mac (`arm64` for Apple Silicon, `x64` for Intel) and drag Temiktli to **Applications**.
+2. The first time, **right-click → Open**.
+3. If macOS says the app is "damaged" or cannot be verified:
 
    ```
    xattr -cr /Applications/Temiktli.app
    ```
 
 ### Linux
-- Debian, Ubuntu y derivadas: `sudo apt install ./Temiktli-<versión>-linux-x64.deb`.
-- Otras distribuciones (si el AppImage está en la release): `chmod +x Temiktli-<versión>-linux-x64.AppImage && ./Temiktli-<versión>-linux-x64.AppImage`. Necesita WebKitGTK 4.1 instalado.
+- Debian, Ubuntu and derivatives: `sudo apt install ./Temiktli-<version>-linux-x64.deb`.
+- Other distributions (if the AppImage is in the release): `chmod +x Temiktli-<version>-linux-x64.AppImage && ./Temiktli-<version>-linux-x64.AppImage`. It needs WebKitGTK 4.1 installed.
 
-### Verificar la descarga
-Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --ignore-missing` (en macOS, `shasum -a 256 -c SHA256SUMS.txt`).
+### Verify the download
+Also download `SHA256SUMS.txt` and run `sha256sum -c SHA256SUMS.txt --ignore-missing` (on macOS, `shasum -a 256 -c SHA256SUMS.txt`).
 
-## Captura de pantalla
+## Screenshot
 
 <img src="temiktli-01.png" width="400">
 
-## Qué puedes hacer
+## What you can do
 
-- **Editar sobre la página**: seleccionar, escribir, arrastrar y anidar elementos con la vista de la página real, y el código a la vista. Al guardar se conserva tu formato: solo cambia lo que editaste.
-- **Vista de código** con colores, sugerencias, cierre de etiquetas y **abreviaturas con Tab** (`ul>li.item*3`, `nav>a{Inicio}*2`, `.tarjeta`). En **Edición → Código** y con atajos: comentar y descomentar (Ctrl+/), duplicar línea (Ctrl+D), pasar a mayúsculas o minúsculas (Ctrl+Mayús+U, Ctrl+U), ir a una línea (Ctrl+G), seleccionar la etiqueta padre o hija (Alt+↑, Alt+↓) y equilibrar llaves (Ctrl+M). Con el cursor en el nombre de una etiqueta se resalta su pareja.
-- **Otros archivos del sitio en pestañas**: además de las hojas `.css`, se abren, se editan y se crean `.js`, `.mjs`, `.json`, `.xml`, `.svg`, `.less`, `.scss`, `.php`, `.txt` y `.md`, cada uno con los colores y los comandos de su lenguaje. En **Archivos**, un clic los abre; un `.svg` se inserta como imagen con el clic y se abre como texto con **Abrir en el código** (clic derecho). Al guardar se conservan los fines de línea de cada archivo y, la primera vez, queda a su lado una copia `.bak` del original: no la subas al servidor (la de un `.php` se entregaría como texto, con todo su código).
-- **Estilos**: las reglas que afectan al elemento elegido o **todas las reglas** de cada hoja, por `@media`. Puedes añadir, renombrar y quitar reglas y editar sus propiedades, agrupadas y con selector de color.
-- **Recursos del sitio**: imágenes, vídeo y audio, scripts, hojas, fuentes, colores y direcciones. Un clic los inserta o los copia.
-- **Plantillas** (`Templates/*.dwt`) con **regiones editables**: guarda una página como plantilla, crea páginas nuevas a partir de ella y, al guardar la plantilla, sus páginas se actualizan conservando su contenido propio. Quedan como pestañas sin guardar para que las revises.
-- **Buscar y reemplazar** en el documento o en todo el sitio (páginas, hojas y los demás archivos de texto que se abren en pestañas). Lo reemplazado en otros archivos queda sin guardar y se puede deshacer.
-- **Revisión**: validación y accesibilidad con arreglos de un clic, y **comprobación de enlaces rotos** y de páginas a las que nadie enlaza.
-- **Archivos**: crear, renombrar (reescribiendo los enlaces que apuntan al archivo) y enviar a la Papelera. Un botón localiza en el árbol el documento abierto.
-- **Empezar y retomar**: **Archivo → Nuevo** ofrece una página en blanco y tres maquetas (básica, dos columnas y portada). **Archivo → Recientes** recuerda los últimos 12 archivos con la carpeta de su sitio, y al arrancar se reabre el último; si no hay, una pantalla de inicio ofrece recientes, Nuevo y Abrir. **Archivo → Revertir al disco** descarta los cambios del documento y lo vuelve a leer.
+- **Edit on the page**: select, type, drag and nest elements on a view of the real page, with the code in sight. Saving keeps your formatting: only what you edited changes.
+- **Code view** with syntax colors, suggestions, tag closing and **abbreviations with Tab** (`ul>li.item*3`, `nav>a{Home}*2`, `.card`). Under **Edit → Code** and with shortcuts: comment and uncomment (Ctrl+/), duplicate line (Ctrl+D), convert to uppercase or lowercase (Ctrl+Shift+U, Ctrl+U), go to a line (Ctrl+G), select the parent or child tag (Alt+↑, Alt+↓) and balance braces (Ctrl+M). With the cursor on a tag name, its matching tag is highlighted.
+- **Other site files in tabs**: besides `.css` stylesheets, you can open, edit and create `.js`, `.mjs`, `.json`, `.xml`, `.svg`, `.less`, `.scss`, `.php`, `.txt` and `.md` files, each with the colors and commands of its language. In **Files**, one click opens them; an `.svg` is inserted as an image on click and opens as text with **Open in code** (right-click). Saving keeps each file's line endings and, the first time, leaves a `.bak` copy of the original next to it: do not upload it to the server (the copy of a `.php` would be served as plain text, with all its code).
+- **Styles**: the rules that affect the selected element or **all rules** of each stylesheet, by `@media`. You can add, rename and remove rules and edit their properties, grouped and with a color picker.
+- **Site assets**: images, video and audio, scripts, stylesheets, fonts, colors and URLs. One click inserts or copies them.
+- **Templates** (`Templates/*.dwt`) with **editable regions**: save a page as a template, create new pages from it and, when you save the template, its pages are updated while keeping their own content. They are left as unsaved tabs for you to review.
+- **Find and replace** in the document or across the whole site (pages, stylesheets and the other text files that open in tabs). What is replaced in other files is left unsaved and can be undone.
+- **Review**: validation and accessibility with one-click fixes, and **checking for broken links** and for pages that nothing links to.
+- **Files**: create, rename (rewriting the links that point to the file) and send to the Recycle Bin or Trash. A button locates the open document in the tree.
+- **Start and resume**: **File → New** offers a blank page and three layouts (basic, two columns and landing page). **File → Recent** remembers the last 12 files along with their site folder, and on startup the last one is reopened; if there is none, a start screen offers recent files, New and Open. **File → Revert to saved** discards the document's changes and reads it again from disk.
 
-## Tus datos
+## Your data
 
-Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json`: idioma y archivos recientes) aquí. Se conservan al actualizar o desinstalar:
+Temiktli stores your snippets (`snippets.json`) and your settings (`config.json`: language and recent files) here. They are kept when you update or uninstall:
 
-| Sistema | Carpeta |
+| System | Folder |
 |---|---|
 | Windows | `%APPDATA%\Temiktli` |
 | macOS | `~/Library/Application Support/Temiktli` |
-| Linux | `$XDG_CONFIG_HOME/Temiktli` o `~/.config/Temiktli` |
+| Linux | `$XDG_CONFIG_HOME/Temiktli` or `~/.config/Temiktli` |
 
-### Modo portable
+### Portable mode
 
-Para llevar Temiktli y tus datos juntos (por ejemplo, en una memoria USB), crea un archivo vacío llamado `portable.txt` junto al ejecutable. Mientras exista, Temiktli guarda `snippets.json` y `config.json` en una carpeta `data` al lado del programa, en lugar de en la carpeta del sistema.
+To carry Temiktli and your data together (for example, on a USB drive), create an empty file named `portable.txt` next to the executable. As long as it exists, Temiktli stores `snippets.json` and `config.json` in a `data` folder next to the program, instead of in the system folder.
 
-## Actualizar
+## Updating
 
-Descarga el instalador de la versión nueva e instálalo encima. No hay actualización automática.
+Download the installer for the new version and install it over the existing one. There is no automatic update.
 
-## Idiomas
+## Languages
 
-La interfaz está en inglés, español, francés, portugués, alemán, italiano y polaco. Usa el idioma del sistema; se cambia en **Vista → Idioma** (al reiniciar). También se puede elegir al arrancar con `--lang es` o con la variable de entorno `TEMIKTLI_LANG`.
+The interface is available in English, Spanish, French, Portuguese, German, Italian and Polish. It uses the system language; change it under **View → Language** (takes effect after a restart). It can also be chosen at startup with `--lang es` or with the `TEMIKTLI_LANG` environment variable.
 
-## Compilar desde el código
+## Building from source
 
-Necesitas [Rust](https://rustup.rs). En Linux, además: `libwebkit2gtk-4.1-dev` y `libgtk-3-dev`.
+You need [Rust](https://rustup.rs). On Linux, also: `libwebkit2gtk-4.1-dev` and `libgtk-3-dev`.
 
 ```
 cargo run -p temiktli-shell --release
 cargo test --workspace
 ```
 
-Para generar un instalador local: `cargo install cargo-packager --locked`, y desde `crates/temiktli-shell`: `cargo packager --release`.
+To build a local installer: `cargo install cargo-packager --locked`, and from `crates/temiktli-shell`: `cargo packager --release`.
 
-Para probar la interfaz con herramientas automáticas (Windows): en una compilación de depuración (`cargo build`), la variable `TEMIKTLI_DEVTOOLS_PORT=9222` abre ese puerto de depuración remota de WebView2, al que se puede conectar Playwright con `connectOverCDP`. La versión publicada nunca lo abre.
+To test the interface with automated tools (Windows): in a debug build (`cargo build`), the `TEMIKTLI_DEVTOOLS_PORT=9222` variable opens that WebView2 remote debugging port, which Playwright can connect to with `connectOverCDP`. The released version never opens it.
 
-## Licencia
+## License
 
 [MIT](LICENSE)

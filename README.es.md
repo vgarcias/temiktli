@@ -1,0 +1,91 @@
+**Español** · [English](README.en.md)
+
+# Temiktli
+
+Editor visual de HTML y CSS para escritorio (Windows, macOS y Linux). Código abierto bajo licencia MIT.
+
+<img src="logo.jpg" width="260">
+
+
+## Descargar
+
+Los instaladores están en [Releases](https://github.com/vgarcias/temiktli/releases). Elige el de tu sistema; las instrucciones de cada uno están justo debajo.
+
+> Los instaladores **no están firmados**. Tu sistema mostrará un aviso la primera vez; es normal en proyectos de código abierto sin certificado de pago.
+
+### Windows
+1. Descarga [`Temiktli-<versión>-windows-x64-setup.exe`](https://github.com/vgarcias/temiktli/releases/download/untagged-822b24e49fdda6865d39/Temiktli-0.1.0-rc.1-windows-x64-setup.exe) y ábrelo. 
+2. SmartScreen dirá «Windows protegió su PC»: pulsa **Más información** → **Ejecutar de todas formas**.
+3. Windows 11 ya incluye WebView2. En Windows 10 sin él, instala el [runtime de WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+### macOS
+1. Descarga el `.dmg` de tu Mac (`arm64` para Apple Silicon, `x64` para Intel) y arrastra Temiktli a **Aplicaciones**.
+2. La primera vez, **clic derecho → Abrir**.
+3. Si macOS dice que la aplicación está «dañada» o no se puede verificar:
+
+   ```
+   xattr -cr /Applications/Temiktli.app
+   ```
+
+### Linux
+- Debian, Ubuntu y derivadas: `sudo apt install ./Temiktli-<versión>-linux-x64.deb`.
+- Otras distribuciones (si el AppImage está en la release): `chmod +x Temiktli-<versión>-linux-x64.AppImage && ./Temiktli-<versión>-linux-x64.AppImage`. Necesita WebKitGTK 4.1 instalado.
+
+### Verificar la descarga
+Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --ignore-missing` (en macOS, `shasum -a 256 -c SHA256SUMS.txt`).
+
+## Captura de pantalla
+
+<img src="temiktli-01.png" width="400">
+
+## Qué puedes hacer
+
+- **Editar sobre la página**: seleccionar, escribir, arrastrar y anidar elementos con la vista de la página real, y el código a la vista. Al guardar se conserva tu formato: solo cambia lo que editaste.
+- **Vista de código** con colores, sugerencias, cierre de etiquetas y **abreviaturas con Tab** (`ul>li.item*3`, `nav>a{Inicio}*2`, `.tarjeta`). En **Edición → Código** y con atajos: comentar y descomentar (Ctrl+/), duplicar línea (Ctrl+D), pasar a mayúsculas o minúsculas (Ctrl+Mayús+U, Ctrl+U), ir a una línea (Ctrl+G), seleccionar la etiqueta padre o hija (Alt+↑, Alt+↓) y equilibrar llaves (Ctrl+M). Con el cursor en el nombre de una etiqueta se resalta su pareja.
+- **Otros archivos del sitio en pestañas**: además de las hojas `.css`, se abren, se editan y se crean `.js`, `.mjs`, `.json`, `.xml`, `.svg`, `.less`, `.scss`, `.php`, `.txt` y `.md`, cada uno con los colores y los comandos de su lenguaje. En **Archivos**, un clic los abre; un `.svg` se inserta como imagen con el clic y se abre como texto con **Abrir en el código** (clic derecho). Al guardar se conservan los fines de línea de cada archivo y, la primera vez, queda a su lado una copia `.bak` del original: no la subas al servidor (la de un `.php` se entregaría como texto, con todo su código).
+- **Estilos**: las reglas que afectan al elemento elegido o **todas las reglas** de cada hoja, por `@media`. Puedes añadir, renombrar y quitar reglas y editar sus propiedades, agrupadas y con selector de color.
+- **Recursos del sitio**: imágenes, vídeo y audio, scripts, hojas, fuentes, colores y direcciones. Un clic los inserta o los copia.
+- **Plantillas** (`Templates/*.dwt`) con **regiones editables**: guarda una página como plantilla, crea páginas nuevas a partir de ella y, al guardar la plantilla, sus páginas se actualizan conservando su contenido propio. Quedan como pestañas sin guardar para que las revises.
+- **Buscar y reemplazar** en el documento o en todo el sitio (páginas, hojas y los demás archivos de texto que se abren en pestañas). Lo reemplazado en otros archivos queda sin guardar y se puede deshacer.
+- **Revisión**: validación y accesibilidad con arreglos de un clic, y **comprobación de enlaces rotos** y de páginas a las que nadie enlaza.
+- **Archivos**: crear, renombrar (reescribiendo los enlaces que apuntan al archivo) y enviar a la Papelera. Un botón localiza en el árbol el documento abierto.
+- **Empezar y retomar**: **Archivo → Nuevo** ofrece una página en blanco y tres maquetas (básica, dos columnas y portada). **Archivo → Recientes** recuerda los últimos 12 archivos con la carpeta de su sitio, y al arrancar se reabre el último; si no hay, una pantalla de inicio ofrece recientes, Nuevo y Abrir. **Archivo → Revertir al disco** descarta los cambios del documento y lo vuelve a leer.
+
+## Tus datos
+
+Temiktli guarda tus snippets (`snippets.json`) y tu configuración (`config.json`: idioma y archivos recientes) aquí. Se conservan al actualizar o desinstalar:
+
+| Sistema | Carpeta |
+|---|---|
+| Windows | `%APPDATA%\Temiktli` |
+| macOS | `~/Library/Application Support/Temiktli` |
+| Linux | `$XDG_CONFIG_HOME/Temiktli` o `~/.config/Temiktli` |
+
+### Modo portable
+
+Para llevar Temiktli y tus datos juntos (por ejemplo, en una memoria USB), crea un archivo vacío llamado `portable.txt` junto al ejecutable. Mientras exista, Temiktli guarda `snippets.json` y `config.json` en una carpeta `data` al lado del programa, en lugar de en la carpeta del sistema.
+
+## Actualizar
+
+Descarga el instalador de la versión nueva e instálalo encima. No hay actualización automática.
+
+## Idiomas
+
+La interfaz está en inglés, español, francés, portugués, alemán, italiano y polaco. Usa el idioma del sistema; se cambia en **Vista → Idioma** (al reiniciar). También se puede elegir al arrancar con `--lang es` o con la variable de entorno `TEMIKTLI_LANG`.
+
+## Compilar desde el código
+
+Necesitas [Rust](https://rustup.rs). En Linux, además: `libwebkit2gtk-4.1-dev` y `libgtk-3-dev`.
+
+```
+cargo run -p temiktli-shell --release
+cargo test --workspace
+```
+
+Para generar un instalador local: `cargo install cargo-packager --locked`, y desde `crates/temiktli-shell`: `cargo packager --release`.
+
+Para probar la interfaz con herramientas automáticas (Windows): en una compilación de depuración (`cargo build`), la variable `TEMIKTLI_DEVTOOLS_PORT=9222` abre ese puerto de depuración remota de WebView2, al que se puede conectar Playwright con `connectOverCDP`. La versión publicada nunca lo abre.
+
+## Licencia
+
+[MIT](LICENSE)
