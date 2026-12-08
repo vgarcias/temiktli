@@ -1,6 +1,7 @@
 # Fase 9 — Guardado seguro — diseño
 
-Fecha: 2026-12-07. Rama: `fusion`. Estado: pendiente de aprobación del usuario.
+Fecha: 2026-12-07. Rama: `fusion`. Estado: aprobado por el usuario el 2026-12-07; el supuesto 6
+se afinó al escribir el plan (qué pasa si la carpeta de copias no puede recibir una copia).
 
 ## Intención y porqué
 
@@ -98,7 +99,8 @@ documento, guardar las pestañas y «nueva página desde plantilla» cuando pisa
    muda con la orden de abajo.
 4. Si no, se copia byte a byte a la carpeta de copias, creando las carpetas que falten.
 
-Si la copia falla, no se guarda (como hoy) y se avisa con el motivo.
+Si la carpeta de copias no puede recibir la copia, se hace al lado del archivo (supuesto 6). Si
+tampoco se puede ahí, no se guarda (como hoy) y se avisa con el motivo.
 
 ### Lo que ve el usuario
 
@@ -208,9 +210,11 @@ Los marcados «(mío)» son decisiones de quien escribe el diseño, no del usuar
    fueron. No se puede deshacer con Ctrl+Z.
 5. (mío) N se cuenta al abrir el menú Archivo y tras mudar, no en cada guardado: recorrer un sitio
    grande entero en cada guardado sería caro.
-6. (mío) Caso de reserva: sin carpeta de datos (el sistema no da una), o con una ruta que no se
-   sabe traducir, la copia se hace al lado del archivo como hasta ahora (`.bak`) y la barra de
-   estado lo dice con el texto de hoy. Siempre hay copia.
+6. (mío) Caso de reserva: sin carpeta de datos (el sistema no da una), con una ruta que no se
+   sabe traducir, o cuando la carpeta de copias no puede recibir la copia (sin permiso, ruta
+   demasiado larga, un nombre que choca con una carpeta), la copia se hace al lado del archivo
+   como hasta ahora (`.bak`) y la barra de estado lo dice con el texto de hoy. Siempre hay copia,
+   y un fallo de la carpeta de copias no impide guardar el trabajo.
 7. (mío) Abrir la carpeta usa el programa del sistema (`explorer`, `open`, `xdg-open`) con
    `std::process::Command`. Sin dependencias nuevas.
 8. (mío) En modo portable las copias viajan con el programa (`data\backups`), y la letra de unidad
