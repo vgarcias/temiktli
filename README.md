@@ -74,6 +74,7 @@ Before overwriting a file for the first time, Temiktli saves its original, byte 
 - **File → Move the site's .bak copies** moves there the `.bak` files that earlier versions left next to the site's files; the menu says how many are left (in a very large folder, the command shows no number). It asks for a second click that names the folder: the copies in that folder and all its subfolders are moved. It only moves those of files Temiktli edits (`index.html.bak`, `config.php.bak`), not a `data.sql.bak`. While a file keeps its `.bak` next to it, that is still its copy and no other is made.
 - The backups folder may contain sensitive files (the original of a `.php` with passwords). It is not part of any site, and Temiktli does not empty it: delete it yourself when you no longer need it.
 - If the backups folder cannot take a copy (no permission, for example), Temiktli leaves it next to the file as `.bak` and says so in the status bar.
+- Renaming in **Files** with "update links" also saves the original of each closed page or stylesheet it rewrites. If it cannot make the copy anywhere, that file is not rewritten and the status bar says so.
 
 ## Updating
 

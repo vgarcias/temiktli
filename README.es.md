@@ -74,6 +74,7 @@ Antes de sobrescribir un archivo por primera vez, Temiktli guarda su original, b
 - **Archivo → Mudar las copias .bak del sitio** lleva allí las `.bak` que versiones anteriores dejaron junto a los archivos del sitio; el menú dice cuántas quedan (en una carpeta muy grande, la orden sale sin número). Pide una segunda pulsación que nombra la carpeta: se mudan las de esa carpeta y todas sus subcarpetas. Solo mueve las de archivos que Temiktli edita (`index.html.bak`, `config.php.bak`), no un `datos.sql.bak`. Mientras un archivo conserve su `.bak` al lado, esa sigue siendo su copia y no se hace otra.
 - La carpeta de copias puede contener archivos delicados (el original de un `.php` con contraseñas). No forma parte de ningún sitio, y Temiktli no la vacía: bórrala tú cuando ya no la necesites.
 - Si la carpeta de copias no puede recibir una copia (sin permiso, por ejemplo), Temiktli la deja junto al archivo como `.bak` y lo dice en la barra de estado.
+- Renombrar en **Archivos** con «actualizar enlaces» también guarda el original de cada página u hoja cerrada que reescribe. Si no puede hacer la copia en ningún sitio, ese archivo no se reescribe y la barra de estado lo dice.
 
 ## Actualizar
 

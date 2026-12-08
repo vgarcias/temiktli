@@ -293,6 +293,10 @@ la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.ba
 sitio se entregaría como texto) y una página con fines de línea de Windows deja de perderlos al
 pasar por la vista de código.
 
+La Fase 10 cierra el último hueco de esa copia: renombrar con «actualizar enlaces» reescribía en
+disco las páginas y hojas cerradas que enlazan a lo renombrado sin guardar su original. Ahora cada
+una pasa antes por la copia, y la que no puede tenerla no se reescribe.
+
 Hace falta decidir cuáles entran (¿una fase 3b?) y cuáles se descartan.
 
 ### 3.5 Dependencia `regex`
