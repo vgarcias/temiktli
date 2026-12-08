@@ -206,10 +206,15 @@ Los marcados «(mío)» son decisiones de quien escribe el diseño, no del usuar
    numérico.
 3. (mío) Un archivo con `.bak` al lado no genera copia nueva al guardarlo (regla 3 de «Cuándo se
    hace la copia»): así no hay nunca dos «originales» de un archivo en el flujo normal.
-4. (mío) La orden de mudar no pide confirmación: la pide el usuario, no borra nada y dice a dónde
-   fueron. No se puede deshacer con Ctrl+Z.
+4. (mío) La orden de mudar no borra nada y dice a dónde fueron. No se puede deshacer con Ctrl+Z.
+   Afinado tras la revisión: la raíz puede ser la carpeta de un documento suelto (`Documentos`),
+   y se llevaría las `.bak` de otros programas. Por eso pide una segunda pulsación dentro del
+   menú, que nombra la carpeta (como el borrado de snippets; no un diálogo nativo). Se desarma
+   sola a los 6 s o al abrir otro menú.
 5. (mío) N se cuenta al abrir el menú Archivo y tras mudar, no en cada guardado: recorrer un sitio
-   grande entero en cada guardado sería caro.
+   grande entero en cada guardado sería caro. Afinado tras la revisión: al abrir el menú se cuenta
+   con límite (5 000 entradas y 200 ms, sin hilos); si no da tiempo, la orden se ofrece sin número
+   y activa.
 6. (mío) Caso de reserva: sin carpeta de datos (el sistema no da una), con una ruta que no se
    sabe traducir, o cuando la carpeta de copias no puede recibir la copia (sin permiso, ruta
    demasiado larga, un nombre que choca con una carpeta), la copia se hace al lado del archivo

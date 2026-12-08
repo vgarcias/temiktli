@@ -56,8 +56,9 @@ veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.sv
 `.txt`, uno que no está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
 `copias` deja en el sitio varias `.bak` de antes y comprueba dónde quedan los originales (en
-`data\backups` de la copia portable, con la ruta completa de cada archivo) y qué muda la orden de
-Archivo; no pulsa «Abrir la carpeta de copias», que abriría el explorador de archivos. `fines` abre
+`data\backups` de la copia portable, con la ruta completa de cada archivo), qué muda la orden de
+Archivo (con su segunda pulsación, que nombra la carpeta), que sin número sale igual activa, y que
+la barra de estado avisa cuando la copia de una pestaña se queda junto al archivo; no pulsa «Abrir la carpeta de copias», que abriría el explorador de archivos. `fines` abre
 una página con `\r\n` (con una etiqueta partida en dos líneas y un emoji); no cubre «Reemplazar en
 el sitio» sobre ella, por el mismo diálogo nativo.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
