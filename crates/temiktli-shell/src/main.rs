@@ -298,6 +298,22 @@ fn save_status(target: &Path, kept: Option<&backups::Kept>, mode: &SaveMode) -> 
     msg
 }
 
+/// Nota para la barra de estado con las copias que se quedaron al lado de su archivo (la
+/// reserva cuando la carpeta de copias no pudo recibirlas). Vacía si no hay ninguna.
+fn beside_note(kept: &[backups::Kept]) -> String {
+    let names: Vec<String> = kept
+        .iter()
+        .filter_map(|k| match k {
+            backups::Kept::Beside(bak) => bak.file_name().map(|n| n.to_string_lossy().into_owned()),
+            backups::Kept::Stored(_) => None,
+        })
+        .collect();
+    if names.is_empty() {
+        return String::new();
+    }
+    t!("status.saved_backup_beside", name = names.join(", "))
+}
+
 /// La carpeta de copias: `backups`, en la carpeta de datos de Temiktli (junto al programa en
 /// modo portable). `None` si el sistema no da una carpeta de datos.
 fn backup_store() -> Option<PathBuf> {
@@ -1387,14 +1403,22 @@ impl App {
                 return;
             }
         };
-        let written = backups::keep_original(backup_store().as_deref(), &page)
-            .and_then(|_| std::fs::write(&page, &html).map_err(|e| e.to_string()));
-        if let Err(e) = written {
-            self.status = t!("status.save_failed", error = e);
-            return;
-        }
+        let written = backups::keep_original(backup_store().as_deref(), &page).and_then(|k| {
+            std::fs::write(&page, &html).map_err(|e| e.to_string())?;
+            Ok(k)
+        });
+        let kept = match written {
+            Ok(k) => k,
+            Err(e) => {
+                self.status = t!("status.save_failed", error = e);
+                return;
+            }
+        };
         match self.load_file(&page) {
-            Ok(()) => self.status = t!("status.page_from_template", path = page_rel, template = tpl_rel),
+            Ok(()) => {
+                self.status = t!("status.page_from_template", path = page_rel, template = tpl_rel);
+                self.status.push_str(&beside_note(kept.as_slice()));
+            }
             Err(e) => self.status = format!("⚠ {e}"),
         }
     }
@@ -3263,20 +3287,25 @@ impl App {
     fn save_tabs(&mut self) -> bool {
         let mut saved = 0;
         let mut errors = Vec::new();
+        let mut kept = Vec::new();
         let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
-            let result = backups::keep_original(store.as_deref(), &tab.abs)
-                .and_then(|_| std::fs::write(&tab.abs, to_disk(&tab.text, tab.eol)).map_err(|e| e.to_string()));
+            let result = backups::keep_original(store.as_deref(), &tab.abs).and_then(|k| {
+                std::fs::write(&tab.abs, to_disk(&tab.text, tab.eol)).map_err(|e| e.to_string())?;
+                Ok(k)
+            });
             match result {
-                Ok(()) => {
+                Ok(k) => {
                     tab.saved = tab.text.clone();
                     saved += 1;
+                    kept.extend(k);
                 }
                 Err(e) => errors.push(format!("{}: {e}", tab.rel)),
             }
         }
         if saved > 0 {
             self.status.push_str(&t!("status.css_saved", n = saved));
+            self.status.push_str(&beside_note(&kept));
         }
         if !errors.is_empty() {
             self.status.push_str(&t!("status.css_save_failed", list = errors.join("; ")));
@@ -4189,6 +4218,20 @@ mod tests {
         // Sin copia nueva, el aviso no habla de ninguna.
         let msg = save_status(target, None, &SaveMode::Preserved);
         assert!(!msg.contains(".bak") && !msg.contains(t("status.saved_backup").trim()), "{msg}");
+    }
+
+    #[test]
+    fn beside_note_names_the_copies_left_beside_their_files() {
+        use backups::Kept::{Beside, Stored};
+        let kept = [
+            Stored(PathBuf::from("copias").join("main.css")),
+            Beside(PathBuf::from("sitio").join("config.php.bak")),
+            Beside(PathBuf::from("sitio").join("js").join("app.js.bak")),
+        ];
+        assert_eq!(beside_note(&kept), t!("status.saved_backup_beside", name = "config.php.bak, app.js.bak"));
+        // Solo en la carpeta de copias, o sin copia nueva: no hay nada que decir.
+        assert_eq!(beside_note(&kept[..1]), "");
+        assert_eq!(beside_note(&[]), "");
     }
 
     /// Carpeta temporal única con `site/index.css` y un `secreto.txt` fuera de `site`.
