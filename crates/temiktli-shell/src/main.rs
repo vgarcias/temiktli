@@ -2965,7 +2965,9 @@ impl App {
             // Lo abierto se actualiza en memoria; el resto, en disco.
             let mut skip: Vec<String> = self.text_files.iter().map(|c| c.rel.clone()).collect();
             skip.extend(doc_now.clone());
-            report = fileops::relink_site(&root, &plan, &skip);
+            // Cada archivo que se reescribe en disco guarda antes su original, como al guardar.
+            let store = backup_store();
+            report = fileops::relink_site(&root, &plan, &skip, &mut |p| backups::keep_original(store.as_deref(), p));
             for c in &mut self.text_files {
                 let old = moved.iter().find(|(_, n)| *n == c.rel).map_or(c.rel.clone(), |(o, _)| o.clone());
                 // Cada pestaña según su tipo: las que no son hoja ni página no se tocan.
@@ -2999,6 +3001,7 @@ impl App {
             if done > 0 {
                 self.status.push_str(&t!("status.renamed_links_updated", files = tn("units.file", done)));
             }
+            self.status.push_str(&beside_note(&report.kept));
             if !report.failed.is_empty() {
                 let names: Vec<_> = report.failed.iter().map(|(r, e)| format!("{r}: {e}")).collect();
                 self.status.push_str(&t!("status.renamed_links_failed", list = names.join("; ")));

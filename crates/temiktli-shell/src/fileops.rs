@@ -222,11 +222,20 @@ pub fn apply_rename(plan: &RenamePlan, replace: bool, trash: &dyn Trash) -> Resu
 pub struct RelinkReport {
     pub updated: Vec<String>,
     pub failed: Vec<(String, String)>,
+    pub kept: Vec<crate::backups::Kept>,
 }
 
 /// Tras renombrar en disco: reescribe en disco los enlaces de los demás archivos. `skip`
 /// son rutas (tras el renombrado) de archivos abiertos con cambios en memoria.
-pub fn relink_site(root: &Path, plan: &RenamePlan, skip: &[String]) -> RelinkReport {
+/// Antes de reescribir cada archivo, `keep` guarda su original (en producción,
+/// `backups::keep_original`): si no hay copia posible, ese archivo no se reescribe y va a
+/// `failed` con el motivo. Las copias hechas quedan en `kept`.
+pub fn relink_site(
+    root: &Path,
+    plan: &RenamePlan,
+    skip: &[String],
+    keep: &mut dyn FnMut(&Path) -> Result<Option<crate::backups::Kept>, String>,
+) -> RelinkReport {
     let mut all = Vec::new();
     walk_all(root, "", &mut all);
     let mut report = RelinkReport::default();
@@ -235,8 +244,9 @@ pub fn relink_site(root: &Path, plan: &RenamePlan, skip: &[String]) -> RelinkRep
         if skip.iter().any(|s| site::rel_key(s) == site::rel_key(&rel)) {
             continue;
         }
-        // Los no UTF-8 ya se avisaron en `Impact::not_checked`.
-        let abs = root.join(&rel);
+        // Los no UTF-8 ya se avisaron en `Impact::not_checked`. La ruta se une por partes: con
+        // una raíz `\\?\` de Windows, `/` no separa carpetas.
+        let abs = rel.split('/').fold(root.to_path_buf(), |p, s| p.join(s));
         let Some(text) = std::fs::read(&abs).ok().and_then(|b| String::from_utf8(b).ok()) else { continue };
         let (body, bom) = match text.strip_prefix('\u{feff}') {
             Some(b) => (b, true),
@@ -247,11 +257,20 @@ pub fn relink_site(root: &Path, plan: &RenamePlan, skip: &[String]) -> RelinkRep
         if n == 0 {
             continue;
         }
+        let kept = match keep(&abs) {
+            Ok(kept) => kept,
+            Err(e) => {
+                report.failed.push((rel, e));
+                continue;
+            }
+        };
         let out = if bom { format!("\u{feff}{new_body}") } else { new_body };
         match std::fs::write(&abs, out) {
             Ok(()) => report.updated.push(rel),
             Err(e) => report.failed.push((rel, e.to_string())),
         }
+        // La copia se hizo aunque la escritura fallase: sigue siendo el original.
+        report.kept.extend(kept);
     }
     report
 }
@@ -792,7 +811,7 @@ mod tests {
         let t = FakeTrash::new(&root, false);
         let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
         apply_rename(&plan, false, &t).unwrap();
-        let report = relink_site(&root, &plan, &["Abierto.html".to_string()]);
+        let report = relink_site(&root, &plan, &["Abierto.html".to_string()], &mut |_| Ok(None));
         assert_eq!(report.updated, ["blog/p.html", "bom.html", "estilo.css", "index.html"]);
         assert!(report.failed.is_empty());
         let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
@@ -811,7 +830,7 @@ mod tests {
         let t = FakeTrash::new(&root, false);
         let plan = plan_rename(&root, "img", "fotos").unwrap();
         apply_rename(&plan, false, &t).unwrap();
-        let report = relink_site(&root, &plan, &[]);
+        let report = relink_site(&root, &plan, &[], &mut |_| Ok(None));
         assert_eq!(report.updated, ["fotos/p.html", "index.html"]);
         let read = |p: &str| fs::read_to_string(root.join(p)).unwrap();
         assert_eq!(read("fotos/p.html"), "<img src=\"/fotos/a.png\"><img src=\"a.png\">");
@@ -829,13 +848,82 @@ mod tests {
         let t = FakeTrash::new(&root, false);
         let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
         apply_rename(&plan, false, &t).unwrap();
-        let report = relink_site(&root, &plan, &[]);
+        let report = relink_site(&root, &plan, &[], &mut |_| Ok(None));
         assert_eq!(report.updated, ["blog/p.html"]);
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].0, "index.html");
         let mut perms = fs::metadata(root.join("index.html")).unwrap().permissions();
         perms.set_readonly(false);
         fs::set_permissions(root.join("index.html"), perms).unwrap();
+    }
+
+    #[test]
+    fn relink_site_keeps_each_original_before_rewriting_it() {
+        let root = site("relinkkeep");
+        let store = root.parent().unwrap().join("store");
+        let index = "\u{feff}<img src=\"img/a.png\">";
+        fs::write(root.join("index.html"), index).unwrap();
+        fs::write(root.join("img/p.html"), "<img src=\"/img/a.png\">").unwrap();
+        fs::write(root.join("otra.html"), "<p>nada</p>").unwrap();
+        let t = FakeTrash::new(&root, false);
+        let plan = plan_rename(&root, "img", "fotos").unwrap();
+        apply_rename(&plan, false, &t).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |p| crate::backups::keep_original(Some(&store), p));
+        assert_eq!(report.updated, ["fotos/p.html", "index.html"]);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        assert_eq!(report.kept.len(), 2);
+        assert!(report.kept.iter().all(|k| matches!(k, crate::backups::Kept::Stored(_))), "{:?}", report.kept);
+        let copy = |rel: &str| {
+            let abs = fs::canonicalize(rel.split('/').fold(root.clone(), |p, s| p.join(s))).unwrap();
+            crate::backups::mirror(&store, &abs).unwrap()
+        };
+        // La copia es el original byte a byte, con su BOM; la del archivo movido, bajo su ruta nueva.
+        assert_eq!(fs::read_to_string(copy("index.html")).unwrap(), index);
+        assert_eq!(fs::read_to_string(copy("fotos/p.html")).unwrap(), "<img src=\"/img/a.png\">");
+        // Lo que no enlaza a lo renombrado no se reescribe ni recibe copia.
+        assert!(!copy("otra.html").exists());
+    }
+
+    #[test]
+    fn relink_site_writes_nothing_without_a_copy() {
+        let root = site("relinknocopy");
+        fs::write(root.join("index.html"), "<link href=\"css/main.css\">").unwrap();
+        fs::write(root.join("blog/p.html"), "<link href=\"../css/main.css\">").unwrap();
+        let t = FakeTrash::new(&root, false);
+        let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
+        apply_rename(&plan, false, &t).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |p| {
+            if p.ends_with("index.html") { Err("sin copia".to_string()) } else { Ok(None) }
+        });
+        assert_eq!(report.updated, ["blog/p.html"]);
+        assert_eq!(report.failed, [("index.html".to_string(), "sin copia".to_string())]);
+        assert_eq!(fs::read_to_string(root.join("index.html")).unwrap(), "<link href=\"css/main.css\">");
+    }
+
+    #[test]
+    fn relink_site_reports_copies_left_beside() {
+        let root = site("relinkbeside");
+        fs::write(root.join("index.html"), "<link href=\"css/main.css\">").unwrap();
+        let t = FakeTrash::new(&root, false);
+        let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
+        apply_rename(&plan, false, &t).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |p| Ok(Some(crate::backups::Kept::Beside(p.with_extension("html.bak")))));
+        assert_eq!(report.updated, ["index.html"]);
+        assert_eq!(report.kept, [crate::backups::Kept::Beside(root.join("index.html.bak"))]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn relink_site_handles_a_verbatim_root() {
+        let root = fs::canonicalize(site("relinkverbatim")).unwrap();
+        assert!(root.to_string_lossy().starts_with(r"\\?\"));
+        fs::write(root.join("blog").join("p.html"), "<link href=\"../css/main.css\">").unwrap();
+        let t = FakeTrash::new(&root, false);
+        let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
+        apply_rename(&plan, false, &t).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |_| Ok(None));
+        assert_eq!(report.updated, ["blog/p.html"]);
+        assert_eq!(fs::read_to_string(root.join("blog").join("p.html")).unwrap(), "<link href=\"../css/tema.css\">");
     }
 
     #[test]
