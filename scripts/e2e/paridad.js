@@ -1316,6 +1316,17 @@ async function scenarioEol(root) {
     const HIT = 'Ventanas 😀</title>\n</head>';
     ok('un resultado de varias líneas en una página con \\r\\n selecciona justo su texto', !!hit && !!(await until(async () => (await codePicked(s)) === HIT, 4000)), JSON.stringify([!!hit, await codePicked(s)]));
     await s.popup.keyboard.press('Escape').catch(() => {});
+
+    // Vaciar la página en el código, esperar a que el vacío llegue al documento, y pegar: el texto
+    // nuevo recibe el fin de línea que la página tenía, no el de un documento sin saltos.
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+A');
+    await s.code.keyboard.press('Delete');
+    await sleep(900);   // más que DELAY_MS (code.html): el vacío se envía solo
+    await insert('<p>uno</p>\n<p>dos</p>\n');
+    const pasted = await save();
+    const d = disk();
+    ok('vaciar la página y pegar conserva \\r\\n', pasted && d.includes('<p>dos</p>') && d.includes('\r\n') && !/[^\r]\n/.test(d), JSON.stringify([await status(), d]));
   } finally { await close(s); }
 }
 

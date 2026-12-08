@@ -41,9 +41,15 @@ pub fn view_text(raw: &str) -> Cow<'_, str> {
 
 /// Lo que devuelve la vista de código (`edited`, con `\n`) frente al documento `raw`: `None` si
 /// es lo que ya mostraba —no es un cambio—; si no, el texto nuevo con el fin de línea del
-/// documento.
-pub fn from_view(raw: &str, edited: &str) -> Option<String> {
-    (view_text(raw) != edited).then(|| to_disk(edited, eol_of(raw)))
+/// documento (`last` si el documento no tiene ningún salto de línea, ver `eol_or`).
+pub fn from_view(raw: &str, edited: &str, last: Eol) -> Option<String> {
+    (view_text(raw) != edited).then(|| to_disk(edited, eol_or(raw, last)))
+}
+
+/// El fin de línea de `raw` si tiene algún salto de línea; si no, `last`: un documento vaciado
+/// no olvida el que tenía.
+pub fn eol_or(raw: &str, last: Eol) -> Eol {
+    if raw.contains('\n') { eol_of(raw) } else { last }
 }
 
 /// Un reemplazo del menú Buscar sobre el documento `raw`: `new_text` con el fin de línea del
@@ -158,21 +164,42 @@ mod tests {
 
     #[test]
     fn what_the_view_shows_is_not_a_change() {
-        assert_eq!(from_view("a\r\nb\r\n", "a\nb\n"), None);
-        assert_eq!(from_view("a\nb\n", "a\nb\n"), None);
+        assert_eq!(from_view("a\r\nb\r\n", "a\nb\n", Eol::Lf), None);
+        assert_eq!(from_view("a\nb\n", "a\nb\n", Eol::Lf), None);
         // Tampoco con fines de línea mezclados, ni con un «\r» suelto.
-        assert_eq!(from_view("a\r\nb\nc\rd", "a\nb\nc\nd"), None);
+        assert_eq!(from_view("a\r\nb\nc\rd", "a\nb\nc\nd", Eol::Lf), None);
     }
 
     #[test]
     fn an_edit_takes_the_line_ending_of_the_document() {
-        assert_eq!(from_view("a\r\nb\r\n", "a\nX\nb\n").as_deref(), Some("a\r\nX\r\nb\r\n"));
-        assert_eq!(from_view("a\nb\n", "a\nX\n").as_deref(), Some("a\nX\n"));
+        assert_eq!(from_view("a\r\nb\r\n", "a\nX\nb\n", Eol::Lf).as_deref(), Some("a\r\nX\r\nb\r\n"));
+        assert_eq!(from_view("a\nb\n", "a\nX\n", Eol::Lf).as_deref(), Some("a\nX\n"));
         // Mezclados: al editarlo, todo queda con el de la mayoría.
-        assert_eq!(from_view("a\r\nb\r\nc\n", "a\nb\nc\nd\n").as_deref(), Some("a\r\nb\r\nc\r\nd\r\n"));
-        assert_eq!(from_view("a\r\nb\nc\n", "a\nb\nc\nd\n").as_deref(), Some("a\nb\nc\nd\n"));
-        // Un documento vacío (o de una línea) no tiene fin de línea que imponer.
-        assert_eq!(from_view("", "a\nb\n").as_deref(), Some("a\nb\n"));
+        assert_eq!(from_view("a\r\nb\r\nc\n", "a\nb\nc\nd\n", Eol::Lf).as_deref(), Some("a\r\nb\r\nc\r\nd\r\n"));
+        assert_eq!(from_view("a\r\nb\nc\n", "a\nb\nc\nd\n", Eol::Lf).as_deref(), Some("a\nb\nc\nd\n"));
+        // Un documento vacío (o de una línea) no tiene fin de línea que imponer: va el último
+        // que tuvo.
+        assert_eq!(from_view("", "a\nb\n", Eol::Lf).as_deref(), Some("a\nb\n"));
+    }
+
+    #[test]
+    fn eol_or_keeps_the_last_ending_while_there_is_none() {
+        assert_eq!(eol_or("", Eol::CrLf), Eol::CrLf);
+        assert_eq!(eol_or("<p>x</p>", Eol::CrLf), Eol::CrLf);
+        assert_eq!(eol_or("", Eol::Lf), Eol::Lf);
+    }
+
+    #[test]
+    fn eol_or_takes_the_text_s_own_ending_when_it_has_one() {
+        assert_eq!(eol_or("a\nb", Eol::CrLf), Eol::Lf);
+        assert_eq!(eol_or("a\r\nb", Eol::Lf), Eol::CrLf);
+    }
+
+    #[test]
+    fn from_view_of_an_emptied_document_keeps_the_last_ending() {
+        // Vaciada en el código (el documento quedó en «») y pegado después: el fin de línea de antes.
+        assert_eq!(from_view("", "a\nb\n", Eol::CrLf).as_deref(), Some("a\r\nb\r\n"));
+        assert_eq!(from_view("<p>x</p>", "a\nb\n", Eol::CrLf).as_deref(), Some("a\r\nb\r\n"));
     }
 
     /// Línea y columna de un byte de `text` como se calculaban cuando el documento iba tal cual
@@ -218,7 +245,7 @@ mod tests {
         for (byte, _) in page.char_indices().chain([(page.len(), ' ')]) {
             assert_eq!(view_line_col(page, byte), line_col_utf16(page, byte), "{byte}");
         }
-        assert_eq!(from_view(page, "<p>a</p>\n").as_deref(), Some("<p>a</p>\n"));
+        assert_eq!(from_view(page, "<p>a</p>\n", Eol::Lf).as_deref(), Some("<p>a</p>\n"));
     }
 
     #[test]

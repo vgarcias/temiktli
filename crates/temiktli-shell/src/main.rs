@@ -616,6 +616,9 @@ struct App {
     /// última vez que se le envió o que ella lo devolvió. La vista no tiene este texto sino su
     /// texto de vista (`eol::view_text`), sin ningún `\r`.
     code_text: String,
+    /// El último fin de línea que tuvo `code_text`: el que recibe lo que vuelve de la vista
+    /// mientras el documento no tiene ningún salto de línea (vaciado en el código, por ejemplo).
+    doc_eol: eol::Eol,
     /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
     /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
     text_files: Vec<TextBuf>,
@@ -2093,6 +2096,7 @@ impl App {
                 // `code_text` es el documento tal cual, con sus fines de línea; a la vista va su
                 // texto de vista, que es lo que el cuadro de texto tendrá y devolverá.
                 self.code_text = self.doc.to_saved_html().html;
+                self.doc_eol = eol::eol_or(&self.code_text, self.doc_eol);
                 (eol::view_text(&self.code_text).into_owned(), "html")
             }
         };
@@ -2303,7 +2307,7 @@ impl App {
             FromWebview::SetSource { html } => {
                 // Lo que ya muestra la vista de código no es un cambio. Lo que sí lo es vuelve
                 // con `\n` en cada línea: recibe el fin de línea del documento.
-                if let Some(html) = eol::from_view(&self.code_text, &html) {
+                if let Some(html) = eol::from_view(&self.code_text, &html, self.doc_eol) {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
@@ -2316,6 +2320,7 @@ impl App {
                     let refused = done.is_none() && self.code_force;
                     if !refused {
                         self.code_text = html;
+                        self.doc_eol = eol::eol_or(&self.code_text, self.doc_eol);
                         // El texto escrito es ya el de la vista: no hace falta devolvérselo.
                         self.code_dirty = false;
                     }
@@ -5017,6 +5022,7 @@ fn run() -> wry::Result<()> {
         code_dirty: true,
         code_force: true,
         code_text: String::new(),
+        doc_eol: eol::Eol::Lf,
         canvas,
         panel,
     };
