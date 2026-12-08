@@ -7,6 +7,7 @@
 
 mod backups;
 mod config;
+mod eol;
 mod filekind;
 mod fileops;
 mod recent;
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use eol::{Eol, from_disk, lf, to_disk};
 use recent::Recent;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
@@ -635,39 +637,6 @@ struct TextBuf {
     saved: String,
     /// El fin de línea del archivo, para reponerlo al guardar.
     eol: Eol,
-}
-
-/// Fin de línea de un archivo abierto en pestaña. El cuadro de texto de la vista de código
-/// convierte `\r\n` y `\r` en `\n`, así que en memoria una pestaña lleva siempre `\n`: el fin de
-/// línea del archivo se recuerda al leerlo (`from_disk`) y se repone al guardarlo (`to_disk`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Eol {
-    Lf,
-    CrLf,
-}
-
-/// `text` con `\n` en cada línea.
-fn lf(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-/// Un texto leído del disco como lo tiene la vista de código —sin la marca de orden de bytes
-/// y con `\n` en cada línea— y el fin de línea que tenía: `\r\n` si es el de la mayoría de sus
-/// líneas.
-fn from_disk(raw: &str) -> (String, Eol) {
-    let raw = raw.trim_start_matches('\u{feff}');
-    let crlf = raw.matches("\r\n").count();
-    let bare = raw.matches('\n').count() - crlf;
-    (lf(raw), if crlf > bare { Eol::CrLf } else { Eol::Lf })
-}
-
-/// El texto de una pestaña como se escribe en el disco: con el fin de línea de su archivo.
-fn to_disk(text: &str, eol: Eol) -> String {
-    match eol {
-        Eol::Lf => text.to_string(),
-        // Pasando antes por `lf`, un `\r\n` que se hubiera colado no se duplica.
-        Eol::CrLf => lf(text).replace('\n', "\r\n"),
-    }
 }
 
 /// Un paso del deshacer unificado: un comando del documento (que guarda `History`) o un
@@ -3604,35 +3573,6 @@ mod tests {
         assert_eq!(go("css/tema.scss", "a { background: url(../img/a.png) }"), None);
         // Una hoja que no enlaza el archivo se queda como está.
         assert_eq!(go("css/otra.css", "a { color: red; background: url(../img/c.png) }"), None);
-    }
-
-    #[test]
-    fn a_tab_keeps_the_line_endings_of_its_file() {
-        // La vista de código trabaja con «\n»: el fin de línea del archivo se recuerda al
-        // leerlo y se repone al guardarlo.
-        let raw = "// a\r\nlet b;\r\n";
-        let (text, eol) = from_disk(raw);
-        assert_eq!((text.as_str(), eol), ("// a\nlet b;\n", Eol::CrLf));
-        assert_eq!(to_disk(&text, eol), raw, "abrir y guardar no cambia el archivo");
-        assert_eq!(to_disk("// a\nlet c;\n// fin\n", Eol::CrLf), "// a\r\nlet c;\r\n// fin\r\n");
-        // Con «\n», o sin saltos, todo sigue como estaba.
-        for raw in ["a\nb\n", "una sola línea", "", "\n"] {
-            let (text, eol) = from_disk(raw);
-            assert_eq!((text.as_str(), eol), (raw, Eol::Lf), "{raw:?}");
-            assert_eq!(to_disk(&text, eol), raw, "{raw:?}");
-        }
-        // La marca de orden de bytes se quita al abrir.
-        assert_eq!(from_disk("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf));
-        // Mezclados: manda el de la mayoría de las líneas. Un «\r» suelto cuenta como salto,
-        // igual que en el cuadro de texto de la vista de código.
-        assert_eq!(from_disk("a\r\nb\r\nc\n"), ("a\nb\nc\n".to_string(), Eol::CrLf));
-        assert_eq!(from_disk("a\nb\nc\r\n"), ("a\nb\nc\n".to_string(), Eol::Lf));
-        assert_eq!(from_disk("a\rb"), ("a\nb".to_string(), Eol::Lf));
-        // Lo que entra en una pestaña desde fuera de la vista de código (un reemplazo en el
-        // sitio, una página rehecha desde su plantilla) se deja también con «\n»…
-        assert_eq!(lf("a\r\nb\rc\n"), "a\nb\nc\n");
-        // …y un «\r\n» que se hubiera colado no se duplica al guardar.
-        assert_eq!(to_disk("a\r\nb\n", Eol::CrLf), "a\r\nb\r\n");
     }
 
     #[test]
