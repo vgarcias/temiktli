@@ -20,6 +20,12 @@ const VOID_TAGS: &[&str] = &[
     "track", "wbr",
 ];
 
+/// Elementos de línea: su texto sigue pegado al de alrededor (`text_content`).
+const INLINE_TAGS: &[&str] = &[
+    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn", "em", "font", "i", "kbd", "mark", "q", "s",
+    "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var",
+];
+
 /// Tamaño máximo del interior que se ofrece para editar en Propiedades (se reenvía con cada
 /// cambio); más allá, se edita en la vista de código.
 const MAX_INNER_HTML: usize = 20_000;
@@ -173,6 +179,67 @@ impl Document {
             }
         }
         Some(out)
+    }
+
+    /// Todo el texto del elemento y sus descendientes, con los espacios juntos en uno solo.
+    pub fn text_content(&self, id: NodeId) -> String {
+        fn gather(node: &Handle, out: &mut String) {
+            for child in node.children.borrow().iter() {
+                match &child.data {
+                    NodeData::Text { contents } => out.push_str(&contents.borrow()),
+                    NodeData::Element { name, .. } => {
+                        // Entre elementos de bloque no siempre hay espacio escrito; uno de línea
+                        // (`pal<b>abra</b>`) no parte la palabra.
+                        let block = !INLINE_TAGS.contains(&&*name.local);
+                        if block {
+                            out.push(' ');
+                        }
+                        gather(child, out);
+                        if block {
+                            out.push(' ');
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut out = String::new();
+        if let Some(node) = self.nodes.get(&id) {
+            gather(node, &mut out);
+        }
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// El propio elemento o su antepasado más cercano con la etiqueta `tag`.
+    pub fn closest(&self, id: NodeId, tag: &str) -> Option<NodeId> {
+        let mut cur = self.nodes.get(&id)?.clone();
+        loop {
+            if matches!(&cur.data, NodeData::Element { name, .. } if &*name.local == tag) {
+                return self.id_of(&cur);
+            }
+            cur = parent_of(&cur)?;
+        }
+    }
+
+    /// Las filas de la tabla `table`: una por cada `<tr>` suyo (no de tablas anidadas), en orden,
+    /// con el texto de cada celda (`<th>` o `<td>`).
+    pub fn table_rows(&self, table: NodeId) -> Vec<Vec<String>> {
+        self.element_tree()
+            .into_iter()
+            .filter(|&(id, parent)| {
+                self.tag(id).as_deref() == Some("tr") && parent.and_then(|p| self.closest(p, "table")) == Some(table)
+            })
+            .map(|(tr, _)| {
+                let node = &self.nodes[&tr];
+                node.children
+                    .borrow()
+                    .iter()
+                    .filter_map(|c| self.id_of(c))
+                    .filter(|&c| matches!(self.tag(c).as_deref(), Some("th" | "td")))
+                    .map(|c| self.text_content(c))
+                    .collect()
+            })
+            .collect()
     }
 
     pub fn parent_and_index(&self, id: NodeId) -> Option<(NodeId, usize)> {

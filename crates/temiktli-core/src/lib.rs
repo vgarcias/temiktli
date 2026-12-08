@@ -5,6 +5,7 @@ pub mod assets;
 mod clean;
 mod command;
 mod css;
+pub mod csv;
 mod dom;
 mod emmet;
 pub mod i18n;
@@ -471,6 +472,26 @@ mod tests {
         h.undo(&mut d).unwrap();
         assert!(d.is_attached(div));
         assert!(!d.is_attached(9999));
+    }
+
+    #[test]
+    fn rows_of_a_table_skip_nested_tables() {
+        let d = Document::parse(
+            "<table><thead><tr><th>A</th><th>B, C</th></tr></thead><tbody><tr><td>x <b>y</b></td>\
+             <td><table><tr><td>in</td></tr></table></td></tr></tbody></table>",
+        );
+        let outer = id_of_tag(&d, "table");
+        assert_eq!(
+            d.table_rows(outer),
+            vec![vec!["A".to_string(), "B, C".into()], vec!["x y".into(), "in".into()]]
+        );
+        // Desde algo de dentro se llega a la tabla más cercana.
+        assert_eq!(d.closest(id_of_tag(&d, "b"), "table"), Some(outer));
+        assert_eq!(d.closest(outer, "table"), Some(outer));
+        assert_eq!(d.closest(id_of_tag(&d, "b"), "ul"), None);
+        // Lo de línea no parte palabras; lo de bloque sí separa.
+        let d = Document::parse("<div>pal<b>abra</b><p>uno</p><p>dos</p>tres<br>cuatro</div>");
+        assert_eq!(d.text_content(id_of_tag(&d, "div")), "palabra uno dos tres cuatro");
     }
 
     #[test]
