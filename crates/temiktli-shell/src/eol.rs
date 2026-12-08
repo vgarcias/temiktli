@@ -175,16 +175,48 @@ mod tests {
         assert_eq!(from_view("", "a\nb\n").as_deref(), Some("a\nb\n"));
     }
 
+    /// Línea y columna de un byte de `text` como se calculaban cuando el documento iba tal cual
+    /// a la vista de código: la referencia para un texto sin `\r`.
+    fn line_col_utf16(text: &str, byte: usize) -> (usize, usize) {
+        let before = &text[..byte];
+        let line = before.matches('\n').count();
+        let start = before.rfind('\n').map_or(0, |i| i + 1);
+        (line, before[start..].encode_utf16().count())
+    }
+
+    /// Byte de `text` de una posición en unidades UTF-16, como se calculaba entonces.
+    fn utf16_to_byte(text: &str, offset: usize) -> usize {
+        let mut units = 0;
+        for (i, c) in text.char_indices() {
+            if units >= offset {
+                return i;
+            }
+            units += c.len_utf16();
+        }
+        text.len()
+    }
+
+    #[test]
+    fn utf16_positions_round_trip_with_multibyte_text() {
+        let t = "ñ<a>\n😀<b>";
+        let b = t.find("<b>").unwrap();
+        assert_eq!(view_line_col(t, b), (1, 2)); // 😀 ocupa 2 unidades UTF-16
+        assert_eq!(view_line_col(t, t.find("<a>").unwrap()), (0, 1));
+        assert_eq!(view_offset_to_byte(t, 1), "ñ".len());
+        assert_eq!(view_offset_to_byte(t, 5 + 2), b); // «ñ<a>\n» son 5 unidades, más 😀
+        assert_eq!(view_offset_to_byte(t, 999), t.len());
+    }
+
     #[test]
     fn a_page_without_cr_is_untouched() {
         let page = "<p>á</p>\n<p>😀</p>\n";
         assert!(matches!(view_text(page), Cow::Borrowed(_)));
         assert_eq!(view_len(page), page.encode_utf16().count());
         for offset in 0..=page.encode_utf16().count() + 2 {
-            assert_eq!(view_offset_to_byte(page, offset), crate::utf16_to_byte(page, offset), "{offset}");
+            assert_eq!(view_offset_to_byte(page, offset), utf16_to_byte(page, offset), "{offset}");
         }
         for (byte, _) in page.char_indices().chain([(page.len(), ' ')]) {
-            assert_eq!(view_line_col(page, byte), crate::line_col_utf16(page, byte), "{byte}");
+            assert_eq!(view_line_col(page, byte), line_col_utf16(page, byte), "{byte}");
         }
         assert_eq!(from_view(page, "<p>a</p>\n").as_deref(), Some("<p>a</p>\n"));
     }

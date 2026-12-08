@@ -267,25 +267,6 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Línea y columna (desde 0, en unidades UTF-16 como las de JavaScript) de un byte de `text`.
-fn line_col_utf16(text: &str, byte: usize) -> (usize, usize) {
-    let before = &text[..byte];
-    let line = before.matches('\n').count();
-    let start = before.rfind('\n').map_or(0, |i| i + 1);
-    (line, before[start..].encode_utf16().count())
-}
-
-/// Byte de `text` que corresponde a la posición `offset` en unidades UTF-16 (acotada al final).
-fn utf16_to_byte(text: &str, offset: usize) -> usize {
-    let mut units = 0;
-    for (i, c) in text.char_indices() {
-        if units >= offset {
-            return i;
-        }
-        units += c.len_utf16();
-    }
-    text.len()
-}
 
 /// Lo que ve el menú de cada snippet: su nombre y si es de serie (esos no se borran). El HTML
 /// no viaja: el menú solo devuelve la posición del que se elige.
@@ -605,7 +586,9 @@ struct App {
     code_dirty: bool,
     /// El próximo envío debe pisar el texto aunque el usuario tenga el foco allí.
     code_force: bool,
-    /// Último texto enviado (o recibido) de la vista de código.
+    /// El documento tal como lo conoce la vista de código: su texto, con sus fines de línea, la
+    /// última vez que se le envió o que ella lo devolvió. La vista no tiene este texto sino su
+    /// texto de vista (`eol::view_text`), sin ningún `\r`.
     code_text: String,
     /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
     /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
@@ -1970,8 +1953,9 @@ impl App {
             return;
         }
         let Some(r) = self.source_index().and_then(|ix| ix.tag_range(id)) else { return };
-        let (line, col) = line_col_utf16(&self.code_text, r.start);
-        let len = self.code_text[r.clone()].encode_utf16().count();
+        // La vista tiene el texto de vista (sin `\r`): la posición y el largo se dan sobre él.
+        let (line, col) = eol::view_line_col(&self.code_text, r.start);
+        let len = eol::view_len(&self.code_text[r]);
         eval(&self.code, &format!("window.__code && window.__code.show({line}, {col}, {len})"));
     }
 
@@ -1980,7 +1964,7 @@ impl App {
         if !self.code_shows_html() {
             return;
         }
-        let pos = utf16_to_byte(&self.code_text, offset);
+        let pos = eol::view_offset_to_byte(&self.code_text, offset);
         if let Some(id) = self.source_index().and_then(|ix| ix.element_at(pos))
             && self.selection != Some(id)
         {
@@ -2053,8 +2037,10 @@ impl App {
         let (text, kind) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
             Some(buf) => (buf.text.clone(), active_lang(Some(&buf.rel))),
             None => {
+                // `code_text` es el documento tal cual, con sus fines de línea; a la vista va su
+                // texto de vista, que es lo que el cuadro de texto tendrá y devolverá.
                 self.code_text = self.doc.to_saved_html().html;
-                (self.code_text.clone(), "html")
+                (eol::view_text(&self.code_text).into_owned(), "html")
             }
         };
         let json = serde_json::to_string(&text).expect("json");
@@ -2262,8 +2248,9 @@ impl App {
                 self.go_to(&path, line, col, len);
             }
             FromWebview::SetSource { html } => {
-                // Lo que ya muestra la vista de código no es un cambio.
-                if html != self.code_text {
+                // Lo que ya muestra la vista de código no es un cambio. Lo que sí lo es vuelve
+                // con `\n` en cada línea: recibe el fin de línea del documento.
+                if let Some(html) = eol::from_view(&self.code_text, &html) {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
@@ -4016,16 +4003,6 @@ mod tests {
         assert!(Arrangement::Side.canvas_visible() && !Arrangement::CodeOnly.canvas_visible());
     }
 
-    #[test]
-    fn utf16_positions_round_trip_with_multibyte_text() {
-        let t = "ñ<a>\n😀<b>";
-        let b = t.find("<b>").unwrap();
-        assert_eq!(line_col_utf16(t, b), (1, 2)); // 😀 ocupa 2 unidades UTF-16
-        assert_eq!(line_col_utf16(t, t.find("<a>").unwrap()), (0, 1));
-        assert_eq!(utf16_to_byte(t, 1), "ñ".len());
-        assert_eq!(utf16_to_byte(t, 5 + 2), b); // «ñ<a>\n» son 5 unidades, más 😀
-        assert_eq!(utf16_to_byte(t, 999), t.len());
-    }
 
     #[test]
     fn popup_page_embeds_the_search_engine_without_breaking_out_of_its_script() {

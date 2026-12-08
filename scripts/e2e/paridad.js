@@ -1201,11 +1201,71 @@ async function scenarioBackups(root) {
   } finally { await close(s); }
 }
 
+async function scenarioEol(root) {
+  console.log('\n● Una página con fines de línea de Windows (win.html)');
+  // Una etiqueta partida en dos líneas, y letras que ocupan más de un byte (y el emoji, dos
+  // unidades UTF-16) antes de lo que se va a tocar.
+  const WINP = ['<!DOCTYPE html>', '<html lang="es">', '<head>', '<meta charset="utf-8">', '<title>Ventanas 😀</title>', '</head>', '<body>',
+    '<h1 class="titulo">Cabecera</h1>', '<p', '  class="nota">Contenido — año</p>', '<footer class="pie">Pie</footer>', '</body>', '</html>', ''].join('\r\n');
+  const VIEW = WINP.replace(/\r\n/g, '\n');
+  const file = path.join(root, 'win.html');
+  fs.writeFileSync(file, WINP);
+  const s = await launch(APP, file, root);
+  const status = () => s.toolbar.textContent('#status');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const disk = () => fs.readFileSync(file, 'utf8');
+  const mainDirty = async () => ((await codeTabs(s))[0] || '').includes('●');
+  // El elemento seleccionado, como lo dice el panel (el último tramo de su ruta).
+  const selected = () => s.panel.$eval('#path .crumb.cur', (c) => c.textContent).catch(() => '');
+  // Lo que la vista de código marca como «el elemento elegido en el lienzo».
+  const marked = () => s.code.$$eval('#mkc mark', (ms) => ms.map((m) => m.textContent).join(''));
+  // Inserta `text` en el cursor de la vista de código, como lo haría el teclado.
+  const insert = (text) => s.code.evaluate((t) => { document.getElementById('src').focus(); document.execCommand('insertText', false, t); }, text);
+  // Ctrl+S en la vista de código. Antes pone otro aviso en la barra de estado, para ver llegar el de guardado.
+  const save = async () => {
+    await post({ type: 'OpenCss', path: 'media/intro.mp4' });
+    await until(async () => /tipo de archivo no compatible/.test(await status()), 3000);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    return !!(await until(async () => /^Guardado/.test(await status()), 5000));
+  };
+  try {
+    ok('la vista de código muestra la página', await until(async () => (await codeText(s)) === VIEW, 5000), JSON.stringify(await codeText(s)).slice(0, 120));
+
+    // El cursor y la marca, antes de guardar nada: la página sigue con sus fines de línea.
+    const before = await selected();
+    await s.code.focus('#src');
+    await codeCaret(s, '<footer', 3);
+    await s.code.keyboard.press('ArrowRight');
+    const picked = await until(async () => (await selected()) === 'footer.pie', 4000);
+    ok('el cursor del código selecciona el elemento en el lienzo', before !== 'footer.pie' && !!picked, JSON.stringify([before, await selected()]));
+
+    await s.canvas.click('p.nota');
+    const TAG = '<p\n  class="nota">';
+    ok('el elemento elegido en el lienzo se marca en el código sin un carácter de más', await until(async () => (await selected()) === 'p.nota' && (await marked()) === TAG, 4000), JSON.stringify([await selected(), await marked()]));
+
+    const untouched = await save();
+    ok('Ctrl+S en el código sin tocarla no cambia el archivo', untouched && disk() === WINP && !(await mainDirty()), JSON.stringify([await status(), disk() === WINP, disk().includes('\r\n'), await mainDirty()]));
+
+    await s.code.focus('#src');
+    await codeCaret(s, '<footer');
+    await insert('<p>nuevo</p>\n');
+    const edited = await save();
+    const WANT = WINP.replace('<footer', '<p>nuevo</p>\r\n<footer');
+    ok('editar en el código y guardar conserva \\r\\n en todas las líneas', edited && disk() === WANT, JSON.stringify([await status(), disk()]));
+
+    await post({ type: 'Undo' });
+    const undone = await until(async () => !(await codeText(s)).includes('nuevo'), 4000);
+    const resaved = await save();
+    ok('deshacer esa edición y guardar deja el archivo como estaba', !!undone && resaved && disk() === WINP, JSON.stringify([!!undone, await status(), disk()]));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
