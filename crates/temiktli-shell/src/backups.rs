@@ -172,11 +172,13 @@ pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to).or_else(|_| copy_then_remove(from, to))
 }
 
-/// Cuántas copias se mudaron y cuántas no se pudo (esas siguen donde estaban).
+/// Cuántas copias se mudaron y cuántas no se pudo (esas siguen donde estaban), con el motivo
+/// del primer fallo de disco, si lo hubo.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Moved {
     pub moved: usize,
     pub failed: usize,
+    pub first_error: Option<String>,
 }
 
 /// La ruta del archivo del que `bak` es la copia: la misma, sin el `.bak` final.
@@ -190,14 +192,20 @@ fn original_of(bak: &Path) -> Option<PathBuf> {
 pub fn move_legacy(store: &Path, root: &Path) -> Moved {
     let mut out = Moved::default();
     for bak in legacy_in(root) {
-        // `legacy_in` da rutas ya resueltas: sin el `.bak`, es la del archivo.
-        let done = original_of(&bak)
-            .and_then(|file| mirror(store, &file))
-            .is_some_and(|dest| move_file(&bak, &free_dest(&dest)).is_ok());
-        if done {
-            out.moved += 1;
-        } else {
-            out.failed += 1;
+        // `legacy_in` da rutas ya resueltas: sin el `.bak`, es la del archivo. Una ruta que no
+        // se sabe traducir cuenta como fallo, sin motivo de disco que decir.
+        let done = match original_of(&bak).and_then(|file| mirror(store, &file)) {
+            Some(dest) => move_file(&bak, &free_dest(&dest)).map_err(|e| e.to_string()),
+            None => Err(String::new()),
+        };
+        match done {
+            Ok(()) => out.moved += 1,
+            Err(e) => {
+                out.failed += 1;
+                if out.first_error.is_none() && !e.is_empty() {
+                    out.first_error = Some(e);
+                }
+            }
         }
     }
     out
@@ -214,14 +222,31 @@ pub fn folder_to_open(store: &Path, root: Option<&Path>) -> Option<PathBuf> {
         .or_else(|| store.is_dir().then(|| store.to_path_buf()))
 }
 
+/// El explorador de archivos de Windows, en la carpeta del sistema: buscarlo por nombre miraría
+/// antes en la carpeta del programa. Sin `SystemRoot`, por nombre.
+#[cfg(windows)]
+fn explorer_program() -> PathBuf {
+    std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from("explorer"), |root| PathBuf::from(root).join("explorer.exe"))
+}
+
+/// `dir` entre comillas, como un solo argumento, sin pasar por texto: un nombre que no es
+/// Unicode válido llega entero.
+#[cfg(windows)]
+fn quoted(dir: &Path) -> std::ffi::OsString {
+    let mut out = std::ffi::OsString::from("\"");
+    out.push(dir.as_os_str());
+    out.push("\"");
+    out
+}
+
 /// Abre `dir` en el explorador de archivos del sistema, sin esperar a que se cierre.
 pub fn open_folder(dir: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     let mut command = {
         use std::os::windows::process::CommandExt;
         // Entre comillas siempre: sin ellas, una coma en la ruta parte el argumento.
-        let mut c = std::process::Command::new("explorer");
-        c.raw_arg(format!("\"{}\"", dir.display()));
+        let mut c = std::process::Command::new(explorer_program());
+        c.raw_arg(quoted(dir));
         c
     };
     #[cfg(not(windows))]
@@ -548,7 +573,7 @@ mod tests {
         fs::write(site.join("datos.sql.bak"), "select 1;").unwrap();
         let root = fs::canonicalize(&site).unwrap();
 
-        assert_eq!(move_legacy(&store, &site), Moved { moved: 2, failed: 0 });
+        assert_eq!(move_legacy(&store, &site), Moved { moved: 2, failed: 0, first_error: None });
         assert_eq!(fs::read(mirror(&store, &root.join("index.html")).unwrap()).unwrap(), b"viejo");
         assert_eq!(fs::read(mirror(&store, &root.join("css").join("huerfana.css")).unwrap()).unwrap(), b"sin su hoja");
         assert!(!site.join("index.html.bak").exists());
@@ -557,7 +582,7 @@ mod tests {
         assert_eq!(fs::read(site.join("datos.sql.bak")).unwrap(), b"select 1;");
         assert_eq!(fs::read(site.join("index.html")).unwrap(), ORIGINAL);
         // Ya no queda nada que mudar.
-        assert_eq!(move_legacy(&store, &site), Moved { moved: 0, failed: 0 });
+        assert_eq!(move_legacy(&store, &site), Moved { moved: 0, failed: 0, first_error: None });
         let _ = fs::remove_dir_all(base);
     }
 
@@ -570,7 +595,7 @@ mod tests {
         // Después aparece una .bak al lado (restaurada a mano, o de otra herramienta).
         fs::write(site.join("index.html.bak"), "otra").unwrap();
 
-        assert_eq!(move_legacy(&store, &site), Moved { moved: 1, failed: 0 });
+        assert_eq!(move_legacy(&store, &site), Moved { moved: 1, failed: 0, first_error: None });
         assert_eq!(fs::read(&copy).unwrap(), ORIGINAL);
         let mut second = copy.into_os_string();
         second.push(".2");
@@ -585,9 +610,23 @@ mod tests {
         fs::write(site.join("index.html.bak"), "viejo").unwrap();
         // Donde debería estar la carpeta de copias hay un archivo.
         fs::write(&store, "no soy una carpeta").unwrap();
-        assert_eq!(move_legacy(&store, &site), Moved { moved: 0, failed: 1 });
+        let done = move_legacy(&store, &site);
+        assert_eq!((done.moved, done.failed), (0, 1));
+        // El aviso podrá decir por qué.
+        assert!(done.first_error.as_deref().is_some_and(|e| !e.is_empty()), "{done:?}");
         assert_eq!(fs::read(site.join("index.html.bak")).unwrap(), b"viejo");
         let _ = fs::remove_dir_all(base);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explorer_comes_from_the_system_folder() {
+        if std::env::var_os("SystemRoot").is_some() {
+            let program = explorer_program();
+            assert!(program.is_absolute(), "{program:?}");
+            assert!(program.ends_with("explorer.exe"), "{program:?}");
+        }
+        assert_eq!(quoted(Path::new(r"C:\a,b")), std::ffi::OsString::from("\"C:\\a,b\""));
     }
 
     #[test]

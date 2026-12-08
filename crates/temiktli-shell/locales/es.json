@@ -451,6 +451,8 @@
   },
 
   "status": {
+    "backups_opened": "Carpeta de copias abierta",
+    "backups_move_reason": " ({error})",
     "relink_backup_failed": "falló la copia del original ({error})",
     "backups_none": "Todavía no hay copias",
     "backups_no_store": "⚠ No hay carpeta de datos donde guardar las copias",
@@ -459,7 +461,7 @@
     "backups_moved_other": "{n} copias .bak mudadas a la carpeta de copias",
     "backups_move_failed_one": " ⚠ {n} no se pudo mudar",
     "backups_move_failed_other": " ⚠ {n} no se pudieron mudar",
-    "saved_backup_beside": " · original en {name}",
+    "saved_backup_beside": " · ⚠ original en {name}",
     "comment_unsupported": "⚠ Este tipo de archivo no tiene comentarios",
     "tab_unsupported": "⚠ Temiktli no abre «{path}» en una pestaña: tipo de archivo no compatible",
     "tab_too_big": "⚠ «{path}» pesa más de 1 MB y no se abre en una pestaña",

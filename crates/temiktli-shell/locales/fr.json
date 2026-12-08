@@ -451,6 +451,8 @@
   },
 
   "status": {
+    "backups_opened": "Dossier des copies ouvert",
+    "backups_move_reason": " ({error})",
     "relink_backup_failed": "la copie de l'original a échoué ({error})",
     "backups_none": "Il n'y a pas encore de copies",
     "backups_no_store": "⚠ Il n'y a pas de dossier de données où conserver les copies",
@@ -459,7 +461,7 @@
     "backups_moved_other": "{n} copies .bak déplacées vers le dossier des copies",
     "backups_move_failed_one": " ⚠ {n} n'a pas pu être déplacée",
     "backups_move_failed_other": " ⚠ {n} n'ont pas pu être déplacées",
-    "saved_backup_beside": " · original dans {name}",
+    "saved_backup_beside": " · ⚠ original dans {name}",
     "comment_unsupported": "⚠ Ce type de fichier n'a pas de commentaires",
     "tab_unsupported": "⚠ Temiktli n'ouvre pas « {path} » dans un onglet : type de fichier non pris en charge",
     "tab_too_big": "⚠ « {path} » dépasse 1 Mo et ne s'ouvre pas dans un onglet",

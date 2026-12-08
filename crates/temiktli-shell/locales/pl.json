@@ -451,6 +451,8 @@
   },
 
   "status": {
+    "backups_opened": "Otwarto folder kopii",
+    "backups_move_reason": " ({error})",
     "relink_backup_failed": "nie udało się skopiować oryginału ({error})",
     "backups_none": "Nie ma jeszcze żadnych kopii",
     "backups_no_store": "⚠ Brak folderu danych, w którym można przechowywać kopie",
@@ -459,7 +461,7 @@
     "backups_moved_other": "Kopie .bak przeniesione do folderu kopii: {n}",
     "backups_move_failed_one": " ⚠ Nie udało się przenieść: {n}",
     "backups_move_failed_other": " ⚠ Nie udało się przenieść: {n}",
-    "saved_backup_beside": " · oryginał w {name}",
+    "saved_backup_beside": " · ⚠ oryginał w {name}",
     "comment_unsupported": "⚠ Ten typ pliku nie ma komentarzy",
     "tab_unsupported": "⚠ Temiktli nie otwiera „{path}” na karcie: nieobsługiwany typ pliku",
     "tab_too_big": "⚠ „{path}” ma ponad 1 MB i nie otwiera się na karcie",

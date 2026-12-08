@@ -451,6 +451,8 @@
   },
 
   "status": {
+    "backups_opened": "Backups folder opened",
+    "backups_move_reason": " ({error})",
     "relink_backup_failed": "copying the original failed ({error})",
     "backups_none": "There are no backups yet",
     "backups_no_store": "⚠ There is no data folder to keep the backups in",
@@ -459,7 +461,7 @@
     "backups_moved_other": "{n} .bak copies moved to the backups folder",
     "backups_move_failed_one": " ⚠ {n} could not be moved",
     "backups_move_failed_other": " ⚠ {n} could not be moved",
-    "saved_backup_beside": " · original in {name}",
+    "saved_backup_beside": " · ⚠ original in {name}",
     "comment_unsupported": "⚠ This kind of file has no comments",
     "tab_unsupported": "⚠ Temiktli can't open “{path}” in a tab: unsupported file type",
     "tab_too_big": "⚠ “{path}” is larger than 1 MB and can't be opened in a tab",

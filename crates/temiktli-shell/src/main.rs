@@ -314,6 +314,15 @@ fn beside_note(kept: &[backups::Kept]) -> String {
     t!("status.saved_backup_beside", name = names.join(", "))
 }
 
+/// Aviso tras pedir que se abra la carpeta de copias. Abierta, lo dice: dejar la barra vacía
+/// borraría sin decir nada un aviso anterior, quizá de un fallo.
+fn opened_status(result: std::io::Result<()>) -> String {
+    match result {
+        Ok(()) => t("status.backups_opened"),
+        Err(e) => t!("status.backups_open_failed", error = e),
+    }
+}
+
 /// Motivo de un archivo que «actualizar enlaces» no reescribió porque no se pudo copiar su
 /// original: dice que fue la copia, no la escritura.
 fn relink_copy_failed(error: String) -> String {
@@ -3345,16 +3354,13 @@ impl App {
     }
 
     /// Archivo → Abrir la carpeta de copias: la del sitio si ya tiene alguna copia; si no, la de
-    /// todas. Si se abre, no queda aviso (ya se ve); si no hay nada que abrir, se dice.
+    /// todas. Dice si se abrió, si falló o si no hay nada que abrir.
     fn open_backups(&mut self) {
         self.status = match backup_store() {
             None => t("status.backups_no_store"),
             Some(store) => match backups::folder_to_open(&store, self.site_root().as_deref()) {
                 None => t("status.backups_none"),
-                Some(dir) => match backups::open_folder(&dir) {
-                    Ok(()) => String::new(),
-                    Err(e) => t!("status.backups_open_failed", error = e),
-                },
+                Some(dir) => opened_status(backups::open_folder(&dir)),
             },
         };
     }
@@ -3372,6 +3378,9 @@ impl App {
         let mut msg = tn("status.backups_moved", done.moved);
         if done.failed > 0 {
             msg.push_str(&tn("status.backups_move_failed", done.failed));
+            if let Some(error) = &done.first_error {
+                msg.push_str(&t!("status.backups_move_reason", error = error));
+            }
         }
         self.status = msg;
     }
@@ -4227,10 +4236,12 @@ mod tests {
     #[test]
     fn save_status_warns_only_when_the_file_was_reformatted() {
         let t = Path::new("a.html");
-        let kept = backups::Kept::Beside(PathBuf::from("a.html.bak"));
+        // Con la copia en la carpeta de copias (la que queda al lado sí avisa: ver
+        // `the_beside_note_stands_out`).
+        let kept = backups::Kept::Stored(PathBuf::from("copias").join("a.html"));
         let ok = save_status(t, Some(&kept), &SaveMode::Preserved);
-        assert!(ok.contains("original formatting kept") && ok.contains("a.html.bak"));
-        assert!(!ok.contains('⚠'));
+        assert!(ok.contains("original formatting kept"), "{ok}");
+        assert!(!ok.contains('⚠'), "{ok}");
         let bad = save_status(t, None, &SaveMode::Normalized("motivo".into()));
         assert!(bad.contains('⚠') && bad.contains("motivo"));
     }
@@ -4250,6 +4261,19 @@ mod tests {
         // Sin copia nueva, el aviso no habla de ninguna.
         let msg = save_status(target, None, &SaveMode::Preserved);
         assert!(!msg.contains(".bak") && !msg.contains(t("status.saved_backup").trim()), "{msg}");
+    }
+
+    #[test]
+    fn the_beside_note_stands_out() {
+        assert!(t!("status.saved_backup_beside", name = "x").contains('⚠'));
+    }
+
+    #[test]
+    fn opening_the_backups_folder_says_so() {
+        let ok = opened_status(Ok(()));
+        assert_eq!(ok, t("status.backups_opened"));
+        assert!(!ok.is_empty() && !ok.starts_with('['), "{ok}");
+        assert!(opened_status(Err(std::io::Error::other("no hay explorador"))).contains("no hay explorador"));
     }
 
     #[test]
