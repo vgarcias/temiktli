@@ -1327,6 +1327,18 @@ async function scenarioEol(root) {
     const pasted = await save();
     const d = disk();
     ok('vaciar la página y pegar conserva \\r\\n', pasted && d.includes('<p>dos</p>') && d.includes('\r\n') && !/[^\r]\n/.test(d), JSON.stringify([await status(), d]));
+
+    // Otra página, de una sola línea (sin fin de línea propio): no hereda el \r\n de la anterior.
+    const one = path.join(root, 'una-linea.html');
+    fs.writeFileSync(one, '<p>una</p>');
+    await post({ type: 'OpenPath', path: 'una-linea.html' });
+    const opened = await until(async () => (await codeText(s)) === '<p>una</p>', 5000);
+    await s.code.focus('#src');
+    await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.setSelectionRange(ta.value.length, ta.value.length); });
+    await insert('\n<p>otra</p>');
+    const savedOne = await until(async () => { await s.code.keyboard.press('Control+S'); return fs.readFileSync(one, 'utf8').includes('otra'); }, 5000);
+    const o = fs.readFileSync(one, 'utf8');
+    ok('otra página abierta después no hereda el \\r\\n de la anterior', !!opened && !!savedOne && !o.includes('\r'), JSON.stringify([!!opened, await status(), o]));
   } finally { await close(s); }
 }
 

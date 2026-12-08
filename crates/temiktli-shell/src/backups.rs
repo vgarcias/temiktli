@@ -53,6 +53,13 @@ pub fn beside(target: &Path) -> Option<PathBuf> {
     Some(target.with_file_name(name))
 }
 
+/// El temporal en el que se escribe la copia que acabará en `to`.
+fn tmp_of(to: &Path) -> PathBuf {
+    let mut tmp = to.as_os_str().to_os_string();
+    tmp.push(".temiktli-tmp");
+    PathBuf::from(tmp)
+}
+
 /// Copia `from` en `to`, creando sus carpetas. La copia se escribe en un temporal junto a `to`
 /// (`<nombre>.temiktli-tmp`) y solo entera pasa a llamarse `to`: ni un error ni un corte a media
 /// copia dejan en `to` algo a medias, que más adelante pasaría por el original. Un temporal que
@@ -61,9 +68,7 @@ fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut tmp = to.as_os_str().to_os_string();
-    tmp.push(".temiktli-tmp");
-    let tmp = PathBuf::from(tmp);
+    let tmp = tmp_of(to);
     let _ = std::fs::remove_file(&tmp);
     std::fs::copy(from, &tmp).and_then(|_| std::fs::rename(&tmp, to)).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
@@ -82,6 +87,11 @@ pub fn keep_original(store: Option<&Path>, target: &Path) -> Result<Option<Kept>
     }
     // Solo un archivo es una copia: una carpeta con ese nombre no guarda ningún original.
     let bak = beside(target);
+    // Un corte durante una copia de reserva pudo dejar su temporal dentro del sitio, con parte
+    // del original: se quita, vaya donde vaya esta copia.
+    if let Some(stale) = bak.as_deref().map(tmp_of).filter(|t| t.is_file()) {
+        let _ = std::fs::remove_file(stale);
+    }
     if bak.as_deref().is_some_and(Path::is_file) {
         return Ok(None);
     }
@@ -346,6 +356,18 @@ mod tests {
         assert!(!site.join("css").join("copia.html.temiktli-tmp").exists());
         // El temporal no pasa nunca por una copia de antes.
         assert!(!is_legacy("copia.html.temiktli-tmp") && !is_legacy("index.html.bak.temiktli-tmp"));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_stale_temporary_beside_the_file_does_not_stay_in_the_site() {
+        let (base, site, store) = fixture("staleside");
+        // Un corte durante una copia de reserva dejó, dentro del sitio, parte del original.
+        let stale = site.join("index.html.bak.temiktli-tmp");
+        fs::write(&stale, "<HTML lang=es>\r\n<p>sin").unwrap();
+        let file = site.join("index.html");
+        assert_eq!(keep_original(Some(&store), &file), Ok(Some(Kept::Stored(stored(&store, &file)))));
+        assert!(!stale.exists());
         let _ = fs::remove_dir_all(base);
     }
 

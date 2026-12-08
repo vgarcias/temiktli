@@ -3129,6 +3129,8 @@ impl App {
         self.dirty = false;
         self.code_dirty = true;
         self.code_force = true;
+        // El fin de línea vuelve a ser el del disco, no el que se recordaba de lo descartado.
+        self.doc_eol = eol::eol_of(&text);
         self.sync_shared();
         self.reload_canvas_fresh();
         self.status = t!("status.reverted", path = path.display());
@@ -3236,6 +3238,9 @@ impl App {
         self.dirty = false;
         self.code_dirty = true;
         self.code_force = true;
+        // Otro documento: su fin de línea es el suyo (`push_code` lo toma de su texto), no el que
+        // recordaba el anterior.
+        self.doc_eol = eol::Eol::Lf;
         // Otro documento: sus pestañas abiertas y su carpeta son otras.
         self.text_files.clear();
         self.active_file = None;
