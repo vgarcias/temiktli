@@ -1,4 +1,4 @@
-[Español](README.md) · **English**
+**English** · [Español](README.es.md)
 
 # Temiktli
 
