@@ -29,7 +29,7 @@ pub struct Impact {
 /// Todo lo que hay bajo `dir` (carpetas y archivos, con ruta del sitio), sin los límites de
 /// profundidad y número de `site::list_site`. Se omiten lo oculto, las carpetas pesadas y
 /// los enlaces simbólicos (podrían apuntar fuera del sitio).
-fn walk_all(dir: &Path, prefix: &str, out: &mut Vec<(String, bool)>) {
+pub(crate) fn walk_all(dir: &Path, prefix: &str, out: &mut Vec<(String, bool)>) {
     let Ok(read) = std::fs::read_dir(dir) else { return };
     let mut entries: Vec<(String, bool)> = read
         .filter_map(Result::ok)

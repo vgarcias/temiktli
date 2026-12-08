@@ -3,6 +3,7 @@
 //! de datos), repitiendo debajo la ruta completa del archivo: quien sube la carpeta del sitio
 //! tal cual no sube con ella un `config.php.bak`.
 
+use crate::{filekind, fileops, site};
 use std::path::{Component, Path, PathBuf, Prefix};
 use temiktli_core::t;
 
@@ -91,6 +92,128 @@ pub fn keep_original(store: Option<&Path>, target: &Path) -> Result<Option<Kept>
     let bak = bak.ok_or_else(|| t("status.save_path_without_name"))?;
     copy_whole(target, &bak).map_err(|e| e.to_string())?;
     Ok(Some(Kept::Beside(bak)))
+}
+
+// ---------- Mudar las copias de antes ----------
+
+/// ¿Es `rel` una copia de las de antes, de un archivo que Temiktli edita? Su nombre acaba en
+/// `.bak` y, sin él, es de un tipo de la tabla (`index.html.bak` sí; `datos.sql.bak` no).
+pub fn is_legacy(rel: &str) -> bool {
+    let Some(cut) = rel.len().checked_sub(4) else { return false };
+    match (rel.get(..cut), rel.get(cut..)) {
+        (Some(file), Some(ext)) => ext.eq_ignore_ascii_case(".bak") && filekind::of(file).is_some(),
+        _ => false,
+    }
+}
+
+/// Las copias de antes que hay en el sitio `root`, con su ruta ya resuelta. Se mira el sitio
+/// entero como lo hace «Comprobar enlaces»: sin lo oculto, sin enlaces simbólicos y sin
+/// `node_modules` ni `target`.
+pub fn legacy_in(root: &Path) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    fileops::walk_all(root, "", &mut all);
+    all.iter()
+        .filter(|(rel, is_dir)| !is_dir && is_legacy(rel))
+        .filter_map(|(rel, _)| site::resolve_in_root(root, rel))
+        .collect()
+}
+
+/// `dest` si ahí no hay nada; si no, `dest.2`, `dest.3`… el primero libre. Así mudar una copia
+/// nunca pisa otra.
+pub fn free_dest(dest: &Path) -> PathBuf {
+    let mut free = dest.to_path_buf();
+    let mut n = 1u32;
+    while free.exists() {
+        n += 1;
+        let mut name = dest.as_os_str().to_os_string();
+        name.push(format!(".{n}"));
+        free = PathBuf::from(name);
+    }
+    free
+}
+
+/// Mueve copiando: el origen solo se borra con la copia ya escrita, y si no se puede borrar se
+/// deshace la copia, para que no queden dos.
+pub fn copy_then_remove(from: &Path, to: &Path) -> std::io::Result<()> {
+    copy_whole(from, to)?;
+    std::fs::remove_file(from).inspect_err(|_| {
+        let _ = std::fs::remove_file(to);
+    })
+}
+
+/// Mueve `from` a `to` (que no existe), creando sus carpetas. Entre unidades distintas no se
+/// puede renombrar: entonces se copia y se borra.
+pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::rename(from, to).or_else(|_| copy_then_remove(from, to))
+}
+
+/// Cuántas copias se mudaron y cuántas no se pudo (esas siguen donde estaban).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Moved {
+    pub moved: usize,
+    pub failed: usize,
+}
+
+/// La ruta del archivo del que `bak` es la copia: la misma, sin el `.bak` final.
+fn original_of(bak: &Path) -> Option<PathBuf> {
+    let name = bak.file_name()?.to_str()?;
+    Some(bak.with_file_name(name.get(..name.len().checked_sub(4)?)?))
+}
+
+/// Muda a la carpeta de copias `store` las copias de antes del sitio `root`: cada una va a
+/// donde iría la copia de su archivo, exista este todavía o no.
+pub fn move_legacy(store: &Path, root: &Path) -> Moved {
+    let mut out = Moved::default();
+    for bak in legacy_in(root) {
+        // `legacy_in` da rutas ya resueltas: sin el `.bak`, es la del archivo.
+        let done = original_of(&bak)
+            .and_then(|file| mirror(store, &file))
+            .is_some_and(|dest| move_file(&bak, &free_dest(&dest)).is_ok());
+        if done {
+            out.moved += 1;
+        } else {
+            out.failed += 1;
+        }
+    }
+    out
+}
+
+// ---------- Abrir la carpeta de copias ----------
+
+/// La carpeta que enseña «Abrir la carpeta de copias»: la del sitio `root` dentro de la carpeta
+/// de copias si ya tiene alguna; si no, la carpeta de copias; `None` si aún no existe.
+pub fn folder_to_open(store: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    root.and_then(|r| std::fs::canonicalize(r).ok())
+        .and_then(|r| mirror(store, &r))
+        .filter(|dir| dir.is_dir())
+        .or_else(|| store.is_dir().then(|| store.to_path_buf()))
+}
+
+/// Abre `dir` en el explorador de archivos del sistema, sin esperar a que se cierre.
+pub fn open_folder(dir: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        // Entre comillas siempre: sin ellas, una coma en la ruta parte el argumento.
+        let mut c = std::process::Command::new("explorer");
+        c.raw_arg(format!("\"{}\"", dir.display()));
+        c
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut c = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
+        c.arg(dir);
+        c
+    };
+    let mut child = command.spawn()?;
+    // Alguien tiene que recoger el proceso cuando acabe.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 #[cfg(test)]
@@ -237,6 +360,125 @@ mod tests {
         }
         assert_eq!(fs::read(&want).unwrap(), ORIGINAL);
         assert!(!site.join("index.html.bak").exists());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn only_baks_of_editable_files_are_legacy() {
+        for rel in ["index.html.bak", "css/main.css.bak", "js/app.js.bak", "config.php.bak", "Templates/base.dwt.bak", "INDEX.HTML.BAK"] {
+            assert!(is_legacy(rel), "{rel}");
+        }
+        for rel in ["datos.sql.bak", "foto.png.bak", "algo.bak", "html.bak", ".bak", "index.html", "index.html.bak2", "", "ñ", "añ"] {
+            assert!(!is_legacy(rel), "{rel}");
+        }
+    }
+
+    #[test]
+    fn legacy_in_skips_what_the_site_hides() {
+        let (base, site, _) = fixture("legacyin");
+        for rel in ["a.html.bak", "css/b.css.bak", "datos.sql.bak", "node_modules/x/c.js.bak", ".oculto/d.html.bak"] {
+            let file = rel.split('/').fold(site.clone(), |p, part| p.join(part));
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "x").unwrap();
+        }
+        let want = vec![
+            fs::canonicalize(site.join("a.html.bak")).unwrap(),
+            fs::canonicalize(site.join("css").join("b.css.bak")).unwrap(),
+        ];
+        assert_eq!(legacy_in(&site), want);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn free_dest_never_points_at_something_that_exists() {
+        let (base, site, _) = fixture("free");
+        let dest = site.join("main.css");
+        assert_eq!(free_dest(&dest), dest);
+        fs::write(&dest, "1").unwrap();
+        assert_eq!(free_dest(&dest), site.join("main.css.2"));
+        // Una carpeta con ese nombre también lo ocupa.
+        fs::create_dir(site.join("main.css.2")).unwrap();
+        assert_eq!(free_dest(&dest), site.join("main.css.3"));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn copy_then_remove_moves_the_bytes() {
+        let (base, site, _) = fixture("ctr");
+        let from = site.join("index.html");
+        let to = site.join("css").join("copia.html");
+        copy_then_remove(&from, &to).unwrap();
+        assert_eq!(fs::read(&to).unwrap(), ORIGINAL);
+        assert!(!from.exists());
+        // Sin origen no hay nada que mudar, y no queda un destino a medias.
+        let ghost = site.join("css").join("otra.html");
+        assert!(copy_then_remove(&from, &ghost).is_err());
+        assert!(!ghost.exists());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn move_legacy_moves_each_bak_to_the_copy_of_its_file() {
+        let (base, site, store) = fixture("move");
+        fs::write(site.join("index.html.bak"), "viejo").unwrap();
+        // Su archivo ya no existe: se muda igual.
+        fs::write(site.join("css").join("huerfana.css.bak"), "sin su hoja").unwrap();
+        fs::write(site.join("datos.sql.bak"), "select 1;").unwrap();
+        let root = fs::canonicalize(&site).unwrap();
+
+        assert_eq!(move_legacy(&store, &site), Moved { moved: 2, failed: 0 });
+        assert_eq!(fs::read(mirror(&store, &root.join("index.html")).unwrap()).unwrap(), b"viejo");
+        assert_eq!(fs::read(mirror(&store, &root.join("css").join("huerfana.css")).unwrap()).unwrap(), b"sin su hoja");
+        assert!(!site.join("index.html.bak").exists());
+        assert!(!site.join("css").join("huerfana.css.bak").exists());
+        // Lo que no es de un archivo que Temiktli edita, y el propio archivo, siguen como estaban.
+        assert_eq!(fs::read(site.join("datos.sql.bak")).unwrap(), b"select 1;");
+        assert_eq!(fs::read(site.join("index.html")).unwrap(), ORIGINAL);
+        // Ya no queda nada que mudar.
+        assert_eq!(move_legacy(&store, &site), Moved { moved: 0, failed: 0 });
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_taken_destination_is_never_overwritten() {
+        let (base, site, store) = fixture("taken");
+        let file = site.join("index.html");
+        let copy = stored(&store, &file);
+        assert_eq!(keep_original(Some(&store), &file), Ok(Some(Kept::Stored(copy.clone()))));
+        // Después aparece una .bak al lado (restaurada a mano, o de otra herramienta).
+        fs::write(site.join("index.html.bak"), "otra").unwrap();
+
+        assert_eq!(move_legacy(&store, &site), Moved { moved: 1, failed: 0 });
+        assert_eq!(fs::read(&copy).unwrap(), ORIGINAL);
+        let mut second = copy.into_os_string();
+        second.push(".2");
+        assert_eq!(fs::read(PathBuf::from(second)).unwrap(), b"otra");
+        assert!(!site.join("index.html.bak").exists());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_bak_that_cannot_be_moved_stays_and_is_counted() {
+        let (base, site, store) = fixture("stuck");
+        fs::write(site.join("index.html.bak"), "viejo").unwrap();
+        // Donde debería estar la carpeta de copias hay un archivo.
+        fs::write(&store, "no soy una carpeta").unwrap();
+        assert_eq!(move_legacy(&store, &site), Moved { moved: 0, failed: 1 });
+        assert_eq!(fs::read(site.join("index.html.bak")).unwrap(), b"viejo");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn the_folder_to_open_is_the_sites_when_it_has_copies() {
+        let (base, site, store) = fixture("open");
+        assert_eq!(folder_to_open(&store, Some(&site)), None);
+        fs::create_dir_all(&store).unwrap();
+        assert_eq!(folder_to_open(&store, Some(&site)), Some(store.clone()));
+
+        keep_original(Some(&store), &site.join("index.html")).unwrap();
+        let in_store = mirror(&store, &fs::canonicalize(&site).unwrap()).unwrap();
+        assert_eq!(folder_to_open(&store, Some(&site)), Some(in_store));
+        assert_eq!(folder_to_open(&store, None), Some(store.clone()));
         let _ = fs::remove_dir_all(base);
     }
 }
