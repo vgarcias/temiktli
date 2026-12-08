@@ -1,3 +1,5 @@
+**Español** · [English](README.en.md)
+
 # Temiktli
 
 Editor visual de HTML y CSS para escritorio (Windows, macOS y Linux). Código abierto bajo licencia MIT.
