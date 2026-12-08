@@ -1258,6 +1258,21 @@ async function scenarioEol(root) {
     const undone = await until(async () => !(await codeText(s)).includes('nuevo'), 4000);
     const resaved = await save();
     ok('deshacer esa edición y guardar deja el archivo como estaba', !!undone && resaved && disk() === WINP, JSON.stringify([!!undone, await status(), disk()]));
+
+    // Buscar en el sitio ve la página como la vista de código: un resultado que cruza un salto de
+    // línea mide lo mismo en los dos sitios.
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])', { timeout: 5000 });
+    await s.popup.click('#sregex');
+    await s.popup.fill('#sq', 'Ventanas 😀</title>\\s+</head>');
+    const hit = await until(async () => {
+      const f = await s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.textContent));
+      return f.length === 1 && f[0].includes('win.html') && (await s.popup.$$('#sresults .hit')).length === 1;
+    }, 5000);
+    await s.popup.click('#sresults .hit', { timeout: 3000 }).catch(() => {});
+    const HIT = 'Ventanas 😀</title>\n</head>';
+    ok('un resultado de varias líneas en una página con \\r\\n selecciona justo su texto', !!hit && !!(await until(async () => (await codePicked(s)) === HIT, 4000)), JSON.stringify([!!hit, await codePicked(s)]));
+    await s.popup.keyboard.press('Escape').catch(() => {});
   } finally { await close(s); }
 }
 

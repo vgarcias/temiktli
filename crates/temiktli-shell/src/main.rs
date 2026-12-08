@@ -1037,11 +1037,16 @@ impl App {
                 continue;
             }
             if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
-                if self.doc.to_saved_html().html.encode_utf16().count() != f.from_len {
-                    stale += 1;
-                } else if self.run(Box::new(ReplaceDocument::new(&f.text))).is_some() {
-                    self.code_force = true;
-                    done += 1;
+                // El menú leyó el texto de vista del documento: con él se mide, y lo que
+                // devuelve recibe el fin de línea del documento.
+                match eol::replacement(&self.doc.to_saved_html().html, f.from_len, &f.text) {
+                    None => stale += 1,
+                    Some(text) => {
+                        if self.run(Box::new(ReplaceDocument::new(&text))).is_some() {
+                            self.code_force = true;
+                            done += 1;
+                        }
+                    }
                 }
             } else {
                 let Some(i) = self.load_buffer(&f.path) else { stale += 1; continue };
@@ -1482,7 +1487,10 @@ impl App {
             self.refresh_files();
         }
         let cur = self.doc_rel();
-        let mut files = vec![serde_json::json!({ "path": cur, "text": self.doc.to_saved_html().html })];
+        // El documento va como lo tiene la vista de código (su texto de vista): las posiciones
+        // y los largos que calcula el menú tienen que valer allí.
+        let doc_html = self.doc.to_saved_html().html;
+        let mut files = vec![serde_json::json!({ "path": cur, "text": eol::view_text(&doc_html) })];
         let mut total = files[0]["text"].as_str().map_or(0, str::len);
         let mut skipped = 0usize;
         let root = self.site_root();
