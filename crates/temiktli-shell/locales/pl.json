@@ -78,6 +78,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "backups_open": "Otwórz folder kopii",
+      "backups_open_title": "Otwiera folder, w którym Temiktli przechowuje oryginał każdego pliku przed jego pierwszym nadpisaniem",
+      "backups_move": "Przenieś kopie .bak witryny",
+      "backups_move_title": "Przenosi do folderu kopii pliki .bak pozostawione obok plików witryny",
       "revert": "Przywróć z dysku",
       "revert_title": "Odrzuca niezapisane zmiany w dokumencie i wczytuje go ponownie z dysku (nie można cofnąć)",
       "new": "Nowy",
@@ -446,6 +450,13 @@
   },
 
   "status": {
+    "backups_none": "Nie ma jeszcze żadnych kopii",
+    "backups_no_store": "⚠ Brak folderu danych, w którym można przechowywać kopie",
+    "backups_open_failed": "⚠ Nie udało się otworzyć folderu kopii: {error}",
+    "backups_moved_one": "Przeniesiono {n} kopię .bak do folderu kopii",
+    "backups_moved_other": "Kopie .bak przeniesione do folderu kopii: {n}",
+    "backups_move_failed_one": " ⚠ Nie udało się przenieść: {n}",
+    "backups_move_failed_other": " ⚠ Nie udało się przenieść: {n}",
     "saved_backup_beside": " · oryginał w {name}",
     "comment_unsupported": "⚠ Ten typ pliku nie ma komentarzy",
     "tab_unsupported": "⚠ Temiktli nie otwiera „{path}” na karcie: nieobsługiwany typ pliku",

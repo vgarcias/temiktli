@@ -138,6 +138,10 @@
     <button class="item" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span><kbd data-i18n="keys.save_as"></kbd></button>
     <button class="item" data-msg="Revert" data-i18n-title="menu.file.revert_title"><span class="grow" data-i18n="menu.file.revert"></span></button>
     <div class="rule"></div>
+    <button class="item" data-msg="OpenBackups" id="i-bak-open" data-i18n-title="menu.file.backups_open_title"><span class="grow" data-i18n="menu.file.backups_open"></span></button>
+    <!-- El texto lo pone el JS: lleva entre paréntesis cuántas copias quedan (ver `refreshBackups`). -->
+    <button class="item" data-msg="MoveBackups" id="i-bak-move" data-i18n-title="menu.file.backups_move_title" disabled><span class="grow"></span></button>
+    <div class="rule"></div>
     <button class="item" data-msg="NewFromTemplate" data-i18n-title="menu.file.new_from_template_title"><span class="grow" data-i18n="menu.file.new_from_template"></span></button>
     <button class="item" data-msg="SaveAsTemplate" data-i18n-title="menu.file.save_template_title"><span class="grow" data-i18n="menu.file.save_template"></span></button>
     <div class="rule"></div>
@@ -311,7 +315,17 @@
   document.querySelectorAll('[data-code]').forEach((b) =>
     b.addEventListener('click', () => { close(); send({ type: 'CodeCommand', name: b.dataset.code }); }));
 
+  // Archivo → Mudar las copias .bak del sitio: cuántas quedan junto a los archivos del sitio. Lo
+  // dice Rust justo antes de abrir el menú (`__popup.backups`), y sin ninguna la orden se apaga.
+  let legacyBackups = 0;
+  function refreshBackups() {
+    const item = $('i-bak-move');
+    item.firstElementChild.textContent = t('menu.file.backups_move') + (legacyBackups ? ' (' + legacyBackups + ')' : '');
+    item.disabled = !legacyBackups;
+  }
+
   function refreshCommands() {
+    refreshBackups();
     if (!state) return;
     // Los comandos de código necesitan la vista de código a la vista; y solo en un HTML o en un
     // XML hay etiquetas que seleccionar.
@@ -872,6 +886,10 @@
       refreshCommands();
       markChoices();
       report();
+    },
+    backups(n) {
+      legacyBackups = n;
+      refreshBackups();
     },
     // Rust cerró el menú (esta vista deja de verse): no queda ninguno abierto ni nada que medir.
     closed() {

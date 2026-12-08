@@ -1597,6 +1597,12 @@ impl App {
             self.menu_closed = None;
             return;
         }
+        if name == "file" {
+            // Cuántas copias de antes quedan en el sitio: el menú lo dice en la orden de mudarlas.
+            // Va antes de abrirlo, para que se mida ya con su texto.
+            let n = self.site_root().map_or(0, |root| backups::legacy_in(&root).len());
+            eval(&self.popup, &format!("window.__popup && window.__popup.backups({n})"));
+        }
         let json = serde_json::to_string(&name).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.open({json})"));
         eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.menu({json})"));
@@ -2224,7 +2230,7 @@ impl App {
         let reports = matches!(
             msg,
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
-                | FromWebview::Revert
+                | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. }
         );
@@ -2442,6 +2448,14 @@ impl App {
             FromWebview::Revert => {
                 self.close_menu();
                 self.revert();
+            }
+            FromWebview::OpenBackups => {
+                self.close_menu();
+                self.open_backups();
+            }
+            FromWebview::MoveBackups => {
+                self.close_menu();
+                self.move_backups();
             }
             FromWebview::NewDocument { layout } => {
                 self.close_menu();
@@ -3304,6 +3318,37 @@ impl App {
             self.status.push_str(&t!("status.css_save_failed", list = errors.join("; ")));
         }
         errors.is_empty()
+    }
+
+    /// Archivo → Abrir la carpeta de copias: la del sitio si ya tiene alguna copia; si no, la de
+    /// todas. Si se abre, no queda aviso (ya se ve); si no hay nada que abrir, se dice.
+    fn open_backups(&mut self) {
+        self.status = match backup_store() {
+            None => t("status.backups_no_store"),
+            Some(store) => match backups::folder_to_open(&store, self.site_root().as_deref()) {
+                None => t("status.backups_none"),
+                Some(dir) => match backups::open_folder(&dir) {
+                    Ok(()) => String::new(),
+                    Err(e) => t!("status.backups_open_failed", error = e),
+                },
+            },
+        };
+    }
+
+    /// Archivo → Mudar las copias .bak del sitio: lleva a la carpeta de copias las que quedaron
+    /// junto a los archivos del sitio y dice cuántas. No pregunta: no borra nada.
+    fn move_backups(&mut self) {
+        let Some(store) = backup_store() else {
+            self.status = t("status.backups_no_store");
+            return;
+        };
+        let Some(root) = self.site_root() else { return };
+        let done = backups::move_legacy(&store, &root);
+        let mut msg = tn("status.backups_moved", done.moved);
+        if done.failed > 0 {
+            msg.push_str(&tn("status.backups_move_failed", done.failed));
+        }
+        self.status = msg;
     }
 
     /// `true` si se puede continuar (nada pendiente, guardado, o descartado a propósito).

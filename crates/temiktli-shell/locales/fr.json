@@ -78,6 +78,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "backups_open": "Ouvrir le dossier des copies",
+      "backups_open_title": "Ouvre le dossier où Temiktli conserve l'original de chaque fichier avant de l'écraser pour la première fois",
+      "backups_move": "Déplacer les copies .bak du site",
+      "backups_move_title": "Déplace vers le dossier des copies les .bak restés à côté des fichiers du site",
       "revert": "Revenir à la version enregistrée",
       "revert_title": "Abandonne les modifications non enregistrées du document et le relit depuis le disque (irréversible)",
       "new": "Nouveau",
@@ -446,6 +450,13 @@
   },
 
   "status": {
+    "backups_none": "Il n'y a pas encore de copies",
+    "backups_no_store": "⚠ Il n'y a pas de dossier de données où conserver les copies",
+    "backups_open_failed": "⚠ Impossible d'ouvrir le dossier des copies : {error}",
+    "backups_moved_one": "{n} copie .bak déplacée vers le dossier des copies",
+    "backups_moved_other": "{n} copies .bak déplacées vers le dossier des copies",
+    "backups_move_failed_one": " ⚠ {n} n'a pas pu être déplacée",
+    "backups_move_failed_other": " ⚠ {n} n'ont pas pu être déplacées",
     "saved_backup_beside": " · original dans {name}",
     "comment_unsupported": "⚠ Ce type de fichier n'a pas de commentaires",
     "tab_unsupported": "⚠ Temiktli n'ouvre pas « {path} » dans un onglet : type de fichier non pris en charge",

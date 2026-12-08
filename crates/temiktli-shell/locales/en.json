@@ -78,6 +78,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "backups_open": "Open the backups folder",
+      "backups_open_title": "Opens the folder where Temiktli keeps the original of each file before overwriting it for the first time",
+      "backups_move": "Move the site's .bak copies",
+      "backups_move_title": "Moves the .bak files left next to the site's files into the backups folder",
       "revert": "Revert to saved",
       "revert_title": "Discards the document's unsaved changes and reads it again from disk (cannot be undone)",
       "new": "New",
@@ -446,6 +450,13 @@
   },
 
   "status": {
+    "backups_none": "There are no backups yet",
+    "backups_no_store": "⚠ There is no data folder to keep the backups in",
+    "backups_open_failed": "⚠ Could not open the backups folder: {error}",
+    "backups_moved_one": "{n} .bak copy moved to the backups folder",
+    "backups_moved_other": "{n} .bak copies moved to the backups folder",
+    "backups_move_failed_one": " ⚠ {n} could not be moved",
+    "backups_move_failed_other": " ⚠ {n} could not be moved",
     "saved_backup_beside": " · original in {name}",
     "comment_unsupported": "⚠ This kind of file has no comments",
     "tab_unsupported": "⚠ Temiktli can't open “{path}” in a tab: unsupported file type",

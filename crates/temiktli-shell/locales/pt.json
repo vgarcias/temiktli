@@ -78,6 +78,10 @@
     },
     "page_title": "Menu",
     "file": {
+      "backups_open": "Abrir a pasta de cópias",
+      "backups_open_title": "Abre a pasta onde o Temiktli guarda o original de cada arquivo antes de sobrescrevê-lo pela primeira vez",
+      "backups_move": "Mover as cópias .bak do site",
+      "backups_move_title": "Leva para a pasta de cópias os .bak que ficaram ao lado dos arquivos do site",
       "revert": "Reverter para o disco",
       "revert_title": "Descarta as alterações não salvas do documento e volta a lê-lo do disco (não pode ser desfeito)",
       "new": "Novo",
@@ -446,6 +450,13 @@
   },
 
   "status": {
+    "backups_none": "Ainda não há cópias",
+    "backups_no_store": "⚠ Não há pasta de dados onde guardar as cópias",
+    "backups_open_failed": "⚠ Não foi possível abrir a pasta de cópias: {error}",
+    "backups_moved_one": "{n} cópia .bak movida para a pasta de cópias",
+    "backups_moved_other": "{n} cópias .bak movidas para a pasta de cópias",
+    "backups_move_failed_one": " ⚠ {n} não pôde ser movida",
+    "backups_move_failed_other": " ⚠ {n} não puderam ser movidas",
     "saved_backup_beside": " · original em {name}",
     "comment_unsupported": "⚠ Este tipo de arquivo não tem comentários",
     "tab_unsupported": "⚠ O Temiktli não abre «{path}» em uma aba: tipo de arquivo não compatível",

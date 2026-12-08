@@ -1164,6 +1164,40 @@ async function scenarioBackups(root) {
     await write('.nueva { color: red; }\n');
     await s.code.keyboard.press('Control+S');
     ok('un archivo con su .bak al lado no recibe otra copia', await until(() => (read(css) || '').includes('.nueva'), 5000) && !fs.existsSync(copyOf(css)) && read(css + '.bak') === '.vieja {}\n', JSON.stringify([read(css), fs.existsSync(copyOf(css)), read(css + '.bak')]));
+
+    // Archivo → Mudar las copias .bak del sitio: las de antes pasan a la carpeta de copias.
+    const moveItem = () => s.popup.$eval('#i-bak-move', (b) => ({ text: b.textContent.trim(), off: b.disabled })).catch(() => null);
+    const openFile = async () => {
+      await sleep(600);   // reabrir un menú recién cerrado se ignora durante 400 ms
+      await openMenu(s, 'file');
+      await s.popup.waitForSelector('#m-file:not([hidden])', { timeout: 5000 });
+    };
+    const fileClosed = () => until(async () => !(await s.popup.$('#m-file:not([hidden])')), 3000);
+    await openFile();
+    const offer = await until(async () => { const m = await moveItem(); return m && /\(3\)$/.test(m.text) && m; }, 3000);
+    ok('Archivo ofrece mudar las .bak del sitio y dice cuántas', !!offer && !offer.off && !!(await s.popup.$('#i-bak-open')), JSON.stringify(await moveItem()));
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    const moved = await until(async () => /3 copias \.bak mudadas/.test(await status()), 5000);
+    const OLD = ['about.html.bak', 'css/main.css.bak', 'Templates/base.dwt.bak'];
+    ok('la orden las muda', !!moved && read(copyOf(at('about.html'))) === 'copia vieja de about' && read(copyOf(css)) === '.vieja {}\n' && read(copyOf(at('Templates/base.dwt'))) === 'plantilla vieja' && !OLD.some((r) => fs.existsSync(at(r))),
+      JSON.stringify([await status(), read(copyOf(at('about.html'))), read(copyOf(css)), read(copyOf(at('Templates/base.dwt'))), OLD.filter((r) => fs.existsSync(at(r)))]));
+    const KEPT = ['datos.sql.bak', 'img/a.png.bak', 'node_modules/x/a.js.bak', '.oculto/b.html.bak'];
+    ok('…y deja las que no son de archivos que Temiktli edita', KEPT.every((r) => fs.existsSync(at(r))), KEPT.filter((r) => !fs.existsSync(at(r))).join(' '));
+    await fileClosed();
+    await openFile();
+    const none = await until(async () => { const m = await moveItem(); return m && m.off && m; }, 3000);
+    ok('sin .bak que mudar, la orden queda desactivada y sin número', !!none && !none.text.includes('('), JSON.stringify(await moveItem()));
+    await s.popup.keyboard.press('Escape').catch(() => {});
+    await fileClosed();
+
+    // Una .bak que aparece cuando su archivo ya tiene copia: se muda sin pisarla.
+    fs.writeFileSync(page + '.bak', 'otra copia');
+    await openFile();
+    const one = await until(async () => { const m = await moveItem(); return m && /\(1\)$/.test(m.text) && m; }, 3000);
+    await s.popup.click('#i-bak-move', { timeout: 3000 }).catch(() => {});
+    const again = await until(async () => /1 copia \.bak mudada/.test(await status()), 5000);
+    ok('una .bak cuyo destino ya existe se muda con otro nombre, sin pisar la copia', !!one && !!again && read(copyOf(page) + '.2') === 'otra copia' && read(copyOf(page)) === ORIG && !fs.existsSync(page + '.bak'),
+      JSON.stringify([!!one, await status(), read(copyOf(page) + '.2'), read(copyOf(page)) === ORIG, fs.existsSync(page + '.bak')]));
   } finally { await close(s); }
 }
 
