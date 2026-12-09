@@ -336,9 +336,19 @@ fn page_style_target(sources: &[StyleSource]) -> Option<&StyleSource> {
     sources.iter().find(|s| s.file.is_some()).or_else(|| sources.first())
 }
 
+/// Una `<table>` hecha de un CSV, lista para insertar.
+#[derive(Debug)]
+struct CsvTable {
+    html: String,
+    /// Cuántos elementos tiene `html`.
+    elements: usize,
+    rows: usize,
+    cols: usize,
+}
+
 /// El contenido de un CSV o TSV (`tsv_name`: el archivo se llama `.tsv`) como `<table>` para
-/// insertar, con cuántos elementos tiene. `Err` con el aviso si no se puede.
-fn csv_table_fragment(bytes: &[u8], tsv_name: bool) -> Result<(String, usize), String> {
+/// insertar. `Err` con el aviso si no se puede.
+fn csv_table_fragment(bytes: &[u8], tsv_name: bool) -> Result<CsvTable, String> {
     use temiktli_core::csv;
     if bytes.len() as u64 > csv::MAX_CSV_BYTES {
         return Err(t("status.csv_too_big"));
@@ -347,7 +357,8 @@ fn csv_table_fragment(bytes: &[u8], tsv_name: bool) -> Result<(String, usize), S
     let rows = csv::parse_delimited(&text, csv::detect_separator(&text, tsv_name));
     let html = csv::table_html(&rows).ok_or_else(|| t("status.csv_empty"))?;
     let elements = temiktli_core::fragment_elements(&html);
-    Ok((html, elements))
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    Ok(CsvTable { html, elements, rows: rows.len(), cols })
 }
 
 /// Motivo de un archivo que «actualizar enlaces» no reescribió porque no se pudo copiar su
@@ -1942,7 +1953,7 @@ impl App {
                 return;
             }
         };
-        let (fragment, elements) = match csv_table_fragment(&bytes, tsv) {
+        let table = match csv_table_fragment(&bytes, tsv) {
             Ok(f) => f,
             Err(e) => {
                 self.status = e;
@@ -1957,7 +1968,7 @@ impl App {
             }
         };
         let current = self.doc.to_saved_html().html;
-        let (new, key) = match self.doc.with_inserted(&current, parent, index, &fragment, elements) {
+        let (new, key) = match self.doc.with_inserted(&current, parent, index, &table.html, table.elements) {
             Ok(r) => r,
             Err(e) => {
                 self.status = format!("⚠ {e}");
@@ -1967,9 +1978,7 @@ impl App {
         if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
             self.restore_selection(&patches, Some(key));
             self.code_force = true;
-            let rows = self.selected_table().map(|t| self.doc.table_rows(t)).unwrap_or_default();
-            let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
-            self.status = t!("status.csv_inserted", rows = rows.len(), cols = cols);
+            self.status = t!("status.csv_inserted", rows = table.rows, cols = table.cols);
         }
     }
 
@@ -4630,9 +4639,10 @@ mod tests {
 
     #[test]
     fn a_csv_becomes_a_table_fragment() {
-        let (html, elements) = csv_table_fragment(b"a;b\n1;2", false).unwrap();
+        let CsvTable { html, elements, rows, cols } = csv_table_fragment(b"a;b\n1;2;3\n4", false).unwrap();
         assert!(html.contains("<th>a</th>") && html.contains("<td>2</td>"), "{html}");
         assert_eq!(elements, temiktli_core::fragment_elements(&html));
+        assert_eq!((rows, cols), (3, 3), "el aviso cuenta lo leído, sin volver a leer la tabla");
         for (bytes, key) in [(&[0xffu8][..], "status.csv_not_utf8"), (&b""[..], "status.csv_empty"), (&b"\r\n\r\n"[..], "status.csv_empty")] {
             let e = csv_table_fragment(bytes, false).unwrap_err();
             assert_eq!(e, t(key));
