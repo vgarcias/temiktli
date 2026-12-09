@@ -1358,6 +1358,32 @@ async function scenarioTables(root) {
   } finally { await close(s); }
 }
 
+async function scenarioExternalize(root) {
+  console.log('\n● Externalizar JavaScript (externo.html)');
+  const file = path.join(root, 'externo.html');
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Externo</title>\n'
+    + '<script src="js/ya.js"></script>\n<script>\nconst enLinea = 1;\n</script>\n</head>\n<body>\n<p class="intro">Hola</p>\n</body>\n</html>\n');
+  const s = await launch(APP, file, root);
+  const off = () => s.popup.evaluate(() => { const b = document.getElementById('i-externalize'); return b ? b.disabled : null; });
+  // El cursor en la vista de código selecciona el elemento que lo contiene (lo dice al soltar una tecla de movimiento).
+  const caretAt = async (needle) => {
+    await s.code.focus('#src');
+    await codeCaret(s, needle);
+    await s.code.keyboard.press('ArrowRight');
+  };
+  try {
+    await until(() => s.canvas.$('p.intro'));
+    ok('Externalizar JavaScript: la orden está en Edición', await s.popup.evaluate(() => { const b = document.getElementById('i-externalize'); return !!b && /JavaScript/.test(b.textContent); }));
+    await s.canvas.click('p.intro');
+    ok('…desactivada con un párrafo seleccionado', await until(async () => (await off()) === true, 3000), String(await off()));
+    await until(async () => (await codeText(s)).includes('enLinea'), 4000);
+    await caretAt('const enLinea');
+    ok('…activada con un <script> en línea seleccionado desde el código', await until(async () => (await off()) === false, 3000), String(await off()));
+    await caretAt('src="js/ya.js"');
+    ok('…y desactivada con un <script src> seleccionado', await until(async () => (await off()) === true, 3000), String(await off()));
+  } finally { await close(s); }
+}
+
 async function scenarioProps(root) {
   console.log('\n● Propiedades de página (props.html)');
   const file = path.join(root, 'props.html');
@@ -1427,7 +1453,7 @@ async function scenarioProps(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

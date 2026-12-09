@@ -115,6 +115,8 @@
       "close_title": "Closes the current file and leaves a blank document"
     },
     "edit": {
+      "externalize": "Externalize JavaScript…",
+      "externalize_title": "Moves the selected script's code to a .js file in the site and links the script to it",
       "export_csv": "Export table to CSV…",
       "export_csv_title": "Saves the text of the selected table to a CSV file",
       "code": "Code",
@@ -468,6 +470,10 @@
   },
 
   "status": {
+    "externalize_not_script": "⚠ Select a script on the page that has code and no src",
+    "externalize_needs_save": "⚠ Save the page first: the .js has to go in the site folder",
+    "externalize_outside": "⚠ The file has to be inside the site folder",
+    "script_externalized": "Script moved to {path} (unsaved)",
     "page_props_applied": "Page properties applied",
     "page_props_unchanged": "Page properties: nothing to change",
     "csv_too_big": "⚠ The file is over 1 MB: it is not inserted as a table",
@@ -705,6 +711,7 @@
   },
 
   "source": {
+    "not_an_inline_script": "It is not a script with code written in the page",
     "close_without_open": "“</{name}>” has no opening tag: it would close the outer element",
     "tag_not_closed": "“<{raw}>” is not closed: it would swallow the rest of the document",
     "parse_failed": "Could not parse that HTML",

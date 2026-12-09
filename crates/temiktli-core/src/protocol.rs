@@ -57,6 +57,9 @@ pub enum FromWebview {
     /// Edición → Exportar tabla a CSV: guarda el texto de la tabla seleccionada (o de la que
     /// contiene la selección) en un archivo CSV.
     ExportTableCsv,
+    /// Edición → Externalizar JavaScript: pasa el texto del `<script>` seleccionado a un `.js`
+    /// del sitio (pestaña sin guardar) y deja el `<script>` con `src` y vacío.
+    ExternalizeScript,
     /// Archivo → Nuevo: sustituye el documento por la maqueta `layout` (`blank`, `basic`,
     /// `sidebar` o `landing`), tras preguntar por los cambios sin guardar.
     NewDocument { layout: String },
@@ -301,6 +304,8 @@ pub struct PanelState {
     pub can_paste: bool,
     /// La selección es una tabla o está dentro de una: se puede exportar a CSV.
     pub can_export_table: bool,
+    /// La selección es un `<script>` sin `src` y con texto: se puede externalizar.
+    pub can_externalize: bool,
     /// Resultado de la última revisión, mientras siga vigente (el documento no ha cambiado).
     pub review: Option<ReviewCounts>,
     pub dirty: bool,

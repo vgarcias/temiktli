@@ -758,6 +758,28 @@ impl Document {
         Ok((new, key))
     }
 
+    /// `html` con el `<script>` `id` vaciado y con `src="…"` (escapado) al final de su etiqueta
+    /// de inicio; sus otros atributos y el resto del texto, igual. `Err` si `id` no es un
+    /// `<script>` sin `src`.
+    pub fn with_script_externalized(&self, html: &str, id: NodeId, src: &str) -> Result<String, String> {
+        if self.tag(id).as_deref() != Some("script") || self.attr(id, "src").is_some() {
+            return Err(t("source.not_an_inline_script"));
+        }
+        let index = self.source_index(html).ok_or_else(|| t("source.element_not_located"))?;
+        let tag = index.tag_range(id).ok_or_else(|| t("source.element_not_located"))?;
+        let inner = index.inner_range(id).ok_or_else(|| t("source.nothing_to_edit"))?;
+        // Delante del `>` (o del `/>`) que cierra la etiqueta de inicio.
+        let open = &html[tag.clone()];
+        let at = tag.start + open.strip_suffix("/>").map_or(open.len() - 1, |s| s.trim_end().len());
+        let escaped = src.replace('&', "&amp;").replace('"', "&quot;");
+        let mut new = String::with_capacity(html.len() + escaped.len() + 8);
+        new.push_str(&html[..at]);
+        new.push_str(&format!(" src=\"{escaped}\""));
+        new.push_str(&html[at..inner.start]);
+        new.push_str(&html[inner.end..]);
+        Ok(new)
+    }
+
     /// `html` con `fragment` (por ejemplo un `<meta>`) al principio del `<head>`. Si el `<head>` no
     /// está escrito en el archivo pero sí `<html>`, se escribe uno con ello dentro. Solo cambia
     /// ese sitio: el resto conserva su formato.

@@ -115,6 +115,8 @@
       "close_title": "Chiude il file corrente e lascia un documento vuoto"
     },
     "edit": {
+      "externalize": "Esternalizza JavaScript…",
+      "externalize_title": "Sposta il codice dello script selezionato in un file .js del sito e collega lo script a esso",
       "export_csv": "Esporta tabella in CSV…",
       "export_csv_title": "Salva il testo della tabella selezionata in un file CSV",
       "code": "Codice",
@@ -468,6 +470,10 @@
   },
 
   "status": {
+    "externalize_not_script": "⚠ Seleziona uno script della pagina con codice e senza src",
+    "externalize_needs_save": "⚠ Salva prima la pagina: il .js deve stare nella cartella del sito",
+    "externalize_outside": "⚠ Il file deve essere dentro la cartella del sito",
+    "script_externalized": "Script spostato in {path} (non salvato)",
     "page_props_applied": "Proprietà della pagina applicate",
     "page_props_unchanged": "Proprietà della pagina: niente da cambiare",
     "csv_too_big": "⚠ Il file supera 1 MB: non viene inserito come tabella",
@@ -705,6 +711,7 @@
   },
 
   "source": {
+    "not_an_inline_script": "Non è uno script con codice scritto nella pagina",
     "close_without_open": "«</{name}>» non ha il suo tag di apertura: chiuderebbe l'elemento esterno",
     "tag_not_closed": "«<{raw}>» non è chiuso: inghiottirebbe il resto del documento",
     "parse_failed": "Impossibile interpretare quell'HTML",

@@ -162,6 +162,39 @@ mod tests {
     }
 
     #[test]
+    fn externalizing_keeps_the_other_attributes() {
+        let html = "<!DOCTYPE html>\r\n<html><head><script type=\"module\" defer>\r\nconst a = \"x\";\r\n</script></head>\r\n<body><p>t</p></body></html>";
+        let d = Document::parse(html);
+        let saved = d.to_saved_html().html;
+        let script = id_of_tag(&d, "script");
+        let new = d.with_script_externalized(&saved, script, "js/p.js").unwrap();
+        assert_eq!(
+            new,
+            saved.replace("<script type=\"module\" defer>\r\nconst a = \"x\";\r\n</script>", "<script type=\"module\" defer src=\"js/p.js\"></script>"),
+        );
+        let after = Document::parse(&new);
+        let s = id_of_tag(&after, "script");
+        assert_eq!(after.attr(s, "type").as_deref(), Some("module"));
+        assert_eq!(after.attr(s, "src").as_deref(), Some("js/p.js"));
+    }
+
+    #[test]
+    fn externalizing_escapes_the_src() {
+        let d = Document::parse("<!DOCTYPE html><html><head><script>x()</script></head><body></body></html>");
+        let saved = d.to_saved_html().html;
+        let new = d.with_script_externalized(&saved, id_of_tag(&d, "script"), "js/a\"b&c.js").unwrap();
+        assert!(new.contains("<script src=\"js/a&quot;b&amp;c.js\"></script>"), "{new}");
+    }
+
+    #[test]
+    fn externalizing_refuses_a_script_with_src() {
+        let d = Document::parse("<!DOCTYPE html><html><head><script src=\"a.js\"></script></head><body><p>x</p></body></html>");
+        let saved = d.to_saved_html().html;
+        assert!(d.with_script_externalized(&saved, id_of_tag(&d, "script"), "js/b.js").is_err());
+        assert!(d.with_script_externalized(&saved, id_of_tag(&d, "p"), "js/b.js").is_err());
+    }
+
+    #[test]
     fn with_inserted_rejects_what_the_parser_moves() {
         let d = Document::parse("<!DOCTYPE html><html><body><div><p>1</p></div></body></html>");
         let saved = d.to_saved_html().html;

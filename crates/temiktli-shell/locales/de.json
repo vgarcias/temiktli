@@ -115,6 +115,8 @@
       "close_title": "Schließt die aktuelle Datei und lässt ein leeres Dokument zurück"
     },
     "edit": {
+      "externalize": "JavaScript auslagern…",
+      "externalize_title": "Verschiebt den Code des ausgewählten Skripts in eine .js-Datei der Website und verknüpft das Skript damit",
       "export_csv": "Tabelle als CSV exportieren…",
       "export_csv_title": "Speichert den Text der ausgewählten Tabelle in einer CSV-Datei",
       "code": "Code",
@@ -468,6 +470,10 @@
   },
 
   "status": {
+    "externalize_not_script": "⚠ Wähle ein Skript der Seite mit Code und ohne src",
+    "externalize_needs_save": "⚠ Speichere zuerst die Seite: die .js muss in den Ordner der Website",
+    "externalize_outside": "⚠ Die Datei muss im Ordner der Website liegen",
+    "script_externalized": "Skript nach {path} verschoben (nicht gespeichert)",
     "page_props_applied": "Seiteneigenschaften übernommen",
     "page_props_unchanged": "Seiteneigenschaften: nichts zu ändern",
     "csv_too_big": "⚠ Die Datei ist größer als 1 MB: Sie wird nicht als Tabelle eingefügt",
@@ -705,6 +711,7 @@
   },
 
   "source": {
+    "not_an_inline_script": "Das ist kein Skript mit Code in der Seite",
     "close_without_open": "„</{name}>“ hat kein öffnendes Tag: es würde das äußere Element schließen",
     "tag_not_closed": "„<{raw}>“ ist nicht geschlossen: es würde den Rest des Dokuments verschlucken",
     "parse_failed": "Dieses HTML konnte nicht verarbeitet werden",

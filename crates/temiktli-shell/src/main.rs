@@ -699,6 +699,22 @@ impl TextBuf {
     }
 }
 
+/// Una pestaña para `rel` con `text` sin guardar: sobre el archivo que hay (`on_disk`, con lo
+/// que tenía como guardado y su fin de línea) o, si aún no existe, vacía en disco (sucia desde el
+/// principio) y con el fin de línea `eol`.
+fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<&str>, text: &str, eol: Eol) -> TextBuf {
+    let (saved, eol) = on_disk.map_or((String::new(), eol), from_disk);
+    TextBuf { rel: rel.to_string(), abs, text: lf(text), saved, eol }
+}
+
+/// ¿Se puede externalizar `id`? Un `<script>` sin `src` y con texto (mirado en el nodo, no en
+/// lo que recibe el panel, que puede venir recortado).
+fn can_externalize(doc: &Document, id: Option<NodeId>) -> bool {
+    id.filter(|&id| doc.is_attached(id) && doc.tag(id).as_deref() == Some("script") && doc.attr(id, "src").is_none())
+        .and_then(|id| doc.text(id))
+        .is_some_and(|t| !t.trim().is_empty())
+}
+
 /// Por qué `rel`, que pesa `size` bytes, no se abre en una pestaña: la clave del aviso, o `None`
 /// si se puede. Solo los tipos de la tabla (`filekind`) se abren; los que no son páginas ni
 /// hojas tienen además un tope de tamaño.
@@ -794,6 +810,7 @@ impl App {
             can_redo: !self.redo_log.is_empty(),
             can_paste: self.clipboard.is_some(),
             can_export_table: self.selected_table().is_some(),
+            can_externalize: can_externalize(&self.doc, self.selection),
             review: self.review_counts(),
             dirty: self.any_dirty(),
             file_name: self.file_name(),
@@ -1980,6 +1997,82 @@ impl App {
         };
     }
 
+    // ---------- Externalizar JavaScript ----------
+
+    /// Abre (o reutiliza) la pestaña `rel` con `text` sin guardar: sobre lo que tenga el archivo
+    /// si existe, o vacía en disco si es nuevo. El cambio de la pestaña es un paso de deshacer.
+    /// `None` (con el aviso) si el archivo existe y no se puede leer como texto.
+    fn load_new_buffer(&mut self, rel: &str, abs: PathBuf, text: &str) -> Option<usize> {
+        if let Some(i) = self.tab_index(rel) {
+            self.commit_text(i, lf(text));
+            return Some(i);
+        }
+        let on_disk = if abs.is_file() {
+            match std::fs::read(&abs).map(String::from_utf8) {
+                Ok(Ok(raw)) => Some(raw),
+                Ok(Err(_)) => {
+                    self.status = t!("status.not_utf8", path = rel);
+                    return None;
+                }
+                Err(e) => {
+                    self.status = t!("status.cannot_read", path = rel, error = e);
+                    return None;
+                }
+            }
+        } else {
+            None
+        };
+        let buf = new_text_buf(rel, abs, on_disk.as_deref(), text, self.doc_eol);
+        self.undo_log.push(Step::Text(TextEdit { rel: buf.rel.clone(), before: buf.saved.clone(), after: buf.text.clone() }));
+        self.redo_log.clear();
+        self.text_files.push(buf);
+        Some(self.text_files.len() - 1)
+    }
+
+    /// Edición → Externalizar JavaScript: el texto del `<script>` seleccionado pasa a un `.js` del
+    /// sitio (pestaña sin guardar, antes de tocar la página) y el `<script>` queda con `src` y
+    /// vacío, en un solo paso.
+    fn externalize_script(&mut self) {
+        let Some(id) = self.selection.filter(|_| can_externalize(&self.doc, self.selection)) else {
+            self.status = t("status.externalize_not_script");
+            return;
+        };
+        let Some(root) = self.site_root().filter(|_| self.path.is_some()) else {
+            self.status = t("status.externalize_needs_save");
+            return;
+        };
+        let stem = Path::new(&self.file_name()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let js_dir = site::resolve_in_root(&root, "js").filter(|d| d.is_dir());
+        let dir = js_dir.or_else(|| self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf));
+        let mut dialog = FileDialog::new().add_filter("JavaScript", &["js"]).set_file_name(format!("{stem}.js"));
+        if let Some(dir) = dir {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(target) = dialog.save_file() else { return };
+        let Some(rel) = rel_for_new(&root, &target) else {
+            self.status = t("status.externalize_outside");
+            return;
+        };
+        let src = relink::href_from(&self.doc_rel(), &rel);
+        let current = self.doc.to_saved_html().html;
+        let new = match self.doc.with_script_externalized(&current, id, &src) {
+            Ok(new) => new,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return;
+            }
+        };
+        let text = self.doc.text(id).unwrap_or_default();
+        let key = self.doc.structural_key(id);
+        // El código va primero a la pestaña: si algo falla después, no se ha perdido.
+        let Some(i) = self.load_new_buffer(&rel, target, &text) else { return };
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+            self.restore_selection(&patches, key);
+            self.code_force = true;
+            self.status = t!("status.script_externalized", path = self.text_files[i].rel.clone());
+        }
+    }
+
     /// Inserta el snippet `index` tras el elemento seleccionado (o al final del cuerpo).
     fn insert_snippet(&mut self, index: usize) {
         let Some(snippet) = self.all_snippets().into_iter().nth(index) else { return };
@@ -2447,6 +2540,7 @@ impl App {
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
+                | FromWebview::ExternalizeScript
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. }
         );
@@ -2687,6 +2781,10 @@ impl App {
             FromWebview::ExportTableCsv => {
                 self.close_menu();
                 self.export_table_csv();
+            }
+            FromWebview::ExternalizeScript => {
+                self.close_menu();
+                self.externalize_script();
             }
             FromWebview::NewDocument { layout } => {
                 self.close_menu();
@@ -4575,6 +4673,36 @@ mod tests {
 
     fn tab(rel: &str, text: &str) -> TextBuf {
         TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into(), eol: Eol::Lf }
+    }
+
+    #[test]
+    fn a_new_tab_for_a_missing_file_is_dirty_from_the_start() {
+        let b = new_text_buf("js/p.js", PathBuf::from("p.js"), None, "a();\r\nb();\n", Eol::CrLf);
+        assert_eq!(b.saved, "");
+        assert_eq!(b.text, "a();\nb();\n");
+        assert_eq!(b.eol, Eol::CrLf);
+        assert!(b.dirty());
+    }
+
+    #[test]
+    fn a_new_tab_over_an_existing_file_keeps_what_was_saved() {
+        let b = new_text_buf("js/p.js", PathBuf::from("p.js"), Some("\u{feff}viejo();\r\n"), "nuevo();\n", Eol::Lf);
+        assert_eq!(b.saved, "viejo();\n");
+        assert_eq!(b.text, "nuevo();\n");
+        assert_eq!(b.eol, Eol::CrLf);
+        assert!(b.dirty());
+    }
+
+    #[test]
+    fn only_an_inline_script_with_text_can_be_externalized() {
+        let d = Document::parse("<!DOCTYPE html><html><head><script>x()</script><script src=\"a.js\"></script><script> </script></head><body><p>t</p></body></html>");
+        let scripts: Vec<NodeId> = (1..50).filter(|&i| d.tag(i).as_deref() == Some("script")).collect();
+        let p = (1..50).find(|&i| d.tag(i).as_deref() == Some("p")).unwrap();
+        assert!(can_externalize(&d, Some(scripts[0])));
+        assert!(!can_externalize(&d, Some(scripts[1])));
+        assert!(!can_externalize(&d, Some(scripts[2])));
+        assert!(!can_externalize(&d, Some(p)));
+        assert!(!can_externalize(&d, None));
     }
 
     #[test]
