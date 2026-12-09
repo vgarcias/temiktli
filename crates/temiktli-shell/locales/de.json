@@ -473,6 +473,7 @@
   },
 
   "status": {
+    "externalize_not_js": "⚠ „{path}“ ist keine .js-Datei: Das Skript kann nur in eine JavaScript-Datei",
     "preview_opened": " · im Browser geöffnet",
     "preview_failed": " · ⚠ der Browser konnte nicht geöffnet werden ({error})",
     "preview_template": "⚠ Eine Vorlage öffnet sich nicht im Browser: erstelle eine Seite daraus",

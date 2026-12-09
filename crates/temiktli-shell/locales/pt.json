@@ -473,6 +473,7 @@
   },
 
   "status": {
+    "externalize_not_js": "⚠ «{path}» não é um arquivo .js: o script só pode ir para um arquivo JavaScript",
     "preview_opened": " · aberta no navegador",
     "preview_failed": " · ⚠ não foi possível abrir o navegador ({error})",
     "preview_template": "⚠ Um modelo não se abre no navegador: crie uma página a partir dele",

@@ -473,6 +473,7 @@
   },
 
   "status": {
+    "externalize_not_js": "⚠ „{path}” nie jest plikiem .js: skrypt może trafić tylko do pliku JavaScript",
     "preview_opened": " · otwarta w przeglądarce",
     "preview_failed": " · ⚠ nie udało się otworzyć przeglądarki ({error})",
     "preview_template": "⚠ Szablon nie otwiera się w przeglądarce: utwórz z niego stronę",

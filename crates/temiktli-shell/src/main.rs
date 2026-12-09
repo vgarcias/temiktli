@@ -726,12 +726,43 @@ fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<&str>, text: &str, eol:
     TextBuf { rel: rel.to_string(), abs, text: lf(text), saved, eol }
 }
 
-/// ¿Se puede externalizar `id`? Un `<script>` sin `src` y con texto (mirado en el nodo, no en
-/// lo que recibe el panel, que puede venir recortado).
+/// ¿Se puede externalizar `id`? Un `<script>` de JavaScript sin `src` y con texto (mirado en el
+/// nodo, no en lo que recibe el panel, que puede venir recortado).
 fn can_externalize(doc: &Document, id: Option<NodeId>) -> bool {
-    id.filter(|&id| doc.is_attached(id) && doc.tag(id).as_deref() == Some("script") && doc.attr(id, "src").is_none())
+    id.filter(|&id| {
+        doc.is_attached(id)
+            && doc.tag(id).as_deref() == Some("script")
+            && doc.attr(id, "src").is_none()
+            && is_javascript_type(doc.attr(id, "type").as_deref())
+    })
         .and_then(|id| doc.text(id))
         .is_some_and(|t| !t.trim().is_empty())
+}
+
+/// ¿Puede `rel` recibir el código de un `<script>`? Solo un `.js`: otro destino (la propia
+/// página, por ejemplo) se sobrescribiría con JavaScript.
+fn externalize_target_ok(rel: &str) -> bool {
+    Path::new(rel).extension().is_some_and(|e| e.eq_ignore_ascii_case("js"))
+}
+
+/// ¿Es JavaScript un `<script>` con este `type`? Sin tipo, vacío, `module` o un tipo MIME de
+/// JavaScript; no un bloque de datos (`application/ld+json`, `importmap`) ni una plantilla.
+fn is_javascript_type(ty: Option<&str>) -> bool {
+    let Some(ty) = ty else { return true };
+    let essence = ty.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    essence.is_empty()
+        || essence == "module"
+        || matches!(
+            essence.as_str(),
+            "text/javascript"
+                | "application/javascript"
+                | "application/x-javascript"
+                | "application/ecmascript"
+                | "text/ecmascript"
+                | "text/x-javascript"
+                | "text/jscript"
+                | "text/livescript"
+        )
 }
 
 /// Por qué `rel`, que pesa `size` bytes, no se abre en una pestaña: la clave del aviso, o `None`
@@ -2085,6 +2116,10 @@ impl App {
             self.status = t("status.externalize_outside");
             return;
         };
+        if !externalize_target_ok(&rel) {
+            self.status = t!("status.externalize_not_js", path = rel);
+            return;
+        }
         let src = relink::href_from(&self.doc_rel(), &rel);
         let current = self.doc.to_saved_html().html;
         let new = match self.doc.with_script_externalized(&current, id, &src) {
@@ -4764,6 +4799,33 @@ mod tests {
         assert!(!can_externalize(&d, Some(scripts[2])));
         assert!(!can_externalize(&d, Some(p)));
         assert!(!can_externalize(&d, None));
+        // Solo JavaScript: un bloque de datos o una plantilla no se ejecutan desde un `src`.
+        for (ty, ok) in [
+            ("text/javascript", true),
+            ("application/javascript", true),
+            ("Text/JavaScript; charset=utf-8", true),
+            ("module", true),
+            ("", true),
+            ("application/ld+json", false),
+            ("importmap", false),
+            ("text/x-template", false),
+            ("speculationrules", false),
+        ] {
+            let d = Document::parse(&format!("<!DOCTYPE html><html><head><script type=\"{ty}\">{{\"a\":1}}</script></head><body></body></html>"));
+            let s = (1..50).find(|&i| d.tag(i).as_deref() == Some("script")).unwrap();
+            assert_eq!(can_externalize(&d, Some(s)), ok, "type=\"{ty}\"");
+        }
+    }
+
+    #[test]
+    fn a_script_is_externalized_only_to_a_js_file() {
+        assert!(externalize_target_ok("js/pagina.js"));
+        assert!(externalize_target_ok("JS/Pagina.JS"));
+        assert!(!externalize_target_ok("pagina.html"));
+        assert!(!externalize_target_ok("js/pagina"));
+        assert!(!externalize_target_ok("js/pagina.mjs.txt"));
+        let msg = t("status.externalize_not_js");
+        assert!(msg.starts_with('⚠') && !msg.starts_with("[status."), "{msg}");
     }
 
     #[test]
