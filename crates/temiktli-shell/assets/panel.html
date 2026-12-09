@@ -420,6 +420,14 @@
     $('insert-common').hidden = category !== 'common';
     document.querySelectorAll('#insert-common .star').forEach((s) => s.setAttribute('aria-pressed', String(isFavorite(s.dataset.id))));
     const list = $('insert-pieces');
+    // El redibujo no debe tirar el foco del teclado: se apunta qué tenía el foco (pieza o
+    // estrella, y en qué posición) para devolvérselo después.
+    const active = document.activeElement;
+    let refocus = null;
+    if (active && list.contains(active) && active.dataset.id) {
+      const cells = [...list.children];
+      refocus = { id: active.dataset.id, star: active.classList.contains('star'), at: cells.indexOf(active.closest('.cell')) };
+    }
     list.textContent = '';
     let shown = [];
     if (category === 'favorites') {
@@ -432,7 +440,16 @@
     for (const p of shown) list.appendChild(p.tag ? cell(tagButton(p.tag), 'tag.' + p.tag, p.tag) : pieceButton(p));
     list.hidden = category === 'common' || shown.length === 0;
     $('insert-empty').hidden = !(category === 'favorites' && shown.length === 0);
-    if (!canRegion() || category !== 'templates') closeRegionForm();
+    if (!canRegion()) closeRegionForm();
+    if (refocus) {
+      // La misma pieza si sigue; si no (desmarcada en Favoritos), la de su sitio o la anterior;
+      // con la lista vacía, el selector de categoría.
+      const pick = (c) => (c ? c.querySelector(refocus.star ? '.star' : 'button:not(.star)') : null);
+      const cells = [...list.children];
+      const same = cells.find((c) => c.querySelector('.star').dataset.id === refocus.id);
+      const target = pick(same || cells[Math.min(refocus.at, cells.length - 1)]) || $('insert-cat');
+      if (!target.disabled) target.focus(); else $('insert-cat').focus();
+    }
   }
   $('insert-cat').addEventListener('change', () => {
     catalog.category = $('insert-cat').value;

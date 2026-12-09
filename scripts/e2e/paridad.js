@@ -1599,6 +1599,26 @@ async function scenarioInsert(root) {
     }, 3000);
     ok('…las estrellas quedan marcadas y se guardan con la categoría en config.json', !!pressed && !!saved,
       fs.existsSync(config) ? fs.readFileSync(config, 'utf8') : 'sin config.json');
+    // 8b. Con el teclado, el foco sobrevive al redibujo: la estrella pulsada (o su vecina si la
+    // pieza desaparece de Favoritos) sigue con el foco. La marca `old` distingue el nodo de antes.
+    const focused = () => s.panel.evaluate(() => {
+      const a = document.activeElement;
+      return a && !a.dataset.old && a.closest('#insert-pieces') ? a.className + ' ' + a.dataset.id + ' ' + a.getAttribute('aria-pressed') : '';
+    });
+    const pressStar = async (id) => {
+      const sel = `#insert-pieces .star[data-id="${id}"]`;
+      await s.panel.$eval(sel, (b) => { b.dataset.old = '1'; });
+      await s.panel.focus(sel);
+      await s.panel.keyboard.press('Space');
+    };
+    await cat('form');
+    await pressStar('form.text');
+    const kept = await until(async () => (await focused()) === 'star form.text true', 3000);
+    ok('Teclado: marcar una estrella en Formulario deja el foco en esa estrella', !!kept, await focused());
+    await cat('favorites');
+    await pressStar('form.text');
+    const moved = await until(async () => (await focused()) === 'star tag.p true', 3000);
+    ok('…y desmarcar la última de Favoritos lleva el foco a la estrella anterior', !!moved, await focused());
   } finally { await close(s); }
 
   // 9. Tras reiniciar: la categoría elegida se recuerda y Favoritos muestra las dos.
