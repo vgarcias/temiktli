@@ -463,9 +463,97 @@ impl Document {
     }
 }
 
+/// Fuente y colores de la página (Propiedades de página). Leído de una hoja, `None` = no hay esa
+/// declaración; como cambio, `None` = no tocar y `Some("")` = quitar.
+#[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq)]
+pub struct PageStyle {
+    pub font: Option<String>,
+    pub background: Option<String>,
+    pub text: Option<String>,
+    pub link: Option<String>,
+}
+
+/// Lo que la hoja dice de la página: la primera regla `body` y la primera `a` que no están
+/// dentro de ninguna regla `@…`.
+pub fn page_style(css: &str) -> PageStyle {
+    let get = |selector: &str, prop: &str| {
+        page_rule(css, selector)?.decls.iter().rfind(|d| d.name.eq_ignore_ascii_case(prop)).map(|d| d.value.clone())
+    };
+    PageStyle {
+        font: get("body", "font-family"),
+        background: get("body", "background-color"),
+        text: get("body", "color"),
+        link: get("a", "color"),
+    }
+}
+
+/// La primera regla con ese selector exacto (sin espacios en los bordes ni mayúsculas) fuera de
+/// toda regla `@…`. Las de otros selectores (`body.home`) no son la de la página.
+fn page_rule(css: &str, selector: &str) -> Option<CssRule> {
+    parse_rules(css).into_iter().find(|r| r.context.is_none() && r.selector.trim().eq_ignore_ascii_case(selector))
+}
+
+/// La hoja con los cambios de `change` (solo los `Some`). Crea la regla `body` o `a` al final si
+/// hace falta para poner un valor; para quitarlo, no. `None` si un valor no se puede escribir.
+pub fn with_page_style(css: &str, change: &PageStyle) -> Option<String> {
+    let fields = [
+        ("body", "font-family", &change.font),
+        ("body", "background-color", &change.background),
+        ("body", "color", &change.text),
+        ("a", "color", &change.link),
+    ];
+    let mut out = css.to_string();
+    for (selector, prop, value) in fields {
+        let Some(value) = value.as_deref().map(str::trim) else { continue };
+        let rule = match page_rule(&out, selector) {
+            Some(rule) => rule,
+            None if value.is_empty() => continue,
+            None => {
+                out = add_rule(&out, selector, None)?;
+                page_rule(&out, selector)?
+            }
+        };
+        out = set_decl(&out, &rule, prop, (!value.is_empty()).then_some(value))?;
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_style_reads_only_top_level_body_and_a() {
+        let css = "@media print{body{color:red}} body.home{color:blue} BODY { color: #333; font-family: Georgia, serif } a{color:#06c}";
+        let s = page_style(css);
+        assert_eq!(s.text.as_deref(), Some("#333"));
+        assert_eq!(s.font.as_deref(), Some("Georgia, serif"));
+        assert_eq!(s.link.as_deref(), Some("#06c"));
+        assert_eq!(s.background, None);
+    }
+
+    #[test]
+    fn with_page_style_changes_only_what_is_given() {
+        let css = "body {\n  color: #333;\n}\n";
+        let out = with_page_style(css, &PageStyle { background: Some("#fff".into()), ..Default::default() }).unwrap();
+        assert!(out.contains("background-color: #fff"), "{out}");
+        assert!(out.contains("color: #333"), "{out}");
+        assert_eq!(parse_rules(&out).len(), 1, "{out}");
+        assert_eq!(with_page_style(css, &PageStyle::default()).as_deref(), Some(css));
+    }
+
+    #[test]
+    fn with_page_style_adds_missing_rules_and_removes_empty_values() {
+        let out = with_page_style("", &PageStyle { link: Some("#c00".into()), ..Default::default() }).unwrap();
+        assert_eq!(page_style(&out).link.as_deref(), Some("#c00"), "{out}");
+        let out = with_page_style("body{color:#333}", &PageStyle { text: Some(String::new()), ..Default::default() }).unwrap();
+        assert_eq!(page_style(&out).text, None, "{out}");
+        assert_eq!(parse_rules(&out).len(), 1, "{out}");
+        // Quitar algo que no está no crea la regla.
+        assert_eq!(with_page_style("p{}", &PageStyle { font: Some(String::new()), ..Default::default() }).as_deref(), Some("p{}"));
+        // Un valor que rompería la hoja se rechaza.
+        assert_eq!(with_page_style("", &PageStyle { text: Some("red; }".into()), ..Default::default() }), None);
+    }
 
     const SHEET: &str = "/* base */\nbody { margin: 0 }\n\n.hero,\n.big {\n  color: #fff;\n  background: url(\"a;b.png\") no-repeat !important;\n  --x: calc(1px + 2px);\n}\n@media (max-width: 600px) {\n  .hero { color: red; }\n}\n@font-face { font-family: X; src: url(x.woff); }\n@import url(other.css);\np::before { content: \"a;b}\" }\n";
 
