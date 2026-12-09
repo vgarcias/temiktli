@@ -841,7 +841,17 @@
       "grid": "Grade",
       "mobile": "Widgets móveis",
       "widgets": "Widgets de interface",
-      "php": "PHP"
+      "php": "PHP",
+      "snip_html": "HTML",
+      "snip_css": "CSS",
+      "snip_effects": "Efeitos CSS",
+      "snip_anim": "Animações e transições",
+      "snip_js": "JavaScript",
+      "snip_php": "PHP",
+      "snip_pre": "Pré-processador",
+      "snip_responsive": "Design responsivo",
+      "snip_grid": "Grade",
+      "snip_temiktli": "Temiktli"
     },
     "html": {
       "div": {
@@ -1243,6 +1253,302 @@
       "else": {
         "name": "Senão"
       }
+    },
+    "snip_html": {
+      "lorem": {
+        "name": "Parágrafo Lorem ipsum",
+        "desc": "Parágrafo de texto de preenchimento"
+      },
+      "favicon": {
+        "name": "Favicon",
+        "desc": "Vincula um ícone do site"
+      },
+      "mailto": {
+        "name": "Link de e-mail",
+        "desc": "Link para enviar um e-mail"
+      },
+      "quick_form": {
+        "name": "Formulário rápido",
+        "desc": "Um pequeno formulário de contato"
+      },
+      "quick_table": {
+        "name": "Tabela rápida",
+        "desc": "Tabela com cabeçalho, corpo e rodapé"
+      },
+      "nav_bar": {
+        "name": "Barra de navegação",
+        "desc": "Navegação simples baseada em lista"
+      },
+      "pagination": {
+        "name": "Paginação",
+        "desc": "Links de páginas"
+      },
+      "meta_general": {
+        "name": "Metatags gerais",
+        "desc": "Codificação, autor e descrição"
+      },
+      "meta_mobile": {
+        "name": "Metatags para celular",
+        "desc": "Viewport e cor do tema"
+      },
+      "meta_seo": {
+        "name": "Metatags para SEO",
+        "desc": "Título, descrição, robôs"
+      },
+      "redirect": {
+        "name": "Página de redirecionamento",
+        "desc": "Envia os visitantes para outra página"
+      },
+      "back_button": {
+        "name": "Botão Voltar",
+        "desc": "Volta para a página anterior"
+      },
+      "phone_sms": {
+        "name": "Links de telefone e SMS",
+        "desc": "Links para ligar com um toque"
+      },
+      "text_box": {
+        "name": "Caixa de texto com dica",
+        "desc": "Campo com texto de ajuda"
+      }
+    },
+    "snip_css": {
+      "center_content": {
+        "name": "Centralizar conteúdo",
+        "desc": "Centraliza o conteúdo da página"
+      },
+      "center_background": {
+        "name": "Centralizar imagem de fundo",
+        "desc": "Cobre e centraliza"
+      },
+      "multiple_backgrounds": {
+        "name": "Vários fundos",
+        "desc": "Sobrepõe dois fundos"
+      },
+      "focus_fields": {
+        "name": "Foco em campos de texto",
+        "desc": "Destaca os campos com foco"
+      },
+      "fixed_footer": {
+        "name": "Rodapé fixo",
+        "desc": "Rodapé preso na parte inferior"
+      },
+      "simple_reset": {
+        "name": "Reset simples",
+        "desc": "Remove os espaçamentos padrão"
+      },
+      "pointer": {
+        "name": "Ponteiro em elementos clicáveis",
+        "desc": "Cursor de mão"
+      },
+      "print_breaks": {
+        "name": "Quebras de página na impressão",
+        "desc": "Quebra antes dos títulos ao imprimir"
+      },
+      "style_hr": {
+        "name": "Estilo de linha horizontal",
+        "desc": "Um divisor discreto"
+      }
+    },
+    "snip_effects": {
+      "rounded": {
+        "name": "Cantos arredondados",
+        "desc": "Arredonda os cantos"
+      },
+      "box_shadow": {
+        "name": "Sombra da caixa",
+        "desc": "Sombra suave"
+      },
+      "inner_shadow": {
+        "name": "Sombra interna",
+        "desc": "Sombra para dentro"
+      },
+      "greyscale": {
+        "name": "Imagem em escala de cinza",
+        "desc": "Imagem em preto e branco"
+      },
+      "sepia": {
+        "name": "Imagem em sépia",
+        "desc": "Aparência de foto antiga"
+      },
+      "blur_text": {
+        "name": "Texto desfocado",
+        "desc": "Texto borrado"
+      },
+      "drop_cap": {
+        "name": "Letra capitular",
+        "desc": "Primeira letra grande"
+      },
+      "rotate_3d": {
+        "name": "Girar (3D)",
+        "desc": "Gira um elemento"
+      },
+      "word_wrap": {
+        "name": "Quebra de palavras",
+        "desc": "Quebra palavras longas"
+      }
+    },
+    "snip_anim": {
+      "fade_in": {
+        "name": "Surgir gradualmente",
+        "desc": "Surge suavemente ao carregar"
+      },
+      "pulse": {
+        "name": "Pulso",
+        "desc": "Pulsação suave"
+      },
+      "hover_transition": {
+        "name": "Transição ao passar o mouse",
+        "desc": "Mudança de cor suave"
+      },
+      "slide_in": {
+        "name": "Deslizar para dentro",
+        "desc": "Entra deslizando pela esquerda"
+      }
+    },
+    "snip_js": {
+      "date_display": {
+        "name": "Exibir a data",
+        "desc": "Escreve a data de hoje"
+      },
+      "viewport_size": {
+        "name": "Tamanho da janela",
+        "desc": "Lê o tamanho da janela"
+      },
+      "cookies": {
+        "name": "Ler e gravar um cookie",
+        "desc": "Funções para cookies"
+      },
+      "document_ready": {
+        "name": "Documento pronto",
+        "desc": "Executa código quando a página está pronta"
+      },
+      "random_number": {
+        "name": "Número aleatório",
+        "desc": "Inteiro aleatório em um intervalo"
+      },
+      "sort_numbers": {
+        "name": "Ordenar números",
+        "desc": "Ordena uma lista de números"
+      },
+      "capitalize": {
+        "name": "Capitalizar",
+        "desc": "Coloca a primeira letra em maiúscula"
+      },
+      "confirm_dialog": {
+        "name": "Diálogo de confirmação",
+        "desc": "Pergunta antes de continuar"
+      },
+      "c_to_f": {
+        "name": "Celsius para Fahrenheit",
+        "desc": "Conversão de temperatura"
+      },
+      "circle_area": {
+        "name": "Área de um círculo",
+        "desc": "Cálculo de área"
+      },
+      "image_preloader": {
+        "name": "Pré-carregamento de imagens",
+        "desc": "Carrega as imagens antecipadamente"
+      }
+    },
+    "snip_php": {
+      "copyright_year": {
+        "name": "Ano do copyright",
+        "desc": "Ano atual automático"
+      },
+      "date_format": {
+        "name": "Alterar formato de data",
+        "desc": "Formata uma data"
+      },
+      "redirect": {
+        "name": "Redirecionamento",
+        "desc": "Envia para outra página"
+      },
+      "escape_output": {
+        "name": "Escapar a saída",
+        "desc": "Saída segura"
+      }
+    },
+    "snip_pre": {
+      "variables_dollar": {
+        "name": "Variáveis de pré-processador ($)",
+        "desc": "Variáveis de cor"
+      },
+      "mixin": {
+        "name": "Mixin de pré-processador",
+        "desc": "Regras reutilizáveis"
+      },
+      "variables_at": {
+        "name": "Variáveis de pré-processador (@)",
+        "desc": "Variáveis de cor"
+      },
+      "nesting": {
+        "name": "Aninhamento de pré-processador",
+        "desc": "Regras aninhadas"
+      }
+    },
+    "snip_responsive": {
+      "media_phone": {
+        "name": "Media query: celular",
+        "desc": "Regras para telas pequenas"
+      },
+      "media_tablet": {
+        "name": "Media query: tablet",
+        "desc": "Regras para telas médias"
+      },
+      "fluid_images": {
+        "name": "Imagens fluidas",
+        "desc": "As imagens nunca transbordam"
+      }
+    },
+    "snip_grid": {
+      "starter_grid": {
+        "name": "Grade inicial",
+        "desc": "Três colunas iguais"
+      },
+      "alert": {
+        "name": "Alerta (dispensável)",
+        "desc": "Alerta que pode ser fechado"
+      },
+      "card_group": {
+        "name": "Grupo de cartões",
+        "desc": "Cartões lado a lado"
+      },
+      "modal": {
+        "name": "Janela modal",
+        "desc": "Janela de diálogo"
+      },
+      "progress_bar": {
+        "name": "Barra de progresso",
+        "desc": "Indicador de progresso"
+      },
+      "toast": {
+        "name": "Aviso rápido",
+        "desc": "Notificação pequena"
+      }
+    },
+    "snip_temiktli": {
+      "card": {
+        "name": "Cartão com imagem",
+        "desc": "Imagem, título, texto e link"
+      },
+      "header": {
+        "name": "Cabeçalho com navegação",
+        "desc": "Nome do site e menu principal"
+      },
+      "contact_form": {
+        "name": "Formulário de contato",
+        "desc": "Campos de nome, e-mail e mensagem"
+      },
+      "footer": {
+        "name": "Rodapé",
+        "desc": "Nome do site e aviso de direitos"
+      },
+      "section": {
+        "name": "Seção com título e texto",
+        "desc": "Título e parágrafo"
+      }
     }
   },
 
@@ -1440,6 +1746,43 @@
         },
         "button": {
           "before": "<button id=\"Button1\">|Botão</button>"
+        }
+      },
+      "snip_html": {
+        "quick_form": {
+          "before": "<form action=\"\" method=\"post\">\n  <label for=\"name\">Nome</label>\n  <input type=\"text\" id=\"name\" name=\"name\">\n  <label for=\"mail\">E-mail</label>\n  <input type=\"email\" id=\"mail\" name=\"mail\">\n  <label for=\"msg\">Mensagem</label>\n  <textarea id=\"msg\" name=\"msg\"></textarea>\n  <button type=\"submit\">Enviar</button>\n</form>"
+        },
+        "quick_table": {
+          "before": "<table>\n  <caption>Legenda da tabela</caption>\n  <thead>\n    <tr><th>Coluna 1</th><th>Coluna 2</th><th>Coluna 3</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td><td></td><td></td></tr>\n    <tr><td></td><td></td><td></td></tr>\n  </tbody>\n  <tfoot>\n    <tr><td colspan=\"3\"></td></tr>\n  </tfoot>\n</table>"
+        },
+        "nav_bar": {
+          "before": "<nav class=\"main-nav\">\n  <ul>\n    <li><a href=\"index.html\">Início</a></li>\n    <li><a href=\"about.html\">Sobre</a></li>\n    <li><a href=\"services.html\">Serviços</a></li>\n    <li><a href=\"contact.html\">Contato</a></li>\n  </ul>\n</nav>"
+        },
+        "back_button": {
+          "before": "<button type=\"button\" onclick=\"history.back()\">Voltar</button>"
+        },
+        "phone_sms": {
+          "before": "<a href=\"tel:+10000000000\">Ligue para nós</a>\n<a href=\"sms:+10000000000\">Envie um SMS</a>"
+        },
+        "text_box": {
+          "before": "<input type=\"text\" placeholder=\"Digite aqui...\">"
+        }
+      },
+      "snip_grid": {
+        "starter_grid": {
+          "before": "<div class=\"container\">\n  <div class=\"row\">\n    <div class=\"col\">Coluna</div>\n    <div class=\"col\">Coluna</div>\n    <div class=\"col\">Coluna</div>\n  </div>\n</div>"
+        },
+        "alert": {
+          "before": "<div class=\"alert alert-info alert-dismissible fade show\" role=\"alert\">\n  Mensagem informativa.\n  <button type=\"button\" class=\"btn-close\" data-bs-dismiss=\"alert\" aria-label=\"Fechar\"></button>\n</div>"
+        },
+        "card_group": {
+          "before": "<div class=\"card-group\">\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Cartão</h5><p class=\"card-text\">Texto</p></div></div>\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Cartão</h5><p class=\"card-text\">Texto</p></div></div>\n</div>"
+        },
+        "modal": {
+          "before": "<div class=\"modal\" tabindex=\"-1\">\n  <div class=\"modal-dialog\">\n    <div class=\"modal-content\">\n      <div class=\"modal-header\"><h5 class=\"modal-title\">Título</h5></div>\n      <div class=\"modal-body\"><p>Texto do corpo.</p></div>\n      <div class=\"modal-footer\"><button type=\"button\" class=\"btn btn-primary\">Salvar</button></div>\n    </div>\n  </div>\n</div>"
+        },
+        "toast": {
+          "before": "<div class=\"toast show\" role=\"alert\">\n  <div class=\"toast-header\"><strong class=\"me-auto\">Aviso</strong></div>\n  <div class=\"toast-body\">Olá!</div>\n</div>"
         }
       }
     },

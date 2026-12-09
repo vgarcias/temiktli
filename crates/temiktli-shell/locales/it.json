@@ -841,7 +841,17 @@
       "grid": "Griglia",
       "mobile": "Widget mobili",
       "widgets": "Widget di interfaccia",
-      "php": "PHP"
+      "php": "PHP",
+      "snip_html": "HTML",
+      "snip_css": "CSS",
+      "snip_effects": "Effetti CSS",
+      "snip_anim": "Animazioni e transizioni",
+      "snip_js": "JavaScript",
+      "snip_php": "PHP",
+      "snip_pre": "Preprocessore",
+      "snip_responsive": "Design adattivo",
+      "snip_grid": "Griglia",
+      "snip_temiktli": "Temiktli"
     },
     "html": {
       "div": {
@@ -1243,6 +1253,302 @@
       "else": {
         "name": "Altrimenti"
       }
+    },
+    "snip_html": {
+      "lorem": {
+        "name": "Paragrafo Lorem ipsum",
+        "desc": "Paragrafo di testo segnaposto"
+      },
+      "favicon": {
+        "name": "Favicon",
+        "desc": "Collega un'icona del sito"
+      },
+      "mailto": {
+        "name": "Link e-mail",
+        "desc": "Link per inviare un'e-mail"
+      },
+      "quick_form": {
+        "name": "Modulo rapido",
+        "desc": "Un piccolo modulo di contatto"
+      },
+      "quick_table": {
+        "name": "Tabella rapida",
+        "desc": "Tabella con intestazione, corpo e piè di pagina"
+      },
+      "nav_bar": {
+        "name": "Barra di navigazione",
+        "desc": "Navigazione semplice basata su un elenco"
+      },
+      "pagination": {
+        "name": "Paginazione",
+        "desc": "Link alle pagine"
+      },
+      "meta_general": {
+        "name": "Meta tag generali",
+        "desc": "Codifica, autore e descrizione"
+      },
+      "meta_mobile": {
+        "name": "Meta tag per dispositivi mobili",
+        "desc": "Viewport e colore del tema"
+      },
+      "meta_seo": {
+        "name": "Meta tag per la SEO",
+        "desc": "Titolo, descrizione, robot"
+      },
+      "redirect": {
+        "name": "Pagina di reindirizzamento",
+        "desc": "Invia i visitatori a un'altra pagina"
+      },
+      "back_button": {
+        "name": "Pulsante Indietro",
+        "desc": "Torna alla pagina precedente"
+      },
+      "phone_sms": {
+        "name": "Link telefono e SMS",
+        "desc": "Link per chiamare con un tocco"
+      },
+      "text_box": {
+        "name": "Casella di testo con suggerimento",
+        "desc": "Campo con testo di aiuto"
+      }
+    },
+    "snip_css": {
+      "center_content": {
+        "name": "Centra il contenuto",
+        "desc": "Centra il contenuto della pagina"
+      },
+      "center_background": {
+        "name": "Centra l'immagine di sfondo",
+        "desc": "Copre e centra"
+      },
+      "multiple_backgrounds": {
+        "name": "Sfondi multipli",
+        "desc": "Sovrappone due sfondi"
+      },
+      "focus_fields": {
+        "name": "Focus per i campi di testo",
+        "desc": "Evidenzia i campi attivi"
+      },
+      "fixed_footer": {
+        "name": "Piè di pagina fisso",
+        "desc": "Piè di pagina bloccato in basso"
+      },
+      "simple_reset": {
+        "name": "Reset semplice",
+        "desc": "Rimuove le spaziature predefinite"
+      },
+      "pointer": {
+        "name": "Puntatore per elementi cliccabili",
+        "desc": "Cursore a mano"
+      },
+      "print_breaks": {
+        "name": "Interruzioni di pagina in stampa",
+        "desc": "Interruzione prima dei titoli in stampa"
+      },
+      "style_hr": {
+        "name": "Stile della linea orizzontale",
+        "desc": "Un divisore discreto"
+      }
+    },
+    "snip_effects": {
+      "rounded": {
+        "name": "Angoli arrotondati",
+        "desc": "Arrotonda gli angoli"
+      },
+      "box_shadow": {
+        "name": "Ombra del riquadro",
+        "desc": "Ombra morbida"
+      },
+      "inner_shadow": {
+        "name": "Ombra interna",
+        "desc": "Ombra verso l'interno"
+      },
+      "greyscale": {
+        "name": "Immagine in scala di grigi",
+        "desc": "Immagine in bianco e nero"
+      },
+      "sepia": {
+        "name": "Immagine seppia",
+        "desc": "Aspetto da foto d'epoca"
+      },
+      "blur_text": {
+        "name": "Testo sfocato",
+        "desc": "Testo sfumato"
+      },
+      "drop_cap": {
+        "name": "Capolettera",
+        "desc": "Prima lettera grande"
+      },
+      "rotate_3d": {
+        "name": "Ruota (3D)",
+        "desc": "Ruota un elemento"
+      },
+      "word_wrap": {
+        "name": "A capo delle parole",
+        "desc": "Spezza le parole lunghe"
+      }
+    },
+    "snip_anim": {
+      "fade_in": {
+        "name": "Dissolvenza in entrata",
+        "desc": "Appare in dissolvenza al caricamento"
+      },
+      "pulse": {
+        "name": "Pulsazione",
+        "desc": "Pulsazione leggera"
+      },
+      "hover_transition": {
+        "name": "Transizione al passaggio del mouse",
+        "desc": "Cambio di colore morbido"
+      },
+      "slide_in": {
+        "name": "Scorrimento in entrata",
+        "desc": "Entra scorrendo da sinistra"
+      }
+    },
+    "snip_js": {
+      "date_display": {
+        "name": "Mostra la data",
+        "desc": "Scrive la data di oggi"
+      },
+      "viewport_size": {
+        "name": "Dimensione della finestra",
+        "desc": "Legge la dimensione della finestra"
+      },
+      "cookies": {
+        "name": "Leggere e impostare un cookie",
+        "desc": "Funzioni per i cookie"
+      },
+      "document_ready": {
+        "name": "Documento pronto",
+        "desc": "Esegue codice quando la pagina è pronta"
+      },
+      "random_number": {
+        "name": "Numero casuale",
+        "desc": "Intero casuale in un intervallo"
+      },
+      "sort_numbers": {
+        "name": "Ordinare numeri",
+        "desc": "Ordina un array di numeri"
+      },
+      "capitalize": {
+        "name": "Maiuscola iniziale",
+        "desc": "Rende maiuscola la prima lettera"
+      },
+      "confirm_dialog": {
+        "name": "Finestra di conferma",
+        "desc": "Chiede conferma prima di continuare"
+      },
+      "c_to_f": {
+        "name": "Da Celsius a Fahrenheit",
+        "desc": "Conversione di temperatura"
+      },
+      "circle_area": {
+        "name": "Area di un cerchio",
+        "desc": "Calcolo dell'area"
+      },
+      "image_preloader": {
+        "name": "Precaricamento immagini",
+        "desc": "Carica le immagini in anticipo"
+      }
+    },
+    "snip_php": {
+      "copyright_year": {
+        "name": "Anno del copyright",
+        "desc": "Anno corrente automatico"
+      },
+      "date_format": {
+        "name": "Cambiare formato data",
+        "desc": "Formatta una data"
+      },
+      "redirect": {
+        "name": "Reindirizzamento",
+        "desc": "Invia a un'altra pagina"
+      },
+      "escape_output": {
+        "name": "Eseguire l'escape dell'output",
+        "desc": "Output sicuro"
+      }
+    },
+    "snip_pre": {
+      "variables_dollar": {
+        "name": "Variabili del preprocessore ($)",
+        "desc": "Variabili di colore"
+      },
+      "mixin": {
+        "name": "Mixin del preprocessore",
+        "desc": "Regole riutilizzabili"
+      },
+      "variables_at": {
+        "name": "Variabili del preprocessore (@)",
+        "desc": "Variabili di colore"
+      },
+      "nesting": {
+        "name": "Annidamento del preprocessore",
+        "desc": "Regole annidate"
+      }
+    },
+    "snip_responsive": {
+      "media_phone": {
+        "name": "Media query: telefono",
+        "desc": "Regole per schermi piccoli"
+      },
+      "media_tablet": {
+        "name": "Media query: tablet",
+        "desc": "Regole per schermi medi"
+      },
+      "fluid_images": {
+        "name": "Immagini fluide",
+        "desc": "Le immagini non escono mai dal contenitore"
+      }
+    },
+    "snip_grid": {
+      "starter_grid": {
+        "name": "Griglia iniziale",
+        "desc": "Tre colonne uguali"
+      },
+      "alert": {
+        "name": "Avviso (chiudibile)",
+        "desc": "Avviso che si può chiudere"
+      },
+      "card_group": {
+        "name": "Gruppo di schede",
+        "desc": "Schede affiancate"
+      },
+      "modal": {
+        "name": "Finestra modale",
+        "desc": "Finestra di dialogo"
+      },
+      "progress_bar": {
+        "name": "Barra di avanzamento",
+        "desc": "Indicatore di avanzamento"
+      },
+      "toast": {
+        "name": "Avviso rapido",
+        "desc": "Piccola notifica"
+      }
+    },
+    "snip_temiktli": {
+      "card": {
+        "name": "Scheda con immagine",
+        "desc": "Immagine, titolo, testo e link"
+      },
+      "header": {
+        "name": "Intestazione con navigazione",
+        "desc": "Nome del sito e menu principale"
+      },
+      "contact_form": {
+        "name": "Modulo di contatto",
+        "desc": "Campi nome, e-mail e messaggio"
+      },
+      "footer": {
+        "name": "Piè di pagina",
+        "desc": "Nome del sito e avviso di diritti"
+      },
+      "section": {
+        "name": "Sezione con titolo e testo",
+        "desc": "Titolo e paragrafo"
+      }
     }
   },
 
@@ -1440,6 +1746,43 @@
         },
         "button": {
           "before": "<button id=\"Button1\">|Pulsante</button>"
+        }
+      },
+      "snip_html": {
+        "quick_form": {
+          "before": "<form action=\"\" method=\"post\">\n  <label for=\"name\">Nome</label>\n  <input type=\"text\" id=\"name\" name=\"name\">\n  <label for=\"mail\">Email</label>\n  <input type=\"email\" id=\"mail\" name=\"mail\">\n  <label for=\"msg\">Messaggio</label>\n  <textarea id=\"msg\" name=\"msg\"></textarea>\n  <button type=\"submit\">Invia</button>\n</form>"
+        },
+        "quick_table": {
+          "before": "<table>\n  <caption>Didascalia della tabella</caption>\n  <thead>\n    <tr><th>Colonna 1</th><th>Colonna 2</th><th>Colonna 3</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td><td></td><td></td></tr>\n    <tr><td></td><td></td><td></td></tr>\n  </tbody>\n  <tfoot>\n    <tr><td colspan=\"3\"></td></tr>\n  </tfoot>\n</table>"
+        },
+        "nav_bar": {
+          "before": "<nav class=\"main-nav\">\n  <ul>\n    <li><a href=\"index.html\">Home</a></li>\n    <li><a href=\"about.html\">Chi siamo</a></li>\n    <li><a href=\"services.html\">Servizi</a></li>\n    <li><a href=\"contact.html\">Contatti</a></li>\n  </ul>\n</nav>"
+        },
+        "back_button": {
+          "before": "<button type=\"button\" onclick=\"history.back()\">Indietro</button>"
+        },
+        "phone_sms": {
+          "before": "<a href=\"tel:+10000000000\">Chiamaci</a>\n<a href=\"sms:+10000000000\">Scrivici un SMS</a>"
+        },
+        "text_box": {
+          "before": "<input type=\"text\" placeholder=\"Scrivi qui...\">"
+        }
+      },
+      "snip_grid": {
+        "starter_grid": {
+          "before": "<div class=\"container\">\n  <div class=\"row\">\n    <div class=\"col\">Colonna</div>\n    <div class=\"col\">Colonna</div>\n    <div class=\"col\">Colonna</div>\n  </div>\n</div>"
+        },
+        "alert": {
+          "before": "<div class=\"alert alert-info alert-dismissible fade show\" role=\"alert\">\n  Messaggio informativo.\n  <button type=\"button\" class=\"btn-close\" data-bs-dismiss=\"alert\" aria-label=\"Chiudi\"></button>\n</div>"
+        },
+        "card_group": {
+          "before": "<div class=\"card-group\">\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Scheda</h5><p class=\"card-text\">Testo</p></div></div>\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Scheda</h5><p class=\"card-text\">Testo</p></div></div>\n</div>"
+        },
+        "modal": {
+          "before": "<div class=\"modal\" tabindex=\"-1\">\n  <div class=\"modal-dialog\">\n    <div class=\"modal-content\">\n      <div class=\"modal-header\"><h5 class=\"modal-title\">Titolo</h5></div>\n      <div class=\"modal-body\"><p>Testo del corpo.</p></div>\n      <div class=\"modal-footer\"><button type=\"button\" class=\"btn btn-primary\">Salva</button></div>\n    </div>\n  </div>\n</div>"
+        },
+        "toast": {
+          "before": "<div class=\"toast show\" role=\"alert\">\n  <div class=\"toast-header\"><strong class=\"me-auto\">Avviso</strong></div>\n  <div class=\"toast-body\">Ciao!</div>\n</div>"
         }
       }
     },

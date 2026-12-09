@@ -841,7 +841,17 @@
       "grid": "Raster",
       "mobile": "Mobile Widgets",
       "widgets": "Oberflächen-Widgets",
-      "php": "PHP"
+      "php": "PHP",
+      "snip_html": "HTML",
+      "snip_css": "CSS",
+      "snip_effects": "CSS-Effekte",
+      "snip_anim": "Animationen und Übergänge",
+      "snip_js": "JavaScript",
+      "snip_php": "PHP",
+      "snip_pre": "Präprozessor",
+      "snip_responsive": "Responsives Design",
+      "snip_grid": "Raster",
+      "snip_temiktli": "Temiktli"
     },
     "html": {
       "div": {
@@ -1243,6 +1253,302 @@
       "else": {
         "name": "Sonst"
       }
+    },
+    "snip_html": {
+      "lorem": {
+        "name": "Lorem-ipsum-Absatz",
+        "desc": "Absatz mit Platzhaltertext"
+      },
+      "favicon": {
+        "name": "Favicon",
+        "desc": "Verknüpft ein Website-Symbol"
+      },
+      "mailto": {
+        "name": "E-Mail-Link",
+        "desc": "Link zum Senden einer E-Mail"
+      },
+      "quick_form": {
+        "name": "Schnellformular",
+        "desc": "Ein kleines Kontaktformular"
+      },
+      "quick_table": {
+        "name": "Schnelltabelle",
+        "desc": "Tabelle mit Kopf, Körper und Fuß"
+      },
+      "nav_bar": {
+        "name": "Navigationsleiste",
+        "desc": "Einfache listenbasierte Navigation"
+      },
+      "pagination": {
+        "name": "Seitennavigation",
+        "desc": "Links zu Seiten"
+      },
+      "meta_general": {
+        "name": "Allgemeine Meta-Tags",
+        "desc": "Zeichensatz, Autor und Beschreibung"
+      },
+      "meta_mobile": {
+        "name": "Meta-Tags für Mobilgeräte",
+        "desc": "Viewport und Themenfarbe"
+      },
+      "meta_seo": {
+        "name": "Meta-Tags für SEO",
+        "desc": "Titel, Beschreibung, Robots"
+      },
+      "redirect": {
+        "name": "Weiterleitungsseite",
+        "desc": "Leitet Besucher auf eine andere Seite"
+      },
+      "back_button": {
+        "name": "Zurück-Schaltfläche",
+        "desc": "Geht zur vorherigen Seite"
+      },
+      "phone_sms": {
+        "name": "Telefon- und SMS-Links",
+        "desc": "Links zum Anrufen per Fingertipp"
+      },
+      "text_box": {
+        "name": "Textfeld mit Platzhalter",
+        "desc": "Eingabefeld mit Hinweistext"
+      }
+    },
+    "snip_css": {
+      "center_content": {
+        "name": "Inhalt zentrieren",
+        "desc": "Zentriert den Seiteninhalt"
+      },
+      "center_background": {
+        "name": "Hintergrundbild zentrieren",
+        "desc": "Füllt und zentriert"
+      },
+      "multiple_backgrounds": {
+        "name": "Mehrere Hintergründe",
+        "desc": "Legt zwei Hintergründe übereinander"
+      },
+      "focus_fields": {
+        "name": "Fokus für Textfelder",
+        "desc": "Hebt fokussierte Felder hervor"
+      },
+      "fixed_footer": {
+        "name": "Fester Fußbereich",
+        "desc": "Fußbereich am unteren Rand fixiert"
+      },
+      "simple_reset": {
+        "name": "Einfacher Reset",
+        "desc": "Entfernt Standardabstände"
+      },
+      "pointer": {
+        "name": "Zeiger für klickbare Elemente",
+        "desc": "Handcursor"
+      },
+      "print_breaks": {
+        "name": "Seitenumbrüche beim Drucken",
+        "desc": "Umbruch vor Überschriften beim Drucken"
+      },
+      "style_hr": {
+        "name": "Horizontale Linie gestalten",
+        "desc": "Eine dezente Trennlinie"
+      }
+    },
+    "snip_effects": {
+      "rounded": {
+        "name": "Abgerundete Ecken",
+        "desc": "Rundet die Ecken ab"
+      },
+      "box_shadow": {
+        "name": "Box-Schatten",
+        "desc": "Weicher Schlagschatten"
+      },
+      "inner_shadow": {
+        "name": "Innenschatten",
+        "desc": "Schatten nach innen"
+      },
+      "greyscale": {
+        "name": "Graustufenbild",
+        "desc": "Schwarz-Weiß-Bild"
+      },
+      "sepia": {
+        "name": "Sepia-Bild",
+        "desc": "Look eines alten Fotos"
+      },
+      "blur_text": {
+        "name": "Unscharfer Text",
+        "desc": "Verschwommener Text"
+      },
+      "drop_cap": {
+        "name": "Initiale",
+        "desc": "Großer erster Buchstabe"
+      },
+      "rotate_3d": {
+        "name": "Drehen (3D)",
+        "desc": "Dreht ein Element"
+      },
+      "word_wrap": {
+        "name": "Wortumbruch",
+        "desc": "Trennt lange Wörter"
+      }
+    },
+    "snip_anim": {
+      "fade_in": {
+        "name": "Einblenden",
+        "desc": "Blendet beim Laden ein"
+      },
+      "pulse": {
+        "name": "Pulsieren",
+        "desc": "Sanftes Pulsieren"
+      },
+      "hover_transition": {
+        "name": "Hover-Übergang",
+        "desc": "Sanfter Farbwechsel"
+      },
+      "slide_in": {
+        "name": "Hereingleiten",
+        "desc": "Gleitet von links herein"
+      }
+    },
+    "snip_js": {
+      "date_display": {
+        "name": "Datum anzeigen",
+        "desc": "Schreibt das heutige Datum"
+      },
+      "viewport_size": {
+        "name": "Fenstergröße",
+        "desc": "Liest die Fenstergröße"
+      },
+      "cookies": {
+        "name": "Cookie lesen und setzen",
+        "desc": "Hilfsfunktionen für Cookies"
+      },
+      "document_ready": {
+        "name": "Dokument bereit",
+        "desc": "Führt Code aus, sobald die Seite bereit ist"
+      },
+      "random_number": {
+        "name": "Zufallszahl",
+        "desc": "Zufällige ganze Zahl in einem Bereich"
+      },
+      "sort_numbers": {
+        "name": "Zahlen sortieren",
+        "desc": "Sortiert ein Array von Zahlen"
+      },
+      "capitalize": {
+        "name": "Großschreiben",
+        "desc": "Schreibt den ersten Buchstaben groß"
+      },
+      "confirm_dialog": {
+        "name": "Bestätigungsdialog",
+        "desc": "Fragt vor dem Fortfahren nach"
+      },
+      "c_to_f": {
+        "name": "Celsius in Fahrenheit",
+        "desc": "Temperaturumrechnung"
+      },
+      "circle_area": {
+        "name": "Kreisfläche",
+        "desc": "Flächenberechnung"
+      },
+      "image_preloader": {
+        "name": "Bilder vorladen",
+        "desc": "Lädt Bilder im Voraus"
+      }
+    },
+    "snip_php": {
+      "copyright_year": {
+        "name": "Copyright-Jahr",
+        "desc": "Aktuelles Jahr automatisch"
+      },
+      "date_format": {
+        "name": "Datumsformat ändern",
+        "desc": "Formatiert ein Datum"
+      },
+      "redirect": {
+        "name": "Weiterleitung",
+        "desc": "Leitet auf eine andere Seite"
+      },
+      "escape_output": {
+        "name": "Ausgabe maskieren",
+        "desc": "Sichere Ausgabe"
+      }
+    },
+    "snip_pre": {
+      "variables_dollar": {
+        "name": "Präprozessor-Variablen ($)",
+        "desc": "Farbvariablen"
+      },
+      "mixin": {
+        "name": "Präprozessor-Mixin",
+        "desc": "Wiederverwendbare Regeln"
+      },
+      "variables_at": {
+        "name": "Präprozessor-Variablen (@)",
+        "desc": "Farbvariablen"
+      },
+      "nesting": {
+        "name": "Präprozessor-Verschachtelung",
+        "desc": "Verschachtelte Regeln"
+      }
+    },
+    "snip_responsive": {
+      "media_phone": {
+        "name": "Media Query: Smartphone",
+        "desc": "Regeln für kleine Bildschirme"
+      },
+      "media_tablet": {
+        "name": "Media Query: Tablet",
+        "desc": "Regeln für mittlere Bildschirme"
+      },
+      "fluid_images": {
+        "name": "Flexible Bilder",
+        "desc": "Bilder laufen nie über"
+      }
+    },
+    "snip_grid": {
+      "starter_grid": {
+        "name": "Start-Raster",
+        "desc": "Drei gleich breite Spalten"
+      },
+      "alert": {
+        "name": "Hinweis (schließbar)",
+        "desc": "Hinweis, der sich schließen lässt"
+      },
+      "card_group": {
+        "name": "Kartengruppe",
+        "desc": "Karten nebeneinander"
+      },
+      "modal": {
+        "name": "Modales Fenster",
+        "desc": "Dialogfenster"
+      },
+      "progress_bar": {
+        "name": "Fortschrittsbalken",
+        "desc": "Fortschrittsanzeige"
+      },
+      "toast": {
+        "name": "Toast-Meldung",
+        "desc": "Kleine Benachrichtigung"
+      }
+    },
+    "snip_temiktli": {
+      "card": {
+        "name": "Karte mit Bild",
+        "desc": "Bild, Titel, Text und Link"
+      },
+      "header": {
+        "name": "Kopfbereich mit Navigation",
+        "desc": "Name der Website und Hauptmenü"
+      },
+      "contact_form": {
+        "name": "Kontaktformular",
+        "desc": "Felder für Name, E-Mail und Nachricht"
+      },
+      "footer": {
+        "name": "Fußzeile",
+        "desc": "Name der Website und Urheberrechtshinweis"
+      },
+      "section": {
+        "name": "Abschnitt mit Überschrift und Text",
+        "desc": "Überschrift und Absatz"
+      }
     }
   },
 
@@ -1440,6 +1746,43 @@
         },
         "button": {
           "before": "<button id=\"Button1\">|Schaltfläche</button>"
+        }
+      },
+      "snip_html": {
+        "quick_form": {
+          "before": "<form action=\"\" method=\"post\">\n  <label for=\"name\">Name</label>\n  <input type=\"text\" id=\"name\" name=\"name\">\n  <label for=\"mail\">E-Mail</label>\n  <input type=\"email\" id=\"mail\" name=\"mail\">\n  <label for=\"msg\">Nachricht</label>\n  <textarea id=\"msg\" name=\"msg\"></textarea>\n  <button type=\"submit\">Senden</button>\n</form>"
+        },
+        "quick_table": {
+          "before": "<table>\n  <caption>Tabellenüberschrift</caption>\n  <thead>\n    <tr><th>Spalte 1</th><th>Spalte 2</th><th>Spalte 3</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td><td></td><td></td></tr>\n    <tr><td></td><td></td><td></td></tr>\n  </tbody>\n  <tfoot>\n    <tr><td colspan=\"3\"></td></tr>\n  </tfoot>\n</table>"
+        },
+        "nav_bar": {
+          "before": "<nav class=\"main-nav\">\n  <ul>\n    <li><a href=\"index.html\">Start</a></li>\n    <li><a href=\"about.html\">Über uns</a></li>\n    <li><a href=\"services.html\">Leistungen</a></li>\n    <li><a href=\"contact.html\">Kontakt</a></li>\n  </ul>\n</nav>"
+        },
+        "back_button": {
+          "before": "<button type=\"button\" onclick=\"history.back()\">Zurück</button>"
+        },
+        "phone_sms": {
+          "before": "<a href=\"tel:+10000000000\">Rufen Sie uns an</a>\n<a href=\"sms:+10000000000\">Schreiben Sie uns eine SMS</a>"
+        },
+        "text_box": {
+          "before": "<input type=\"text\" placeholder=\"Hier eingeben...\">"
+        }
+      },
+      "snip_grid": {
+        "starter_grid": {
+          "before": "<div class=\"container\">\n  <div class=\"row\">\n    <div class=\"col\">Spalte</div>\n    <div class=\"col\">Spalte</div>\n    <div class=\"col\">Spalte</div>\n  </div>\n</div>"
+        },
+        "alert": {
+          "before": "<div class=\"alert alert-info alert-dismissible fade show\" role=\"alert\">\n  Hinweis.\n  <button type=\"button\" class=\"btn-close\" data-bs-dismiss=\"alert\" aria-label=\"Schließen\"></button>\n</div>"
+        },
+        "card_group": {
+          "before": "<div class=\"card-group\">\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Karte</h5><p class=\"card-text\">Text</p></div></div>\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Karte</h5><p class=\"card-text\">Text</p></div></div>\n</div>"
+        },
+        "modal": {
+          "before": "<div class=\"modal\" tabindex=\"-1\">\n  <div class=\"modal-dialog\">\n    <div class=\"modal-content\">\n      <div class=\"modal-header\"><h5 class=\"modal-title\">Titel</h5></div>\n      <div class=\"modal-body\"><p>Fließtext.</p></div>\n      <div class=\"modal-footer\"><button type=\"button\" class=\"btn btn-primary\">Speichern</button></div>\n    </div>\n  </div>\n</div>"
+        },
+        "toast": {
+          "before": "<div class=\"toast show\" role=\"alert\">\n  <div class=\"toast-header\"><strong class=\"me-auto\">Hinweis</strong></div>\n  <div class=\"toast-body\">Hallo!</div>\n</div>"
         }
       }
     },

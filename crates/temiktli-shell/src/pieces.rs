@@ -49,6 +49,20 @@ pub struct Piece {
 /// Grupos del catálogo del panel, en su orden.
 pub const CATALOG_GROUPS: &[&str] = &["html", "form", "templates", "grid", "mobile", "widgets", "php"];
 
+/// Carpetas de los fragmentos de serie, en su orden.
+pub const SNIPPET_FOLDERS: &[&str] = &[
+    "snip_html",
+    "snip_css",
+    "snip_effects",
+    "snip_anim",
+    "snip_js",
+    "snip_php",
+    "snip_pre",
+    "snip_responsive",
+    "snip_grid",
+    "snip_temiktli",
+];
+
 /// El catálogo (HTML, formulario, plantillas) y, más adelante, el resto de grupos y los
 /// fragmentos de serie. Cada línea es una pieza.
 pub const PIECES: &[Piece] = &[
@@ -179,6 +193,75 @@ pub const PIECES: &[Piece] = &[
     Piece { id: "php.comment", group: "php", kind: Kind::Code, text: Text::Fixed { before: "/* | */", after: "" }, caret: true, desc: false },
     Piece { id: "php.if", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php if (|) { ?>", after: "" }, caret: true, desc: false },
     Piece { id: "php.else", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php } else { ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "snip_html.lorem", group: "snip_html", kind: Kind::Html, text: Text::Fixed { before: "<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam.</p>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_html.favicon", group: "snip_html", kind: Kind::Head, text: Text::Fixed { before: "<link rel=\"icon\" href=\"favicon.ico\" type=\"image/x-icon\">", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_html.mailto", group: "snip_html", kind: Kind::Html, text: Text::Fixed { before: "<a href=\"mailto:name@example.com?subject=Hello\">", after: "</a>" }, caret: false, desc: true },
+    Piece { id: "snip_html.quick_form", group: "snip_html", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_html.quick_table", group: "snip_html", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_html.nav_bar", group: "snip_html", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_html.pagination", group: "snip_html", kind: Kind::Html, text: Text::Fixed { before: "<div class=\"pagination\">\n  <a href=\"#\">&laquo;</a>\n  <a href=\"#\" class=\"active\">1</a>\n  <a href=\"#\">2</a>\n  <a href=\"#\">3</a>\n  <a href=\"#\">&raquo;</a>\n</div>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_html.meta_general", group: "snip_html", kind: Kind::Head, text: Text::Fixed { before: "<meta charset=\"utf-8\">\n<meta name=\"author\" content=\"\">\n<meta name=\"description\" content=\"\">", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_html.meta_mobile", group: "snip_html", kind: Kind::Head, text: Text::Fixed { before: "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"theme-color\" content=\"#ffffff\">", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_html.meta_seo", group: "snip_html", kind: Kind::Head, text: Text::Fixed { before: "<meta name=\"description\" content=\"\">\n<meta name=\"robots\" content=\"index, follow\">\n<link rel=\"canonical\" href=\"\">", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_html.redirect", group: "snip_html", kind: Kind::Head, text: Text::Fixed { before: "<meta http-equiv=\"refresh\" content=\"0; url=https://example.com/\">", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_html.back_button", group: "snip_html", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_html.phone_sms", group: "snip_html", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_html.text_box", group: "snip_html", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_css.center_content", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: ".wrapper {\n  max-width: 960px;\n  margin: 0 auto;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.center_background", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: "body {\n  background: url(\"bg.jpg\") no-repeat center center fixed;\n  background-size: cover;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.multiple_backgrounds", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: ".box {\n  background: url(\"top.png\") no-repeat top, url(\"pattern.png\");\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.focus_fields", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: "input:focus, textarea:focus {\n  outline: 2px solid #2d7ff9;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.fixed_footer", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: "footer {\n  position: fixed;\n  left: 0;\n  bottom: 0;\n  width: 100%;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.simple_reset", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: "*, *::before, *::after {\n  box-sizing: border-box;\n  margin: 0;\n  padding: 0;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.pointer", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: "a[href], button, input[type=\"submit\"], label {\n  cursor: pointer;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.print_breaks", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: "@media print {\n  h2 { page-break-before: always; }\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_css.style_hr", group: "snip_css", kind: Kind::Code, text: Text::Fixed { before: "hr {\n  border: 0;\n  height: 1px;\n  background: #ccc;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.rounded", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: ".rounded {\n  border-radius: 8px;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.box_shadow", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: ".shadow {\n  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.inner_shadow", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: ".inner {\n  box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.4);\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.greyscale", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: "img.grey {\n  filter: grayscale(100%);\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.sepia", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: "img.sepia {\n  filter: sepia(100%);\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.blur_text", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: ".blur {\n  color: transparent;\n  text-shadow: 0 0 5px rgba(0, 0, 0, 0.5);\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.drop_cap", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: "p.drop::first-letter {\n  float: left;\n  font-size: 3em;\n  line-height: 1;\n  margin-right: 6px;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.rotate_3d", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: ".rotate {\n  transform: rotateY(30deg);\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_effects.word_wrap", group: "snip_effects", kind: Kind::Code, text: Text::Fixed { before: ".wrap {\n  overflow-wrap: break-word;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_anim.fade_in", group: "snip_anim", kind: Kind::Code, text: Text::Fixed { before: "@keyframes fadeIn {\n  from { opacity: 0; }\n  to { opacity: 1; }\n}\n.fade-in {\n  animation: fadeIn 1s ease-in;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_anim.pulse", group: "snip_anim", kind: Kind::Code, text: Text::Fixed { before: "@keyframes pulse {\n  0%, 100% { transform: scale(1); }\n  50% { transform: scale(1.05); }\n}\n.pulse {\n  animation: pulse 2s infinite;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_anim.hover_transition", group: "snip_anim", kind: Kind::Code, text: Text::Fixed { before: "a {\n  transition: color 0.3s ease;\n}\na:hover {\n  color: #2d7ff9;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_anim.slide_in", group: "snip_anim", kind: Kind::Code, text: Text::Fixed { before: "@keyframes slideIn {\n  from { transform: translateX(-100%); }\n  to { transform: translateX(0); }\n}\n.slide-in {\n  animation: slideIn 0.5s ease-out;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.date_display", group: "snip_js", kind: Kind::Html, text: Text::Fixed { before: "<script>\n  document.write(new Date().toLocaleDateString());\n</script>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.viewport_size", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "const w = window.innerWidth;\nconst h = window.innerHeight;\nconsole.log(w + ' x ' + h);", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.cookies", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "function setCookie(name, value, days) {\n  const d = new Date();\n  d.setTime(d.getTime() + days * 864e5);\n  document.cookie = name + '=' + encodeURIComponent(value) + ';expires=' + d.toUTCString() + ';path=/';\n}\nfunction getCookie(name) {\n  const m = document.cookie.match('(^|;)\\\\s*' + name + '=([^;]*)');\n  return m ? decodeURIComponent(m[2]) : null;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.document_ready", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "document.addEventListener('DOMContentLoaded', () => {\n  \n});", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.random_number", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "function randomInt(min, max) {\n  return Math.floor(Math.random() * (max - min + 1)) + min;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.sort_numbers", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "numbers.sort((a, b) => a - b);", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.capitalize", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "function capitalize(s) {\n  return s.charAt(0).toUpperCase() + s.slice(1);\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.confirm_dialog", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "if (confirm('Are you sure?')) {\n  \n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.c_to_f", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "function cToF(c) {\n  return c * 9 / 5 + 32;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.circle_area", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "function circleArea(r) {\n  return Math.PI * r * r;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_js.image_preloader", group: "snip_js", kind: Kind::Code, text: Text::Fixed { before: "['a.jpg', 'b.jpg'].forEach(src => { const i = new Image(); i.src = src; });", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_php.copyright_year", group: "snip_php", kind: Kind::Code, text: Text::Fixed { before: "&copy; <?php echo date('Y'); ?>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_php.date_format", group: "snip_php", kind: Kind::Code, text: Text::Fixed { before: "<?php echo date('d/m/Y', strtotime($date)); ?>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_php.redirect", group: "snip_php", kind: Kind::Code, text: Text::Fixed { before: "<?php header('Location: index.php'); exit; ?>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_php.escape_output", group: "snip_php", kind: Kind::Code, text: Text::Fixed { before: "<?php echo htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); ?>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_pre.variables_dollar", group: "snip_pre", kind: Kind::Code, text: Text::Fixed { before: "$primary: #2d7ff9;\n$text: #333;\n\nbody {\n  color: $text;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_pre.mixin", group: "snip_pre", kind: Kind::Code, text: Text::Fixed { before: "@mixin center {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n.box {\n  @include center;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_pre.variables_at", group: "snip_pre", kind: Kind::Code, text: Text::Fixed { before: "@primary: #2d7ff9;\n\na {\n  color: @primary;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_pre.nesting", group: "snip_pre", kind: Kind::Code, text: Text::Fixed { before: "nav {\n  ul { list-style: none; }\n  a { text-decoration: none; }\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_responsive.media_phone", group: "snip_responsive", kind: Kind::Code, text: Text::Fixed { before: "@media (max-width: 575px) {\n  \n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_responsive.media_tablet", group: "snip_responsive", kind: Kind::Code, text: Text::Fixed { before: "@media (min-width: 576px) and (max-width: 991px) {\n  \n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_responsive.fluid_images", group: "snip_responsive", kind: Kind::Code, text: Text::Fixed { before: "img {\n  max-width: 100%;\n  height: auto;\n}", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_grid.starter_grid", group: "snip_grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_grid.alert", group: "snip_grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_grid.card_group", group: "snip_grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_grid.modal", group: "snip_grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_grid.progress_bar", group: "snip_grid", kind: Kind::Html, text: Text::Fixed { before: "<div class=\"progress\">\n  <div class=\"progress-bar\" role=\"progressbar\" style=\"width: 50%\">50%</div>\n</div>", after: "" }, caret: false, desc: true },
+    Piece { id: "snip_grid.toast", group: "snip_grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: false, desc: true },
+    Piece { id: "snip_temiktli.card", group: "snip_temiktli", kind: Kind::Html, text: Text::Legacy("card"), caret: false, desc: true },
+    Piece { id: "snip_temiktli.header", group: "snip_temiktli", kind: Kind::Html, text: Text::Legacy("header"), caret: false, desc: true },
+    Piece { id: "snip_temiktli.contact_form", group: "snip_temiktli", kind: Kind::Html, text: Text::Legacy("contact_form"), caret: false, desc: true },
+    Piece { id: "snip_temiktli.footer", group: "snip_temiktli", kind: Kind::Html, text: Text::Legacy("footer"), caret: false, desc: true },
+    Piece { id: "snip_temiktli.section", group: "snip_temiktli", kind: Kind::Html, text: Text::Legacy("section"), caret: false, desc: true },
 ];
 
 pub fn find(id: &str) -> Option<&'static Piece> {
@@ -199,16 +282,22 @@ pub fn group_name(group: &str) -> String {
 
 /// El texto de la pieza (antes y después) en el idioma activo, con `{placeholder}` lleno.
 pub fn texts(p: &Piece) -> (String, String) {
+    texts_with(p, &|key| t(key))
+}
+
+/// Como `texts`, pero leyendo cada clave con `get` (las pruebas lo usan con un diccionario
+/// concreto, sin tocar el idioma global).
+fn texts_with(p: &Piece, get: &dyn Fn(&str) -> String) -> (String, String) {
     match p.text {
         Text::Fixed { before, after } => (before.to_string(), after.to_string()),
         Text::Localized { wraps } => {
-            let before = t(&format!("content.pieces.{}.before", p.id));
-            let after = if wraps { t(&format!("content.pieces.{}.after", p.id)) } else { String::new() };
+            let before = get(&format!("content.pieces.{}.before", p.id));
+            let after = if wraps { get(&format!("content.pieces.{}.after", p.id)) } else { String::new() };
             (before, after)
         }
         Text::Legacy(key) => {
             let html = i18n::fill(
-                &t(&format!("content.snippets.{key}.html")),
+                &get(&format!("content.snippets.{key}.html")),
                 &[("placeholder", &crate::snippets::PLACEHOLDER)],
             );
             (html, String::new())
@@ -282,7 +371,7 @@ mod tests {
                     has(format!("content.snippets.{key}.html"));
                 }
             }
-            for g in CATALOG_GROUPS {
+            for g in CATALOG_GROUPS.iter().chain(SNIPPET_FOLDERS) {
                 assert!(d.get(&format!("pieces.groups.{g}")).is_some(), "{lang}: falta el grupo {g}");
             }
         }
@@ -301,7 +390,7 @@ mod tests {
                     check_no_brand(&lang, &s);
                 }
             }
-            for g in CATALOG_GROUPS {
+            for g in CATALOG_GROUPS.iter().chain(SNIPPET_FOLDERS) {
                 check_no_brand(&lang, d.get(&format!("pieces.groups.{g}")).unwrap_or(""));
             }
         }
@@ -321,22 +410,7 @@ mod tests {
 
     /// Como `texts`, pero con el diccionario dado (sin tocar el idioma global).
     fn texts_in(d: &Dict, p: &Piece) -> (String, String) {
-        let get = |key: String| d.get(&key).unwrap_or_else(|| panic!("{}: falta {key}", d.code())).to_string();
-        match p.text {
-            Text::Fixed { before, after } => (before.to_string(), after.to_string()),
-            Text::Localized { wraps } => {
-                let before = get(format!("content.pieces.{}.before", p.id));
-                let after = if wraps { get(format!("content.pieces.{}.after", p.id)) } else { String::new() };
-                (before, after)
-            }
-            Text::Legacy(key) => {
-                let html = i18n::fill(
-                    &get(format!("content.snippets.{key}.html")),
-                    &[("placeholder", &crate::snippets::PLACEHOLDER)],
-                );
-                (html, String::new())
-            }
-        }
+        texts_with(p, &|key| d.get(key).unwrap_or_else(|| panic!("{}: falta {key}", d.code())).to_string())
     }
 
     #[test]
@@ -388,6 +462,55 @@ mod tests {
                 Kind::Html if after.is_empty() => assert!(n > 0, "{}: Html sin elementos", p.id),
                 _ => {}
             }
+        }
+    }
+
+    #[test]
+    fn snippet_folders_hold_the_source() {
+        let count = |g: &str| PIECES.iter().filter(|p| p.group == g).count();
+        let counts: Vec<usize> = SNIPPET_FOLDERS.iter().map(|g| count(g)).collect();
+        assert_eq!(counts, [14, 9, 9, 4, 11, 4, 4, 3, 6, 5]);
+        assert_eq!(counts.iter().sum::<usize>(), 69);
+        for p in PIECES.iter().filter(|p| SNIPPET_FOLDERS.contains(&p.group)) {
+            assert!(!p.caret && p.desc, "{}: los fragmentos no llevan cursor y sí descripción", p.id);
+            assert!(!is_catalog(p), "{}", p.id);
+        }
+        assert!(PIECES.iter().filter(|p| p.group == "snip_temiktli").all(|p| matches!(p.text, Text::Legacy(_))));
+        assert_eq!(PIECES.iter().filter(|p| is_catalog(p)).count(), 127);
+    }
+
+    #[test]
+    fn snippets_keep_literal_bars() {
+        let (before, after) = texts(find("snip_js.cookies").expect("falta snip_js.cookies"));
+        assert!(before.contains("(^|;)") && after.is_empty());
+    }
+
+    #[test]
+    fn every_temiktli_snippet_inserts_cleanly_and_is_good_html() {
+        let pieces: Vec<&Piece> = PIECES.iter().filter(|p| p.group == "snip_temiktli").collect();
+        assert_eq!(pieces.len(), 5);
+        let mut names = std::collections::HashSet::new();
+        for p in pieces {
+            let (html, _) = texts(p);
+            let name = name(p);
+            assert!(names.insert(name.clone()), "nombre repetido: {name}");
+            assert!(crate::snippets::clean_name(&name).is_ok());
+            assert!(html.len() < crate::snippets::MAX_HTML_BYTES);
+
+            let d = Document::parse(PAGE);
+            let saved = d.to_saved_html().html;
+            let sel = (1..200).find(|&n| d.attr(n, "id").as_deref() == Some("p")).unwrap();
+            let n = fragment_elements(&html);
+            assert!(n > 0, "{name}");
+            let new = d.with_pasted(&saved, sel, &html, n).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+            // El resultado se guarda tal cual y no trae errores de HTML ni de accesibilidad:
+            // un fragmento de serie da buen ejemplo.
+            let after = Document::parse(&new);
+            assert!(matches!(after.to_saved_html().mode, SaveMode::Preserved), "{name} se reformatea");
+            let counts = temiktli_core::ReviewCounts::of(&after.lint());
+            assert_eq!(counts.errors, 0, "{name}: {:#?}", after.lint());
+            assert_eq!(counts.warnings, 0, "{name}: {:#?}", after.lint());
         }
     }
 }

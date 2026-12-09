@@ -841,7 +841,17 @@
       "grid": "Grid",
       "mobile": "Mobile widgets",
       "widgets": "Interface widgets",
-      "php": "PHP"
+      "php": "PHP",
+      "snip_html": "HTML",
+      "snip_css": "CSS",
+      "snip_effects": "CSS effects",
+      "snip_anim": "Animations and transitions",
+      "snip_js": "JavaScript",
+      "snip_php": "PHP",
+      "snip_pre": "Preprocessor",
+      "snip_responsive": "Responsive design",
+      "snip_grid": "Grid",
+      "snip_temiktli": "Temiktli"
     },
     "html": {
       "div": {
@@ -1243,6 +1253,302 @@
       "else": {
         "name": "Else"
       }
+    },
+    "snip_html": {
+      "lorem": {
+        "name": "Lorem Ipsum paragraph",
+        "desc": "Placeholder text paragraph"
+      },
+      "favicon": {
+        "name": "Favicon",
+        "desc": "Link a site icon"
+      },
+      "mailto": {
+        "name": "Mailto Link",
+        "desc": "Email link"
+      },
+      "quick_form": {
+        "name": "Quick Form",
+        "desc": "A small contact form"
+      },
+      "quick_table": {
+        "name": "Quick Table",
+        "desc": "Table with header, body and footer"
+      },
+      "nav_bar": {
+        "name": "Navigation Bar",
+        "desc": "Simple list-based navigation"
+      },
+      "pagination": {
+        "name": "Pagination",
+        "desc": "Page links"
+      },
+      "meta_general": {
+        "name": "General Meta Tags",
+        "desc": "Charset, author and description"
+      },
+      "meta_mobile": {
+        "name": "Meta Tags for Mobile",
+        "desc": "Viewport and theme colour"
+      },
+      "meta_seo": {
+        "name": "Meta Tags for SEO",
+        "desc": "Title, description, robots"
+      },
+      "redirect": {
+        "name": "Redirect Page",
+        "desc": "Send visitors to another page"
+      },
+      "back_button": {
+        "name": "Back Button",
+        "desc": "Go to the previous page"
+      },
+      "phone_sms": {
+        "name": "Phone & SMS Links",
+        "desc": "Tap-to-call links"
+      },
+      "text_box": {
+        "name": "Text Box with Placeholder",
+        "desc": "Input with hint text"
+      }
+    },
+    "snip_css": {
+      "center_content": {
+        "name": "Center Content",
+        "desc": "Center a page's content"
+      },
+      "center_background": {
+        "name": "Center Background Image",
+        "desc": "Cover and center"
+      },
+      "multiple_backgrounds": {
+        "name": "Multiple Backgrounds",
+        "desc": "Layer two backgrounds"
+      },
+      "focus_fields": {
+        "name": "Focus for Text Fields",
+        "desc": "Highlight focused inputs"
+      },
+      "fixed_footer": {
+        "name": "Fixed Footer",
+        "desc": "Footer stuck to the bottom"
+      },
+      "simple_reset": {
+        "name": "Simple Reset",
+        "desc": "Remove default spacing"
+      },
+      "pointer": {
+        "name": "Pointer for Clickable Elements",
+        "desc": "Hand cursor"
+      },
+      "print_breaks": {
+        "name": "Print Page Breaks",
+        "desc": "Break before headings when printing"
+      },
+      "style_hr": {
+        "name": "Style an HR",
+        "desc": "A subtle divider"
+      }
+    },
+    "snip_effects": {
+      "rounded": {
+        "name": "Rounded Corners",
+        "desc": "Round the corners"
+      },
+      "box_shadow": {
+        "name": "Box Shadow",
+        "desc": "Soft drop shadow"
+      },
+      "inner_shadow": {
+        "name": "Inner Shadow",
+        "desc": "Inset shadow"
+      },
+      "greyscale": {
+        "name": "Greyscale Image",
+        "desc": "Black and white image"
+      },
+      "sepia": {
+        "name": "Sepia Image",
+        "desc": "Old-photo look"
+      },
+      "blur_text": {
+        "name": "Blur Text",
+        "desc": "Blurred text"
+      },
+      "drop_cap": {
+        "name": "Drop Cap",
+        "desc": "Large first letter"
+      },
+      "rotate_3d": {
+        "name": "Rotate (3D)",
+        "desc": "Rotate an element"
+      },
+      "word_wrap": {
+        "name": "Word Wrap",
+        "desc": "Break long words"
+      }
+    },
+    "snip_anim": {
+      "fade_in": {
+        "name": "Fade In",
+        "desc": "Fade in on load"
+      },
+      "pulse": {
+        "name": "Pulse",
+        "desc": "Gentle pulsing"
+      },
+      "hover_transition": {
+        "name": "Hover Transition",
+        "desc": "Smooth colour change"
+      },
+      "slide_in": {
+        "name": "Slide In",
+        "desc": "Slide in from the left"
+      }
+    },
+    "snip_js": {
+      "date_display": {
+        "name": "Date Display",
+        "desc": "Write today's date"
+      },
+      "viewport_size": {
+        "name": "Viewport Size",
+        "desc": "Read the window size"
+      },
+      "cookies": {
+        "name": "Get and Set a Cookie",
+        "desc": "Cookie helpers"
+      },
+      "document_ready": {
+        "name": "Document Ready",
+        "desc": "Run code when the page is ready"
+      },
+      "random_number": {
+        "name": "Random Number",
+        "desc": "Random integer in a range"
+      },
+      "sort_numbers": {
+        "name": "Sort Numbers",
+        "desc": "Sort an array of numbers"
+      },
+      "capitalize": {
+        "name": "Capitalize",
+        "desc": "Capitalize the first letter"
+      },
+      "confirm_dialog": {
+        "name": "Confirm Dialog",
+        "desc": "Ask before continuing"
+      },
+      "c_to_f": {
+        "name": "Celsius to Fahrenheit",
+        "desc": "Temperature conversion"
+      },
+      "circle_area": {
+        "name": "Area of a Circle",
+        "desc": "Area calculation"
+      },
+      "image_preloader": {
+        "name": "Image Preloader",
+        "desc": "Load images early"
+      }
+    },
+    "snip_php": {
+      "copyright_year": {
+        "name": "Copyright Year",
+        "desc": "Current year automatically"
+      },
+      "date_format": {
+        "name": "Change Date Format",
+        "desc": "Format a date"
+      },
+      "redirect": {
+        "name": "Redirect",
+        "desc": "Send to another page"
+      },
+      "escape_output": {
+        "name": "Escape Output",
+        "desc": "Safe output"
+      }
+    },
+    "snip_pre": {
+      "variables_dollar": {
+        "name": "Preprocessor Variables ($)",
+        "desc": "Colour variables"
+      },
+      "mixin": {
+        "name": "Preprocessor Mixin",
+        "desc": "Reusable rules"
+      },
+      "variables_at": {
+        "name": "Preprocessor Variables (@)",
+        "desc": "Colour variables"
+      },
+      "nesting": {
+        "name": "Preprocessor Nesting",
+        "desc": "Nested rules"
+      }
+    },
+    "snip_responsive": {
+      "media_phone": {
+        "name": "Media Query: Phone",
+        "desc": "Rules for small screens"
+      },
+      "media_tablet": {
+        "name": "Media Query: Tablet",
+        "desc": "Rules for medium screens"
+      },
+      "fluid_images": {
+        "name": "Fluid Images",
+        "desc": "Images never overflow"
+      }
+    },
+    "snip_grid": {
+      "starter_grid": {
+        "name": "Starter Grid",
+        "desc": "Three equal columns"
+      },
+      "alert": {
+        "name": "Alert (dismissible)",
+        "desc": "Closable alert"
+      },
+      "card_group": {
+        "name": "Card Group",
+        "desc": "Cards side by side"
+      },
+      "modal": {
+        "name": "Modal",
+        "desc": "Dialog window"
+      },
+      "progress_bar": {
+        "name": "Progress Bar",
+        "desc": "Progress indicator"
+      },
+      "toast": {
+        "name": "Toast",
+        "desc": "Small notification"
+      }
+    },
+    "snip_temiktli": {
+      "card": {
+        "name": "Card with image",
+        "desc": "Image, title, text and link"
+      },
+      "header": {
+        "name": "Header with navigation",
+        "desc": "Site name and main menu"
+      },
+      "contact_form": {
+        "name": "Contact form",
+        "desc": "Name, email and message fields"
+      },
+      "footer": {
+        "name": "Footer",
+        "desc": "Site name and copyright notice"
+      },
+      "section": {
+        "name": "Section with heading and text",
+        "desc": "Heading and paragraph"
+      }
     }
   },
 
@@ -1440,6 +1746,43 @@
         },
         "button": {
           "before": "<button id=\"Button1\">|Button</button>"
+        }
+      },
+      "snip_html": {
+        "quick_form": {
+          "before": "<form action=\"\" method=\"post\">\n  <label for=\"name\">Name</label>\n  <input type=\"text\" id=\"name\" name=\"name\">\n  <label for=\"mail\">Email</label>\n  <input type=\"email\" id=\"mail\" name=\"mail\">\n  <label for=\"msg\">Message</label>\n  <textarea id=\"msg\" name=\"msg\"></textarea>\n  <button type=\"submit\">Send</button>\n</form>"
+        },
+        "quick_table": {
+          "before": "<table>\n  <caption>Table caption</caption>\n  <thead>\n    <tr><th>Column 1</th><th>Column 2</th><th>Column 3</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td><td></td><td></td></tr>\n    <tr><td></td><td></td><td></td></tr>\n  </tbody>\n  <tfoot>\n    <tr><td colspan=\"3\"></td></tr>\n  </tfoot>\n</table>"
+        },
+        "nav_bar": {
+          "before": "<nav class=\"main-nav\">\n  <ul>\n    <li><a href=\"index.html\">Home</a></li>\n    <li><a href=\"about.html\">About</a></li>\n    <li><a href=\"services.html\">Services</a></li>\n    <li><a href=\"contact.html\">Contact</a></li>\n  </ul>\n</nav>"
+        },
+        "back_button": {
+          "before": "<button type=\"button\" onclick=\"history.back()\">Back</button>"
+        },
+        "phone_sms": {
+          "before": "<a href=\"tel:+10000000000\">Call us</a>\n<a href=\"sms:+10000000000\">Text us</a>"
+        },
+        "text_box": {
+          "before": "<input type=\"text\" placeholder=\"Type here...\">"
+        }
+      },
+      "snip_grid": {
+        "starter_grid": {
+          "before": "<div class=\"container\">\n  <div class=\"row\">\n    <div class=\"col\">Column</div>\n    <div class=\"col\">Column</div>\n    <div class=\"col\">Column</div>\n  </div>\n</div>"
+        },
+        "alert": {
+          "before": "<div class=\"alert alert-info alert-dismissible fade show\" role=\"alert\">\n  Information message.\n  <button type=\"button\" class=\"btn-close\" data-bs-dismiss=\"alert\" aria-label=\"Close\"></button>\n</div>"
+        },
+        "card_group": {
+          "before": "<div class=\"card-group\">\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Card</h5><p class=\"card-text\">Text</p></div></div>\n  <div class=\"card\"><div class=\"card-body\"><h5 class=\"card-title\">Card</h5><p class=\"card-text\">Text</p></div></div>\n</div>"
+        },
+        "modal": {
+          "before": "<div class=\"modal\" tabindex=\"-1\">\n  <div class=\"modal-dialog\">\n    <div class=\"modal-content\">\n      <div class=\"modal-header\"><h5 class=\"modal-title\">Title</h5></div>\n      <div class=\"modal-body\"><p>Body text.</p></div>\n      <div class=\"modal-footer\"><button type=\"button\" class=\"btn btn-primary\">Save</button></div>\n    </div>\n  </div>\n</div>"
+        },
+        "toast": {
+          "before": "<div class=\"toast show\" role=\"alert\">\n  <div class=\"toast-header\"><strong class=\"me-auto\">Notice</strong></div>\n  <div class=\"toast-body\">Hello!</div>\n</div>"
         }
       }
     },
