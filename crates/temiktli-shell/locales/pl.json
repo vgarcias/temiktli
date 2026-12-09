@@ -104,6 +104,8 @@
       "close_title": "Zamyka bieżący plik i pozostawia pusty dokument"
     },
     "edit": {
+      "export_csv": "Eksportuj tabelę do CSV…",
+      "export_csv_title": "Zapisuje tekst zaznaczonej tabeli w pliku CSV",
       "code": "Kod",
       "region": "Region edytowalny…",
       "region_title": "Oznacza zaznaczony element szablonu jako region edytowalny: część, którą strony utworzone z szablonu będą mogły zmieniać.",
@@ -207,6 +209,8 @@
       "save_button": "Zapisz"
     },
     "tags": {
+      "csv_table": "Tabela z CSV…",
+      "csv_table_title": "Wstawia tabelę z wierszami pliku CSV lub TSV; pierwszy wiersz to nagłówek",
       "insert_title": "Wstaw <{tag}>",
       "document": "Dokument",
       "structure": "Struktura",
@@ -414,6 +418,8 @@
   },
 
   "dialog": {
+    "csv_table_name": "{page}-tabela",
+    "csv_filter": "Tabele (CSV, TSV)",
     "revert_title": "Przywróć z dysku",
     "revert_text": "Niezapisane zmiany w {name} zostaną utracone. Kontynuować?",
     "template_filter": "Szablony",
@@ -451,6 +457,14 @@
   },
 
   "status": {
+    "csv_too_big": "⚠ Plik ma ponad 1 MB: nie zostanie wstawiony jako tabela",
+    "csv_not_utf8": "⚠ Plik nie jest w UTF-8: zapisz go jako „CSV UTF-8” i spróbuj ponownie",
+    "csv_empty": "⚠ Plik nie ma wierszy",
+    "csv_cannot_read": "⚠ Nie można odczytać {path} ({error})",
+    "csv_inserted": "Wstawiono tabelę: wiersze {rows}, kolumny {cols}",
+    "csv_exported": "Tabelę wyeksportowano do {path}",
+    "csv_export_failed": "⚠ Nie można wyeksportować tabeli ({error})",
+    "csv_no_table": "⚠ Zaznacz tabelę lub coś w niej, aby ją wyeksportować",
     "backups_opened": "Otwarto folder kopii",
     "backups_move_reason": " ({error})",
     "relink_backup_failed": "nie udało się skopiować oryginału ({error})",

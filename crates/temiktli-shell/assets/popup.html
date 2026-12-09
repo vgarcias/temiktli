@@ -177,6 +177,8 @@
     <button class="item" data-msg="IndentHtml" id="indenthtml" data-i18n-title="menu.review.indent_title"><span class="grow" data-i18n="menu.review.indent"></span></button>
     <button class="item" data-msg="MinifyHtml" id="minifyhtml" data-i18n-title="menu.review.minify_title"><span class="grow" data-i18n="menu.review.minify"></span></button>
     <div class="rule"></div>
+    <button class="item" data-msg="ExportTableCsv" id="i-export-csv" data-i18n-title="menu.edit.export_csv_title"><span class="grow" data-i18n="menu.edit.export_csv"></span></button>
+    <div class="rule"></div>
     <!-- Solo en plantillas (.dwt): el nombre se pide ahí mismo (ver `regionForm`). -->
     <button class="item" id="i-region"><span class="grow" data-i18n="menu.edit.region"></span></button>
   </div>
@@ -375,6 +377,7 @@
     $('i-paste').disabled = !state.can_paste;
     $('i-undo').disabled = !state.can_undo;
     $('i-redo').disabled = !state.can_redo;
+    $('i-export-csv').disabled = !state.can_export_table;
     const canRegion = !!(state.selection && /\.dwt$/i.test(state.doc_path || ''));
     $('i-region').disabled = !canRegion;
     $('i-region').title = t(canRegion ? 'menu.edit.region_title' : 'menu.edit.region_title_disabled');
@@ -560,6 +563,11 @@
       }
       menu.append(sub);
     });
+    // Tabla desde CSV: pide el archivo en un diálogo (por eso se cierra antes el menú).
+    const csv = el('button', { className: 'item', id: 'i-csv-table' }, el('span', { className: 'grow', textContent: t('menu.tags.csv_table') }));
+    csv.title = t('menu.tags.csv_table_title');
+    csv.addEventListener('click', () => { close(); send({ type: 'InsertCsvTable' }); });
+    list.append(el('div', { className: 'rule' }), csv);
     menu.prepend(list);
     wireSubmenus('m-tags');
   })();

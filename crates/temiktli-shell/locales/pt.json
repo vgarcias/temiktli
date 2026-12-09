@@ -104,6 +104,8 @@
       "close_title": "Fecha o arquivo atual e deixa um documento em branco"
     },
     "edit": {
+      "export_csv": "Exportar tabela para CSV…",
+      "export_csv_title": "Salva o texto da tabela selecionada num arquivo CSV",
       "code": "Código",
       "region": "Região editável…",
       "region_title": "Marca o elemento selecionado de um modelo como região editável: a parte que as páginas criadas com ele poderão mudar.",
@@ -207,6 +209,8 @@
       "save_button": "Salvar"
     },
     "tags": {
+      "csv_table": "Tabela a partir de CSV…",
+      "csv_table_title": "Insere uma tabela com as linhas de um arquivo CSV ou TSV; a primeira linha é o cabeçalho",
       "insert_title": "Inserir <{tag}>",
       "document": "Documento",
       "structure": "Estrutura",
@@ -414,6 +418,8 @@
   },
 
   "dialog": {
+    "csv_table_name": "{page}-tabela",
+    "csv_filter": "Tabelas (CSV, TSV)",
     "revert_title": "Reverter para o disco",
     "revert_text": "As alterações não salvas de {name} serão perdidas. Continuar?",
     "template_filter": "Modelos",
@@ -451,6 +457,14 @@
   },
 
   "status": {
+    "csv_too_big": "⚠ O arquivo passa de 1 MB: não é inserido como tabela",
+    "csv_not_utf8": "⚠ O arquivo não está em UTF-8: salve-o como «CSV UTF-8» e tente de novo",
+    "csv_empty": "⚠ O arquivo não tem linhas",
+    "csv_cannot_read": "⚠ Não foi possível ler {path} ({error})",
+    "csv_inserted": "Tabela inserida: {rows} linhas, {cols} colunas",
+    "csv_exported": "Tabela exportada para {path}",
+    "csv_export_failed": "⚠ Não foi possível exportar a tabela ({error})",
+    "csv_no_table": "⚠ Selecione uma tabela, ou algo dentro dela, para exportá-la",
     "backups_opened": "Pasta de cópias aberta",
     "backups_move_reason": " ({error})",
     "relink_backup_failed": "a cópia do original falhou ({error})",

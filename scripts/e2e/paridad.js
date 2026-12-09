@@ -1342,11 +1342,27 @@ async function scenarioEol(root) {
   } finally { await close(s); }
 }
 
+async function scenarioTables(root) {
+  console.log('\n● Tablas y CSV (tablas.html)');
+  const file = path.join(root, 'tablas.html');
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Tablas</title>\n</head>\n<body>\n<p class="intro">Texto</p>\n<table>\n<tr><td class="celda">c</td></tr>\n</table>\n</body>\n</html>\n');
+  const s = await launch(APP, file, root);
+  const exportOff = () => s.popup.evaluate(() => { const b = document.getElementById('i-export-csv'); return b ? b.disabled : null; });
+  try {
+    await until(() => s.canvas.$('td.celda'));
+    ok('Tablas desde CSV: la orden está al final del menú de etiquetas', await s.popup.evaluate(() => { const b = document.getElementById('i-csv-table'); return !!b && /CSV/.test(b.textContent); }));
+    await s.canvas.click('p.intro');
+    ok('Exportar tabla a CSV: desactivada sin una tabla seleccionada', await until(async () => (await exportOff()) === true, 3000), String(await exportOff()));
+    await s.canvas.click('td.celda');
+    ok('…y activada con una celda de una tabla seleccionada', await until(async () => (await exportOff()) === false, 3000), String(await exportOff()));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

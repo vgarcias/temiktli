@@ -104,6 +104,8 @@
       "close_title": "Ferme le fichier actuel et laisse un document vide"
     },
     "edit": {
+      "export_csv": "Exporter le tableau en CSV…",
+      "export_csv_title": "Enregistre le texte du tableau sélectionné dans un fichier CSV",
       "code": "Code",
       "region": "Région modifiable…",
       "region_title": "Marque l'élément sélectionné d'un modèle comme région modifiable : la partie que les pages créées avec lui pourront changer.",
@@ -207,6 +209,8 @@
       "save_button": "Enregistrer"
     },
     "tags": {
+      "csv_table": "Tableau depuis un CSV…",
+      "csv_table_title": "Insère un tableau avec les lignes d’un fichier CSV ou TSV ; la première ligne est l’en-tête",
       "insert_title": "Insérer <{tag}>",
       "document": "Document",
       "structure": "Structure",
@@ -414,6 +418,8 @@
   },
 
   "dialog": {
+    "csv_table_name": "{page}-tableau",
+    "csv_filter": "Tableaux (CSV, TSV)",
     "revert_title": "Revenir à la version enregistrée",
     "revert_text": "Les modifications non enregistrées de {name} seront perdues. Continuer ?",
     "template_filter": "Modèles",
@@ -451,6 +457,14 @@
   },
 
   "status": {
+    "csv_too_big": "⚠ Le fichier dépasse 1 Mo : il n’est pas inséré comme tableau",
+    "csv_not_utf8": "⚠ Le fichier n’est pas en UTF-8 : enregistrez-le en « CSV UTF-8 » et réessayez",
+    "csv_empty": "⚠ Le fichier n’a aucune ligne",
+    "csv_cannot_read": "⚠ Impossible de lire {path} ({error})",
+    "csv_inserted": "Tableau inséré : {rows} lignes, {cols} colonnes",
+    "csv_exported": "Tableau exporté vers {path}",
+    "csv_export_failed": "⚠ Impossible d’exporter le tableau ({error})",
+    "csv_no_table": "⚠ Sélectionnez un tableau, ou un élément à l’intérieur, pour l’exporter",
     "backups_opened": "Dossier des copies ouvert",
     "backups_move_reason": " ({error})",
     "relink_backup_failed": "la copie de l'original a échoué ({error})",

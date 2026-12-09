@@ -322,6 +322,20 @@ fn opened_status(result: std::io::Result<()>) -> String {
     }
 }
 
+/// El contenido de un CSV o TSV (`tsv_name`: el archivo se llama `.tsv`) como `<table>` para
+/// insertar, con cuántos elementos tiene. `Err` con el aviso si no se puede.
+fn csv_table_fragment(bytes: &[u8], tsv_name: bool) -> Result<(String, usize), String> {
+    use temiktli_core::csv;
+    if bytes.len() as u64 > csv::MAX_CSV_BYTES {
+        return Err(t("status.csv_too_big"));
+    }
+    let text = csv::decode_csv(bytes).ok_or_else(|| t("status.csv_not_utf8"))?;
+    let rows = csv::parse_delimited(&text, csv::detect_separator(&text, tsv_name));
+    let html = csv::table_html(&rows).ok_or_else(|| t("status.csv_empty"))?;
+    let elements = temiktli_core::fragment_elements(&html);
+    Ok((html, elements))
+}
+
 /// Motivo de un archivo que «actualizar enlaces» no reescribió porque no se pudo copiar su
 /// original: dice que fue la copia, no la escritura.
 fn relink_copy_failed(error: String) -> String {
@@ -773,6 +787,7 @@ impl App {
             can_undo: !self.undo_log.is_empty(),
             can_redo: !self.redo_log.is_empty(),
             can_paste: self.clipboard.is_some(),
+            can_export_table: self.selected_table().is_some(),
             review: self.review_counts(),
             dirty: self.any_dirty(),
             file_name: self.file_name(),
@@ -1785,6 +1800,93 @@ impl App {
         }
     }
 
+    // ---------- Tablas y CSV ----------
+
+    /// La tabla seleccionada o la que contiene la selección.
+    fn selected_table(&self) -> Option<NodeId> {
+        self.selection.filter(|&id| self.doc.is_attached(id)).and_then(|id| self.doc.closest(id, "table"))
+    }
+
+    /// Etiquetas → Tabla desde CSV: el archivo elegido, como tabla donde iría una `<table>` nueva.
+    fn insert_csv_table(&mut self) {
+        let mut dialog = FileDialog::new().add_filter(t("dialog.csv_filter"), &["csv", "tsv", "txt"]);
+        if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(file) = dialog.pick_file() else { return };
+        let tsv = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv"));
+        let too_big = std::fs::metadata(&file).is_ok_and(|m| m.len() > temiktli_core::csv::MAX_CSV_BYTES);
+        let read = if too_big { Ok(vec![0; temiktli_core::csv::MAX_CSV_BYTES as usize + 1]) } else { std::fs::read(&file) };
+        let bytes = match read {
+            Ok(b) => b,
+            Err(e) => {
+                self.status = t!("status.csv_cannot_read", path = file.display(), error = e);
+                return;
+            }
+        };
+        let (fragment, elements) = match csv_table_fragment(&bytes, tsv) {
+            Ok(f) => f,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
+        let (parent, index) = match self.doc.insertion_point("table", self.selection) {
+            Ok(spot) => spot,
+            Err(why) => {
+                self.status = format!("⚠ {why}");
+                return;
+            }
+        };
+        let current = self.doc.to_saved_html().html;
+        let (new, key) = match self.doc.with_inserted(&current, parent, index, &fragment, elements) {
+            Ok(r) => r,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return;
+            }
+        };
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+            self.restore_selection(&patches, Some(key));
+            self.code_force = true;
+            let rows = self.selected_table().map(|t| self.doc.table_rows(t)).unwrap_or_default();
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+            self.status = t!("status.csv_inserted", rows = rows.len(), cols = cols);
+        }
+    }
+
+    /// Edición → Exportar tabla a CSV: el texto de cada celda, en UTF-8 con BOM (lo que espera una
+    /// hoja de cálculo para leer bien los acentos). Si el archivo existe, antes se guarda su original.
+    fn export_table_csv(&mut self) {
+        let Some(table) = self.selected_table() else {
+            self.status = t("status.csv_no_table");
+            return;
+        };
+        let stem = Path::new(&self.file_name()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut dialog = FileDialog::new()
+            .add_filter("CSV", &["csv"])
+            .set_file_name(format!("{}.csv", t!("dialog.csv_table_name", page = stem)));
+        if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(target) = dialog.save_file() else { return };
+        let kept = match backups::keep_original(backup_store().as_deref(), &target) {
+            Ok(k) => k,
+            Err(e) => {
+                self.status = t!("status.save_backup_failed", error = e);
+                return;
+            }
+        };
+        let text = format!("\u{feff}{}", temiktli_core::csv::to_csv(&self.doc.table_rows(table)));
+        self.status = match std::fs::write(&target, text) {
+            Ok(()) => {
+                self.refresh_files();
+                t!("status.csv_exported", path = target.display()) + &beside_note(&kept.into_iter().collect::<Vec<_>>())
+            }
+            Err(e) => t!("status.csv_export_failed", error = e),
+        };
+    }
+
     /// Inserta el snippet `index` tras el elemento seleccionado (o al final del cuerpo).
     fn insert_snippet(&mut self, index: usize) {
         let Some(snippet) = self.all_snippets().into_iter().nth(index) else { return };
@@ -2251,6 +2353,7 @@ impl App {
             msg,
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
+                | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. }
         );
@@ -2478,6 +2581,14 @@ impl App {
             FromWebview::MoveBackups => {
                 self.close_menu();
                 self.move_backups();
+            }
+            FromWebview::InsertCsvTable => {
+                self.close_menu();
+                self.insert_csv_table();
+            }
+            FromWebview::ExportTableCsv => {
+                self.close_menu();
+                self.export_table_csv();
             }
             FromWebview::NewDocument { layout } => {
                 self.close_menu();
@@ -4277,6 +4388,20 @@ mod tests {
         assert_eq!(ok, t("status.backups_opened"));
         assert!(!ok.is_empty() && !ok.starts_with('['), "{ok}");
         assert!(opened_status(Err(std::io::Error::other("no hay explorador"))).contains("no hay explorador"));
+    }
+
+    #[test]
+    fn a_csv_becomes_a_table_fragment() {
+        let (html, elements) = csv_table_fragment(b"a;b\n1;2", false).unwrap();
+        assert!(html.contains("<th>a</th>") && html.contains("<td>2</td>"), "{html}");
+        assert_eq!(elements, temiktli_core::fragment_elements(&html));
+        for (bytes, key) in [(&[0xffu8][..], "status.csv_not_utf8"), (&b""[..], "status.csv_empty"), (&b"\r\n\r\n"[..], "status.csv_empty")] {
+            let e = csv_table_fragment(bytes, false).unwrap_err();
+            assert_eq!(e, t(key));
+            assert!(!e.starts_with('['), "falta la clave: {e}");
+        }
+        let big = vec![b'a'; temiktli_core::csv::MAX_CSV_BYTES as usize + 1];
+        assert_eq!(csv_table_fragment(&big, false).unwrap_err(), t("status.csv_too_big"));
     }
 
     #[test]

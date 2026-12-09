@@ -45,6 +45,12 @@ pub enum FromWebview {
     /// Archivo → Mudar las copias .bak del sitio: lleva a la carpeta de copias las `.bak` que
     /// quedaron junto a los archivos del sitio (las de antes de que las copias salieran de él).
     MoveBackups,
+    /// Etiquetas → Tabla desde CSV: pide un archivo CSV o TSV y lo inserta como `<table>` donde
+    /// iría una tabla nueva.
+    InsertCsvTable,
+    /// Edición → Exportar tabla a CSV: guarda el texto de la tabla seleccionada (o de la que
+    /// contiene la selección) en un archivo CSV.
+    ExportTableCsv,
     /// Archivo → Nuevo: sustituye el documento por la maqueta `layout` (`blank`, `basic`,
     /// `sidebar` o `landing`), tras preguntar por los cambios sin guardar.
     NewDocument { layout: String },
@@ -287,6 +293,8 @@ pub struct PanelState {
     pub can_redo: bool,
     /// Hay un elemento copiado que se puede pegar.
     pub can_paste: bool,
+    /// La selección es una tabla o está dentro de una: se puede exportar a CSV.
+    pub can_export_table: bool,
     /// Resultado de la última revisión, mientras siga vigente (el documento no ha cambiado).
     pub review: Option<ReviewCounts>,
     pub dirty: bool,

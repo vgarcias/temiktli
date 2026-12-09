@@ -104,6 +104,8 @@
       "close_title": "Schließt die aktuelle Datei und lässt ein leeres Dokument zurück"
     },
     "edit": {
+      "export_csv": "Tabelle als CSV exportieren…",
+      "export_csv_title": "Speichert den Text der ausgewählten Tabelle in einer CSV-Datei",
       "code": "Code",
       "region": "Bearbeitbarer Bereich…",
       "region_title": "Markiert das ausgewählte Element einer Vorlage als bearbeitbaren Bereich: den Teil, den daraus erstellte Seiten ändern dürfen.",
@@ -207,6 +209,8 @@
       "save_button": "Speichern"
     },
     "tags": {
+      "csv_table": "Tabelle aus CSV…",
+      "csv_table_title": "Fügt eine Tabelle mit den Zeilen einer CSV- oder TSV-Datei ein; die erste Zeile ist die Kopfzeile",
       "insert_title": "<{tag}> einfügen",
       "document": "Dokument",
       "structure": "Struktur",
@@ -414,6 +418,8 @@
   },
 
   "dialog": {
+    "csv_table_name": "{page}-tabelle",
+    "csv_filter": "Tabellen (CSV, TSV)",
     "revert_title": "Zurück zur gespeicherten Fassung",
     "revert_text": "Die ungespeicherten Änderungen an {name} gehen verloren. Fortfahren?",
     "template_filter": "Vorlagen",
@@ -451,6 +457,14 @@
   },
 
   "status": {
+    "csv_too_big": "⚠ Die Datei ist größer als 1 MB: Sie wird nicht als Tabelle eingefügt",
+    "csv_not_utf8": "⚠ Die Datei ist nicht UTF-8: Speichern Sie sie als „CSV UTF-8“ und versuchen Sie es erneut",
+    "csv_empty": "⚠ Die Datei hat keine Zeilen",
+    "csv_cannot_read": "⚠ {path} konnte nicht gelesen werden ({error})",
+    "csv_inserted": "Tabelle eingefügt: {rows} Zeilen, {cols} Spalten",
+    "csv_exported": "Tabelle nach {path} exportiert",
+    "csv_export_failed": "⚠ Die Tabelle konnte nicht exportiert werden ({error})",
+    "csv_no_table": "⚠ Wählen Sie eine Tabelle oder etwas darin aus, um sie zu exportieren",
     "backups_opened": "Kopienordner geöffnet",
     "backups_move_reason": " ({error})",
     "relink_backup_failed": "die Kopie des Originals ist fehlgeschlagen ({error})",

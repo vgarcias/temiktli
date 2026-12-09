@@ -104,6 +104,8 @@
       "close_title": "Closes the current file and leaves a blank document"
     },
     "edit": {
+      "export_csv": "Export table to CSV…",
+      "export_csv_title": "Saves the text of the selected table to a CSV file",
       "code": "Code",
       "region": "Editable region…",
       "region_title": "Marks the selected element of a template as an editable region: the part that pages made from the template can change.",
@@ -207,6 +209,8 @@
       "save_button": "Save"
     },
     "tags": {
+      "csv_table": "Table from CSV…",
+      "csv_table_title": "Inserts a table with the rows of a CSV or TSV file; the first row is the header",
       "insert_title": "Insert <{tag}>",
       "document": "Document",
       "structure": "Structure",
@@ -414,6 +418,8 @@
   },
 
   "dialog": {
+    "csv_table_name": "{page}-table",
+    "csv_filter": "Tables (CSV, TSV)",
     "revert_title": "Revert to saved",
     "revert_text": "Unsaved changes to {name} will be lost. Continue?",
     "template_filter": "Templates",
@@ -451,6 +457,14 @@
   },
 
   "status": {
+    "csv_too_big": "⚠ The file is over 1 MB: it is not inserted as a table",
+    "csv_not_utf8": "⚠ The file is not UTF-8: save it as “CSV UTF-8” and try again",
+    "csv_empty": "⚠ The file has no rows",
+    "csv_cannot_read": "⚠ Could not read {path} ({error})",
+    "csv_inserted": "Table inserted: {rows} rows, {cols} columns",
+    "csv_exported": "Table exported to {path}",
+    "csv_export_failed": "⚠ Could not export the table ({error})",
+    "csv_no_table": "⚠ Select a table, or something inside it, to export it",
     "backups_opened": "Backups folder opened",
     "backups_move_reason": " ({error})",
     "relink_backup_failed": "copying the original failed ({error})",
