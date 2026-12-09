@@ -276,6 +276,12 @@
     },
     "page_title": "Panel",
     "insert": {
+      "category": "Kategoria",
+      "common": "Częste",
+      "favorites": "Ulubione",
+      "favorites_empty": "Brak ulubionych: oznacz element gwiazdką, aby mieć go tutaj.",
+      "code_only_title": "Ten element wstawia się z widoku kodu: najpierw kliknij w kod",
+      "star": "Ulubione: {name}",
       "title": "Wstaw",
       "tag_title": "Wstaw <{tag}>",
       "hint": "Wstaw za zaznaczonym elementem",
@@ -473,6 +479,7 @@
   },
 
   "status": {
+    "insert_prefs_save_failed": "⚠ Nie udało się zapisać wyborów panelu Wstaw: {error}",
     "piece_unknown": "⚠ Nie ma elementu „{id}”",
     "piece_inserted": "Wstawiono: {name}",
     "piece_code_only": "⚠ Ten element wstawia się z widoku kodu",

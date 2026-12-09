@@ -141,6 +141,11 @@ pub enum FromWebview {
     InsertPiece { id: String, today: String },
     /// Una vista recibió el foco: `"canvas"` o `"code"`. Decide dónde va la próxima pieza.
     Focus { view: String },
+    /// Marca (`on`) o desmarca la pieza `id` del panel Insertar como favorita (`tag.<t>` para
+    /// las etiquetas de Comunes). Rust lo guarda en `config.json` y responde con `__panel.catalog(…)`.
+    SetFavorite { id: String, on: bool },
+    /// Categoría elegida en el panel Insertar: `"common"`, un grupo del catálogo o `"favorites"`.
+    SetInsertCategory { category: String },
     /// Borra el snippet propio número `index` (el `n` de su `user:<n>`).
     DeleteSnippet { index: usize },
     /// Limpia el HTML del elemento seleccionado (o de todo el cuerpo si no hay selección):

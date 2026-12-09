@@ -276,6 +276,12 @@
     },
     "page_title": "Pannello",
     "insert": {
+      "category": "Categoria",
+      "common": "Comuni",
+      "favorites": "Preferiti",
+      "favorites_empty": "Ancora nessun preferito: segna un elemento con la sua stella per trovarlo qui.",
+      "code_only_title": "Questo elemento si inserisce dalla vista del codice: fai prima clic nel codice",
+      "star": "Preferito: {name}",
       "title": "Inserisci",
       "tag_title": "Inserisci <{tag}>",
       "hint": "Inserisci dopo l'elemento selezionato",
@@ -473,6 +479,7 @@
   },
 
   "status": {
+    "insert_prefs_save_failed": "⚠ Impossibile salvare le scelte del pannello Inserisci: {error}",
     "piece_unknown": "⚠ Non esiste l'elemento «{id}»",
     "piece_inserted": "Inserito: {name}",
     "piece_code_only": "⚠ Questo elemento si inserisce dalla vista del codice",

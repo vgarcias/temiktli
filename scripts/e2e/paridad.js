@@ -1571,7 +1571,73 @@ async function scenarioInsert(root) {
     await sleep(300);
     ok('…una pieza de PHP no cambia nada en el lienzo y avisa', !!warned && (await codeText(s)) === before && !(await codeText(s)).includes('<?php'),
       JSON.stringify(await status()));
+
+    // 6. El panel Insertar: el selector de categoría cambia la rejilla.
+    const cat = (c) => s.panel.selectOption('#insert-cat', c);
+    const pieceBtn = (id) => `#insert-pieces button.pname[data-id="${id}"]`;
+    await until(() => s.panel.$('#insert-cat option[value="form"]'), 4000);
+    await cat('form');
+    const email = await until(() => s.panel.$(pieceBtn('form.email')), 3000);
+    ok('Panel Insertar: la categoría Formulario muestra el campo de correo',
+      !!email && /correo/i.test(await email.textContent()), email ? await email.textContent() : 'sin botón');
+    // 7. Con el foco en el lienzo, las piezas de código están desactivadas.
+    await s.canvas.click('p.intro');
+    await cat('php');
+    const echoOff = await until(() => s.panel.$eval(pieceBtn('php.echo'), (b) => b.disabled), 3000);
+    ok('…con el foco en el lienzo, php.echo está desactivado', !!echoOff);
+    // 8. Estrellas: form.email (Formulario) y la etiqueta p (Comunes); se guardan en config.json.
+    await cat('form');
+    await s.panel.click('#insert-pieces .star[data-id="form.email"]');
+    await cat('common');
+    await s.panel.click('#insert .star[data-id="tag.p"]');
+    const pressed = await until(() => s.panel.$eval('#insert .star[data-id="tag.p"]', (b) => b.getAttribute('aria-pressed') === 'true'), 3000);
+    await cat('favorites');
+    const config = path.join(APP_DIR, 'data', 'config.json');
+    const saved = await until(() => {
+      const c = JSON.parse(fs.readFileSync(config, 'utf8'));
+      return c.insert_category === 'favorites' && (c.favorites || []).join() === 'form.email,tag.p' && c;
+    }, 3000);
+    ok('…las estrellas quedan marcadas y se guardan con la categoría en config.json', !!pressed && !!saved,
+      fs.existsSync(config) ? fs.readFileSync(config, 'utf8') : 'sin config.json');
   } finally { await close(s); }
+
+  // 9. Tras reiniciar: la categoría elegida se recuerda y Favoritos muestra las dos.
+  const r = await launch(APP, file, root);
+  try {
+    await until(() => r.canvas.$('p.intro'));
+    const shown = await until(async () => (await r.panel.$eval('#insert-cat', (x) => x.value)) === 'favorites'
+      && (await r.panel.$('#insert-pieces button.pname[data-id="form.email"]'))
+      && (await r.panel.$('#insert-pieces button:not(.star)[data-id="tag.p"]')), 5000);
+    ok('Tras reiniciar: se recuerda la categoría Favoritos y muestra las dos piezas', !!shown,
+      await r.panel.$eval('#sec-insert', (x) => x.innerText.replace(/\s+/g, ' ')));
+    // 10. Desde Favoritos, con el foco en el código: el control va al cursor.
+    await r.code.focus('#src');
+    await codeCaret(r, '</body>');
+    await sleep(200);
+    await r.panel.click('#insert-pieces button.pname[data-id="form.email"]');
+    const inCode = await until(async () => (await codeText(r)).includes('<input type="email" name="email" id="email">'), 4000);
+    ok('…y pulsar el correo desde Favoritos con el foco en el código lo inserta', !!inCode, JSON.stringify(await codeText(r)));
+  } finally { await close(r); }
+
+  // 11. En una plantilla, Plantillas → Región editable pide el nombre en el panel y crea la región.
+  const t = await launch(APP, path.join(root, 'Templates', 'base.dwt'), root);
+  try {
+    await until(() => t.canvas.$('footer'));
+    await t.panel.selectOption('#insert-cat', 'templates');
+    const region = '#insert-pieces button.pname[data-id="templates.editable"]';
+    const offFirst = await until(() => t.panel.$eval(region, (b) => b.disabled), 3000);
+    await t.canvas.click('footer');
+    const on = await until(() => t.panel.$eval(region, (b) => !b.disabled), 3000);
+    ok('Región editable: desactivada sin selección y activa con un elemento seleccionado de la plantilla', !!offFirst && !!on);
+    await t.panel.click(region);
+    const input = await until(() => t.panel.$('#insert-region input'), 3000);
+    if (input) {
+      await input.fill('pie');
+      await input.press('Enter');
+    }
+    const made = await until(async () => /<!-- TemplateBeginEditable name="pie" --><footer>Pie común<\/footer><!-- TemplateEndEditable -->/.test(await codeText(t)), 4000);
+    ok('…pide el nombre en el panel y crea la región alrededor del elemento', !!made, JSON.stringify(await codeText(t)));
+  } finally { await close(t); }
 }
 
 (async () => {

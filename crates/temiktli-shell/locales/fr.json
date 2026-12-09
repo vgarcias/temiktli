@@ -276,6 +276,12 @@
     },
     "page_title": "Panneau",
     "insert": {
+      "category": "Catégorie",
+      "common": "Courants",
+      "favorites": "Favoris",
+      "favorites_empty": "Pas encore de favoris : marquez un élément avec son étoile pour le retrouver ici.",
+      "code_only_title": "Cet élément s'insère depuis la vue du code : cliquez d'abord dans le code",
+      "star": "Favori : {name}",
       "title": "Insérer",
       "tag_title": "Insérer <{tag}>",
       "hint": "Insérer après l'élément sélectionné",
@@ -473,6 +479,7 @@
   },
 
   "status": {
+    "insert_prefs_save_failed": "⚠ Impossible d'enregistrer les choix du panneau Insérer : {error}",
     "piece_unknown": "⚠ L'élément « {id} » n'existe pas",
     "piece_inserted": "Inséré : {name}",
     "piece_code_only": "⚠ Cet élément s'insère depuis la vue du code",

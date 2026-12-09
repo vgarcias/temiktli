@@ -276,6 +276,12 @@
     },
     "page_title": "Panel",
     "insert": {
+      "category": "Categoría",
+      "common": "Comunes",
+      "favorites": "Favoritos",
+      "favorites_empty": "Aún no hay favoritos: marca una pieza con su estrella para tenerla aquí.",
+      "code_only_title": "Esta pieza se inserta desde la vista de código: pulsa antes en el código",
+      "star": "Favorito: {name}",
       "title": "Insertar",
       "tag_title": "Insertar <{tag}>",
       "hint": "Insertar después del elemento seleccionado",
@@ -473,6 +479,7 @@
   },
 
   "status": {
+    "insert_prefs_save_failed": "⚠ No se pudo guardar lo elegido en el panel Insertar: {error}",
     "piece_unknown": "⚠ No existe la pieza «{id}»",
     "piece_inserted": "Insertado: {name}",
     "piece_code_only": "⚠ Esta pieza se inserta desde la vista de código",

@@ -1,4 +1,5 @@
-//! Configuración persistente de Temiktli: el idioma de la interfaz y los archivos recientes.
+//! Configuración persistente de Temiktli: el idioma de la interfaz, los archivos recientes y
+//! las preferencias del panel Insertar (favoritos y categoría).
 //! Vive en `config.json`, en la carpeta de datos (`data_dir`), junto a `snippets.json`. Un
 //! archivo ausente o dañado se trata como configuración vacía: nunca impide arrancar. Quien
 //! cambia una parte lee el archivo, la modifica y lo escribe, para no pisar la otra.
@@ -16,6 +17,13 @@ pub struct Config {
     /// Archivos recientes, el último abierto el primero (ver `recent`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent: Vec<Recent>,
+    /// Piezas favoritas del panel Insertar, por id (`form.email`, `tag.p`), en el orden en que
+    /// se marcaron. Un id que ya no existe se ignora al leer (ver `catalog_json`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favorites: Vec<String>,
+    /// Última categoría elegida en el panel Insertar (`"common"`, un grupo o `"favorites"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insert_category: Option<String>,
 }
 
 /// Archivo que, junto al ejecutable, activa el modo portable.
@@ -83,7 +91,7 @@ mod tests {
             Recent { path: PathBuf::from("sitio").join("blog").join("x.html"), root: Some(PathBuf::from("sitio")) },
             Recent { path: PathBuf::from("suelto.html"), root: None },
         ];
-        let cfg = Config { language: Some("es".into()), recent };
+        let cfg = Config { language: Some("es".into()), recent, ..Config::default() };
         save(&path, &cfg).unwrap();
         assert_eq!(load(&path), cfg);
         // Sin recientes, el archivo no los menciona.
@@ -91,7 +99,31 @@ mod tests {
         assert!(!std::fs::read_to_string(&path).unwrap().contains("recent"));
         // Un config.json anterior a los recientes: solo el idioma.
         std::fs::write(&path, r#"{ "language": "fr" }"#).unwrap();
-        assert_eq!(load(&path), Config { language: Some("fr".into()), recent: Vec::new() });
+        assert_eq!(load(&path), Config { language: Some("fr".into()), ..Config::default() });
+    }
+
+    #[test]
+    fn favorites_and_insert_category_survive_and_an_old_file_has_none() {
+        let path = temp("favorites");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Un config.json anterior al panel Insertar: sin favoritos y sin categoría.
+        std::fs::write(&path, r#"{ "language": "es", "recent": [] }"#).unwrap();
+        let old = load(&path);
+        assert_eq!(old.language.as_deref(), Some("es"));
+        assert!(old.favorites.is_empty());
+        assert_eq!(old.insert_category, None);
+        // Guardar y volver a leer conserva los dos (y el idioma).
+        let cfg = Config {
+            favorites: vec!["form.email".into(), "tag.p".into()],
+            insert_category: Some("favorites".into()),
+            ..old
+        };
+        save(&path, &cfg).unwrap();
+        assert_eq!(load(&path), cfg);
+        // Sin favoritos ni categoría, el archivo no los menciona.
+        save(&path, &Config::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("favorites") && !text.contains("insert_category"), "{text}");
     }
 
     #[test]

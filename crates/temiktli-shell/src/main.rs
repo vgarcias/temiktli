@@ -323,6 +323,61 @@ fn insert_where(arrangement: Arrangement, last_focus: &str) -> &'static str {
     }
 }
 
+// ---------- Panel Insertar: categorías y favoritos ----------
+
+/// ¿Se puede marcar `id` como favorito? Las piezas del catálogo del panel y las etiquetas de
+/// Comunes (`tag.<t>`, si el editor sabe crear `<t>`). Los fragmentos viven en su menú.
+fn valid_favorite(id: &str) -> bool {
+    match id.strip_prefix("tag.") {
+        Some(tag) => temiktli_core::is_insertable(tag),
+        None => pieces::find(id).is_some_and(pieces::is_catalog),
+    }
+}
+
+/// ¿Es una categoría del panel Insertar? Comunes, un grupo del catálogo o Favoritos.
+fn valid_category(category: &str) -> bool {
+    category == "common" || category == "favorites" || pieces::CATALOG_GROUPS.contains(&category)
+}
+
+/// Los favoritos tras marcar (`on`) o desmarcar `id`: uno nuevo va al final y no se repite; uno
+/// que no existe no entra.
+fn toggle_favorite(favorites: &[String], id: &str, on: bool) -> Vec<String> {
+    let mut out: Vec<String> = favorites.iter().filter(|f| f.as_str() != id).cloned().collect();
+    if on && valid_favorite(id) {
+        match favorites.iter().position(|f| f == id) {
+            Some(at) => out.insert(at, id.to_string()),
+            None => out.push(id.to_string()),
+        }
+    }
+    out
+}
+
+/// Lo que necesita el panel Insertar para dibujarse: los grupos del catálogo, sus piezas (nombre,
+/// descripción y tipo traducidos aquí), los favoritos que aún existen y la categoría elegida
+/// (Comunes si no hay o ya no existe).
+fn catalog_json(favorites: &[String], category: Option<&str>) -> serde_json::Value {
+    let groups: Vec<_> = pieces::CATALOG_GROUPS
+        .iter()
+        .map(|g| serde_json::json!({ "id": g, "name": pieces::group_name(g) }))
+        .collect();
+    let list: Vec<_> = pieces::PIECES
+        .iter()
+        .filter(|p| pieces::is_catalog(p))
+        .map(|p| {
+            let kind = match p.kind {
+                pieces::Kind::Html => "html",
+                pieces::Kind::Head => "head",
+                pieces::Kind::Code => "code",
+                pieces::Kind::Region => "region",
+            };
+            serde_json::json!({ "id": p.id, "group": p.group, "name": pieces::name(p), "desc": pieces::desc(p), "kind": kind })
+        })
+        .collect();
+    let favorites: Vec<&String> = favorites.iter().filter(|f| valid_favorite(f)).collect();
+    let category = category.filter(|c| valid_category(c)).unwrap_or("common");
+    serde_json::json!({ "groups": groups, "pieces": list, "favorites": favorites, "category": category })
+}
+
 /// Una pieza lista para insertar: su nombre, de qué tipo es y su texto sin marcas, con la
 /// posición del cursor (parte `"before"` o `"after"`, en unidades UTF-16 de esa parte).
 #[derive(Debug)]
@@ -770,6 +825,9 @@ struct App {
     arrangement: Arrangement,
     /// La última vista que recibió el foco (`"canvas"` o `"code"`): ahí van las piezas.
     last_focus: &'static str,
+    /// Favoritos del panel Insertar (ids que existen) y la categoría elegida, como en `config.json`.
+    favorites: Vec<String>,
+    insert_category: Option<String>,
     /// Últimas zonas aplicadas a los webviews (y cuáles son visibles), para no repetir trabajo.
     last_layout: Option<(Zones, (bool, bool), Option<Px>)>,
     /// Menú desplegable abierto (`insert`, `view`, `search` o `review`) y dónde empieza (lógico).
@@ -2048,6 +2106,44 @@ impl App {
         eval(&self.popup, &format!("window.__popup && window.__popup.snippets({json})"));
     }
 
+    // ---------- Panel Insertar ----------
+
+    /// Manda al panel el catálogo con los favoritos y la categoría elegida (`__panel.catalog`).
+    fn send_catalog(&self) {
+        let json = catalog_json(&self.favorites, self.insert_category.as_deref());
+        eval(&self.panel, &format!("window.__panel && window.__panel.catalog({json})"));
+    }
+
+    /// Marca o desmarca un favorito, lo guarda y devuelve al panel el catálogo al día (también si
+    /// no cambió nada: así la estrella vuelve a su estado real).
+    fn set_favorite(&mut self, id: &str, on: bool) {
+        let next = toggle_favorite(&self.favorites, id, on);
+        if next != self.favorites {
+            self.favorites = next;
+            self.save_insert_prefs();
+        }
+        self.send_catalog();
+    }
+
+    fn set_insert_category(&mut self, category: &str) {
+        if valid_category(category) && self.insert_category.as_deref() != Some(category) {
+            self.insert_category = Some(category.to_string());
+            self.save_insert_prefs();
+        }
+    }
+
+    /// Guarda favoritos y categoría en `config.json`, con el resto intacto. Sin carpeta de datos
+    /// viven solo en esta sesión.
+    fn save_insert_prefs(&mut self) {
+        let Some(path) = self.config_path.clone() else { return };
+        let mut cfg = config::load(&path);
+        cfg.favorites = self.favorites.clone();
+        cfg.insert_category = self.insert_category.clone();
+        if let Err(e) = config::save(&path, &cfg) {
+            self.status = t!("status.insert_prefs_save_failed", error = e);
+        }
+    }
+
     /// Escribe los snippets propios en disco; si falla, quedan en memoria y se avisa.
     fn persist_snippets(&mut self) {
         let Some(path) = &self.snippets_path else {
@@ -2814,6 +2910,7 @@ impl App {
                 self.code_force = true;
                 self.files_dirty = true;
                 self.send_snippets();
+                self.send_catalog();
             }
             FromWebview::MenusReady => {
                 if std::mem::take(&mut self.start_pending) {
@@ -2983,6 +3080,8 @@ impl App {
                 "canvas" => self.last_focus = "canvas",
                 _ => {}
             },
+            FromWebview::SetFavorite { id, on } => self.set_favorite(&id, on),
+            FromWebview::SetInsertCategory { category } => self.set_insert_category(&category),
             FromWebview::DeleteSnippet { index } => self.delete_snippet(index),
             FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),            FromWebview::EditText { id, text } => {
                 if self.doc.text(id).as_deref() != Some(text.as_str())
@@ -4764,6 +4863,64 @@ mod tests {
     }
 
     #[test]
+    fn catalog_json_drops_unknown_favorites() {
+        let favs: Vec<String> = ["html.div", "tag.p", "no.existe", "tag.zzz"].map(String::from).to_vec();
+        let c = catalog_json(&favs, Some("form"));
+        assert_eq!(c["favorites"], serde_json::json!(["html.div", "tag.p"]));
+        assert_eq!(c["category"], "form");
+        // Una categoría desconocida (o ninguna) vuelve a Comunes; Favoritos y los grupos valen.
+        assert_eq!(catalog_json(&favs, Some("nada"))["category"], "common");
+        assert_eq!(catalog_json(&favs, None)["category"], "common");
+        assert_eq!(catalog_json(&favs, Some("favorites"))["category"], "favorites");
+        // Los grupos del catálogo, en su orden, con su nombre traducido.
+        let groups = c["groups"].as_array().unwrap();
+        let ids: Vec<&str> = groups.iter().map(|g| g["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, pieces::CATALOG_GROUPS);
+        assert_eq!(groups[1]["name"], pieces::group_name("form"));
+        // Solo las piezas del catálogo (no los fragmentos), con su tipo y su descripción.
+        let list = c["pieces"].as_array().unwrap();
+        assert_eq!(list.len(), 127);
+        let get = |id: &str| list.iter().find(|p| p["id"] == id).unwrap_or_else(|| panic!("{id}")).clone();
+        let email = get("form.email");
+        assert_eq!(email["group"], "form");
+        assert_eq!(email["kind"], "html");
+        assert_eq!(email["name"], pieces::name(pieces::find("form.email").unwrap()));
+        assert!(email["desc"].is_null());
+        assert_eq!(get("php.echo")["kind"], "code");
+        assert_eq!(get("html.viewport")["kind"], "head");
+        let region = get("templates.editable");
+        assert_eq!(region["kind"], "region");
+        assert!(region["desc"].is_string());
+        assert!(!list.iter().any(|p| p["id"].as_str().unwrap().starts_with("snip_")));
+    }
+
+    #[test]
+    fn a_favorite_is_added_once_removed_and_only_if_it_exists() {
+        let none: Vec<String> = Vec::new();
+        let one = toggle_favorite(&none, "form.email", true);
+        assert_eq!(one, ["form.email"]);
+        assert_eq!(toggle_favorite(&one, "form.email", true), one);
+        let two = toggle_favorite(&one, "tag.p", true);
+        assert_eq!(two, ["form.email", "tag.p"]);
+        assert_eq!(toggle_favorite(&two, "form.email", false), ["tag.p"]);
+        assert_eq!(toggle_favorite(&two, "no.existe", true), two);
+        assert_eq!(toggle_favorite(&two, "tag.zzz", true), two);
+        assert_eq!(toggle_favorite(&two, "snip_temiktli.card", true), two);
+        assert!(valid_category("common") && valid_category("favorites") && valid_category("php"));
+        assert!(!valid_category("snip_css") && !valid_category(""));
+    }
+
+    #[test]
+    fn the_insert_panel_speaks_the_catalog_messages() {
+        for msg in ["SetFavorite", "SetInsertCategory", "InsertPiece", "MakeRegion", "Insert"] {
+            assert!(PANEL_HTML_SRC.contains(&format!("type: '{msg}'")), "{msg}");
+        }
+        assert!(PANEL_HTML_SRC.contains("catalog(c) {"));
+        assert!(PANEL_HTML_SRC.contains("<select id=\"insert-cat\"") && PANEL_HTML_SRC.contains("for=\"insert-cat\""));
+        assert!(PANEL_HTML_SRC.contains("aria-pressed"));
+    }
+
+    #[test]
     fn a_piece_is_ready_with_its_caret_its_date_and_literal_bars_in_snippets() {
         // Catálogo: la marca sale del texto y queda como posición (UTF-16) en su parte.
         let r = ready_piece("html.hyperlink", &[], "2026-12-09", "{d}/{m}/{y}").unwrap();
@@ -5841,6 +5998,9 @@ fn run() -> wry::Result<()> {
         code_open: true,
         arrangement: Arrangement::Below,
         last_focus: "canvas",
+        // Un id que ya no existe (de otra versión) se olvida al leer.
+        favorites: cfg.favorites.into_iter().filter(|f| valid_favorite(f)).collect(),
+        insert_category: cfg.insert_category.filter(|c| valid_category(c)),
         last_layout: None,
         open_menu: None,
         menu_x: 0.0,

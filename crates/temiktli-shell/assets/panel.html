@@ -43,7 +43,21 @@
   button.danger { color: var(--danger); }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   #insert-more { margin-top: 4px; }
-  #insert-more[hidden] { display: none; }
+  #insert-more[hidden], #insert-common[hidden], .plist[hidden], #insert-region[hidden] { display: none; }
+  /* Panel Insertar: categoría encima; cada pieza es su botón y una estrella para favoritos. */
+  .icat { display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .icat label { color: var(--muted); font-size: 12px; }
+  .cell { display: flex; min-width: 0; }
+  .cell > button:first-child { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0;
+                               overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .star { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; padding: 0;
+          margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; color: var(--muted); }
+  .star svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+  .star[aria-pressed="true"] { color: var(--accent); }
+  .star[aria-pressed="true"] svg { fill: currentColor; }
+  .plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 4px; }
+  .plist .pname { text-align: left; }
+  .region-form { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-top: 8px; }
   .more { display: flex; align-items: center; gap: 6px; margin-top: 6px; border: 0; background: none;
           padding: 2px 0; color: var(--muted); }
   .more:hover { color: var(--fg); }
@@ -158,6 +172,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="chev" viewBox="0 0 10 10"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="target" viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"><circle cx="7" cy="7" r="3.5"/><path d="M7 1v2.5M7 10.5V13M1 7h2.5M10.5 7H13"/></g><circle cx="7" cy="7" r="1" fill="currentColor"/></symbol>
+  <symbol id="star" viewBox="0 0 12 12"><path d="M6 1.2 7.4 4.3 10.8 4.6 8.2 6.8 9 10.2 6 8.4 3 10.2 3.8 6.8 1.2 4.6 4.6 4.3Z"/></symbol>
   <symbol id="img" viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><circle cx="5" cy="5.8" r="1"/><path d="M2 10.5 5.5 7.5 8 9.5 10 8 12.5 10.2"/></g></symbol>
 </svg>
 <main>
@@ -207,10 +222,22 @@
       <h2><button class="sec-toggle" aria-expanded="true" aria-controls="sec-insert"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span data-i18n="panel.insert.title"></span></button></h2>
     </div>
     <div class="sec-body" id="sec-insert">
-      <p class="hint" data-i18n="panel.insert.hint"></p>
-      <div class="grid" id="insert"></div>
-      <div class="grid" id="insert-more" hidden></div>
-      <button class="more" id="insert-toggle" aria-expanded="false" aria-controls="insert-more"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span></span></button>
+      <div class="icat">
+        <label for="insert-cat" data-i18n="panel.insert.category"></label>
+        <select id="insert-cat"><option value="common" data-i18n="panel.insert.common"></option></select>
+      </div>
+      <!-- Comunes: las etiquetas de siempre (`Insert { tag }`). -->
+      <div id="insert-common">
+        <p class="hint" data-i18n="panel.insert.hint"></p>
+        <div class="grid" id="insert"></div>
+        <div class="grid" id="insert-more" hidden></div>
+        <button class="more" id="insert-toggle" aria-expanded="false" aria-controls="insert-more"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span></span></button>
+      </div>
+      <!-- Un grupo del catálogo o Favoritos (`InsertPiece`). -->
+      <div class="plist" id="insert-pieces" hidden></div>
+      <p class="empty" id="insert-empty" hidden data-i18n="panel.insert.favorites_empty"></p>
+      <!-- Plantillas → Región editable: el nombre se pide aquí (`MakeRegion`). -->
+      <div class="region-form" id="insert-region" hidden></div>
     </div>
   </section>
   <section data-sec="assets">
@@ -287,15 +314,146 @@
   const COMMON_TAGS = ['h1', 'h2', 'p', 'a', 'img', 'div', 'section', 'ul'];
   const MORE_TAGS = ['main', 'header', 'nav', 'article', 'footer', 'h3', 'h4', 'h5', 'h6',
     'ol', 'li', 'hr', 'button', 'span', 'br', 'form'];
+  // El catálogo (`__panel.catalog`): grupos, piezas, favoritos y categoría elegida. Hasta que
+  // llega solo hay Comunes.
+  let catalog = { groups: [], pieces: [], favorites: [], category: 'common' };
+  let insertState = null; // el último estado: dónde se inserta y qué hay seleccionado
+  let insertSig = '';
+  // La fecha local de hoy (`YYYY-MM-DD`), para las piezas que la llevan.
+  const today = () => {
+    const d = new Date(), two = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  };
+  const isFavorite = (id) => catalog.favorites.includes(id);
+  // La estrella de una pieza: un botón de alternar con nombre propio («Favorito: Campo de correo»).
+  const starButton = (id, name) => {
+    const b = document.createElement('button');
+    b.className = 'star';
+    b.dataset.id = id;
+    b.setAttribute('aria-pressed', String(isFavorite(id)));
+    b.setAttribute('aria-label', t('panel.insert.star', { name }));
+    b.title = t('panel.insert.star', { name });
+    b.innerHTML = '<svg aria-hidden="true"><use href="#star"/></svg>';
+    b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      send({ type: 'SetFavorite', id, on });
+    });
+    return b;
+  };
+  const cell = (main, id, name) => {
+    const c = document.createElement('div');
+    c.className = 'cell';
+    c.append(main, starButton(id, name));
+    return c;
+  };
   const tagButton = (tag) => {
     const b = document.createElement('button');
     b.textContent = tag;
+    b.dataset.id = 'tag.' + tag;
     b.title = t('panel.insert.tag_title', { tag });
     b.addEventListener('click', () => send({ type: 'Insert', tag }));
     return b;
   };
-  for (const tag of COMMON_TAGS) $('insert').appendChild(tagButton(tag));
-  for (const tag of MORE_TAGS) $('insert-more').appendChild(tagButton(tag));
+  for (const tag of COMMON_TAGS) $('insert').appendChild(cell(tagButton(tag), 'tag.' + tag, tag));
+  for (const tag of MORE_TAGS) $('insert-more').appendChild(cell(tagButton(tag), 'tag.' + tag, tag));
+
+  // Región editable: como Edición → Región editable, solo con un elemento de una plantilla
+  // (.dwt) seleccionado; el nombre se pide aquí mismo.
+  const canRegion = () => !!(insertState && insertState.selection && /\.dwt$/i.test(insertState.doc_path || ''));
+  function closeRegionForm() {
+    $('insert-region').hidden = true;
+    $('insert-region').textContent = '';
+  }
+  function openRegionForm() {
+    const box = $('insert-region');
+    box.textContent = '';
+    const input = document.createElement('input');
+    input.placeholder = t('menu.edit.region_placeholder');
+    input.setAttribute('aria-label', t('menu.edit.region_placeholder'));
+    input.maxLength = 60;
+    input.spellcheck = false;
+    const ok = document.createElement('button');
+    ok.textContent = t('menu.edit.region_button');
+    const submit = () => {
+      if (!input.value.trim()) return;
+      send({ type: 'MakeRegion', name: input.value });
+      closeRegionForm();
+    };
+    ok.addEventListener('click', submit);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeRegionForm(); }
+    });
+    box.append(input, ok);
+    box.hidden = false;
+    input.focus();
+  }
+
+  // Una pieza del catálogo: su nombre, la descripción de título y su estrella.
+  function pieceButton(p) {
+    const b = document.createElement('button');
+    b.className = 'pname';
+    b.dataset.id = p.id;
+    b.textContent = p.name;
+    if (p.kind === 'region') {
+      b.disabled = !canRegion();
+      b.title = b.disabled ? t('menu.edit.region_title_disabled') : (p.desc || t('menu.edit.region_title'));
+      b.addEventListener('click', openRegionForm);
+    } else {
+      // Las piezas de código solo van al cursor de la vista de código.
+      b.disabled = p.kind === 'code' && (insertState ? insertState.insert_where : 'canvas') === 'canvas';
+      b.title = b.disabled ? t('panel.insert.code_only_title') : (p.desc || p.name);
+      b.addEventListener('click', () => send({ type: 'InsertPiece', id: p.id, today: today() }));
+    }
+    return cell(b, p.id, p.name);
+  }
+
+  // Dibuja la categoría elegida. Comunes ya está en la página: solo se ponen al día sus estrellas.
+  function renderInsert(force) {
+    const where = insertState ? insertState.insert_where : 'canvas';
+    const sig = JSON.stringify([catalog.category, catalog.favorites, where, canRegion()]);
+    if (!force && sig === insertSig) return;
+    insertSig = sig;
+    const category = catalog.category;
+    $('insert-cat').value = category;
+    $('insert-common').hidden = category !== 'common';
+    document.querySelectorAll('#insert-common .star').forEach((s) => s.setAttribute('aria-pressed', String(isFavorite(s.dataset.id))));
+    const list = $('insert-pieces');
+    list.textContent = '';
+    let shown = [];
+    if (category === 'favorites') {
+      shown = catalog.favorites.map((id) => (id.startsWith('tag.')
+        ? { tag: id.slice(4) }
+        : catalog.pieces.find((p) => p.id === id))).filter(Boolean);
+    } else if (category !== 'common') {
+      shown = catalog.pieces.filter((p) => p.group === category);
+    }
+    for (const p of shown) list.appendChild(p.tag ? cell(tagButton(p.tag), 'tag.' + p.tag, p.tag) : pieceButton(p));
+    list.hidden = category === 'common' || shown.length === 0;
+    $('insert-empty').hidden = !(category === 'favorites' && shown.length === 0);
+    if (!canRegion() || category !== 'templates') closeRegionForm();
+  }
+  $('insert-cat').addEventListener('change', () => {
+    catalog.category = $('insert-cat').value;
+    send({ type: 'SetInsertCategory', category: catalog.category });
+    renderInsert(true);
+  });
+  function setCatalog(c) {
+    catalog = c;
+    const select = $('insert-cat');
+    select.textContent = '';
+    const option = (value, label) => {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = label;
+      select.appendChild(o);
+    };
+    option('common', t('panel.insert.common'));
+    for (const g of c.groups) option(g.id, g.name);
+    option('favorites', t('panel.insert.favorites'));
+    renderInsert(true);
+  }
   const setMoreTags = (open) => {
     $('insert-more').hidden = !open;
     $('insert-toggle').setAttribute('aria-expanded', String(open));
@@ -1049,9 +1207,14 @@
       assets = report;
       renderAssets();
     },
+    catalog(c) {
+      setCatalog(c);
+    },
     update(s) {
       // Los avisos (también los errores) van en la franja de la barra de menús, a todo el ancho.
       lastState = s;
+      insertState = s;
+      renderInsert(false);
       // Sin carpeta (documento sin guardar) no hay dónde crear nada: el campo lo dice estando inactivo.
       $('newfile').disabled = $('create').disabled = !s.has_folder;
       // La lista de archivos solo llega cuando cambió: entonces también pueden haber cambiado los recursos.

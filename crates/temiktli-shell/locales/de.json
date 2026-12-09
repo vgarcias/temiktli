@@ -276,6 +276,12 @@
     },
     "page_title": "Panel",
     "insert": {
+      "category": "Kategorie",
+      "common": "Häufige",
+      "favorites": "Favoriten",
+      "favorites_empty": "Noch keine Favoriten: Markieren Sie ein Element mit seinem Stern, um es hier zu finden.",
+      "code_only_title": "Dieses Element wird in der Codeansicht eingefügt: Klicken Sie zuerst in den Code",
+      "star": "Favorit: {name}",
       "title": "Einfügen",
       "tag_title": "<{tag}> einfügen",
       "hint": "Nach dem ausgewählten Element einfügen",
@@ -473,6 +479,7 @@
   },
 
   "status": {
+    "insert_prefs_save_failed": "⚠ Die Auswahl im Bereich Einfügen konnte nicht gespeichert werden: {error}",
     "piece_unknown": "⚠ Das Element „{id}“ gibt es nicht",
     "piece_inserted": "Eingefügt: {name}",
     "piece_code_only": "⚠ Dieses Element wird in der Codeansicht eingefügt",

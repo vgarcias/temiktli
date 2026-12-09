@@ -43,12 +43,10 @@ pub struct Piece {
 }
 
 /// Grupos del catálogo del panel, en su orden.
-// Los grupos, las carpetas, `is_catalog`, `desc` y `group_name` son para el panel Insertar y el
-// menú de fragmentos (tareas siguientes): hasta entonces solo los usan las pruebas.
-#[allow(dead_code)]
 pub const CATALOG_GROUPS: &[&str] = &["html", "form", "templates", "grid", "mobile", "widgets", "php"];
 
 /// Carpetas de los fragmentos de serie, en su orden.
+// Para el menú de fragmentos (tarea siguiente): hasta entonces solo la usan las pruebas.
 #[allow(dead_code)]
 pub const SNIPPET_FOLDERS: &[&str] = &[
     "snip_html",
@@ -272,12 +270,10 @@ pub fn name(p: &Piece) -> String {
     t(&format!("pieces.{}.name", p.id))
 }
 
-#[allow(dead_code)]
 pub fn desc(p: &Piece) -> Option<String> {
     p.desc.then(|| t(&format!("pieces.{}.desc", p.id)))
 }
 
-#[allow(dead_code)]
 pub fn group_name(group: &str) -> String {
     t(&format!("pieces.groups.{group}"))
 }
@@ -307,7 +303,6 @@ fn texts_with(p: &Piece, get: &dyn Fn(&str) -> String) -> (String, String) {
     }
 }
 
-#[allow(dead_code)]
 pub fn is_catalog(p: &Piece) -> bool {
     CATALOG_GROUPS.contains(&p.group)
 }

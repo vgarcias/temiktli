@@ -727,6 +727,10 @@ mod tests {
         assert!(matches!(m, FromWebview::InsertPiece { ref id, ref today } if id == "html.div" && today == "2026-12-09"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"Focus","view":"code"}"#).unwrap();
         assert!(matches!(m, FromWebview::Focus { ref view } if view == "code"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SetFavorite","id":"form.email","on":true}"#).unwrap();
+        assert!(matches!(m, FromWebview::SetFavorite { ref id, on: true } if id == "form.email"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SetInsertCategory","category":"php"}"#).unwrap();
+        assert!(matches!(m, FromWebview::SetInsertCategory { ref category } if category == "php"));
         // El menú de fragmentos ya no inserta por posición.
         assert!(serde_json::from_str::<FromWebview>(r#"{"type":"InsertSnippet","index":2}"#).is_err());
     }

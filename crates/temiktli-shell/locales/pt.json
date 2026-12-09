@@ -276,6 +276,12 @@
     },
     "page_title": "Painel",
     "insert": {
+      "category": "Categoria",
+      "common": "Comuns",
+      "favorites": "Favoritos",
+      "favorites_empty": "Ainda não há favoritos: marque uma peça com a sua estrela para a ter aqui.",
+      "code_only_title": "Esta peça é inserida a partir da vista de código: clique primeiro no código",
+      "star": "Favorito: {name}",
       "title": "Inserir",
       "tag_title": "Inserir <{tag}>",
       "hint": "Inserir depois do elemento selecionado",
@@ -473,6 +479,7 @@
   },
 
   "status": {
+    "insert_prefs_save_failed": "⚠ Não foi possível salvar as escolhas do painel Inserir: {error}",
     "piece_unknown": "⚠ Não existe a peça «{id}»",
     "piece_inserted": "Inserido: {name}",
     "piece_code_only": "⚠ Esta peça é inserida a partir da vista de código",

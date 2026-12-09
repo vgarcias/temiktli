@@ -276,6 +276,12 @@
     },
     "page_title": "Panel",
     "insert": {
+      "category": "Category",
+      "common": "Common",
+      "favorites": "Favorites",
+      "favorites_empty": "No favorites yet: mark a piece with its star to find it here.",
+      "code_only_title": "This piece is inserted from the code view: click in the code first",
+      "star": "Favorite: {name}",
       "title": "Insert",
       "tag_title": "Insert <{tag}>",
       "hint": "Insert after the selected element",
@@ -473,6 +479,7 @@
   },
 
   "status": {
+    "insert_prefs_save_failed": "⚠ Could not save the Insert panel choices: {error}",
     "piece_unknown": "⚠ There is no piece “{id}”",
     "piece_inserted": "Inserted: {name}",
     "piece_code_only": "⚠ This piece is inserted from the code view",
