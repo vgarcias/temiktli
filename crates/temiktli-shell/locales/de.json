@@ -677,6 +677,7 @@
   },
 
   "command": {
+    "cannot_wrap": "„{tag}“ kann hier nicht umschlossen werden: das HTML wäre falsch verschachtelt",
     "edit_code": "Code bearbeiten",
     "set_attr": "Attribut ändern",
     "edit_text": "Text bearbeiten",

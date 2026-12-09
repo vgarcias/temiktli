@@ -10,6 +10,7 @@ mod dom;
 mod emmet;
 pub mod i18n;
 mod lint;
+pub mod markers;
 mod pretty;
 mod protocol;
 mod reformat;
@@ -226,6 +227,49 @@ mod tests {
         assert!(d.with_pasted(&saved, p, "<td>celda</td>", 1).is_err());
         // Cierres sueltos: rechazados antes de pegar.
         assert!(d.with_pasted(&saved, p, "</div><p>otro</p>", 1).is_err());
+    }
+
+    const WRAP_PAGE: &str = "<!DOCTYPE html><html><head><title>t</title></head><body><div id=\"d\"><p id=\"x\">Hola  <b>tú</b></p></div></body></html>";
+
+    #[test]
+    fn wrapping_an_element_keeps_its_source() {
+        let d = Document::parse(WRAP_PAGE);
+        let saved = d.to_saved_html().html;
+        let x = id_of_tag(&d, "p");
+        let new = d.with_wrapped(&saved, x, "<section>\n", "\n</section>").unwrap();
+        assert!(new.contains("<section>\n<p id=\"x\">Hola  <b>tú</b></p>\n</section>"), "{new}");
+        assert_eq!(Document::parse(&new).to_saved_html().mode, SaveMode::Preserved);
+    }
+
+    #[test]
+    fn wrapping_with_only_comments_works() {
+        let d = Document::parse(WRAP_PAGE);
+        let saved = d.to_saved_html().html;
+        let x = id_of_tag(&d, "p");
+        let new = d
+            .with_wrapped(&saved, x, "<!-- TemplateBeginIf cond=\"x\" -->\n", "\n<!-- TemplateEndIf -->")
+            .unwrap();
+        assert!(
+            new.contains("<!-- TemplateBeginIf cond=\"x\" -->\n<p id=\"x\">Hola  <b>tú</b></p>\n<!-- TemplateEndIf -->"),
+            "{new}"
+        );
+        assert_eq!(Document::parse(&new).to_saved_html().mode, SaveMode::Preserved);
+    }
+
+    #[test]
+    fn wrapping_into_invalid_nesting_is_refused() {
+        let d = Document::parse("<!DOCTYPE html><html><head><title>t</title></head><body><div id=\"d\"><b>x</b></div></body></html>");
+        let saved = d.to_saved_html().html;
+        assert!(d.with_wrapped(&saved, id_of_tag(&d, "div"), "<p>", "</p>").is_err());
+    }
+
+    #[test]
+    fn wrapping_body_is_refused() {
+        let d = Document::parse(WRAP_PAGE);
+        let saved = d.to_saved_html().html;
+        for tag in ["html", "head", "body"] {
+            assert!(d.with_wrapped(&saved, id_of_tag(&d, tag), "<section>", "</section>").is_err(), "{tag}");
+        }
     }
 
     #[test]

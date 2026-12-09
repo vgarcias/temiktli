@@ -677,6 +677,7 @@
   },
 
   "command": {
+    "cannot_wrap": "Cannot wrap “{tag}” there: the HTML would end up badly nested",
     "edit_code": "Edit code",
     "set_attr": "Change attribute",
     "edit_text": "Edit text",

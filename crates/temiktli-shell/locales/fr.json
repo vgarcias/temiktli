@@ -677,6 +677,7 @@
   },
 
   "command": {
+    "cannot_wrap": "Impossible d'envelopper « {tag} » ici : le HTML serait mal imbriqué",
     "edit_code": "Modifier le code",
     "set_attr": "Changer l'attribut",
     "edit_text": "Modifier le texte",

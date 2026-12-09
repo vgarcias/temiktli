@@ -677,6 +677,7 @@
   },
 
   "command": {
+    "cannot_wrap": "Não é possível envolver «{tag}» aí: o HTML ficaria mal aninhado",
     "edit_code": "Editar código",
     "set_attr": "Mudar atributo",
     "edit_text": "Editar texto",

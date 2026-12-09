@@ -677,6 +677,7 @@
   },
 
   "command": {
+    "cannot_wrap": "Nie można otoczyć „{tag}” tutaj: HTML byłby źle zagnieżdżony",
     "edit_code": "Edytuj kod",
     "set_attr": "Zmień atrybut",
     "edit_text": "Edytuj tekst",

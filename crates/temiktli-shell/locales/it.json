@@ -677,6 +677,7 @@
   },
 
   "command": {
+    "cannot_wrap": "Impossibile racchiudere «{tag}» qui: l'HTML risulterebbe annidato male",
     "edit_code": "Modifica codice",
     "set_attr": "Cambia attributo",
     "edit_text": "Modifica testo",

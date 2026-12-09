@@ -718,6 +718,37 @@ impl Document {
         Ok(new)
     }
 
+    /// `html` con `before` + la fuente original de `target` + `after` en lugar de `target`
+    /// (envolverlo). `before` y `after` pueden no tener elementos (solo comentarios). Se
+    /// rechaza `html`/`head`/`body`, un elemento que no se localiza en la fuente, y todo
+    /// resultado que, reparseado, no se guardaría tal cual (`SaveMode::Preserved`): por
+    /// ejemplo un `<div>` dentro de un `<p>`, que el navegador reorganizaría.
+    pub fn with_wrapped(&self, html: &str, target: NodeId, before: &str, after: &str) -> Result<String, String> {
+        let tag = self.tag(target).ok_or_else(|| t("source.element_detached"))?;
+        let refuse = || t!("command.cannot_wrap", tag = tag.as_str());
+        if matches!(tag.as_str(), "html" | "head" | "body") {
+            return Err(refuse());
+        }
+        let range = self.source_index(html).and_then(|i| i.outer_range(target)).ok_or_else(refuse)?;
+
+        let mut new = String::with_capacity(html.len() + before.len() + after.len());
+        new.push_str(&html[..range.start]);
+        new.push_str(before);
+        new.push_str(&html[range.clone()]);
+        new.push_str(after);
+        new.push_str(&html[range.end..]);
+
+        // El parser no puede haber reorganizado nada: los elementos del resultado son los de
+        // antes más los de `before` y `after` juntos (un `<p>` con un `<div>` dentro crearía
+        // un `<p>` de más), y se guarda tal cual.
+        let again = Document::parse(&new);
+        let expected = self.element_tree().len() + fragment_elements(&format!("{before}{after}"));
+        if again.element_tree().len() != expected || again.to_saved_html().mode != SaveMode::Preserved {
+            return Err(refuse());
+        }
+        Ok(new)
+    }
+
     /// `html` con `fragment` dentro de `parent`, en la posición `index` de sus hijos (la que da
     /// `insertion_point`): delante del primer hijo elemento que esté en `index` o después, o al
     /// final de su interior si no hay ninguno. Las mismas comprobaciones que `with_pasted`.
