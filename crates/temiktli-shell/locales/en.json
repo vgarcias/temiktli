@@ -833,6 +833,276 @@
     }
   },
 
+  "pieces": {
+    "groups": {
+      "html": "HTML",
+      "form": "Form",
+      "templates": "Templates",
+      "grid": "Grid",
+      "mobile": "Mobile widgets",
+      "widgets": "Interface widgets",
+      "php": "PHP"
+    },
+    "html": {
+      "div": {
+        "name": "Block (div)",
+        "desc": "Generic block container"
+      },
+      "image": {
+        "name": "Image"
+      },
+      "paragraph": {
+        "name": "Paragraph"
+      },
+      "h1": {
+        "name": "Heading 1"
+      },
+      "h2": {
+        "name": "Heading 2"
+      },
+      "h3": {
+        "name": "Heading 3"
+      },
+      "h4": {
+        "name": "Heading 4"
+      },
+      "h5": {
+        "name": "Heading 5"
+      },
+      "h6": {
+        "name": "Heading 6"
+      },
+      "table": {
+        "name": "Table"
+      },
+      "figure": {
+        "name": "Figure"
+      },
+      "ul": {
+        "name": "Unordered list"
+      },
+      "ol": {
+        "name": "Ordered list"
+      },
+      "list_item": {
+        "name": "List item"
+      },
+      "hyperlink": {
+        "name": "Link"
+      },
+      "header": {
+        "name": "Header"
+      },
+      "nav": {
+        "name": "Navigation"
+      },
+      "main": {
+        "name": "Main content"
+      },
+      "aside": {
+        "name": "Aside"
+      },
+      "article": {
+        "name": "Article"
+      },
+      "section": {
+        "name": "Section"
+      },
+      "footer": {
+        "name": "Footer"
+      },
+      "meta": {
+        "name": "Meta tag",
+        "desc": "Goes in <head>"
+      },
+      "keywords": {
+        "name": "Keywords",
+        "desc": "Goes in <head>"
+      },
+      "description": {
+        "name": "Description",
+        "desc": "Goes in <head>"
+      },
+      "viewport": {
+        "name": "Viewport",
+        "desc": "Goes in <head>"
+      },
+      "script": {
+        "name": "Script"
+      },
+      "email_link": {
+        "name": "Email link"
+      },
+      "video": {
+        "name": "Video"
+      },
+      "canvas": {
+        "name": "Canvas"
+      },
+      "audio": {
+        "name": "Audio"
+      },
+      "embed": {
+        "name": "Embedded plugin"
+      },
+      "rollover": {
+        "name": "Rollover image"
+      },
+      "iframe": {
+        "name": "Inline frame"
+      },
+      "hr": {
+        "name": "Horizontal rule"
+      },
+      "date": {
+        "name": "Date"
+      },
+      "nbsp": {
+        "name": "Non-breaking space"
+      },
+      "br": {
+        "name": "Line break"
+      },
+      "ldquo": {
+        "name": "Left quote"
+      },
+      "rdquo": {
+        "name": "Right quote"
+      },
+      "mdash": {
+        "name": "Em dash"
+      },
+      "ndash": {
+        "name": "En dash"
+      },
+      "pound": {
+        "name": "Pound"
+      },
+      "euro": {
+        "name": "Euro"
+      },
+      "yen": {
+        "name": "Yen"
+      },
+      "copy": {
+        "name": "Copyright"
+      },
+      "reg": {
+        "name": "Registered"
+      },
+      "trade": {
+        "name": "Trademark"
+      }
+    },
+    "form": {
+      "form": {
+        "name": "Form"
+      },
+      "text": {
+        "name": "Text field"
+      },
+      "email": {
+        "name": "Email field"
+      },
+      "password": {
+        "name": "Password field"
+      },
+      "url": {
+        "name": "URL field"
+      },
+      "tel": {
+        "name": "Phone field"
+      },
+      "search": {
+        "name": "Search field"
+      },
+      "number": {
+        "name": "Number field"
+      },
+      "range": {
+        "name": "Slider"
+      },
+      "color": {
+        "name": "Color picker"
+      },
+      "month": {
+        "name": "Month"
+      },
+      "week": {
+        "name": "Week"
+      },
+      "date": {
+        "name": "Date field"
+      },
+      "time": {
+        "name": "Time"
+      },
+      "datetime": {
+        "name": "Date and time"
+      },
+      "textarea": {
+        "name": "Text area"
+      },
+      "button": {
+        "name": "Button"
+      },
+      "submit": {
+        "name": "Submit button"
+      },
+      "reset": {
+        "name": "Reset button"
+      },
+      "file": {
+        "name": "File field"
+      },
+      "image_button": {
+        "name": "Image button"
+      },
+      "hidden": {
+        "name": "Hidden field"
+      },
+      "select": {
+        "name": "Drop-down list"
+      },
+      "radio": {
+        "name": "Radio button"
+      },
+      "radio_group": {
+        "name": "Radio button group"
+      },
+      "checkbox": {
+        "name": "Checkbox"
+      },
+      "checkbox_group": {
+        "name": "Checkbox group"
+      },
+      "fieldset": {
+        "name": "Field group"
+      },
+      "label": {
+        "name": "Label"
+      }
+    },
+    "templates": {
+      "editable": {
+        "name": "Editable region",
+        "desc": "Part of a template that pages can change"
+      },
+      "optional": {
+        "name": "Optional region"
+      },
+      "repeat": {
+        "name": "Repeating region"
+      },
+      "editable_optional": {
+        "name": "Editable optional region"
+      },
+      "repeating_table": {
+        "name": "Repeating table"
+      }
+    }
+  },
+
   "content": {
     "$note": "Text that ends up inside the user's document (templates, new elements, built-in snippets). Follows the document language, not necessarily the interface language.",
     "document_lang": "en",
@@ -878,6 +1148,79 @@
       "object": "Content not available",
       "input_placeholder": "Type here",
       "new_block": "New block"
+    },
+    "pieces": {
+      "html": {
+        "figure": {
+          "before": "<figure>\n  <img src=\"|\" alt=\"\">\n  <figcaption>Caption</figcaption>\n</figure>"
+        },
+        "nav": {
+          "before": "<nav>\n  <ul>\n    <li><a href=\"#\">|Home</a></li>\n    <li><a href=\"#\">About</a></li>\n    <li><a href=\"#\">Contact</a></li>\n  </ul>\n</nav>"
+        }
+      },
+      "form": {
+        "text": {
+          "before": "<label for=\"textinput\">Text:</label>\n<input type=\"text\" name=\"textinput\" id=\"textinput\">|"
+        },
+        "email": {
+          "before": "<label for=\"email\">Email:</label>\n<input type=\"email\" name=\"email\" id=\"email\">|"
+        },
+        "password": {
+          "before": "<label for=\"password\">Password:</label>\n<input type=\"password\" name=\"password\" id=\"password\">|"
+        },
+        "url": {
+          "before": "<label for=\"url\">URL:</label>\n<input type=\"url\" name=\"url\" id=\"url\">|"
+        },
+        "tel": {
+          "before": "<label for=\"tel\">Phone:</label>\n<input type=\"tel\" name=\"tel\" id=\"tel\">|"
+        },
+        "search": {
+          "before": "<label for=\"search\">Search:</label>\n<input type=\"search\" name=\"search\" id=\"search\">|"
+        },
+        "number": {
+          "before": "<label for=\"number\">Number:</label>\n<input type=\"number\" name=\"number\" id=\"number\">|"
+        },
+        "range": {
+          "before": "<label for=\"range\">Range:</label>\n<input type=\"range\" name=\"range\" id=\"range\" min=\"0\" max=\"100\">|"
+        },
+        "color": {
+          "before": "<label for=\"color\">Color:</label>\n<input type=\"color\" name=\"color\" id=\"color\">|"
+        },
+        "textarea": {
+          "before": "<label for=\"textarea\">Text area:</label>\n<textarea name=\"textarea\" id=\"textarea\">|</textarea>"
+        },
+        "button": {
+          "before": "<input type=\"button\" name=\"button\" id=\"button\" value=\"Button|\">"
+        },
+        "submit": {
+          "before": "<input type=\"submit\" name=\"submit\" id=\"submit\" value=\"Submit|\">"
+        },
+        "reset": {
+          "before": "<input type=\"reset\" name=\"reset\" id=\"reset\" value=\"Reset|\">"
+        },
+        "file": {
+          "before": "<label for=\"fileField\">File:</label>\n<input type=\"file\" name=\"fileField\" id=\"fileField\">|"
+        },
+        "select": {
+          "before": "<label for=\"select\">Select:</label>\n<select name=\"select\" id=\"select\">\n  <option>|Option 1</option>\n  <option>Option 2</option>\n</select>"
+        },
+        "radio": {
+          "before": "<input type=\"radio\" name=\"radio\" id=\"radio\" value=\"radio\">\n<label for=\"radio\">Option|</label>"
+        },
+        "radio_group": {
+          "before": "<p>\n  <label><input type=\"radio\" name=\"RadioGroup1\" value=\"radio\" id=\"RadioGroup1_0\">Option</label><br>\n  <label><input type=\"radio\" name=\"RadioGroup1\" value=\"radio\" id=\"RadioGroup1_1\">Option</label><br>\n</p>|"
+        },
+        "checkbox": {
+          "before": "<input type=\"checkbox\" name=\"checkbox\" id=\"checkbox\">\n<label for=\"checkbox\">Checkbox|</label>"
+        },
+        "checkbox_group": {
+          "before": "<p>\n  <label><input type=\"checkbox\" name=\"CheckboxGroup1\" value=\"checkbox\" id=\"CheckboxGroup1_0\">Checkbox</label><br>\n  <label><input type=\"checkbox\" name=\"CheckboxGroup1\" value=\"checkbox\" id=\"CheckboxGroup1_1\">Checkbox</label><br>\n</p>|"
+        },
+        "fieldset": {
+          "before": "<fieldset>\n  <legend>|Group title</legend>\n",
+          "after": "\n</fieldset>"
+        }
+      }
     },
     "snippets": {
       "card": {

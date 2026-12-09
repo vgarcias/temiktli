@@ -10,6 +10,7 @@ mod config;
 mod eol;
 mod filekind;
 mod fileops;
+mod pieces;
 mod recent;
 mod relink;
 mod site;

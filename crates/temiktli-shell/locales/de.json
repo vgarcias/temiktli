@@ -833,6 +833,276 @@
     }
   },
 
+  "pieces": {
+    "groups": {
+      "html": "HTML",
+      "form": "Formular",
+      "templates": "Vorlagen",
+      "grid": "Raster",
+      "mobile": "Mobile Widgets",
+      "widgets": "Oberflächen-Widgets",
+      "php": "PHP"
+    },
+    "html": {
+      "div": {
+        "name": "Block (div)",
+        "desc": "Allgemeiner Blockcontainer"
+      },
+      "image": {
+        "name": "Bild"
+      },
+      "paragraph": {
+        "name": "Absatz"
+      },
+      "h1": {
+        "name": "Überschrift 1"
+      },
+      "h2": {
+        "name": "Überschrift 2"
+      },
+      "h3": {
+        "name": "Überschrift 3"
+      },
+      "h4": {
+        "name": "Überschrift 4"
+      },
+      "h5": {
+        "name": "Überschrift 5"
+      },
+      "h6": {
+        "name": "Überschrift 6"
+      },
+      "table": {
+        "name": "Tabelle"
+      },
+      "figure": {
+        "name": "Abbildung"
+      },
+      "ul": {
+        "name": "Aufzählung"
+      },
+      "ol": {
+        "name": "Nummerierte Liste"
+      },
+      "list_item": {
+        "name": "Listeneintrag"
+      },
+      "hyperlink": {
+        "name": "Link"
+      },
+      "header": {
+        "name": "Kopfbereich"
+      },
+      "nav": {
+        "name": "Navigation"
+      },
+      "main": {
+        "name": "Hauptinhalt"
+      },
+      "aside": {
+        "name": "Randbemerkung"
+      },
+      "article": {
+        "name": "Artikel"
+      },
+      "section": {
+        "name": "Abschnitt"
+      },
+      "footer": {
+        "name": "Fußbereich"
+      },
+      "meta": {
+        "name": "Meta-Tag",
+        "desc": "Kommt in den <head>"
+      },
+      "keywords": {
+        "name": "Schlüsselwörter",
+        "desc": "Kommt in den <head>"
+      },
+      "description": {
+        "name": "Beschreibung",
+        "desc": "Kommt in den <head>"
+      },
+      "viewport": {
+        "name": "Ansichtsbereich",
+        "desc": "Kommt in den <head>"
+      },
+      "script": {
+        "name": "Skript"
+      },
+      "email_link": {
+        "name": "E-Mail-Link"
+      },
+      "video": {
+        "name": "Video"
+      },
+      "canvas": {
+        "name": "Zeichenfläche"
+      },
+      "audio": {
+        "name": "Audio"
+      },
+      "embed": {
+        "name": "Eingebettetes Plugin"
+      },
+      "rollover": {
+        "name": "Wechselbild bei Mauskontakt"
+      },
+      "iframe": {
+        "name": "Eingebetteter Rahmen"
+      },
+      "hr": {
+        "name": "Horizontale Linie"
+      },
+      "date": {
+        "name": "Datum"
+      },
+      "nbsp": {
+        "name": "Geschütztes Leerzeichen"
+      },
+      "br": {
+        "name": "Zeilenumbruch"
+      },
+      "ldquo": {
+        "name": "Anführungszeichen oben"
+      },
+      "rdquo": {
+        "name": "Abschließendes Anführungszeichen"
+      },
+      "mdash": {
+        "name": "Geviertstrich"
+      },
+      "ndash": {
+        "name": "Halbgeviertstrich"
+      },
+      "pound": {
+        "name": "Pfund"
+      },
+      "euro": {
+        "name": "Euro"
+      },
+      "yen": {
+        "name": "Yen"
+      },
+      "copy": {
+        "name": "Urheberrecht"
+      },
+      "reg": {
+        "name": "Eingetragene Marke"
+      },
+      "trade": {
+        "name": "Marke"
+      }
+    },
+    "form": {
+      "form": {
+        "name": "Formular"
+      },
+      "text": {
+        "name": "Textfeld"
+      },
+      "email": {
+        "name": "E-Mail-Feld"
+      },
+      "password": {
+        "name": "Passwortfeld"
+      },
+      "url": {
+        "name": "Webadressfeld"
+      },
+      "tel": {
+        "name": "Telefonfeld"
+      },
+      "search": {
+        "name": "Suchfeld"
+      },
+      "number": {
+        "name": "Zahlenfeld"
+      },
+      "range": {
+        "name": "Schieberegler"
+      },
+      "color": {
+        "name": "Farbauswahl"
+      },
+      "month": {
+        "name": "Monat"
+      },
+      "week": {
+        "name": "Woche"
+      },
+      "date": {
+        "name": "Datumsfeld"
+      },
+      "time": {
+        "name": "Uhrzeit"
+      },
+      "datetime": {
+        "name": "Datum und Uhrzeit"
+      },
+      "textarea": {
+        "name": "Textbereich"
+      },
+      "button": {
+        "name": "Schaltfläche"
+      },
+      "submit": {
+        "name": "Absenden-Schaltfläche"
+      },
+      "reset": {
+        "name": "Zurücksetzen-Schaltfläche"
+      },
+      "file": {
+        "name": "Dateifeld"
+      },
+      "image_button": {
+        "name": "Bildschaltfläche"
+      },
+      "hidden": {
+        "name": "Verstecktes Feld"
+      },
+      "select": {
+        "name": "Auswahlliste"
+      },
+      "radio": {
+        "name": "Optionsfeld"
+      },
+      "radio_group": {
+        "name": "Optionsgruppe"
+      },
+      "checkbox": {
+        "name": "Kontrollkästchen"
+      },
+      "checkbox_group": {
+        "name": "Kontrollkästchengruppe"
+      },
+      "fieldset": {
+        "name": "Feldgruppe"
+      },
+      "label": {
+        "name": "Beschriftung"
+      }
+    },
+    "templates": {
+      "editable": {
+        "name": "Bearbeitbarer Bereich",
+        "desc": "Teil einer Vorlage, den Seiten ändern können"
+      },
+      "optional": {
+        "name": "Optionaler Bereich"
+      },
+      "repeat": {
+        "name": "Wiederholter Bereich"
+      },
+      "editable_optional": {
+        "name": "Optionaler bearbeitbarer Bereich"
+      },
+      "repeating_table": {
+        "name": "Wiederholte Tabelle"
+      }
+    }
+  },
+
   "content": {
     "$note": "Text, der im Dokument des Benutzers landet (Vorlagen, neue Elemente, mitgelieferte Snippets). Folgt der Sprache des Dokuments, nicht unbedingt der der Oberfläche.",
     "document_lang": "de",
@@ -878,6 +1148,79 @@
       "object": "Inhalt nicht verfügbar",
       "input_placeholder": "Hier eingeben",
       "new_block": "Neuer Block"
+    },
+    "pieces": {
+      "html": {
+        "figure": {
+          "before": "<figure>\n  <img src=\"|\" alt=\"\">\n  <figcaption>Bildunterschrift</figcaption>\n</figure>"
+        },
+        "nav": {
+          "before": "<nav>\n  <ul>\n    <li><a href=\"#\">|Startseite</a></li>\n    <li><a href=\"#\">Über uns</a></li>\n    <li><a href=\"#\">Kontakt</a></li>\n  </ul>\n</nav>"
+        }
+      },
+      "form": {
+        "text": {
+          "before": "<label for=\"textinput\">Text:</label>\n<input type=\"text\" name=\"textinput\" id=\"textinput\">|"
+        },
+        "email": {
+          "before": "<label for=\"email\">E-Mail:</label>\n<input type=\"email\" name=\"email\" id=\"email\">|"
+        },
+        "password": {
+          "before": "<label for=\"password\">Passwort:</label>\n<input type=\"password\" name=\"password\" id=\"password\">|"
+        },
+        "url": {
+          "before": "<label for=\"url\">Webadresse:</label>\n<input type=\"url\" name=\"url\" id=\"url\">|"
+        },
+        "tel": {
+          "before": "<label for=\"tel\">Telefon:</label>\n<input type=\"tel\" name=\"tel\" id=\"tel\">|"
+        },
+        "search": {
+          "before": "<label for=\"search\">Suche:</label>\n<input type=\"search\" name=\"search\" id=\"search\">|"
+        },
+        "number": {
+          "before": "<label for=\"number\">Zahl:</label>\n<input type=\"number\" name=\"number\" id=\"number\">|"
+        },
+        "range": {
+          "before": "<label for=\"range\">Bereich:</label>\n<input type=\"range\" name=\"range\" id=\"range\" min=\"0\" max=\"100\">|"
+        },
+        "color": {
+          "before": "<label for=\"color\">Farbe:</label>\n<input type=\"color\" name=\"color\" id=\"color\">|"
+        },
+        "textarea": {
+          "before": "<label for=\"textarea\">Textbereich:</label>\n<textarea name=\"textarea\" id=\"textarea\">|</textarea>"
+        },
+        "button": {
+          "before": "<input type=\"button\" name=\"button\" id=\"button\" value=\"Schaltfläche|\">"
+        },
+        "submit": {
+          "before": "<input type=\"submit\" name=\"submit\" id=\"submit\" value=\"Absenden|\">"
+        },
+        "reset": {
+          "before": "<input type=\"reset\" name=\"reset\" id=\"reset\" value=\"Zurücksetzen|\">"
+        },
+        "file": {
+          "before": "<label for=\"fileField\">Datei:</label>\n<input type=\"file\" name=\"fileField\" id=\"fileField\">|"
+        },
+        "select": {
+          "before": "<label for=\"select\">Auswahl:</label>\n<select name=\"select\" id=\"select\">\n  <option>|Option 1</option>\n  <option>Option 2</option>\n</select>"
+        },
+        "radio": {
+          "before": "<input type=\"radio\" name=\"radio\" id=\"radio\" value=\"radio\">\n<label for=\"radio\">Option|</label>"
+        },
+        "radio_group": {
+          "before": "<p>\n  <label><input type=\"radio\" name=\"RadioGroup1\" value=\"radio\" id=\"RadioGroup1_0\">Option</label><br>\n  <label><input type=\"radio\" name=\"RadioGroup1\" value=\"radio\" id=\"RadioGroup1_1\">Option</label><br>\n</p>|"
+        },
+        "checkbox": {
+          "before": "<input type=\"checkbox\" name=\"checkbox\" id=\"checkbox\">\n<label for=\"checkbox\">Kontrollkästchen|</label>"
+        },
+        "checkbox_group": {
+          "before": "<p>\n  <label><input type=\"checkbox\" name=\"CheckboxGroup1\" value=\"checkbox\" id=\"CheckboxGroup1_0\">Kontrollkästchen</label><br>\n  <label><input type=\"checkbox\" name=\"CheckboxGroup1\" value=\"checkbox\" id=\"CheckboxGroup1_1\">Kontrollkästchen</label><br>\n</p>|"
+        },
+        "fieldset": {
+          "before": "<fieldset>\n  <legend>|Gruppentitel</legend>\n",
+          "after": "\n</fieldset>"
+        }
+      }
     },
     "snippets": {
       "card": {

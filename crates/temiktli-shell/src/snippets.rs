@@ -20,7 +20,7 @@ pub const MAX_HTML_BYTES: usize = 100_000;
 pub const MAX_NAME_CHARS: usize = 60;
 
 /// Imagen gris de 400x200 para que la tarjeta se vea (como la de «Insertar img»).
-const PLACEHOLDER: &str = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'><rect width='400' height='200' fill='%23ccd'/></svg>";
+pub(crate) const PLACEHOLDER: &str = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'><rect width='400' height='200' fill='%23ccd'/></svg>";
 
 /// Los snippets que vienen con el editor, para empezar, en el idioma activo (bloque `content`).
 pub fn builtins() -> Vec<Snippet> {
