@@ -78,6 +78,17 @@
     },
     "page_title": "Menu",
     "file": {
+      "props": "Właściwości strony…",
+      "props_title": "Tytuł, czcionka i kolory strony",
+      "props_title_label": "Tytuł",
+      "props_font": "Czcionka",
+      "props_background": "Tło",
+      "props_text": "Tekst",
+      "props_link": "Odnośniki",
+      "props_none": "brak",
+      "props_pick": "Wybierz kolor",
+      "props_where": "Czcionka i kolory są zapisywane w {target}",
+      "props_apply": "Zastosuj",
       "backups_move_confirm": "Kliknij ponownie: przeniesie te z {folder} i jego podfolderów",
       "backups_open": "Otwórz folder kopii",
       "backups_open_title": "Otwiera folder, w którym Temiktli przechowuje oryginał każdego pliku przed jego pierwszym nadpisaniem",
@@ -457,6 +468,8 @@
   },
 
   "status": {
+    "page_props_applied": "Zastosowano właściwości strony",
+    "page_props_unchanged": "Właściwości strony: nie było nic do zmiany",
     "csv_too_big": "⚠ Plik ma ponad 1 MB: nie zostanie wstawiony jako tabela",
     "csv_not_utf8": "⚠ Plik nie jest w UTF-8: zapisz go jako „CSV UTF-8” i spróbuj ponownie",
     "csv_empty": "⚠ Plik nie ma wierszy",

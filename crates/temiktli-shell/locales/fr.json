@@ -78,6 +78,17 @@
     },
     "page_title": "Menu",
     "file": {
+      "props": "Propriétés de la page…",
+      "props_title": "Titre, police et couleurs de la page",
+      "props_title_label": "Titre",
+      "props_font": "Police",
+      "props_background": "Fond",
+      "props_text": "Texte",
+      "props_link": "Liens",
+      "props_none": "aucune",
+      "props_pick": "Choisir une couleur",
+      "props_where": "La police et les couleurs sont écrites dans {target}",
+      "props_apply": "Appliquer",
       "backups_move_confirm": "Cliquez à nouveau : déplace celles de {folder} et de ses sous-dossiers",
       "backups_open": "Ouvrir le dossier des copies",
       "backups_open_title": "Ouvre le dossier où Temiktli conserve l'original de chaque fichier avant de l'écraser pour la première fois",
@@ -457,6 +468,8 @@
   },
 
   "status": {
+    "page_props_applied": "Propriétés de la page appliquées",
+    "page_props_unchanged": "Propriétés de la page : rien à changer",
     "csv_too_big": "⚠ Le fichier dépasse 1 Mo : il n’est pas inséré comme tableau",
     "csv_not_utf8": "⚠ Le fichier n’est pas en UTF-8 : enregistrez-le en « CSV UTF-8 » et réessayez",
     "csv_empty": "⚠ Le fichier n’a aucune ligne",

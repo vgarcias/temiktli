@@ -78,6 +78,17 @@
     },
     "page_title": "Menu",
     "file": {
+      "props": "Page properties…",
+      "props_title": "Title, font and colors of the page",
+      "props_title_label": "Title",
+      "props_font": "Font",
+      "props_background": "Background",
+      "props_text": "Text",
+      "props_link": "Links",
+      "props_none": "none",
+      "props_pick": "Pick a color",
+      "props_where": "The font and colors are written to {target}",
+      "props_apply": "Apply",
       "backups_move_confirm": "Click again: moves those in {folder} and its subfolders",
       "backups_open": "Open the backups folder",
       "backups_open_title": "Opens the folder where Temiktli keeps the original of each file before overwriting it for the first time",
@@ -457,6 +468,8 @@
   },
 
   "status": {
+    "page_props_applied": "Page properties applied",
+    "page_props_unchanged": "Page properties: nothing to change",
     "csv_too_big": "⚠ The file is over 1 MB: it is not inserted as a table",
     "csv_not_utf8": "⚠ The file is not UTF-8: save it as “CSV UTF-8” and try again",
     "csv_empty": "⚠ The file has no rows",

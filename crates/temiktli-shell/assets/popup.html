@@ -77,6 +77,15 @@
   .snipform { display: flex; gap: 4px; padding: 6px 10px; }
   .snipform input { flex: 1; min-width: 0; }
   .item.disabled { color: var(--off); cursor: default; }
+  /* Propiedades de página: etiqueta, valor y, en los colores, el selector y «ninguno». Cada
+     etiqueta abre fila (la lista de fuentes no ocupa celda: sin esto la fila siguiente se corre). */
+  .propsform { display: grid; grid-template-columns: auto minmax(160px, 1fr) auto auto; gap: 4px 6px; align-items: center; padding: 6px 10px; }
+  .propsform label { grid-column: 1; color: var(--muted); font-size: 12px; }
+  .propsform .wide { grid-column: 2 / -1; }
+  .propsform input[type="color"] { width: 28px; height: 22px; padding: 0 2px; }
+  .propsform .none { font-size: 11px; padding: 1px 6px; }
+  .propsform .where { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+  .propsform .ok { grid-column: 2 / -1; justify-self: end; }
 
   /* Insertar etiquetas: cada categoría abre un submenú con sus etiquetas, una por fila (como Vista).
      Las filas son algo más bajas para que categorías largas como Formato quepan en la ventana. */
@@ -138,6 +147,9 @@
     <button class="item" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span><kbd>Ctrl+S</kbd></button>
     <button class="item" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span><kbd data-i18n="keys.save_as"></kbd></button>
     <button class="item" data-msg="Revert" data-i18n-title="menu.file.revert_title"><span class="grow" data-i18n="menu.file.revert"></span></button>
+    <div class="rule"></div>
+    <!-- Los valores los manda Rust al pedirlos (ver `propsForm`); el formulario sale debajo. -->
+    <button class="item" id="i-props" data-i18n-title="menu.file.props_title"><span class="grow" data-i18n="menu.file.props"></span></button>
     <div class="rule"></div>
     <button class="item" data-msg="OpenBackups" id="i-bak-open" data-i18n-title="menu.file.backups_open_title"><span class="grow" data-i18n="menu.file.backups_open"></span></button>
     <!-- El texto lo pone el JS: lleva entre paréntesis cuántas copias quedan (ver `refreshBackups`).
@@ -402,6 +414,66 @@
     $('i-region').hidden = false;
   }
   $('i-region').addEventListener('click', () => { if (!$('i-region').disabled) regionForm(); });
+
+  // Archivo → Propiedades de página: se piden los valores a Rust (`pageProps` los trae) y el
+  // formulario sale debajo de la orden, que le hace de título. Al aplicar solo viaja lo que se cambió: abrir y aplicar
+  // sin tocar nada no reescribe ni un valor (p. ej. un `var(--fg)` que el selector no sabe mostrar).
+  const FONTS = ['system-ui, sans-serif', 'Arial, Helvetica, sans-serif', 'Verdana, Geneva, sans-serif',
+    'Tahoma, Geneva, sans-serif', '"Trebuchet MS", sans-serif', 'Georgia, serif', '"Times New Roman", Times, serif',
+    'Garamond, serif', '"Courier New", Courier, monospace', 'ui-monospace, Consolas, monospace'];
+  // Cada etiqueta con su clave entera: una clave compuesta a trozos no la ve la prueba de claves.
+  const PROP_LABELS = { title: 'menu.file.props_title_label', font: 'menu.file.props_font',
+    background: 'menu.file.props_background', text: 'menu.file.props_text', link: 'menu.file.props_link' };
+  $('i-props').addEventListener('click', () => send({ type: 'PagePropsRequest' }));
+  function propsForm(data) {
+    resetPropsForm();
+    const style = data.style || {};
+    const start = { title: data.title || '', font: style.font || '', background: style.background || '', text: style.text || '', link: style.link || '' };
+    const form = el('div', { className: 'propsform', id: 'propsform' });
+    const fields = {};
+    const text = (key, attrs) => {
+      const input = el('input', Object.assign({ id: 'pp-' + key, value: start[key], spellcheck: false }, attrs || {}));
+      fields[key] = input;
+      form.append(el('label', { htmlFor: input.id, textContent: t(PROP_LABELS[key]) }), input);
+      return input;
+    };
+    const color = (key) => {
+      const input = text(key, { placeholder: t('menu.file.props_none') });
+      const pick = el('input', { type: 'color', id: 'pp-' + key + '-pick', title: t('menu.file.props_pick') });
+      const sync = () => { if (/^#[0-9a-f]{6}$/i.test(input.value.trim())) pick.value = input.value.trim(); };
+      sync();
+      input.addEventListener('input', sync);
+      pick.addEventListener('input', () => { input.value = pick.value; });
+      // «ninguno» vacía el campo: al aplicar, esa propiedad sale de la regla.
+      const none = el('button', { type: 'button', className: 'none', id: 'pp-' + key + '-none', textContent: t('menu.file.props_none') });
+      none.addEventListener('click', () => { input.value = ''; input.focus(); });
+      form.append(pick, none);
+    };
+    text('title', { className: 'wide' });
+    text('font', { className: 'wide', placeholder: t('menu.file.props_none') }).setAttribute('list', 'pp-fonts');
+    form.append(el('datalist', { id: 'pp-fonts' }, ...FONTS.map((f) => el('option', { value: f }))));
+    color('background');
+    color('text');
+    color('link');
+    form.append(el('div', { className: 'where', textContent: t('menu.file.props_where', { target: data.target }) }));
+    const ok = el('button', { className: 'ok', id: 'pp-apply', textContent: t('menu.file.props_apply') });
+    const changed = (key) => fields[key].value.trim() !== start[key].trim() ? fields[key].value.trim() : null;
+    const submit = () => send({
+      type: 'SetPageProps',
+      title: changed('title'),
+      style: { font: changed('font'), background: changed('background'), text: changed('text'), link: changed('link') },
+    });
+    ok.addEventListener('click', submit);
+    form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.type !== 'color') { e.preventDefault(); submit(); } });
+    form.append(ok);
+    $('i-props').after(form);
+    fields.title.focus();
+    report();
+  }
+  function resetPropsForm() {
+    const form = $('propsform');
+    if (form) form.remove();
+  }
 
   // ---------- Archivo → Recientes ----------
   // Rust manda las rutas completas (`state.recent`), la última abierta la primera, y espera de
@@ -928,6 +1000,7 @@
       if (name === 'view' || name === 'tags' || name === 'file' || name === 'edit') showSub('m-' + name, null);
       if (name === 'snippets') { armedDelete = null; renderSnippets(); }
       if (name === 'edit') resetRegionForm();
+      if (name === 'file') resetPropsForm();
       if (name === 'search') { $('sq').focus(); $('sq').select(); }
       else if (name === 'help') $('help-list').focus();
       else document.body.focus();
@@ -968,6 +1041,9 @@
     },
     reviewStale() {
       if (lastReview) renderReview(lastReview, true);
+    },
+    pageProps(data) {
+      if (current === 'file') propsForm(data);
     },
     searchData(data) {
       siteData = data;

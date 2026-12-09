@@ -78,6 +78,17 @@
     },
     "page_title": "Menú",
     "file": {
+      "props": "Propiedades de página…",
+      "props_title": "Título, fuente y colores de la página",
+      "props_title_label": "Título",
+      "props_font": "Fuente",
+      "props_background": "Fondo",
+      "props_text": "Texto",
+      "props_link": "Enlaces",
+      "props_none": "ninguno",
+      "props_pick": "Elegir un color",
+      "props_where": "La fuente y los colores se escriben en {target}",
+      "props_apply": "Aplicar",
       "backups_move_confirm": "Pulsa otra vez: se mudan las de {folder} y sus subcarpetas",
       "backups_open": "Abrir la carpeta de copias",
       "backups_open_title": "Abre la carpeta donde Temiktli guarda el original de cada archivo antes de sobrescribirlo por primera vez",
@@ -457,6 +468,8 @@
   },
 
   "status": {
+    "page_props_applied": "Propiedades de página aplicadas",
+    "page_props_unchanged": "Propiedades de página: no había nada que cambiar",
     "csv_too_big": "⚠ El archivo pasa de 1 MB: no se inserta como tabla",
     "csv_not_utf8": "⚠ El archivo no está en UTF-8: guárdalo como «CSV UTF-8» y vuelve a probar",
     "csv_empty": "⚠ El archivo no tiene filas",

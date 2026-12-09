@@ -45,6 +45,12 @@ pub enum FromWebview {
     /// Archivo → Mudar las copias .bak del sitio: lleva a la carpeta de copias las `.bak` que
     /// quedaron junto a los archivos del sitio (las de antes de que las copias salieran de él).
     MoveBackups,
+    /// Archivo → Propiedades de página: el menú pide el título y la fuente y colores de la página
+    /// (contesta `window.__popup.pageProps`).
+    PagePropsRequest,
+    /// Propiedades de página → Aplicar: solo lo que se cambió (`title: None` y cada `None` de
+    /// `style` = no tocar; `Some("")` = quitar).
+    SetPageProps { title: Option<String>, style: crate::css::PageStyle },
     /// Etiquetas → Tabla desde CSV: pide un archivo CSV o TSV y lo inserta como `<table>` donde
     /// iría una tabla nueva.
     InsertCsvTable,

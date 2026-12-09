@@ -1358,11 +1358,76 @@ async function scenarioTables(root) {
   } finally { await close(s); }
 }
 
+async function scenarioProps(root) {
+  console.log('\n● Propiedades de página (props.html)');
+  const file = path.join(root, 'props.html');
+  const sheet = path.join(root, 'css', 'props.css');
+  fs.mkdirSync(path.dirname(sheet), { recursive: true });
+  const CSS = 'body {\n  color: #333;\n}\n';
+  fs.writeFileSync(sheet, CSS);
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Props</title>\n'
+    + '<link rel="stylesheet" href="https://ejemplo.invalid/x.css">\n<link rel="stylesheet" href="css/props.css">\n</head>\n<body>\n<p>Hola</p>\n</body>\n</html>\n');
+  const s = await launch(APP, file, root);
+  const status = () => s.toolbar.textContent('#status');
+  const openProps = async () => {
+    await sleep(500); // un menú recién cerrado ignora el clic en su botón durante 400 ms
+    await openMenu(s, 'file');
+    await s.popup.waitForSelector('#m-file:not([hidden])');
+    await s.popup.click('#i-props');
+    return !!(await s.popup.waitForSelector('#propsform', { timeout: 5000 }).catch(() => null));
+  };
+  const value = (id) => s.popup.$eval('#' + id, (i) => i.value).catch(() => null);
+  const dirtyTabs = async () => (await codeTabs(s)).filter((x) => x.includes('●'));
+  try {
+    await until(() => s.canvas.$('p'));
+    const shown = await openProps();
+    const where = await s.popup.$eval('#propsform .where', (w) => w.textContent).catch(() => '');
+    ok('Propiedades de página: el formulario trae el título y el color de la hoja del sitio',
+      shown && (await value('pp-title')) === 'Props' && (await value('pp-text')) === '#333' && where.includes('css/props.css'),
+      JSON.stringify([shown, await value('pp-title'), await value('pp-text'), where]));
+    const lefts = await s.popup.$$eval('#propsform label', (ls) => ls.map((l) => Math.round(l.getBoundingClientRect().left)));
+    ok('…cada campo en su fila: las cinco etiquetas quedan en la misma columna', lefts.length === 5 && new Set(lefts).size === 1, JSON.stringify(lefts));
+
+    await s.popup.click('#pp-apply');
+    const same = await until(async () => /nada que cambiar/.test(await status()), 4000);
+    ok('…aplicar sin cambios no toca nada', !!same && (await dirtyTabs()).length === 0, JSON.stringify([await status(), await codeTabs(s)]));
+
+    await openProps();
+    await s.popup.fill('#pp-title', 'Nuevo título');
+    await s.popup.fill('#pp-background', '#ffffff');
+    await s.popup.click('#pp-apply');
+    const applied = await until(async () => /aplicadas/.test(await status()), 4000);
+    const titled = await until(async () => (await codeText(s)).includes('<title>Nuevo título</title>'), 4000);
+    const tabs = await codeTabs(s);
+    ok('…cambiar título y fondo: el título va al documento y la hoja queda sin guardar',
+      !!applied && !!titled && tabs.some((x) => x.includes('props.css') && x.includes('●')), JSON.stringify([await status(), tabs]));
+
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    const saved = await until(() => fs.readFileSync(sheet, 'utf8').includes('background-color'), 5000);
+    const css = fs.readFileSync(sheet, 'utf8');
+    ok('…Ctrl+S escribe la hoja con el fondo y sin perder su color', !!saved && css.includes('background-color: #ffffff') && css.includes('color: #333')
+      && fs.readFileSync(file, 'utf8').includes('<title>Nuevo título</title>'), JSON.stringify(css));
+
+    await openProps();
+    await s.popup.click('#pp-text-none', { timeout: 2000 }).catch(() => null);
+    const emptied = (await value('pp-text')) === '';
+    await s.popup.click('#pp-apply');
+    await until(async () => /aplicadas/.test(await status()), 4000);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    const gone = await until(() => !fs.readFileSync(sheet, 'utf8').includes('#333'), 5000);
+    const after = fs.readFileSync(sheet, 'utf8');
+    ok('…«ninguno» vacía el color del texto y, al aplicar, sale de la regla, que conserva el fondo',
+      emptied && !!gone && /body\s*\{/.test(after) && after.includes('background-color: #ffffff'), JSON.stringify([emptied, after]));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

@@ -34,7 +34,7 @@ use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit, StyleSource,
-    add_rule, remove_rule, set_selector,
+    add_rule, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
     expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr,
 };
@@ -320,6 +320,12 @@ fn opened_status(result: std::io::Result<()>) -> String {
         Ok(()) => t("status.backups_opened"),
         Err(e) => t!("status.backups_open_failed", error = e),
     }
+}
+
+/// Dónde escribe Propiedades de página sus reglas: la primera hoja `.css` del sitio enlazada; si
+/// no hay, el primer `<style>`. `None` si la página no tiene ninguna.
+fn page_style_target(sources: &[StyleSource]) -> Option<&StyleSource> {
+    sources.iter().find(|s| s.file.is_some()).or_else(|| sources.first())
 }
 
 /// El contenido de un CSV o TSV (`tsv_name`: el archivo se llama `.tsv`) como `<table>` para
@@ -926,7 +932,6 @@ impl App {
     /// Todas las reglas CSS del documento: las de sus `<style>` y las de las hojas
     /// vinculadas (la abierta en pestaña si la hay, con lo editado; si no, la del disco).
     fn all_rule_views(&self) -> Vec<RuleView> {
-        let root = self.site_root();
         let mut out = Vec::new();
         for source in self.style_sources() {
             match source.file {
@@ -936,20 +941,108 @@ impl App {
                     }
                 }
                 Some(rel) => {
-                    let text = match self.tab_index(&rel) {
-                        Some(i) => Some(self.text_files[i].text.clone()),
-                        None => root
-                            .as_deref()
-                            .and_then(|r| site::resolve_in_root(r, &rel))
-                            .and_then(|abs| std::fs::read_to_string(abs).ok()),
-                    };
-                    if let Some(text) = text {
-                        out.extend(rule_views_for(text.trim_start_matches('\u{feff}'), 0, Some(&rel)));
+                    if let Some(text) = self.sheet_text(&rel) {
+                        out.extend(rule_views_for(&text, 0, Some(&rel)));
                     }
                 }
             }
         }
         out
+    }
+
+    /// El CSS de la hoja del sitio `rel`: el de su pestaña si está abierta (con lo editado); si
+    /// no, el del disco, sin la marca de orden de bytes.
+    fn sheet_text(&self, rel: &str) -> Option<String> {
+        match self.tab_index(rel) {
+            Some(i) => Some(self.text_files[i].text.clone()),
+            None => self
+                .site_root()
+                .and_then(|r| site::resolve_in_root(&r, rel))
+                .and_then(|abs| std::fs::read_to_string(abs).ok())
+                .map(|t| t.trim_start_matches('\u{feff}').to_string()),
+        }
+    }
+
+    // ---------- Propiedades de página ----------
+
+    /// Manda al menú el título de la página, su fuente y colores (los de la hoja en la que se
+    /// escribirán) y el nombre de esa hoja.
+    fn send_page_props(&mut self) {
+        let title = self.doc.find_tag("title").and_then(|id| self.doc.text(id)).unwrap_or_default();
+        let sources = self.style_sources();
+        let (css, target) = match page_style_target(&sources) {
+            Some(StyleSource { file: Some(rel), .. }) => (self.sheet_text(rel), rel.clone()),
+            Some(s) => (self.doc.style_css(s.style), "<style>".to_string()),
+            None => (None, "<style>".to_string()),
+        };
+        let style = css.as_deref().map(page_style).unwrap_or_default();
+        let json = serde_json::json!({ "title": title, "style": style, "target": target });
+        eval(&self.popup, &format!("window.__popup && window.__popup.pageProps({json})"));
+    }
+
+    /// Aplica lo cambiado en Propiedades de página: el título en `<title>` y la fuente y los
+    /// colores en las reglas `body` y `a` de la hoja de la página (ver `page_style_target`).
+    fn set_page_props(&mut self, title: Option<String>, style: PageStyle) {
+        let mut changed = false;
+        if let Some(title) = title {
+            if !self.set_page_title(title.trim()) {
+                return;
+            }
+            changed = true;
+        }
+        if style != PageStyle::default() {
+            // Un valor que no se puede escribir no llega a tocar nada.
+            if with_page_style("", &style).is_none() {
+                self.status = t("status.invalid_declaration");
+                return;
+            }
+            let sources = self.style_sources();
+            let done = match page_style_target(&sources).cloned() {
+                Some(target) => {
+                    let before = self.status.clone();
+                    let edited = self.edit_sheet(target.style, target.file.as_deref(), |css| {
+                        with_page_style(css, &style).filter(|new| new != css)
+                    });
+                    if !edited && self.status != before {
+                        return; // la hoja no se pudo abrir: su aviso se queda
+                    }
+                    edited
+                }
+                None => {
+                    let css = with_page_style("", &style).unwrap_or_default();
+                    let html = self.doc.to_saved_html().html;
+                    match site::insert_in_head(&html, &format!("<style>\n{css}</style>")) {
+                        Some(out) => self.run(Box::new(ReplaceDocument::new(&out))).is_some(),
+                        None => {
+                            self.status = t("status.css_no_head");
+                            return;
+                        }
+                    }
+                }
+            };
+            changed |= done;
+        }
+        self.status = t(if changed { "status.page_props_applied" } else { "status.page_props_unchanged" });
+    }
+
+    /// Pone el título de la página: el texto de su `<title>` o, si no tiene, uno nuevo en el
+    /// `<head>`. `false` (con el aviso) si no se pudo.
+    fn set_page_title(&mut self, title: &str) -> bool {
+        match self.doc.find_tag("title") {
+            Some(id) => self.run(Box::new(SetText::new(id, title.to_string()))).is_some(),
+            None if title.is_empty() => true,
+            None => {
+                let html = self.doc.to_saved_html().html;
+                let escaped = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+                match site::insert_in_head(&html, &format!("<title>{escaped}</title>")) {
+                    Some(out) => self.run(Box::new(ReplaceDocument::new(&out))).is_some(),
+                    None => {
+                        self.status = t("status.css_no_head");
+                        false
+                    }
+                }
+            }
+        }
     }
 
     /// Hojas de estilo de la página, en orden: cada `<style>` y cada `.css` del sitio enlazado
@@ -2353,7 +2446,7 @@ impl App {
             msg,
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
-                | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv
+                | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. }
         );
@@ -2581,6 +2674,11 @@ impl App {
             FromWebview::MoveBackups => {
                 self.close_menu();
                 self.move_backups();
+            }
+            FromWebview::PagePropsRequest => self.send_page_props(),
+            FromWebview::SetPageProps { title, style } => {
+                self.close_menu();
+                self.set_page_props(title, style);
             }
             FromWebview::InsertCsvTable => {
                 self.close_menu();
@@ -4388,6 +4486,19 @@ mod tests {
         assert_eq!(ok, t("status.backups_opened"));
         assert!(!ok.is_empty() && !ok.starts_with('['), "{ok}");
         assert!(opened_status(Err(std::io::Error::other("no hay explorador"))).contains("no hay explorador"));
+    }
+
+    #[test]
+    fn page_style_target_skips_external_sheets() {
+        let inline = |style| StyleSource { style, file: None };
+        let linked = |rel: &str| StyleSource { style: 0, file: Some(rel.to_string()) };
+        let both = [inline(7), linked("css/main.css")];
+        assert_eq!(page_style_target(&both), Some(&both[1]));
+        let styles = [inline(7), inline(9)];
+        assert_eq!(page_style_target(&styles), Some(&styles[0]));
+        assert_eq!(page_style_target(&[]), None);
+        // Una hoja de otro sitio no llega como archivo del sitio: no puede ser el destino.
+        assert_eq!(relink::resolve("index.html", "https://ejemplo.invalid/x.css"), None);
     }
 
     #[test]
