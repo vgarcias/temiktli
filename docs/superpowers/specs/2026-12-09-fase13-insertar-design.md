@@ -12,7 +12,7 @@ insertar y una biblioteca de fragmentos con carpetas, propios incluidos. Hoy Tem
 etiquetas sueltas (menú Etiquetas y sección Insertar del panel) y cinco fragmentos HTML de serie,
 siempre en el árbol de la página; no puede insertar CSS, JavaScript o PHP en el cursor del código.
 
-Origen: `D:\crafts\Zahualli\app\src\data.rs` (`INSERT`: 126 elementos en 7 categorías;
+Origen: `D:\crafts\Zahualli\app\src\data.rs` (`INSERT`: 127 elementos en 7 categorías;
 `SNIPPETS`: 64 fragmentos en 9 carpetas; `SNIPPET_FOLDERS`), `app.rs:667-710` (`insert_code`,
 envolver), `ui_panels.rs:351-545` (panel de fragmentos, panel Insertar, favoritos),
 `ui_dialogs.rs:664-725` (diálogo Nuevo/Editar fragmento), `settings.rs:15` (`UserSnippet`). El
@@ -99,7 +99,7 @@ La sección **Insertar** del panel gana un **selector de categoría** encima de 
 |---|---|
 | **Comunes** (por defecto) | La rejilla actual de 8 + 16 etiquetas, sin cambios (sigue usando `Insert { tag }` y el anidado válido). |
 | **HTML** | Los 48 elementos de Zahualli: bloques, encabezados, tabla, figura, listas, enlace, metas, script, vídeo, audio, canvas, embed, imagen de sustitución, iframe, regla, fecha, y los caracteres especiales (`&nbsp;`, comillas, rayas, monedas, ©, ®, ™). |
-| **Formulario** | Los 28 controles, cada uno con su `<label>` cuando Zahualli lo trae. |
+| **Formulario** | Los 29 controles, cada uno con su `<label>` cuando Zahualli lo trae. |
 | **Plantillas** | Región editable (usa la orden que ya existe, **Edición → Región editable…**), opcional, repetible, editable opcional y tabla repetible. Las cuatro últimas solo insertan el marcado: Temiktli no tiene lógica para ellas (§1 de la paridad, igual que Zahualli). |
 | **Rejilla** | Los 20 componentes de la biblioteca de rejilla responsiva (contenedor, fila, barra de navegación, tarjeta, alerta…). |
 | **Widgets móviles** | Los 6 de la biblioteca de widgets para móviles. |
