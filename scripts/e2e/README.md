@@ -18,6 +18,8 @@
   de antes;
 - una página con fines de línea de Windows: el cursor, la marca, guardar, editar y buscar desde la
   vista de código sin perderlos;
+- tablas y CSV, Propiedades de página, Externalizar JavaScript y la vista previa en el navegador
+  (lo que no pasa por un diálogo nativo ni abre otro programa);
 - modo portable.
 
 Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo. Todos
@@ -51,7 +53,8 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
-`tipos`, `copias` y `fines` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
+`tipos`, `copias`, `fines`, `tablas`, `propiedades`, `externalizar` y `vista` (p. ej.
+`E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
 `.txt`, uno que no está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
@@ -61,6 +64,9 @@ Archivo (con su segunda pulsación, que nombra la carpeta), que sin número sale
 la barra de estado avisa cuando la copia de una pestaña se queda junto al archivo; no pulsa «Abrir la carpeta de copias», que abriría el explorador de archivos. `fines` abre
 una página con `\r\n` (con una etiqueta partida en dos líneas y un emoji); no cubre «Reemplazar en
 el sitio» sobre ella, por el mismo diálogo nativo.
+`tablas`, `externalizar` y `vista` solo miran cuándo está activa cada orden: insertar o exportar un
+CSV y externalizar pasan por un diálogo nativo, y la vista previa abriría el navegador. `propiedades`
+rellena y aplica el formulario y guarda con Ctrl+S.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 

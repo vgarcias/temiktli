@@ -44,10 +44,10 @@ reescriben.
 | Revertir al disco | No | Sí (`app.rs:653`) | ✅ Hecho en la Fase 6: **Archivo → Revertir al disco** vuelve a leer el documento (solo él: las hojas abiertas no se tocan), vacía su historial y pregunta antes si hay cambios sin guardar |
 | Barra de archivos relacionados (CSS/JS enlazados) | Parcial: pestañas de CSS abiertos | Sí (`app.rs:1070`) | ❓ Sin fase |
 | Vincular hoja de estilo | Sí (`site.rs:264`, botón Link en Archivos) | Sí | ✅ Temiktli |
-| Importar CSV/TSV como tabla; exportar tabla a CSV | No | Sí (`ui_main.rs:572, 591`) | ❓ Sin fase |
-| Propiedades de página (título, fuente, colores) | No | Sí (`app.rs:1169-1198`) | ❓ Sin fase |
-| Externalizar JavaScript | No | Sí (`ui_main.rs:519`) | ❓ Sin fase |
-| Vista previa en navegador externo | No (el lienzo no ejecuta JS, CSP) | Sí, F12 (`app.rs:1033`) | ❓ Sin fase |
+| Importar CSV/TSV como tabla; exportar tabla a CSV | Sí: **Etiquetas → Tabla desde CSV…** (UTF-8, separador `,` `;` o tabulador, primera fila como cabecera) y **Edición → Exportar tabla a CSV…** (UTF-8 con BOM, con copia del original si el archivo existe) (`csv.rs`) | Sí (`ui_main.rs:572, 591`) | ✅ Hecho en la Fase 12 |
+| Propiedades de página (título, fuente, colores) | Sí: **Archivo → Propiedades de página…**, un formulario en el menú; la fuente y los colores van a las reglas `body` y `a` de la primera hoja `.css` del sitio enlazada (si no hay, a un `<style>`), y solo se escribe lo que se cambió | Sí (`app.rs:1169-1198`) | ✅ Hecho en la Fase 12 |
+| Externalizar JavaScript | Sí: **Edición → Externalizar JavaScript…** pasa el código de un `<script>` a un `.js` del sitio (pestaña sin guardar) y deja el `<script>` con `src`, con sus demás atributos | Sí (`ui_main.rs:519`) | ✅ Hecho en la Fase 12 |
+| Vista previa en navegador externo | Sí: **Archivo → Vista previa en el navegador** (F12) guarda como Ctrl+S y abre la página con el navegador predeterminado; no en plantillas | Sí, F12 (`app.rs:1033`) | ✅ Hecho en la Fase 12 |
 
 ### 1.2 Sitios
 
@@ -282,13 +282,15 @@ cubren lo marcado ❓ en la tabla. Las principales:
 - catálogo de inserción grande (Bootstrap, jQuery, PHP, formularios) y los ~64 fragmentos;
 - paneles DOM e Historial;
 - importar y exportar CSV, Propiedades de página, Externalizar JS y vista previa en
-  navegador;
+  navegador (hechos en la Fase 12, «Página y tablas»);
 - comandos de código (hechos en la Fase 7: comentar, duplicar línea, mayúsculas, ir a línea,
   etiqueta padre e hija, equilibrar llaves y resaltar la etiqueta pareja);
 - preferencias y tema;
 - paquetes de idioma externos.
 
-Hace falta decidir cuáles entran (¿una fase 3b?) y cuáles se descartan.
+Orden acordado para lo que queda, por grupos: Página y tablas (hecho en la Fase 12) → Insertar
+(el catálogo grande y los fragmentos) → Paneles (DOM e Historial) → Preferencias (preferencias,
+tema y paquetes de idioma). Varios documentos en pestañas sigue sin fase.
 
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
@@ -303,6 +305,10 @@ La Fase 11 cierra los menores que dejó la revisión de la Fase 9: la copia es a
 que se renombra) y solo un archivo `.bak` cuenta como copia; vaciar una página `\r\n` en el código y
 pegar conserva su fin de línea; el aviso de la copia de reserva lleva `⚠`; abrir la carpeta de
 copias lo dice; mudar dice por qué falló; y el explorador se lanza desde la carpeta del sistema.
+
+La Fase 12 («Página y tablas») trae las cuatro órdenes de Zahualli que trabajan sobre la página
+abierta: tablas desde y hacia CSV, Propiedades de página, Externalizar JavaScript y la vista previa
+en el navegador (F12).
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
@@ -332,7 +338,8 @@ Detectados al leer el código; la migración los evita:
 - **Reemplazar en `.html` no abiertos**: se mantienen como búferes sin guardar (como los CSS).
 - **Modo portable**: solo con `portable.txt` junto al ejecutable.
 - **`regex`**: no se añade (nada de la Fase 1 lo necesitó).
-- **Funciones ❓ (§3.4)**: pendiente de decisión.
+- **Funciones ❓ (§3.4)**: se traen por grupos, en el orden acordado en §3.4; la Fase 12 hizo el
+  primero.
 
 ### 3.8 Qué se hizo con cada parte de `tools.rs` (Fase 1)
 
