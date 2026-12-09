@@ -224,17 +224,27 @@ impl Document {
     /// Las filas de la tabla `table`: una por cada `<tr>` suyo (no de tablas anidadas), en orden,
     /// con el texto de cada celda (`<th>` o `<td>`).
     pub fn table_rows(&self, table: NodeId) -> Vec<Vec<String>> {
-        self.element_tree()
-            .into_iter()
-            .filter(|&(id, parent)| {
-                self.tag(id).as_deref() == Some("tr") && parent.and_then(|p| self.closest(p, "table")) == Some(table)
-            })
-            .map(|(tr, _)| {
-                let node = &self.nodes[&tr];
-                node.children
+        // Un solo recorrido y mapas: buscar cada id con `id_of` costaría celdas × elementos.
+        let tree = self.element_tree();
+        let parent: std::collections::HashMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
+        let ptrs = self.pointer_ids();
+        let closest_table = |mut cur: Option<NodeId>| {
+            while let Some(id) = cur {
+                if self.tag(id).as_deref() == Some("table") {
+                    return Some(id);
+                }
+                cur = parent.get(&id).copied().flatten();
+            }
+            None
+        };
+        tree.iter()
+            .filter(|&&(id, p)| self.tag(id).as_deref() == Some("tr") && closest_table(p) == Some(table))
+            .map(|&(tr, _)| {
+                self.nodes[&tr]
+                    .children
                     .borrow()
                     .iter()
-                    .filter_map(|c| self.id_of(c))
+                    .filter_map(|c| ptrs.get(&(Rc::as_ptr(c) as usize)).copied())
                     .filter(|&c| matches!(self.tag(c).as_deref(), Some("th" | "td")))
                     .map(|c| self.text_content(c))
                     .collect()

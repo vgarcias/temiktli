@@ -564,7 +564,7 @@ impl Document {
         out
     }
 
-    fn pointer_ids(&self) -> HashMap<usize, NodeId> {
+    pub(crate) fn pointer_ids(&self) -> HashMap<usize, NodeId> {
         self.nodes.iter().map(|(id, h)| (Rc::as_ptr(h) as usize, *id)).collect()
     }
 

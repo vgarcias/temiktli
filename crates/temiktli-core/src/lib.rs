@@ -162,6 +162,20 @@ mod tests {
     }
 
     #[test]
+    fn rows_of_a_big_table_are_read_in_linear_time() {
+        // Un CSV de 1 MB da decenas de miles de filas: leerlas no puede costar celdas × elementos.
+        let rows: String = (0..16000).map(|i| format!("<tr><td>{i}</td><td>b</td><td>c</td><td>d</td><td>e</td></tr>")).collect();
+        let d = Document::parse(&format!("<!DOCTYPE html><html><body><table>{rows}</table></body></html>"));
+        let table = id_of_tag(&d, "table");
+        let start = std::time::Instant::now();
+        let read = d.table_rows(table);
+        let took = start.elapsed();
+        assert_eq!(read.len(), 16000);
+        assert_eq!(read[15999], ["15999", "b", "c", "d", "e"]);
+        assert!(took < std::time::Duration::from_secs(2), "table_rows tardó {took:?}");
+    }
+
+    #[test]
     fn externalizing_keeps_the_other_attributes() {
         let html = "<!DOCTYPE html>\r\n<html><head><script type=\"module\" defer>\r\nconst a = \"x\";\r\n</script></head>\r\n<body><p>t</p></body></html>";
         let d = Document::parse(html);
