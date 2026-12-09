@@ -1470,6 +1470,30 @@ async function scenarioProps(root) {
     ok('…«ninguno» vacía el color del texto y, al aplicar, sale de la regla, que conserva el fondo',
       emptied && !!gone && /body\s*\{/.test(after) && after.includes('background-color: #ffffff'), JSON.stringify([emptied, after]));
   } finally { await close(s); }
+
+  // Una hoja enlazada que no está en disco: Propiedades no aplica nada, ni siquiera el título.
+  const missing = path.join(root, 'props-falta.html');
+  fs.writeFileSync(missing, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Falta</title>\n'
+    + '<link rel="stylesheet" href="css/no-existe.css">\n</head>\n<body>\n<p>Hola</p>\n</body>\n</html>\n');
+  const m = await launch(APP, missing, root);
+  try {
+    await until(() => m.canvas.$('p'));
+    await sleep(500);
+    await openMenu(m, 'file');
+    await m.popup.waitForSelector('#m-file:not([hidden])');
+    await m.popup.click('#i-props');
+    await m.popup.waitForSelector('#propsform', { timeout: 5000 });
+    await m.popup.fill('#pp-title', 'Otro título');
+    await m.popup.fill('#pp-background', '#ffffff');
+    await m.popup.click('#pp-apply');
+    const st = () => m.toolbar.textContent('#status');
+    const warned = await until(async () => /no-existe\.css/.test(await st()), 4000);
+    await sleep(300);
+    const text = await codeText(m);
+    const dirty = (await codeTabs(m)).filter((x) => x.includes('●'));
+    ok('…con la hoja enlazada ausente avisa y no cambia el título ni ensucia el documento',
+      !!warned && text.includes('<title>Falta</title>') && dirty.length === 0, JSON.stringify([await st(), dirty]));
+  } finally { await close(m); }
 }
 
 (async () => {

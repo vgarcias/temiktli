@@ -1019,6 +1019,34 @@ impl App {
     /// Aplica lo cambiado en Propiedades de página: el título en `<title>` y la fuente y los
     /// colores en las reglas `body` y `a` de la hoja de la página (ver `page_style_target`).
     fn set_page_props(&mut self, title: Option<String>, style: PageStyle) {
+        // Todo lo que puede fallar se comprueba antes de tocar nada: o se aplica todo, o nada.
+        let target = if style != PageStyle::default() {
+            if with_page_style("", &style).is_none() {
+                self.status = t("status.invalid_declaration");
+                return;
+            }
+            let target = page_style_target(&self.style_sources()).cloned();
+            match &target {
+                Some(StyleSource { file: Some(rel), .. }) => {
+                    if self.load_buffer(rel).is_none() {
+                        if !self.status.starts_with('⚠') {
+                            self.status = t!("status.cannot_open", path = rel);
+                        }
+                        return;
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    if site::insert_in_head(&self.doc.to_saved_html().html, "<style></style>").is_none() {
+                        self.status = t("status.css_no_head");
+                        return;
+                    }
+                }
+            }
+            Some(target)
+        } else {
+            None
+        };
         let mut changed = false;
         if let Some(title) = title {
             if !self.set_page_title(title.trim()) {
@@ -1026,24 +1054,11 @@ impl App {
             }
             changed = true;
         }
-        if style != PageStyle::default() {
-            // Un valor que no se puede escribir no llega a tocar nada.
-            if with_page_style("", &style).is_none() {
-                self.status = t("status.invalid_declaration");
-                return;
-            }
-            let sources = self.style_sources();
-            let done = match page_style_target(&sources).cloned() {
-                Some(target) => {
-                    let before = self.status.clone();
-                    let edited = self.edit_sheet(target.style, target.file.as_deref(), |css| {
-                        with_page_style(css, &style).filter(|new| new != css)
-                    });
-                    if !edited && self.status != before {
-                        return; // la hoja no se pudo abrir: su aviso se queda
-                    }
-                    edited
-                }
+        if let Some(target) = target {
+            let done = match target {
+                Some(target) => self.edit_sheet(target.style, target.file.as_deref(), |css| {
+                    with_page_style(css, &style).filter(|new| new != css)
+                }),
                 None => {
                     let css = with_page_style("", &style).unwrap_or_default();
                     let html = self.doc.to_saved_html().html;
