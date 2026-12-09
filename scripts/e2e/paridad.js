@@ -1496,11 +1496,89 @@ async function scenarioProps(root) {
   } finally { await close(m); }
 }
 
+// Insertar una pieza según dónde se esté: en el cursor de la vista de código (la pestaña activa)
+// o en el lienzo (bloque, envolviendo la selección o en el <head>). Las piezas se piden por
+// mensaje, como lo hará el panel Insertar.
+async function scenarioInsert(root) {
+  console.log('\n● Insertar piezas (insertar.html)');
+  const file = path.join(root, 'insertar.html');
+  const sheet = path.join(root, 'css', 'insertar.css');
+  fs.mkdirSync(path.dirname(sheet), { recursive: true });
+  fs.writeFileSync(sheet, 'body {\n  margin: 0;\n}\n');
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Insertar</title>\n'
+    + '<link rel="stylesheet" href="css/insertar.css">\n</head>\n<body>\n<p class="intro">Hola</p>\n</body>\n</html>\n');
+  const s = await launch(APP, file, root);
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const piece = (id) => post({ type: 'InsertPiece', id, today: '2026-12-09' });
+  const status = () => s.toolbar.textContent('#status');
+  const FOOTER = 'footer {\n  position: fixed;\n  left: 0;\n  bottom: 0;\n  width: 100%;\n}';
+  try {
+    await until(() => s.canvas.$('p.intro'));
+
+    // 1. En la hoja de estilo, con el cursor al final: el fragmento va ahí y la pestaña queda sin guardar.
+    await post({ type: 'OpenCss', path: 'css/insertar.css' });
+    await until(async () => (await codeText(s)).startsWith('body {'), 4000);
+    await s.code.focus('#src');
+    await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.setSelectionRange(ta.value.length, ta.value.length); });
+    await piece('snip_css.fixed_footer');
+    const inSheet = await until(async () => (await codeText(s)).endsWith(FOOTER)
+      && (await codeTabs(s)).some((x) => x.includes('insertar.css') && x.includes('●')), 4000);
+    ok('Insertar en el código: el fragmento va al cursor de la hoja activa y la deja sin guardar', !!inSheet,
+      JSON.stringify([(await codeText(s)).slice(-60), await codeTabs(s)]));
+    await s.code.keyboard.press('Control+Z');
+    ok('…y un Ctrl+Z en el código lo quita', await until(async () => !(await codeText(s)).includes('footer {'), 3000),
+      JSON.stringify((await codeText(s)).slice(-60)));
+
+    // 2. En el documento, con «Hola» seleccionado: el enlace lo envuelve y el cursor queda en href.
+    await post({ type: 'ActivateFile', path: null });
+    await until(async () => (await codeText(s)).includes('<p class="intro">Hola</p>'), 4000);
+    await s.code.focus('#src');
+    await codeSelect(s, 'Hola');
+    await piece('html.hyperlink');
+    const linked = await until(async () => (await codeText(s)).includes('<p class="intro"><a href="">Hola</a></p>'), 4000);
+    const caret = await s.code.$eval('#src', (t) => [t.selectionStart, t.selectionEnd, t.value.indexOf('<a href="') + 9]);
+    ok('…con texto seleccionado, el enlace lo envuelve y el cursor queda dentro de href',
+      !!linked && caret[0] === caret[2] && caret[1] === caret[2], JSON.stringify([await codeText(s), caret]));
+
+    // 3. En el lienzo, con el párrafo seleccionado: la sección lo envuelve, y un Ctrl+Z lo deshace.
+    await s.canvas.click('p.intro');
+    await sleep(300);
+    await piece('html.section');
+    const wrapped = await until(() => s.canvas.$('section > p.intro'), 4000);
+    ok('Insertar en el lienzo: una pieza que envuelve rodea el elemento seleccionado', !!wrapped
+      && (await until(async () => /<section><p class="intro">[\s\S]*<\/p><\/section>/.test(await codeText(s)), 3000)),
+    JSON.stringify(await codeText(s)));
+    await s.canvas.click('p.intro');
+    await s.canvas.keyboard.press('Control+Z');
+    const unwrapped = await until(async () => !(await s.canvas.$('section')) && (await s.canvas.$('body > p.intro')), 4000);
+    ok('…y un solo Ctrl+Z lo deshace', !!unwrapped, JSON.stringify(await codeText(s)));
+
+    // 4. Una pieza del <head> va al <head> aunque la selección esté en el cuerpo.
+    await s.canvas.click('p.intro');
+    await sleep(300);
+    await piece('html.keywords');
+    const head = await until(async () => {
+      const t = await codeText(s);
+      const at = t.indexOf('<meta name="keywords" content="">');
+      return at >= 0 && at < t.indexOf('</head>');
+    }, 4000);
+    ok('…las palabras clave van al <head> con la selección en el cuerpo', !!head, JSON.stringify(await codeText(s)));
+
+    // 5. Una pieza de código no cambia nada en el lienzo y lo dice.
+    const before = await codeText(s);
+    await piece('php.echo');
+    const warned = await until(async () => /vista de código/.test(await status()), 3000);
+    await sleep(300);
+    ok('…una pieza de PHP no cambia nada en el lienzo y avisa', !!warned && (await codeText(s)) === before && !(await codeText(s)).includes('<?php'),
+      JSON.stringify(await status()));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

@@ -31,6 +31,7 @@ use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{CursorIcon, Window, WindowBuilder};
 use temiktli_core::assets::{self, AssetKind};
+use temiktli_core::markers;
 use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
@@ -268,13 +269,102 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Lo que ve el menú de cada snippet: su nombre y si es de serie (esos no se borran). El HTML
-/// no viaja: el menú solo devuelve la posición del que se elige.
-fn snippet_menu(all: &[snippets::Snippet], builtin_count: usize) -> Vec<serde_json::Value> {
-    all.iter()
+/// Lo que ve el menú de cada snippet: su clave (el id de la pieza de serie, o `user:<n>` para
+/// el propio número `n`), su nombre y si es de serie (esos no se borran). El HTML no viaja: el
+/// menú solo devuelve la clave del que se elige.
+fn snippet_menu(user: &[snippets::Snippet]) -> Vec<serde_json::Value> {
+    let built_in = pieces::PIECES
+        .iter()
+        .filter(|p| p.group == "snip_temiktli")
+        .map(|p| serde_json::json!({ "key": p.id, "name": pieces::name(p), "builtin": true }));
+    let mine = user
+        .iter()
         .enumerate()
-        .map(|(i, s)| serde_json::json!({ "name": s.name, "builtin": i < builtin_count }))
-        .collect()
+        .map(|(i, s)| serde_json::json!({ "key": format!("user:{i}"), "name": s.name, "builtin": false }));
+    built_in.chain(mine).collect()
+}
+
+/// El número del fragmento propio de una clave `user:<n>`.
+fn user_index(key: &str) -> Option<usize> {
+    key.strip_prefix("user:")?.parse().ok()
+}
+
+/// La fecha `today` (`YYYY-MM-DD`) escrita con `pattern` (`{d}`, `{m}` y `{y}`, de
+/// `content.date_format`). `None` si no es una fecha que exista.
+fn format_date(today: &str, pattern: &str) -> Option<String> {
+    let b = today.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !digits(0..4) || !digits(5..7) || !digits(8..10) {
+        return None;
+    }
+    let (y, m, d): (u32, u32, u32) = (today[..4].parse().ok()?, today[5..7].parse().ok()?, today[8..].parse().ok()?);
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if d == 0 || d > days {
+        return None;
+    }
+    Some(pattern.replace("{d}", &today[8..]).replace("{m}", &today[5..7]).replace("{y}", &today[..4]))
+}
+
+/// Dónde va la próxima pieza: si solo se ve una de las dos vistas, en esa; si se ven las dos,
+/// en la última que tuvo el foco (`last_focus`, de los mensajes `Focus`).
+fn insert_where(arrangement: Arrangement, last_focus: &str) -> &'static str {
+    match arrangement {
+        Arrangement::CodeOnly => "code",
+        Arrangement::CanvasOnly => "canvas",
+        Arrangement::Below | Arrangement::Side if last_focus == "code" => "code",
+        Arrangement::Below | Arrangement::Side => "canvas",
+    }
+}
+
+/// Una pieza lista para insertar: su nombre, de qué tipo es y su texto sin marcas, con la
+/// posición del cursor (parte `"before"` o `"after"`, en unidades UTF-16 de esa parte).
+#[derive(Debug)]
+struct ReadyPiece {
+    name: String,
+    kind: pieces::Kind,
+    before: String,
+    after: String,
+    caret: Option<(&'static str, usize)>,
+}
+
+#[derive(Debug, PartialEq)]
+enum PieceError {
+    /// No hay pieza (ni fragmento propio) con ese id.
+    Unknown,
+    /// La pieza lleva la fecha de hoy y `today` no es una fecha válida.
+    BadDate,
+}
+
+/// Prepara la pieza `id` (o el fragmento propio `user:<n>` de `user`). Las marcas (`{date}` y
+/// `|`) solo existen en las piezas del catálogo: en los fragmentos todo es código tal cual.
+fn ready_piece(id: &str, user: &[snippets::Snippet], today: &str, date_pattern: &str) -> Result<ReadyPiece, PieceError> {
+    if let Some(n) = user_index(id) {
+        let s = user.get(n).ok_or(PieceError::Unknown)?;
+        let kind = if temiktli_core::fragment_elements(&s.html) > 0 { pieces::Kind::Html } else { pieces::Kind::Code };
+        return Ok(ReadyPiece { name: s.name.clone(), kind, before: s.html.clone(), after: String::new(), caret: None });
+    }
+    let p = pieces::find(id).ok_or(PieceError::Unknown)?;
+    let (mut before, mut after) = pieces::texts(p);
+    let mut caret = None;
+    if p.caret {
+        if before.contains("{date}") || after.contains("{date}") {
+            let date = format_date(today, date_pattern).ok_or(PieceError::BadDate)?;
+            before = markers::fill_date(&before, &date);
+            after = markers::fill_date(&after, &date);
+        }
+        let (b, at_before) = markers::split_caret(&before);
+        let (a, at_after) = markers::split_caret(&after);
+        caret = at_before.map(|at| ("before", at)).or_else(|| at_after.map(|at| ("after", at)));
+        (before, after) = (b, a);
+    }
+    Ok(ReadyPiece { name: pieces::name(p), kind: p.kind, before, after, caret })
 }
 
 /// Mensaje de la barra de estado tras guardar: avisa si el archivo se reformateó entero.
@@ -622,6 +712,8 @@ struct App {
     code: WebView,
     code_open: bool,
     arrangement: Arrangement,
+    /// La última vista que recibió el foco (`"canvas"` o `"code"`): ahí van las piezas.
+    last_focus: &'static str,
     /// Últimas zonas aplicadas a los webviews (y cuáles son visibles), para no repetir trabajo.
     last_layout: Option<(Zones, (bool, bool), Option<Px>)>,
     /// Menú desplegable abierto (`insert`, `view`, `search` o `review`) y dónde empieza (lógico).
@@ -888,6 +980,7 @@ impl App {
             active_file: self.active_file.clone(),
             active_lang: active_lang(self.active_file.as_deref()).to_string(),
             recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
+            insert_where: insert_where(self.arrangement, self.last_focus).to_string(),
         }
     }
 
@@ -1892,17 +1985,9 @@ impl App {
 
     // ---------- Snippets ----------
 
-    /// Los snippets que se ofrecen: primero los de serie, luego los propios. Los números que
-    /// se envían a las vistas son posiciones en esta lista.
-    fn all_snippets(&self) -> Vec<snippets::Snippet> {
-        let mut all = snippets::builtins();
-        all.extend(self.user_snippets.iter().cloned());
-        all
-    }
-
-    /// Manda al menú la lista de nombres (no el HTML) y cuáles son los de serie.
+    /// Manda al menú la lista de claves y nombres (no el HTML) y cuáles son los de serie.
     fn send_snippets(&self) {
-        let list = snippet_menu(&self.all_snippets(), snippets::builtins().len());
+        let list = snippet_menu(&self.user_snippets);
         let json = serde_json::to_string(&list).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.snippets({json})"));
     }
@@ -1947,7 +2032,8 @@ impl App {
         }
         // Que se pueda volver a insertar: lo que el parser reorganizaría fuera de su sitio
         // (una fila suelta, p. ej.) no sirve de snippet.
-        if snippets::builtins().iter().any(|b| b.name.eq_ignore_ascii_case(&name)) {
+        let built_in = pieces::PIECES.iter().filter(|p| p.group == "snip_temiktli");
+        if built_in.map(pieces::name).any(|b| b.eq_ignore_ascii_case(&name)) {
             self.status = t!("status.snippet_builtin_name", name = name);
             return;
         }
@@ -2141,26 +2227,96 @@ impl App {
         }
     }
 
-    /// Inserta el snippet `index` tras el elemento seleccionado (o al final del cuerpo).
-    fn insert_snippet(&mut self, index: usize) {
-        let Some(snippet) = self.all_snippets().into_iter().nth(index) else { return };
-        let Some(target) = self.selection.filter(|&id| self.doc.is_attached(id)).or_else(|| self.doc.find_tag("body"))
-        else {
+    /// Inserta la pieza `id` (o el fragmento propio `user:<n>`) donde está el usuario: en el
+    /// cursor de la vista de código, como texto (un paso del deshacer de esa vista), o en el
+    /// lienzo, en el árbol del documento (un paso del deshacer del documento).
+    fn insert_piece(&mut self, id: &str, today: &str) {
+        let piece = match ready_piece(id, &self.user_snippets, today, &t("content.date_format")) {
+            Ok(p) => p,
+            Err(PieceError::BadDate) => {
+                self.status = t("status.piece_bad_date");
+                return;
+            }
+            Err(PieceError::Unknown) => return,
+        };
+        let done = t!("status.piece_inserted", name = piece.name);
+        if insert_where(self.arrangement, self.last_focus) == "code" {
+            self.show_code();
+            let caret = piece.caret.map(|(part, at)| serde_json::json!({ "part": part, "at": at }));
+            let json = serde_json::json!({ "before": piece.before, "after": piece.after, "caret": caret });
+            let _ = self.code.focus();
+            eval(&self.code, &format!("window.__code && window.__code.insertPiece({json})"));
+            self.status = done;
+            return;
+        }
+        match piece.kind {
+            pieces::Kind::Code => self.status = t("status.piece_code_only"),
+            // Las regiones editables las crea el panel Insertar (con su nombre).
+            pieces::Kind::Region => {}
+            pieces::Kind::Head => {
+                let current = self.doc.to_saved_html().html;
+                let Some(new) = site::insert_in_head(&current, &format!("{}{}", piece.before, piece.after)) else {
+                    self.status = format!("⚠ {}", t("source.no_head"));
+                    return;
+                };
+                let key = self.selection_key();
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+                    self.restore_selection(&patches, key);
+                    self.code_force = true;
+                    self.status = done;
+                }
+            }
+            pieces::Kind::Html => self.insert_piece_in_tree(&piece, &done),
+        }
+    }
+
+    /// Una pieza de HTML en el lienzo. Si envuelve y hay un elemento seleccionado, lo rodea; si
+    /// no, va como bloque tras la selección (o al final del cuerpo). Una que envuelve y no tiene
+    /// elementos (solo comentarios de plantilla) no tiene sentido sin algo que rodear.
+    fn insert_piece_in_tree(&mut self, piece: &ReadyPiece, done: &str) {
+        let attached = self.selection.filter(|&id| self.doc.is_attached(id));
+        let wrappable =
+            attached.filter(|&id| !matches!(self.doc.tag(id).as_deref(), Some("html" | "head" | "body") | None));
+        let whole = format!("{}{}", piece.before, piece.after);
+        let elements = temiktli_core::fragment_elements(&whole);
+        if !piece.after.is_empty() {
+            if let Some(target) = wrappable {
+                let current = self.doc.to_saved_html().html;
+                let new = match self.doc.with_wrapped(&current, target, &piece.before, &piece.after) {
+                    Ok(new) => new,
+                    Err(e) => {
+                        self.status = format!("⚠ {e}");
+                        return;
+                    }
+                };
+                // Lo que envuelve ocupa el sitio del elemento (o, si solo son comentarios, el
+                // elemento sigue ahí): esa posición es la que queda seleccionada.
+                let key = self.doc.structural_key(target);
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+                    self.restore_selection(&patches, key);
+                    self.code_force = true;
+                    self.status = done.into();
+                }
+                return;
+            }
+            if elements == 0 {
+                self.status = t!("status.piece_needs_selection", name = piece.name);
+                return;
+            }
+        }
+        let Some(target) = attached.or_else(|| self.doc.find_tag("body")) else {
             self.status = t("status.no_body");
             return;
         };
-        let elements = temiktli_core::fragment_elements(&snippet.html);
-        self.paste_fragment(target, &snippet.html, elements, &t!("status.snippet_inserted", name = snippet.name));
+        self.paste_fragment(target, &whole, elements, done);
     }
 
-    /// Borra un snippet propio. Los de serie no se borran.
+    /// Borra el snippet propio número `index`. Los de serie no están en esa lista.
     fn delete_snippet(&mut self, index: usize) {
-        let builtin = snippets::builtins().len();
-        let Some(i) = index.checked_sub(builtin).filter(|&i| i < self.user_snippets.len()) else {
-            self.status = t("status.snippet_builtin_delete");
+        if index >= self.user_snippets.len() {
             return;
-        };
-        let removed = self.user_snippets.remove(i);
+        }
+        let removed = self.user_snippets.remove(index);
         self.persist_snippets();
         self.send_snippets();
         if !self.status.starts_with('⚠') {
@@ -2782,10 +2938,15 @@ impl App {
                 self.close_menu();
                 self.save_snippet(&name);
             }
-            FromWebview::InsertSnippet { index } => {
+            FromWebview::InsertPiece { id, today } => {
                 self.close_menu();
-                self.insert_snippet(index);
+                self.insert_piece(&id, &today);
             }
+            FromWebview::Focus { view } => match view.as_str() {
+                "code" => self.last_focus = "code",
+                "canvas" => self.last_focus = "canvas",
+                _ => {}
+            },
             FromWebview::DeleteSnippet { index } => self.delete_snippet(index),
             FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),            FromWebview::EditText { id, text } => {
                 if self.doc.text(id).as_deref() != Some(text.as_str())
@@ -4511,22 +4672,89 @@ mod tests {
     }
 
     #[test]
-    fn the_snippet_menu_gets_names_and_which_ones_are_built_in_but_never_the_html() {
-        let all = vec![
-            snippets::Snippet { name: "De serie".into(), html: "<p>secreto?</p>".into() },
-            snippets::Snippet { name: "Mío".into(), html: "<hr>".into() },
+    fn the_snippet_menu_gets_names_keys_and_which_ones_are_built_in_but_never_the_html() {
+        let mine = vec![
+            snippets::Snippet { name: "Mío".into(), html: "<p>secreto?</p>".into() },
+            snippets::Snippet { name: "Otro".into(), html: "<hr>".into() },
         ];
-        let menu = snippet_menu(&all, 1);
-        assert_eq!(menu[0], serde_json::json!({ "name": "De serie", "builtin": true }));
-        assert_eq!(menu[1], serde_json::json!({ "name": "Mío", "builtin": false }));
+        let menu = snippet_menu(&mine);
+        // Primero los cinco de serie, por su id de pieza; luego los propios, por `user:<n>`.
+        let built_in: Vec<_> = menu.iter().filter(|m| m["builtin"] == true).collect();
+        assert_eq!(built_in.len(), 5);
+        assert!(built_in.iter().all(|m| m["key"].as_str().unwrap().starts_with("snip_temiktli.")));
+        let card = pieces::find("snip_temiktli.card").unwrap();
+        assert_eq!(menu[0], serde_json::json!({ "key": "snip_temiktli.card", "name": pieces::name(card), "builtin": true }));
+        assert_eq!(menu[5], serde_json::json!({ "key": "user:0", "name": "Mío", "builtin": false }));
+        assert_eq!(menu[6], serde_json::json!({ "key": "user:1", "name": "Otro", "builtin": false }));
         assert!(!serde_json::to_string(&menu).unwrap().contains("<p>"));
-        // La página usa justo esos nombres de campo.
-        assert!(POPUP_HTML_SRC.contains("s.builtin") && POPUP_HTML_SRC.contains("s.name"));
-        for msg in ["SaveSnippet", "InsertSnippet", "DeleteSnippet"] {
+        // La página usa justo esos nombres de campo, inserta por la clave y borra por el número
+        // del fragmento propio (el de su `user:<n>`, sin contar los de serie).
+        assert!(POPUP_HTML_SRC.contains("s.builtin") && POPUP_HTML_SRC.contains("s.name") && POPUP_HTML_SRC.contains("s.key"));
+        for msg in ["SaveSnippet", "InsertPiece", "DeleteSnippet"] {
             assert!(POPUP_HTML_SRC.contains(&format!("type: '{msg}'")), "{msg}");
         }
-        // Y los de serie son los que Rust cuenta como tales.
-        assert_eq!(snippet_menu(&snippets::builtins(), snippets::builtins().len()).iter().filter(|m| m["builtin"] == true).count(), 5);
+        assert!(!POPUP_HTML_SRC.contains("InsertSnippet"));
+        assert_eq!(user_index("user:1"), Some(1));
+        assert_eq!(user_index("user:x"), None);
+        assert_eq!(user_index("snip_temiktli.card"), None);
+    }
+
+    #[test]
+    fn a_date_is_formatted_per_language() {
+        assert_eq!(format_date("2026-12-09", "{d}/{m}/{y}").as_deref(), Some("09/12/2026"));
+        assert_eq!(format_date("2026-12-09", "{d}.{m}.{y}").as_deref(), Some("09.12.2026"));
+        assert_eq!(format_date("2026-12-09", "{y}-{m}-{d}").as_deref(), Some("2026-12-09"));
+        assert_eq!(format_date("2028-02-29", "{d}/{m}/{y}").as_deref(), Some("29/02/2028"));
+        for bad in ["2026-13-01", "2026-02-29", "2026-04-31", "2026-00-10", "2026-12-00", "26-12-09", "2026/12/09", "", "2026-12-9x"] {
+            assert_eq!(format_date(bad, "{d}/{m}/{y}"), None, "{bad}");
+        }
+        // Cada idioma tiene su patrón, y los tres trozos están en él.
+        for (_, json) in i18n::LANGUAGES {
+            let d = i18n::Dict::parse(json).unwrap();
+            let p = d.get("content.date_format").unwrap_or_else(|| panic!("{}: sin content.date_format", d.code()));
+            assert!(format_date("2026-12-09", p).is_some_and(|s| s.contains("09") && s.contains("12") && s.contains("2026")));
+        }
+    }
+
+    #[test]
+    fn where_to_insert_follows_layout_and_focus() {
+        assert_eq!(insert_where(Arrangement::CodeOnly, "canvas"), "code");
+        assert_eq!(insert_where(Arrangement::CanvasOnly, "code"), "canvas");
+        for a in [Arrangement::Below, Arrangement::Side] {
+            assert_eq!(insert_where(a, "code"), "code");
+            assert_eq!(insert_where(a, "canvas"), "canvas");
+            assert_eq!(insert_where(a, "otra"), "canvas");
+        }
+    }
+
+    #[test]
+    fn a_piece_is_ready_with_its_caret_its_date_and_literal_bars_in_snippets() {
+        // Catálogo: la marca sale del texto y queda como posición (UTF-16) en su parte.
+        let r = ready_piece("html.hyperlink", &[], "2026-12-09", "{d}/{m}/{y}").unwrap();
+        assert_eq!((r.before.as_str(), r.after.as_str()), ("<a href=\"\">", "</a>"));
+        assert_eq!(r.caret, Some(("before", 9)));
+        assert_eq!(r.kind, pieces::Kind::Html);
+        let r = ready_piece("html.section", &[], "2026-12-09", "{d}/{m}/{y}").unwrap();
+        assert_eq!((r.before.as_str(), r.after.as_str(), r.caret), ("<section>", "</section>", Some(("after", 0))));
+        // La fecha, con el formato del idioma; si la de hoy no se entiende, no se inserta.
+        let r = ready_piece("html.date", &[], "2026-12-09", "{d}.{m}.{y}").unwrap();
+        assert_eq!((r.before.as_str(), r.caret), ("09.12.2026", None));
+        assert_eq!(ready_piece("html.date", &[], "hoy", "{d}/{m}/{y}").err(), Some(PieceError::BadDate));
+        // Las piezas sin fecha no la necesitan.
+        assert!(ready_piece("html.hr", &[], "", "{d}/{m}/{y}").is_ok());
+        // Los fragmentos de serie no tienen marcas: su `|` es código.
+        let r = ready_piece("snip_js.cookies", &[], "2026-12-09", "{d}/{m}/{y}").unwrap();
+        assert!(r.before.contains("(^|;)") && r.caret.is_none());
+        // Los propios: su HTML tal cual; sin elementos son código.
+        let mine = vec![
+            snippets::Snippet { name: "Tarjeta".into(), html: "<p>a|b {date}</p>".into() },
+            snippets::Snippet { name: "Nota".into(), html: "<!-- nota -->".into() },
+        ];
+        let r = ready_piece("user:0", &mine, "2026-12-09", "{d}/{m}/{y}").unwrap();
+        assert_eq!((r.name.as_str(), r.before.as_str(), r.after.as_str(), r.caret, r.kind), ("Tarjeta", "<p>a|b {date}</p>", "", None, pieces::Kind::Html));
+        assert_eq!(ready_piece("user:1", &mine, "x", "{d}/{m}/{y}").unwrap().kind, pieces::Kind::Code);
+        assert_eq!(ready_piece("user:2", &mine, "x", "").err(), Some(PieceError::Unknown));
+        assert_eq!(ready_piece("no.existe", &mine, "x", "").err(), Some(PieceError::Unknown));
     }
 
     #[test]
@@ -5516,6 +5744,7 @@ fn run() -> wry::Result<()> {
         code,
         code_open: true,
         arrangement: Arrangement::Below,
+        last_focus: "canvas",
         last_layout: None,
         open_menu: None,
         menu_x: 0.0,

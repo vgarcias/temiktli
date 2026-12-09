@@ -8,10 +8,6 @@
 //! Una pieza que envuelve (`after` no vacío) rodea lo seleccionado: `before` va delante y
 //! `after` detrás. `|` marca dónde queda el cursor y `{date}` dónde va la fecha de hoy.
 
-// Todavía nada del programa usa el modelo (lo harán el motor y el panel de las tareas
-// siguientes): se permite código sin uso, y solo en este módulo (quitar el permiso entonces).
-#![allow(dead_code)]
-
 use temiktli_core::{i18n, t};
 
 /// Qué es la pieza, y por tanto dónde y cómo se inserta.
@@ -47,9 +43,13 @@ pub struct Piece {
 }
 
 /// Grupos del catálogo del panel, en su orden.
-pub const CATALOG_GROUPS: &[&str] = &["html", "form", "templates", "grid", "mobile", "widgets", "php"];
+// Los grupos, las carpetas, `is_catalog`, `desc` y `group_name` son para el panel Insertar y el
+// menú de fragmentos (tareas siguientes): hasta entonces solo los usan las pruebas.
+#[allow(dead_code)]
+pub const CATALOG_GROUPS: &[&str] =&["html", "form", "templates", "grid", "mobile", "widgets", "php"];
 
 /// Carpetas de los fragmentos de serie, en su orden.
+#[allow(dead_code)]
 pub const SNIPPET_FOLDERS: &[&str] = &[
     "snip_html",
     "snip_css",
@@ -272,10 +272,12 @@ pub fn name(p: &Piece) -> String {
     t(&format!("pieces.{}.name", p.id))
 }
 
+#[allow(dead_code)]
 pub fn desc(p: &Piece) -> Option<String> {
     p.desc.then(|| t(&format!("pieces.{}.desc", p.id)))
 }
 
+#[allow(dead_code)]
 pub fn group_name(group: &str) -> String {
     t(&format!("pieces.groups.{group}"))
 }
@@ -305,6 +307,7 @@ fn texts_with(p: &Piece, get: &dyn Fn(&str) -> String) -> (String, String) {
     }
 }
 
+#[allow(dead_code)]
 pub fn is_catalog(p: &Piece) -> bool {
     CATALOG_GROUPS.contains(&p.group)
 }

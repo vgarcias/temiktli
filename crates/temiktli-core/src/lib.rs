@@ -704,8 +704,6 @@ mod tests {
         assert!(matches!(m, FromWebview::GoTo { ref path, line: 3, col: 4, len: 5 } if path == "a.css"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SaveSnippet","name":"Mi tarjeta"}"#).unwrap();
         assert!(matches!(m, FromWebview::SaveSnippet { ref name } if name == "Mi tarjeta"));
-        let m: FromWebview = serde_json::from_str(r#"{"type":"InsertSnippet","index":2}"#).unwrap();
-        assert!(matches!(m, FromWebview::InsertSnippet { index: 2 }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"DeleteSnippet","index":7}"#).unwrap();
         assert!(matches!(m, FromWebview::DeleteSnippet { index: 7 }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SetAutoReview","on":false}"#).unwrap();
@@ -720,6 +718,17 @@ mod tests {
             if files.len() == 1 && files[0].from_len == 4 && files[0].text == "b{}"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"Matches","id":9,"rules":[true,false]}"#).unwrap();
         assert!(matches!(m, FromWebview::Matches { id: 9, ref rules } if rules == &[true, false]));
+    }
+
+    #[test]
+    fn insert_piece_messages_parse() {
+        let m: FromWebview =
+            serde_json::from_str(r#"{"type":"InsertPiece","id":"html.div","today":"2026-12-09"}"#).unwrap();
+        assert!(matches!(m, FromWebview::InsertPiece { ref id, ref today } if id == "html.div" && today == "2026-12-09"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"Focus","view":"code"}"#).unwrap();
+        assert!(matches!(m, FromWebview::Focus { ref view } if view == "code"));
+        // El menú de fragmentos ya no inserta por posición.
+        assert!(serde_json::from_str::<FromWebview>(r#"{"type":"InsertSnippet","index":2}"#).is_err());
     }
 
     #[test]

@@ -424,4 +424,27 @@ for (const x of ['<div', '<div class="a', '<!-- sin fin', '</p>', '<', '<<>>', '
   assert.equal(C.matchingTag('<link>x</link>', 1), null);
 }
 
+// --- Insertar una pieza en el cursor ---
+{
+  // Un bloque en el cursor, con el cursor donde marca la pieza.
+  assert.deepEqual(C.pieceEdit('ab', 1, 1, { before: '<p></p>', after: '', caret: { part: 'before', at: 3 } }),
+    { start: 1, end: 1, text: '<p></p>', caret: 4 });
+  // Una pieza que envuelve rodea lo seleccionado; sin marca, el cursor queda al final.
+  let e = C.pieceEdit('hola', 0, 4, { before: '<b>', after: '</b>', caret: null });
+  assert.equal(apply('hola', e), '<b>hola</b>');
+  assert.deepEqual([e.start, e.end, e.caret], [0, 4, 11]);
+  // Envolver sin selección: la pareja vacía, con el cursor entre medias si la marca está al
+  // principio de lo de después.
+  e = C.pieceEdit('xy', 1, 1, { before: '<b>', after: '</b>', caret: { part: 'after', at: 0 } });
+  assert.equal(apply('xy', e), 'x<b></b>y');
+  assert.equal(e.caret, 4);
+  // Con la marca después de lo seleccionado, cuenta lo envuelto.
+  e = C.pieceEdit('hola', 0, 4, { before: '<p>', after: '</p>', caret: { part: 'after', at: 0 } });
+  assert.equal(e.caret, 7);
+  // Una pieza que no envuelve sustituye lo seleccionado, como al escribir.
+  e = C.pieceEdit('a-b', 1, 2, { before: '<hr>', after: '', caret: null });
+  assert.equal(apply('a-b', e), 'a<hr>b');
+  assert.equal(e.caret, 5);
+}
+
 console.log('codeops: ok');

@@ -569,6 +569,11 @@
 
   document.addEventListener('submit', (e) => e.preventDefault(), true);
 
+  // Rust inserta las piezas en la última vista que tuvo el foco: el lienzo lo dice al recibirlo
+  // (y al pulsar en él, que es recibirlo aunque la ventana ya lo tuviera).
+  window.addEventListener('focus', () => send({ type: 'Focus', view: 'canvas' }));
+  document.addEventListener('mousedown', () => send({ type: 'Focus', view: 'canvas' }), true);
+
   document.addEventListener('keydown', (e) => {
     if (drag && e.key === 'Escape') { e.preventDefault(); finishDrag(false); return; } // cancelar
     if (editing) {

@@ -473,6 +473,10 @@
   },
 
   "status": {
+    "piece_inserted": "Inserito: {name}",
+    "piece_code_only": "⚠ Questo elemento si inserisce dalla vista del codice",
+    "piece_bad_date": "⚠ Impossibile leggere la data di oggi: non è stato inserito nulla",
+    "piece_needs_selection": "⚠ Seleziona l'elemento da avvolgere con «{name}»",
     "externalize_not_js": "⚠ «{path}» non è un file .js: lo script può andare solo in un file JavaScript",
     "preview_opened": " · aperta nel browser",
     "preview_failed": " · ⚠ impossibile aprire il browser ({error})",
@@ -1553,6 +1557,7 @@
   },
 
   "content": {
+    "date_format": "{d}/{m}/{y}",
     "$note": "Testo che finisce dentro il documento dell'utente (modelli, nuovi elementi, snippet predefiniti). Segue la lingua del documento, non necessariamente quella dell'interfaccia.",
     "document_lang": "it",
     "title_placeholder": "Titolo della pagina",

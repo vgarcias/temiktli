@@ -473,6 +473,10 @@
   },
 
   "status": {
+    "piece_inserted": "Inserted: {name}",
+    "piece_code_only": "⚠ This piece is inserted from the code view",
+    "piece_bad_date": "⚠ Today's date could not be read: nothing was inserted",
+    "piece_needs_selection": "⚠ Select the element to wrap with “{name}”",
     "externalize_not_js": "⚠ «{path}» is not a .js file: the script can only go to a JavaScript file",
     "preview_opened": " · opened in the browser",
     "preview_failed": " · ⚠ could not open the browser ({error})",
@@ -1553,6 +1557,7 @@
   },
 
   "content": {
+    "date_format": "{y}-{m}-{d}",
     "$note": "Text that ends up inside the user's document (templates, new elements, built-in snippets). Follows the document language, not necessarily the interface language.",
     "document_lang": "en",
     "title_placeholder": "Page title",

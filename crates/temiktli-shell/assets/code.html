@@ -804,6 +804,8 @@
     updatePopup(false);
   });
   ta.addEventListener('blur', () => { hidePopup(); if (timer) flush(); });
+  // Rust inserta las piezas en la última vista que tuvo el foco.
+  ta.addEventListener('focus', () => send({ type: 'Focus', view: 'code' }));
 
   // El cursor se mueve (clic o teclas de navegación): Rust selecciona ese elemento en el
   // lienzo. Solo si el texto ya es el del documento y se trata del HTML.
@@ -951,6 +953,20 @@
     },
     // Respuesta de Rust a Tab: { start, text, caret } en unidades de JS, o null.
     expansion(r) { applyExpansion(r); },
+    // Una pieza del panel Insertar o de los fragmentos, en el cursor de la pestaña activa: un
+    // solo paso del deshacer, y lo escrito llega a Rust en seguida.
+    insertPiece(piece) {
+      ta.focus();
+      const e = ops.pieceEdit(ta.value, ta.selectionStart, ta.selectionEnd, piece);
+      hidePopup();
+      suppress = true;
+      ta.setSelectionRange(e.start, e.end);
+      insert(e.text);
+      suppress = false;
+      caretAt(e.caret);
+      bringIntoView(e.caret);
+      flush();
+    },
     // Un comando de código pedido desde el menú: actúa sobre la selección del cuadro de texto.
     command(name) { ta.focus(); runCommand(name); },
     set(text, force, kind) {

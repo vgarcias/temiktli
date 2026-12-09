@@ -391,9 +391,23 @@
     return null;
   }
 
+  // Insertar una pieza en el cursor: `piece = { before, after, caret }`, con `caret` null o
+  // `{ part: 'before' | 'after', at }` (dónde queda el cursor dentro de esa parte). Si la pieza
+  // envuelve (`after` no vacío), rodea lo seleccionado; si no, lo sustituye, como al escribir.
+  // Devuelve el cambio y dónde dejar el cursor (al final de lo insertado si no hay marca).
+  function pieceEdit(text, a, b, piece) {
+    const wraps = piece.after !== '';
+    const inner = wraps ? text.slice(a, b) : '';
+    const out = piece.before + inner + piece.after;
+    let caret = a + out.length;
+    if (piece.caret && piece.caret.part === 'before') caret = a + piece.caret.at;
+    else if (piece.caret) caret = a + piece.before.length + inner.length + piece.caret.at;
+    return { start: a, end: b, text: out, caret };
+  }
+
   root.codeOps = {
     lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
-    PAIR_LIMIT, scanTags, matchingTag, selectParent, selectChild, balance,
+    PAIR_LIMIT, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
   };
   if (typeof module !== 'undefined') module.exports = root.codeOps;
 })(typeof window !== 'undefined' ? window : globalThis);

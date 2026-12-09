@@ -473,6 +473,10 @@
   },
 
   "status": {
+    "piece_inserted": "Wstawiono: {name}",
+    "piece_code_only": "⚠ Ten element wstawia się z widoku kodu",
+    "piece_bad_date": "⚠ Nie udało się odczytać dzisiejszej daty: nic nie wstawiono",
+    "piece_needs_selection": "⚠ Zaznacz element, który chcesz otoczyć elementem „{name}”",
     "externalize_not_js": "⚠ „{path}” nie jest plikiem .js: skrypt może trafić tylko do pliku JavaScript",
     "preview_opened": " · otwarta w przeglądarce",
     "preview_failed": " · ⚠ nie udało się otworzyć przeglądarki ({error})",
@@ -1553,6 +1557,7 @@
   },
 
   "content": {
+    "date_format": "{d}.{m}.{y}",
     "$note": "Tekst, który trafia do dokumentu użytkownika (szablony, nowe elementy, wbudowane snippety). Podąża za językiem dokumentu, niekoniecznie interfejsu.",
     "document_lang": "pl",
     "title_placeholder": "Tytuł strony",

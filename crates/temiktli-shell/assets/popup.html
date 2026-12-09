@@ -672,9 +672,15 @@
   }
 
   // ---------- Snippets ----------
-  // Rust manda la lista (nombres, sin el HTML): primero los de serie y luego los propios.
-  // Los números que se le devuelven son posiciones en esa lista.
+  // Rust manda la lista (claves y nombres, sin el HTML): primero los de serie y luego los
+  // propios. Insertar devuelve la clave (`InsertPiece`); borrar, el número `n` de `user:<n>`.
   let snippetList = [];
+  // La fecha local de hoy (`YYYY-MM-DD`), para las piezas que la llevan.
+  const today = () => {
+    const d = new Date(), two = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  };
+  const insertPiece = (id) => send({ type: 'InsertPiece', id, today: today() });
   let lastCanSave = false;  // la última vez que se supo si había algo que guardar
   let armedDelete = null;   // el borrado pide una segunda pulsación; esta es la que está «armada»
 
@@ -684,10 +690,11 @@
     const section = (title, items) => {
       if (!items.length) return;
       list.append(el('div', { className: 'group-label', textContent: title }));
-      items.forEach(({ s, index }) => {
+      items.forEach((s) => {
         const item = el('button', { className: 'item', title: t('menu.snippets.insert_title') },
           el('span', { className: 'grow', textContent: s.name }));
         if (!s.builtin) {
+          const index = Number(s.key.slice('user:'.length));
           const del = el('button', { className: 'del', textContent: '×', title: t('menu.snippets.delete_title'), ariaLabel: t('menu.snippets.delete_title') + ': ' + s.name });
           del.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -706,17 +713,16 @@
               send({ type: 'DeleteSnippet', index });
             }
           });
-          item.addEventListener('click', () => { close(); send({ type: 'InsertSnippet', index }); });
+          item.addEventListener('click', () => { close(); insertPiece(s.key); });
           list.append(el('div', { className: 'snip' }, item, del));
           return;
         }
-        item.addEventListener('click', () => { close(); send({ type: 'InsertSnippet', index }); });
+        item.addEventListener('click', () => { close(); insertPiece(s.key); });
         list.append(item);
       });
     };
-    const indexed = snippetList.map((s, index) => ({ s, index }));
-    section(t('menu.snippets.builtin'), indexed.filter((x) => x.s.builtin));
-    section(t('menu.snippets.mine'), indexed.filter((x) => !x.s.builtin));
+    section(t('menu.snippets.builtin'), snippetList.filter((s) => s.builtin));
+    section(t('menu.snippets.mine'), snippetList.filter((s) => !s.builtin));
     list.append(el('div', { className: 'rule' }), saveRow());
     roles(list);
     report();

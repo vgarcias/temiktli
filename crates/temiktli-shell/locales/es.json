@@ -473,6 +473,10 @@
   },
 
   "status": {
+    "piece_inserted": "Insertado: {name}",
+    "piece_code_only": "⚠ Esta pieza se inserta desde la vista de código",
+    "piece_bad_date": "⚠ No se pudo leer la fecha de hoy: no se insertó nada",
+    "piece_needs_selection": "⚠ Selecciona el elemento que quieres envolver con «{name}»",
     "externalize_not_js": "⚠ «{path}» no es un archivo .js: el script solo puede ir a un archivo JavaScript",
     "preview_opened": " · abierta en el navegador",
     "preview_failed": " · ⚠ no se pudo abrir el navegador ({error})",
@@ -1553,6 +1557,7 @@
   },
 
   "content": {
+    "date_format": "{d}/{m}/{y}",
     "$note": "Texto que acaba dentro del documento del usuario (plantillas, elementos nuevos, snippets de serie). Sigue el idioma del documento, no necesariamente el de la interfaz.",
     "document_lang": "es",
     "title_placeholder": "Título de la página",

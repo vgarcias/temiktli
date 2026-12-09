@@ -473,6 +473,10 @@
   },
 
   "status": {
+    "piece_inserted": "Eingefügt: {name}",
+    "piece_code_only": "⚠ Dieses Element wird in der Codeansicht eingefügt",
+    "piece_bad_date": "⚠ Das heutige Datum konnte nicht gelesen werden: Es wurde nichts eingefügt",
+    "piece_needs_selection": "⚠ Wählen Sie das Element aus, das mit „{name}“ umschlossen werden soll",
     "externalize_not_js": "⚠ „{path}“ ist keine .js-Datei: Das Skript kann nur in eine JavaScript-Datei",
     "preview_opened": " · im Browser geöffnet",
     "preview_failed": " · ⚠ der Browser konnte nicht geöffnet werden ({error})",
@@ -1553,6 +1557,7 @@
   },
 
   "content": {
+    "date_format": "{d}.{m}.{y}",
     "$note": "Text, der im Dokument des Benutzers landet (Vorlagen, neue Elemente, mitgelieferte Snippets). Folgt der Sprache des Dokuments, nicht unbedingt der der Oberfläche.",
     "document_lang": "de",
     "title_placeholder": "Seitentitel",

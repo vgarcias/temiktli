@@ -134,9 +134,14 @@ pub enum FromWebview {
     Review,
     /// Guarda el elemento seleccionado como snippet propio con este nombre.
     SaveSnippet { name: String },
-    /// Inserta el snippet número `index` de la lista que se mostró (los de serie y luego los propios).
-    InsertSnippet { index: usize },
-    /// Borra el snippet propio número `index` de esa misma lista. Los de serie no se borran.
+    /// Inserta una pieza según dónde esté el usuario (en el cursor de la vista de código o en el
+    /// lienzo). `id` es el de una pieza del catálogo o de los fragmentos de serie, o `user:<n>`
+    /// para el fragmento propio número `n`; `today` es la fecha local (`YYYY-MM-DD`) de quien lo
+    /// manda, para las piezas que la llevan.
+    InsertPiece { id: String, today: String },
+    /// Una vista recibió el foco: `"canvas"` o `"code"`. Decide dónde va la próxima pieza.
+    Focus { view: String },
+    /// Borra el snippet propio número `index` (el `n` de su `user:<n>`).
     DeleteSnippet { index: usize },
     /// Limpia el HTML del elemento seleccionado (o de todo el cuerpo si no hay selección):
     /// restos de Word, atributos de estilo, etiquetas vacías y formato semántico.
@@ -349,4 +354,6 @@ pub struct PanelState {
     /// Archivos recientes (ruta completa), el último abierto el primero. `OpenRecent` los
     /// nombra por su posición aquí.
     pub recent: Vec<String>,
+    /// Dónde irá la próxima pieza que se inserte: `"canvas"` o `"code"`.
+    pub insert_where: String,
 }

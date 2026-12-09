@@ -1,11 +1,11 @@
 //! Snippets: fragmentos HTML con nombre que se guardan una vez y se reinsertan donde se quiera.
-//! Los de serie vienen con el editor y no se tocan; los del usuario se guardan en un archivo
+//! Los de serie vienen con el editor como piezas (`pieces`); los del usuario se guardan en un archivo
 //! suyo (`snippets.json`, en la carpeta de datos: ver `config::data_dir`), no dentro de cada
 //! sitio, para que estén en cualquier documento y no ensucien las carpetas del proyecto.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use temiktli_core::{i18n, t};
+use temiktli_core::t;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Snippet {
@@ -19,17 +19,9 @@ pub const MAX_SNIPPETS: usize = 200;
 pub const MAX_HTML_BYTES: usize = 100_000;
 pub const MAX_NAME_CHARS: usize = 60;
 
-/// Imagen gris de 400x200 para que la tarjeta se vea (como la de «Insertar img»).
+/// Imagen gris de 400x200 para que la tarjeta de los fragmentos de serie se vea (como la de
+/// «Insertar img»). Los de serie son piezas (`pieces`, carpeta `snip_temiktli`).
 pub(crate) const PLACEHOLDER: &str = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='200'><rect width='400' height='200' fill='%23ccd'/></svg>";
-
-/// Los snippets que vienen con el editor, para empezar, en el idioma activo (bloque `content`).
-pub fn builtins() -> Vec<Snippet> {
-    let snippet = |key: &str| Snippet {
-        name: t(&format!("content.snippets.{key}.name")),
-        html: i18n::fill(&t(&format!("content.snippets.{key}.html")), &[("placeholder", &PLACEHOLDER)]),
-    };
-    ["card", "header", "contact_form", "footer", "section"].into_iter().map(snippet).collect()
-}
 
 /// Dónde se guarda el archivo del usuario: en la carpeta de datos (la del sistema, o `data`
 /// junto al programa en modo portable).
@@ -104,7 +96,6 @@ pub fn save(path: &Path, snippets: &[Snippet]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use temiktli_core::{Document, ReviewCounts, SaveMode};
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("tk-snippets-{name}-{}", std::process::id()));
@@ -167,36 +158,6 @@ mod tests {
         std::fs::write(&file, serde_json::to_string(&list).unwrap()).unwrap();
         assert_eq!(load(&file).snippets, vec![list.remove(0)]);
         let _ = std::fs::remove_dir_all(d);
-    }
-
-    #[test]
-    fn every_built_in_snippet_inserts_cleanly_and_is_good_html() {
-        let page = "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">\
-                    <meta name=\"viewport\" content=\"width=device-width\"><title>T</title></head>\
-                    <body><main><h2>Hola</h2><p id=\"p\">Texto</p></main></body></html>";
-        let builtins = builtins();
-        assert_eq!(builtins.len(), 5);
-        let mut names = std::collections::HashSet::new();
-        for b in &builtins {
-            assert!(names.insert(b.name.clone()), "nombre repetido: {}", b.name);
-            assert!(clean_name(&b.name).is_ok());
-            assert!(b.html.len() < MAX_HTML_BYTES);
-
-            let d = Document::parse(page);
-            let saved = d.to_saved_html().html;
-            let sel = (1..200).find(|&n| d.attr(n, "id").as_deref() == Some("p")).unwrap();
-            let n = temiktli_core::fragment_elements(&b.html);
-            assert!(n > 0, "{}", b.name);
-            let new = d.with_pasted(&saved, sel, &b.html, n).unwrap_or_else(|e| panic!("{}: {e}", b.name));
-
-            // El resultado se guarda tal cual (sin que el navegador reorganice nada) y no
-            // trae errores de HTML ni de accesibilidad: un snippet de serie da buen ejemplo.
-            let after = Document::parse(&new);
-            assert!(matches!(after.to_saved_html().mode, SaveMode::Preserved), "{} se reformatea", b.name);
-            let counts = ReviewCounts::of(&after.lint());
-            assert_eq!(counts.errors, 0, "{}: {:#?}", b.name, after.lint());
-            assert_eq!(counts.warnings, 0, "{}: {:#?}", b.name, after.lint());
-        }
     }
 
     #[cfg(windows)]
