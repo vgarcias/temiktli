@@ -473,6 +473,7 @@
   },
 
   "status": {
+    "piece_unknown": "⚠ Nie ma elementu „{id}”",
     "piece_inserted": "Wstawiono: {name}",
     "piece_code_only": "⚠ Ten element wstawia się z widoku kodu",
     "piece_bad_date": "⚠ Nie udało się odczytać dzisiejszej daty: nic nie wstawiono",

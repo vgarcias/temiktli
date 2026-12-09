@@ -46,7 +46,7 @@ pub struct Piece {
 // Los grupos, las carpetas, `is_catalog`, `desc` y `group_name` son para el panel Insertar y el
 // menú de fragmentos (tareas siguientes): hasta entonces solo los usan las pruebas.
 #[allow(dead_code)]
-pub const CATALOG_GROUPS: &[&str] =&["html", "form", "templates", "grid", "mobile", "widgets", "php"];
+pub const CATALOG_GROUPS: &[&str] = &["html", "form", "templates", "grid", "mobile", "widgets", "php"];
 
 /// Carpetas de los fragmentos de serie, en su orden.
 #[allow(dead_code)]

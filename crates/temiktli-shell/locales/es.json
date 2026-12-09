@@ -473,6 +473,7 @@
   },
 
   "status": {
+    "piece_unknown": "⚠ No existe la pieza «{id}»",
     "piece_inserted": "Insertado: {name}",
     "piece_code_only": "⚠ Esta pieza se inserta desde la vista de código",
     "piece_bad_date": "⚠ No se pudo leer la fecha de hoy: no se insertó nada",

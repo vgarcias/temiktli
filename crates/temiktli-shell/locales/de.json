@@ -473,6 +473,7 @@
   },
 
   "status": {
+    "piece_unknown": "⚠ Das Element „{id}“ gibt es nicht",
     "piece_inserted": "Eingefügt: {name}",
     "piece_code_only": "⚠ Dieses Element wird in der Codeansicht eingefügt",
     "piece_bad_date": "⚠ Das heutige Datum konnte nicht gelesen werden: Es wurde nichts eingefügt",

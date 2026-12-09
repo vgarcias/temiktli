@@ -367,6 +367,62 @@ fn ready_piece(id: &str, user: &[snippets::Snippet], today: &str, date_pattern: 
     Ok(ReadyPiece { name: pieces::name(p), kind: p.kind, before, after, caret })
 }
 
+/// Cómo va una pieza de HTML en el árbol del documento.
+#[derive(Debug)]
+enum TreePlan {
+    /// Ya envuelta: el documento nuevo y la posición estructural del elemento envuelto.
+    Wrapped { html: String, key: Option<Vec<usize>> },
+    /// Se pega `fragment` (con `elements` elementos) tras `target`, o al final si es el `<body>`.
+    Paste { target: NodeId, fragment: String, elements: usize },
+}
+
+/// Qué hacer con una pieza de HTML en el lienzo con `selection` seleccionado. Si envuelve y hay
+/// un elemento seleccionado (no `html`/`head`/`body`), lo rodea; si no, va como bloque tras la
+/// selección (o al final del cuerpo). Una que envuelve sin elementos (solo comentarios de
+/// plantilla) no tiene sentido sin algo que rodear. `Err` es el aviso para la barra de estado.
+fn plan_in_tree(doc: &Document, selection: Option<NodeId>, piece: &ReadyPiece) -> Result<TreePlan, String> {
+    let attached = selection.filter(|&id| doc.is_attached(id));
+    let wrappable = attached.filter(|&id| !matches!(doc.tag(id).as_deref(), Some("html" | "head" | "body") | None));
+    let whole = format!("{}{}", piece.before, piece.after);
+    let elements = temiktli_core::fragment_elements(&whole);
+    if !piece.after.is_empty() {
+        if let Some(target) = wrappable {
+            let current = doc.to_saved_html().html;
+            let html = doc.with_wrapped(&current, target, &piece.before, &piece.after).map_err(|e| format!("⚠ {e}"))?;
+            let key = doc.structural_key(target).and_then(|k| wrapped_key(&k, &piece.before, &piece.after));
+            return Ok(TreePlan::Wrapped { html, key });
+        }
+        if elements == 0 {
+            return Err(t!("status.piece_needs_selection", name = piece.name));
+        }
+    }
+    let target = attached.or_else(|| doc.find_tag("body")).ok_or_else(|| t("status.no_body"))?;
+    Ok(TreePlan::Paste { target, fragment: whole, elements })
+}
+
+/// Dónde queda un elemento que estaba en `key` tras envolverlo con `before`/`after`: se mira
+/// dónde cae un elemento de prueba puesto en su lugar entre los dos trozos, dentro de un cuerpo.
+fn wrapped_key(key: &[usize], before: &str, after: &str) -> Option<Vec<usize>> {
+    let probe = Document::parse(&format!(
+        "<!DOCTYPE html><html><head></head><body>{before}<tk-probe></tk-probe>{after}</body></html>"
+    ));
+    // La clave de la prueba empieza por <html> y <body>: lo demás es su sitio dentro del trozo.
+    let inner = probe.structural_key(probe.find_tag("tk-probe")?)?;
+    let (first, rest) = inner.get(2..)?.split_first()?;
+    let (last, parent) = key.split_last()?;
+    let mut out = parent.to_vec();
+    out.push(last + first);
+    out.extend_from_slice(rest);
+    Some(out)
+}
+
+/// El documento con una pieza del `<head>` al final de su `<head>`; `Err` (el aviso) si el
+/// documento no tiene un `<head>` escrito.
+fn head_with_piece(doc: &Document, piece: &ReadyPiece) -> Result<String, String> {
+    site::insert_in_head(&doc.to_saved_html().html, &format!("{}{}", piece.before, piece.after))
+        .ok_or_else(|| format!("⚠ {}", t("source.no_head")))
+}
+
 /// Mensaje de la barra de estado tras guardar: avisa si el archivo se reformateó entero.
 /// Si se acaba de guardar una copia del original (`kept`), dice dónde quedó: en la carpeta de
 /// copias o, si no pudo ser, con qué nombre al lado del archivo.
@@ -2237,7 +2293,10 @@ impl App {
                 self.status = t("status.piece_bad_date");
                 return;
             }
-            Err(PieceError::Unknown) => return,
+            Err(PieceError::Unknown) => {
+                self.status = t!("status.piece_unknown", id = id);
+                return;
+            }
         };
         let done = t!("status.piece_inserted", name = piece.name);
         if insert_where(self.arrangement, self.last_focus) == "code" {
@@ -2254,10 +2313,12 @@ impl App {
             // Las regiones editables las crea el panel Insertar (con su nombre).
             pieces::Kind::Region => {}
             pieces::Kind::Head => {
-                let current = self.doc.to_saved_html().html;
-                let Some(new) = site::insert_in_head(&current, &format!("{}{}", piece.before, piece.after)) else {
-                    self.status = format!("⚠ {}", t("source.no_head"));
-                    return;
+                let new = match head_with_piece(&self.doc, &piece) {
+                    Ok(new) => new,
+                    Err(e) => {
+                        self.status = e;
+                        return;
+                    }
                 };
                 let key = self.selection_key();
                 if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
@@ -2270,45 +2331,20 @@ impl App {
         }
     }
 
-    /// Una pieza de HTML en el lienzo. Si envuelve y hay un elemento seleccionado, lo rodea; si
-    /// no, va como bloque tras la selección (o al final del cuerpo). Una que envuelve y no tiene
-    /// elementos (solo comentarios de plantilla) no tiene sentido sin algo que rodear.
+    /// Una pieza de HTML en el lienzo (ver `plan_in_tree`): envolviendo la selección o pegada
+    /// como bloque.
     fn insert_piece_in_tree(&mut self, piece: &ReadyPiece, done: &str) {
-        let attached = self.selection.filter(|&id| self.doc.is_attached(id));
-        let wrappable =
-            attached.filter(|&id| !matches!(self.doc.tag(id).as_deref(), Some("html" | "head" | "body") | None));
-        let whole = format!("{}{}", piece.before, piece.after);
-        let elements = temiktli_core::fragment_elements(&whole);
-        if !piece.after.is_empty() {
-            if let Some(target) = wrappable {
-                let current = self.doc.to_saved_html().html;
-                let new = match self.doc.with_wrapped(&current, target, &piece.before, &piece.after) {
-                    Ok(new) => new,
-                    Err(e) => {
-                        self.status = format!("⚠ {e}");
-                        return;
-                    }
-                };
-                // Lo que envuelve ocupa el sitio del elemento (o, si solo son comentarios, el
-                // elemento sigue ahí): esa posición es la que queda seleccionada.
-                let key = self.doc.structural_key(target);
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+        match plan_in_tree(&self.doc, self.selection, piece) {
+            Err(e) => self.status = e,
+            Ok(TreePlan::Wrapped { html, key }) => {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html))) {
                     self.restore_selection(&patches, key);
                     self.code_force = true;
                     self.status = done.into();
                 }
-                return;
             }
-            if elements == 0 {
-                self.status = t!("status.piece_needs_selection", name = piece.name);
-                return;
-            }
+            Ok(TreePlan::Paste { target, fragment, elements }) => self.paste_fragment(target, &fragment, elements, done),
         }
-        let Some(target) = attached.or_else(|| self.doc.find_tag("body")) else {
-            self.status = t("status.no_body");
-            return;
-        };
-        self.paste_fragment(target, &whole, elements, done);
     }
 
     /// Borra el snippet propio número `index`. Los de serie no están en esa lista.
@@ -4755,6 +4791,66 @@ mod tests {
         assert_eq!(ready_piece("user:1", &mine, "x", "{d}/{m}/{y}").unwrap().kind, pieces::Kind::Code);
         assert_eq!(ready_piece("user:2", &mine, "x", "").err(), Some(PieceError::Unknown));
         assert_eq!(ready_piece("no.existe", &mine, "x", "").err(), Some(PieceError::Unknown));
+    }
+
+    const PIECE_PAGE: &str = "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">\
+                              <title>T</title></head>\
+                              <body><main><h2>Hola</h2><p id=\"p\">Texto</p></main></body></html>";
+
+    fn piece(id: &str) -> ReadyPiece {
+        ready_piece(id, &[], "2026-12-09", "{d}/{m}/{y}").unwrap()
+    }
+
+    fn by_id(d: &Document, id: &str) -> NodeId {
+        (1..200).find(|&n| d.attr(n, "id").as_deref() == Some(id)).unwrap()
+    }
+
+    #[test]
+    fn wrapping_in_the_canvas_keeps_the_file_and_selects_the_wrapped_element() {
+        let d = Document::parse(PIECE_PAGE);
+        let p = by_id(&d, "p");
+        let Ok(TreePlan::Wrapped { html, key }) = plan_in_tree(&d, Some(p), &piece("html.section")) else {
+            panic!("no envolvió");
+        };
+        assert!(html.contains("<section><p id=\"p\">Texto</p></section>"), "{html}");
+        let after = Document::parse(&html);
+        assert!(matches!(after.to_saved_html().mode, SaveMode::Preserved));
+        // La selección queda en el elemento envuelto (el <p>), no en lo que lo envuelve.
+        let sel = after.node_at_key(&key.unwrap()).unwrap();
+        assert_eq!((after.tag(sel).as_deref(), after.attr(sel, "id").as_deref()), (Some("p"), Some("p")));
+
+        // Con un envoltorio de varias capas sin elementos delante (solo comentarios), igual.
+        let Ok(TreePlan::Wrapped { html, key }) = plan_in_tree(&d, Some(p), &piece("templates.optional")) else {
+            panic!("no envolvió");
+        };
+        let after = Document::parse(&html);
+        assert!(matches!(after.to_saved_html().mode, SaveMode::Preserved));
+        assert_eq!(after.attr(after.node_at_key(&key.unwrap()).unwrap(), "id").as_deref(), Some("p"));
+    }
+
+    #[test]
+    fn a_wrapping_piece_without_elements_needs_a_selection() {
+        let d = Document::parse(PIECE_PAGE);
+        let optional = piece("templates.optional");
+        let warning = t!("status.piece_needs_selection", name = optional.name);
+        assert_eq!(plan_in_tree(&d, None, &optional).err(), Some(warning.clone()));
+        // El <body> no se envuelve: cuenta como no tener selección.
+        assert_eq!(plan_in_tree(&d, d.find_tag("body"), &optional).err(), Some(warning));
+        // Una que envuelve y sí tiene elementos va como bloque al final del cuerpo.
+        let body = d.find_tag("body").unwrap();
+        assert!(matches!(plan_in_tree(&d, None, &piece("html.section")),
+            Ok(TreePlan::Paste { target, ref fragment, elements: 1 }) if target == body && fragment == "<section></section>"));
+    }
+
+    #[test]
+    fn a_head_piece_goes_into_the_head_and_keeps_the_file() {
+        let d = Document::parse(PIECE_PAGE);
+        let html = head_with_piece(&d, &piece("html.keywords")).unwrap();
+        let at = html.find("<meta name=\"keywords\" content=\"\">").expect("sin meta");
+        assert!(at < html.find("</head>").unwrap());
+        assert!(matches!(Document::parse(&html).to_saved_html().mode, SaveMode::Preserved));
+        // Sin <head> escrito no hay dónde ponerla: se dice.
+        assert!(head_with_piece(&Document::parse("<p>x</p>"), &piece("html.keywords")).is_err());
     }
 
     #[test]

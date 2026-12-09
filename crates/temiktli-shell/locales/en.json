@@ -473,6 +473,7 @@
   },
 
   "status": {
+    "piece_unknown": "⚠ There is no piece “{id}”",
     "piece_inserted": "Inserted: {name}",
     "piece_code_only": "⚠ This piece is inserted from the code view",
     "piece_bad_date": "⚠ Today's date could not be read: nothing was inserted",
