@@ -277,7 +277,7 @@ impl Document {
         Rc::ptr_eq(&cur, &self.dom.document)
     }
 
-    fn id_of(&self, handle: &Handle) -> Option<NodeId> {
+    pub(crate) fn id_of(&self, handle: &Handle) -> Option<NodeId> {
         self.nodes.iter().find(|(_, h)| Rc::ptr_eq(h, handle)).map(|(id, _)| *id)
     }
 

@@ -131,6 +131,44 @@ mod tests {
         assert!(d.with_pasted(&saved, id_of_tag(&d, "html"), "<hr>", 1).is_err());
     }
 
+    const TABLE: &str = "<table><tbody><tr><td>x</td></tr></tbody></table>";
+
+    #[test]
+    fn with_inserted_goes_inside_the_parent_at_its_position() {
+        let html = "<!DOCTYPE html><html><body><div id=\"a\">\n  <p>1</p>\n  <p>2</p>\n</div></body></html>";
+        let d = Document::parse(html);
+        let saved = d.to_saved_html().html;
+        let div = id_of_tag(&d, "div");
+        let second = (1..50).filter(|&i| d.tag(i).as_deref() == Some("p")).nth(1).unwrap();
+        let (_, index) = d.parent_and_index(second).unwrap();
+        let (new, key) = d.with_inserted(&saved, div, index, TABLE, fragment_elements(TABLE)).unwrap();
+        assert!(new.contains(&format!("<p>1</p>\n  {TABLE}<p>2</p>")), "{new}");
+        let after = Document::parse(&new);
+        assert_eq!(after.tag(after.node_at_key(&key).unwrap()).as_deref(), Some("table"));
+    }
+
+    #[test]
+    fn with_inserted_at_the_end_when_index_is_past_the_last_child() {
+        let html = "<!DOCTYPE html><html><body><div><p>1</p><p>2</p></div><footer>f</footer></body></html>";
+        let d = Document::parse(html);
+        let saved = d.to_saved_html().html;
+        let div = id_of_tag(&d, "div");
+        let (new, key) = d.with_inserted(&saved, div, d.child_count(div), TABLE, fragment_elements(TABLE)).unwrap();
+        assert!(new.contains(&format!("<p>2</p>{TABLE}</div>")), "{new}");
+        let after = Document::parse(&new);
+        let table = after.node_at_key(&key).unwrap();
+        assert_eq!(after.tag(table).as_deref(), Some("table"));
+        assert_eq!(after.closest(table, "div").and_then(|d| after.tag(d)).as_deref(), Some("div"));
+    }
+
+    #[test]
+    fn with_inserted_rejects_what_the_parser_moves() {
+        let d = Document::parse("<!DOCTYPE html><html><body><div><p>1</p></div></body></html>");
+        let saved = d.to_saved_html().html;
+        let div = id_of_tag(&d, "div");
+        assert!(d.with_inserted(&saved, div, 0, "<tr><td>x</td></tr>", 2).is_err());
+    }
+
     #[test]
     fn paste_is_refused_when_the_browser_would_reorganize_it() {
         let html = "<!DOCTYPE html><html><body><div id=\"d\"><p>x</p></div></body></html>";

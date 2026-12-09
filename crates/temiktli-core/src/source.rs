@@ -718,6 +718,46 @@ impl Document {
         Ok(new)
     }
 
+    /// `html` con `fragment` dentro de `parent`, en la posición `index` de sus hijos (la que da
+    /// `insertion_point`): delante del primer hijo elemento que esté en `index` o después, o al
+    /// final de su interior si no hay ninguno. Las mismas comprobaciones que `with_pasted`.
+    /// Devuelve también la posición estructural del primer elemento insertado.
+    pub fn with_inserted(
+        &self,
+        html: &str,
+        parent: NodeId,
+        index: usize,
+        fragment: &str,
+        elements: usize,
+    ) -> Result<(String, Vec<usize>), String> {
+        let tag = self.tag(parent).ok_or_else(|| t("source.element_detached"))?;
+        let source = self.source_index(html).ok_or_else(|| t("source.element_not_located"))?;
+        let node = self.nodes.get(&parent).ok_or_else(|| t("source.element_detached"))?;
+        // Los hijos elemento del padre: cuántos quedan delante y cuál es el siguiente.
+        let kids: Vec<NodeId> = node.children.borrow().iter().filter_map(|c| self.id_of(c)).collect();
+        let before = node.children.borrow().iter().take(index).filter(|c| self.id_of(c).is_some()).count();
+        let at = match kids.get(before) {
+            Some(&next) => source.outer_range(next).ok_or_else(|| t("source.element_not_found"))?.start,
+            None => source.inner_range(parent).ok_or_else(|| t("source.nothing_to_edit"))?.end,
+        };
+        check_fragment(fragment)?;
+
+        let mut new = String::with_capacity(html.len() + fragment.len());
+        new.push_str(&html[..at]);
+        new.push_str(fragment);
+        new.push_str(&html[at..]);
+
+        let parent_key = self.structural_key(parent).ok_or_else(|| t("source.element_detached"))?;
+        let after = Document::parse_plain(&new);
+        let same = after.node_at_key(&parent_key).is_some_and(|n| after.tag(n).as_deref() == Some(tag.as_str()));
+        if !same || after.element_tree().len() != self.element_tree().len() + elements {
+            return Err(t("source.paste_reorganized"));
+        }
+        let mut key = parent_key;
+        key.push(before);
+        Ok((new, key))
+    }
+
     /// `html` con `fragment` (por ejemplo un `<meta>`) al principio del `<head>`. Si el `<head>` no
     /// está escrito en el archivo pero sí `<html>`, se escribe uno con ello dentro. Solo cambia
     /// ese sitio: el resto conserva su formato.
