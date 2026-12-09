@@ -1070,6 +1070,7 @@
     const typing = tag === 'INPUT' || tag === 'TEXTAREA';
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
+    else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (mod && k === 'o') msg = 'Open';
     else if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (!typing && mod && k === 'y') msg = 'Redo';

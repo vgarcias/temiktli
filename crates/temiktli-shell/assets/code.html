@@ -852,6 +852,8 @@
     if (mod && e.code === 'Space') { e.preventDefault(); updatePopup(true); return; }
     // Abrir funciona igual que en el resto de la ventana (antes, aquí Ctrl+O no hacía nada).
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); flush(); send({ type: 'Open' }); return; }
+    // Vista previa: primero llega lo escrito, para que se guarde con lo último.
+    if (e.key === 'F12') { e.preventDefault(); flush(); send({ type: 'PreviewInBrowser' }); return; }
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       flush();

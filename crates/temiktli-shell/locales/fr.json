@@ -78,6 +78,9 @@
     },
     "page_title": "Menu",
     "file": {
+      "preview": "Aperçu dans le navigateur",
+      "preview_title": "Enregistre la page et l'ouvre dans le navigateur par défaut, avec ses scripts actifs",
+      "preview_title_template": "Un modèle ne s'ouvre pas dans le navigateur : créez une page à partir de lui",
       "props": "Propriétés de la page…",
       "props_title": "Titre, police et couleurs de la page",
       "props_title_label": "Titre",
@@ -470,6 +473,9 @@
   },
 
   "status": {
+    "preview_opened": " · ouverte dans le navigateur",
+    "preview_failed": " · ⚠ impossible d'ouvrir le navigateur ({error})",
+    "preview_template": "⚠ Un modèle ne s'ouvre pas dans le navigateur : créez une page à partir de lui",
     "externalize_not_script": "⚠ Sélectionnez un script de la page qui a du code et pas de src",
     "externalize_needs_save": "⚠ Enregistrez d'abord la page : le .js doit aller dans le dossier du site",
     "externalize_outside": "⚠ Le fichier doit être dans le dossier du site",

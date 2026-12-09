@@ -57,6 +57,9 @@ pub enum FromWebview {
     /// Edición → Exportar tabla a CSV: guarda el texto de la tabla seleccionada (o de la que
     /// contiene la selección) en un archivo CSV.
     ExportTableCsv,
+    /// Archivo → Vista previa en el navegador (F12): guarda como Ctrl+S y, si se guardó, abre el
+    /// documento con el navegador predeterminado.
+    PreviewInBrowser,
     /// Edición → Externalizar JavaScript: pasa el texto del `<script>` seleccionado a un `.js`
     /// del sitio (pestaña sin guardar) y deja el `<script>` con `src` y vacío.
     ExternalizeScript,

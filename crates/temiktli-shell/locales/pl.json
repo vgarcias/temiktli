@@ -78,6 +78,9 @@
     },
     "page_title": "Menu",
     "file": {
+      "preview": "Podgląd w przeglądarce",
+      "preview_title": "Zapisuje stronę i otwiera ją w domyślnej przeglądarce, z działającymi skryptami",
+      "preview_title_template": "Szablon nie otwiera się w przeglądarce: utwórz z niego stronę",
       "props": "Właściwości strony…",
       "props_title": "Tytuł, czcionka i kolory strony",
       "props_title_label": "Tytuł",
@@ -470,6 +473,9 @@
   },
 
   "status": {
+    "preview_opened": " · otwarta w przeglądarce",
+    "preview_failed": " · ⚠ nie udało się otworzyć przeglądarki ({error})",
+    "preview_template": "⚠ Szablon nie otwiera się w przeglądarce: utwórz z niego stronę",
     "externalize_not_script": "⚠ Zaznacz skrypt strony z kodem i bez src",
     "externalize_needs_save": "⚠ Najpierw zapisz stronę: plik .js musi trafić do folderu witryny",
     "externalize_outside": "⚠ Plik musi być w folderze witryny",

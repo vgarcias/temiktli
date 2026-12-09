@@ -78,6 +78,9 @@
     },
     "page_title": "Menü",
     "file": {
+      "preview": "Vorschau im Browser",
+      "preview_title": "Speichert die Seite und öffnet sie im Standardbrowser, mit laufenden Skripten",
+      "preview_title_template": "Eine Vorlage öffnet sich nicht im Browser: erstelle eine Seite daraus",
       "props": "Seiteneigenschaften…",
       "props_title": "Titel, Schrift und Farben der Seite",
       "props_title_label": "Titel",
@@ -470,6 +473,9 @@
   },
 
   "status": {
+    "preview_opened": " · im Browser geöffnet",
+    "preview_failed": " · ⚠ der Browser konnte nicht geöffnet werden ({error})",
+    "preview_template": "⚠ Eine Vorlage öffnet sich nicht im Browser: erstelle eine Seite daraus",
     "externalize_not_script": "⚠ Wähle ein Skript der Seite mit Code und ohne src",
     "externalize_needs_save": "⚠ Speichere zuerst die Seite: die .js muss in den Ordner der Website",
     "externalize_outside": "⚠ Die Datei muss im Ordner der Website liegen",

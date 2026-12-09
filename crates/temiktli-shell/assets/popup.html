@@ -147,6 +147,7 @@
     <button class="item" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span><kbd>Ctrl+S</kbd></button>
     <button class="item" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span><kbd data-i18n="keys.save_as"></kbd></button>
     <button class="item" data-msg="Revert" data-i18n-title="menu.file.revert_title"><span class="grow" data-i18n="menu.file.revert"></span></button>
+    <button class="item" data-msg="PreviewInBrowser" id="i-preview"><span class="grow" data-i18n="menu.file.preview"></span><kbd>F12</kbd></button>
     <div class="rule"></div>
     <!-- Los valores los manda Rust al pedirlos (ver `propsForm`); el formulario sale debajo. -->
     <button class="item" id="i-props" data-i18n-title="menu.file.props_title"><span class="grow" data-i18n="menu.file.props"></span></button>
@@ -392,6 +393,10 @@
     $('i-redo').disabled = !state.can_redo;
     $('i-export-csv').disabled = !state.can_export_table;
     $('i-externalize').disabled = !state.can_externalize;
+    // Una plantilla no se abre en el navegador (el sistema no sabe con qué).
+    const template = /\.dwt$/i.test(state.doc_path || '');
+    $('i-preview').disabled = template;
+    $('i-preview').title = t(template ? 'menu.file.preview_title_template' : 'menu.file.preview_title');
     const canRegion = !!(state.selection && /\.dwt$/i.test(state.doc_path || ''));
     $('i-region').disabled = !canRegion;
     $('i-region').title = t(canRegion ? 'menu.edit.region_title' : 'menu.edit.region_title_disabled');
@@ -941,6 +946,7 @@
     };
     group(t('menu.help.general'), [
       [t('menu.file.open'), 'Ctrl+O'], [t('menu.file.save'), 'Ctrl+S'], [t('menu.file.save_as'), t('keys.save_as')],
+      [t('menu.file.preview'), 'F12'],
       [t('menu.edit.undo'), 'Ctrl+Z'], [t('menu.edit.redo'), 'Ctrl+Y'],
     ]);
     group(t('menu.help.canvas'), [
@@ -1098,6 +1104,7 @@
     const typing = e.target.tagName === 'INPUT';
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
+    else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (!typing && mod && k === 'y') msg = 'Redo';
     if (msg) { e.preventDefault(); close(); send({ type: msg }); }

@@ -322,6 +322,14 @@ fn opened_status(result: std::io::Result<()>) -> String {
     }
 }
 
+/// Lo que la vista previa añade al aviso del guardado: que se abrió en el navegador o por qué no.
+fn preview_note(result: std::io::Result<()>) -> String {
+    match result {
+        Ok(()) => t("status.preview_opened"),
+        Err(e) => t!("status.preview_failed", error = e),
+    }
+}
+
 /// Dónde escribe Propiedades de página sus reglas: la primera hoja `.css` del sitio enlazada; si
 /// no hay, el primer `<style>`. `None` si la página no tiene ninguna.
 fn page_style_target(sources: &[StyleSource]) -> Option<&StyleSource> {
@@ -2540,7 +2548,7 @@ impl App {
             FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
-                | FromWebview::ExternalizeScript
+                | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. }
         );
@@ -2785,6 +2793,10 @@ impl App {
             FromWebview::ExternalizeScript => {
                 self.close_menu();
                 self.externalize_script();
+            }
+            FromWebview::PreviewInBrowser => {
+                self.close_menu();
+                self.preview_in_browser();
             }
             FromWebview::NewDocument { layout } => {
                 self.close_menu();
@@ -3555,6 +3567,23 @@ impl App {
         self.refresh_files();
         self.sync_shared();
         self.reload_canvas_fresh();
+    }
+
+    /// Archivo → Vista previa en el navegador (F12): guarda exactamente como Ctrl+S y, solo si se
+    /// guardó, abre el documento con el programa del sistema para `.html`. El aviso del guardado
+    /// se queda y se le añade el de la vista previa. Una plantilla no se abre (el sistema no sabe).
+    fn preview_in_browser(&mut self) {
+        if self.is_template() {
+            self.status = t("status.preview_template");
+            return;
+        }
+        if !self.save(false) {
+            return;
+        }
+        if let Some(path) = self.path.clone() {
+            let note = preview_note(backups::open_in_system(&recent::plain(&path)));
+            self.status.push_str(&note);
+        }
     }
 
     fn save(&mut self, as_new: bool) -> bool {
@@ -4673,6 +4702,13 @@ mod tests {
 
     fn tab(rel: &str, text: &str) -> TextBuf {
         TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into(), eol: Eol::Lf }
+    }
+
+    #[test]
+    fn the_preview_note_follows_the_save_notice() {
+        assert!(preview_note(Ok(())).starts_with(" · "), "{}", preview_note(Ok(())));
+        let failed = preview_note(Err(std::io::Error::other("sin navegador")));
+        assert!(failed.starts_with(" · ") && failed.contains('⚠') && failed.contains("sin navegador"), "{failed}");
     }
 
     #[test]

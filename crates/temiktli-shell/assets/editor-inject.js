@@ -619,6 +619,7 @@
     else if (mod && k === 'c' && getSelection().toString() === '') msg = 'Copy';
     else if (mod && k === 'v') msg = 'Paste';
     else if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
+    else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (mod && k === 'o') msg = 'Open';
     else if (e.key === 'Delete' || e.key === 'Backspace') msg = 'Delete';
     if (msg) { e.preventDefault(); send({ type: msg }); }

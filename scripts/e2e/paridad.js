@@ -1384,6 +1384,29 @@ async function scenarioExternalize(root) {
   } finally { await close(s); }
 }
 
+// Vista previa: la orden no se pulsa (abriría el navegador); se mira que esté y cuándo se apaga.
+async function scenarioPreview(root) {
+  console.log('\n● Vista previa en el navegador (index.html y Templates/base.dwt)');
+  const state = (s) => s.popup.evaluate(() => {
+    const b = document.getElementById('i-preview');
+    return b ? { off: b.disabled, text: b.textContent, inFile: !!b.closest('#m-file') } : null;
+  });
+  let s = await launch(APP, path.join(root, 'index.html'), root);
+  try {
+    await until(() => s.canvas.$('body'));
+    await sleep(800);
+    const page = await state(s);
+    ok('Vista previa: la orden está en Archivo, con F12, y activa en una página',
+      !!page && page.inFile && /navegador/.test(page.text) && /F12/.test(page.text) && page.off === false, JSON.stringify(page));
+  } finally { await close(s); }
+  s = await launch(APP, path.join(root, 'Templates/base.dwt'), root);
+  try {
+    await until(() => s.canvas.$('body'));
+    const off = await until(async () => (await state(s))?.off === true, 4000);
+    ok('…y desactivada con una plantilla abierta', !!off, JSON.stringify(await state(s)));
+  } finally { await close(s); }
+}
+
 async function scenarioProps(root) {
   console.log('\n● Propiedades de página (props.html)');
   const file = path.join(root, 'props.html');
@@ -1453,7 +1476,7 @@ async function scenarioProps(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

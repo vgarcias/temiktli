@@ -78,6 +78,9 @@
     },
     "page_title": "Menu",
     "file": {
+      "preview": "Preview in browser",
+      "preview_title": "Saves the page and opens it in the default browser, with its scripts running",
+      "preview_title_template": "A template does not open in the browser: create a page from it",
       "props": "Page properties…",
       "props_title": "Title, font and colors of the page",
       "props_title_label": "Title",
@@ -470,6 +473,9 @@
   },
 
   "status": {
+    "preview_opened": " · opened in the browser",
+    "preview_failed": " · ⚠ could not open the browser ({error})",
+    "preview_template": "⚠ A template does not open in the browser: create a page from it",
     "externalize_not_script": "⚠ Select a script on the page that has code and no src",
     "externalize_needs_save": "⚠ Save the page first: the .js has to go in the site folder",
     "externalize_outside": "⚠ The file has to be inside the site folder",

@@ -78,6 +78,9 @@
     },
     "page_title": "Menu",
     "file": {
+      "preview": "Anteprima nel browser",
+      "preview_title": "Salva la pagina e la apre nel browser predefinito, con gli script attivi",
+      "preview_title_template": "Un modello non si apre nel browser: crea una pagina da esso",
       "props": "Proprietà della pagina…",
       "props_title": "Titolo, carattere e colori della pagina",
       "props_title_label": "Titolo",
@@ -470,6 +473,9 @@
   },
 
   "status": {
+    "preview_opened": " · aperta nel browser",
+    "preview_failed": " · ⚠ impossibile aprire il browser ({error})",
+    "preview_template": "⚠ Un modello non si apre nel browser: crea una pagina da esso",
     "externalize_not_script": "⚠ Seleziona uno script della pagina con codice e senza src",
     "externalize_needs_save": "⚠ Salva prima la pagina: il .js deve stare nella cartella del sito",
     "externalize_outside": "⚠ Il file deve essere dentro la cartella del sito",

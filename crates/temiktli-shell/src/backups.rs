@@ -251,18 +251,24 @@ fn quoted(dir: &Path) -> std::ffi::OsString {
 
 /// Abre `dir` en el explorador de archivos del sistema, sin esperar a que se cierre.
 pub fn open_folder(dir: &Path) -> std::io::Result<()> {
+    open_in_system(dir)
+}
+
+/// Abre `path` con lo que el sistema tenga para él (una carpeta en el explorador, un `.html` en
+/// el navegador predeterminado), sin esperar a que se cierre.
+pub fn open_in_system(path: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     let mut command = {
         use std::os::windows::process::CommandExt;
         // Entre comillas siempre: sin ellas, una coma en la ruta parte el argumento.
         let mut c = std::process::Command::new(explorer_program());
-        c.raw_arg(quoted(dir));
+        c.raw_arg(quoted(path));
         c
     };
     #[cfg(not(windows))]
     let mut command = {
         let mut c = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" });
-        c.arg(dir);
+        c.arg(path);
         c
     };
     let mut child = command.spawn()?;
