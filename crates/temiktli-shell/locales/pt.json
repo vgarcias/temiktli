@@ -1100,6 +1100,149 @@
       "repeating_table": {
         "name": "Tabela repetida"
       }
+    },
+    "grid": {
+      "container": {
+        "name": "Contêiner"
+      },
+      "container_fluid": {
+        "name": "Contêiner fluido"
+      },
+      "row": {
+        "name": "Linha com colunas"
+      },
+      "navbar": {
+        "name": "Barra de navegação"
+      },
+      "hero": {
+        "name": "Banner de destaque"
+      },
+      "button_primary": {
+        "name": "Botão principal"
+      },
+      "button_secondary": {
+        "name": "Botão secundário"
+      },
+      "button_group": {
+        "name": "Grupo de botões"
+      },
+      "card": {
+        "name": "Cartão"
+      },
+      "alert": {
+        "name": "Alerta"
+      },
+      "badge": {
+        "name": "Selo"
+      },
+      "breadcrumbs": {
+        "name": "Trilha de navegação"
+      },
+      "pagination": {
+        "name": "Paginação"
+      },
+      "list_group": {
+        "name": "Grupo de lista"
+      },
+      "form": {
+        "name": "Formulário estilizado"
+      },
+      "responsive_image": {
+        "name": "Imagem responsiva"
+      },
+      "spinner": {
+        "name": "Indicador de carregamento"
+      },
+      "accordion": {
+        "name": "Acordeão"
+      },
+      "tabs": {
+        "name": "Abas"
+      },
+      "carousel": {
+        "name": "Carrossel"
+      }
+    },
+    "mobile": {
+      "page": {
+        "name": "Página móvel"
+      },
+      "listview": {
+        "name": "Lista móvel"
+      },
+      "collapsible": {
+        "name": "Bloco recolhível"
+      },
+      "flipswitch": {
+        "name": "Interruptor liga/desliga"
+      },
+      "slider": {
+        "name": "Controle deslizante"
+      },
+      "button": {
+        "name": "Botão"
+      }
+    },
+    "widgets": {
+      "accordion": {
+        "name": "Acordeão"
+      },
+      "tabs": {
+        "name": "Abas"
+      },
+      "datepicker": {
+        "name": "Seletor de data"
+      },
+      "progressbar": {
+        "name": "Barra de progresso"
+      },
+      "dialog": {
+        "name": "Caixa de diálogo"
+      },
+      "autocomplete": {
+        "name": "Preenchimento automático"
+      },
+      "slider": {
+        "name": "Controle deslizante"
+      },
+      "button": {
+        "name": "Botão"
+      }
+    },
+    "php": {
+      "post": {
+        "name": "Variáveis de formulário"
+      },
+      "get": {
+        "name": "Variáveis de URL"
+      },
+      "session": {
+        "name": "Variáveis de sessão"
+      },
+      "cookie": {
+        "name": "Variáveis de cookie"
+      },
+      "include": {
+        "name": "Incluir arquivo"
+      },
+      "require": {
+        "name": "Exigir arquivo"
+      },
+      "block": {
+        "name": "Bloco de código PHP"
+      },
+      "echo": {
+        "name": "Exibir valor"
+      },
+      "comment": {
+        "name": "Comentário"
+      },
+      "if": {
+        "name": "Se"
+      },
+      "else": {
+        "name": "Senão"
+      }
     }
   },
 
@@ -1219,6 +1362,84 @@
         "fieldset": {
           "before": "<fieldset>\n  <legend>|Título do grupo</legend>\n",
           "after": "\n</fieldset>"
+        }
+      },
+      "grid": {
+        "navbar": {
+          "before": "<nav class=\"navbar navbar-expand-lg navbar-light bg-light\">\n  <div class=\"container-fluid\">\n    <a class=\"navbar-brand\" href=\"#\">|Marca</a>\n    <ul class=\"navbar-nav\">\n      <li class=\"nav-item\"><a class=\"nav-link active\" href=\"#\">Início</a></li>\n      <li class=\"nav-item\"><a class=\"nav-link\" href=\"#\">Link</a></li>\n    </ul>\n  </div>\n</nav>"
+        },
+        "hero": {
+          "before": "<div class=\"p-5 mb-4 bg-light rounded-3\">\n  <h1 class=\"display-5 fw-bold\">|Olá, mundo!</h1>\n  <p class=\"fs-4\">Uma breve introdução.</p>\n  <a class=\"btn btn-primary btn-lg\" href=\"#\">Saiba mais</a>\n</div>"
+        },
+        "button_primary": {
+          "before": "<button type=\"button\" class=\"btn btn-primary\">|Principal</button>"
+        },
+        "button_secondary": {
+          "before": "<button type=\"button\" class=\"btn btn-secondary\">|Secundário</button>"
+        },
+        "button_group": {
+          "before": "<div class=\"btn-group\" role=\"group\">\n  <button type=\"button\" class=\"btn btn-secondary\">|Esquerda</button>\n  <button type=\"button\" class=\"btn btn-secondary\">Meio</button>\n  <button type=\"button\" class=\"btn btn-secondary\">Direita</button>\n</div>"
+        },
+        "card": {
+          "before": "<div class=\"card\" style=\"width: 18rem;\">\n  <div class=\"card-body\">\n    <h5 class=\"card-title\">|Título do cartão</h5>\n    <p class=\"card-text\">Um texto de exemplo curto.</p>\n    <a href=\"#\" class=\"btn btn-primary\">Ir a algum lugar</a>\n  </div>\n</div>"
+        },
+        "alert": {
+          "before": "<div class=\"alert alert-warning\" role=\"alert\">|Um simples alerta de aviso.</div>"
+        },
+        "badge": {
+          "before": "<span class=\"badge bg-primary\">|Novo</span>"
+        },
+        "breadcrumbs": {
+          "before": "<nav aria-label=\"breadcrumb\">\n  <ol class=\"breadcrumb\">\n    <li class=\"breadcrumb-item\"><a href=\"#\">|Início</a></li>\n    <li class=\"breadcrumb-item active\">Biblioteca</li>\n  </ol>\n</nav>"
+        },
+        "pagination": {
+          "before": "<ul class=\"pagination\">\n  <li class=\"page-item\"><a class=\"page-link\" href=\"#\">|Anterior</a></li>\n  <li class=\"page-item\"><a class=\"page-link\" href=\"#\">1</a></li>\n  <li class=\"page-item\"><a class=\"page-link\" href=\"#\">2</a></li>\n  <li class=\"page-item\"><a class=\"page-link\" href=\"#\">Próximo</a></li>\n</ul>"
+        },
+        "list_group": {
+          "before": "<ul class=\"list-group\">\n  <li class=\"list-group-item\">|Primeiro item</li>\n  <li class=\"list-group-item\">Segundo item</li>\n</ul>"
+        },
+        "form": {
+          "before": "<form>\n  <div class=\"mb-3\">\n    <label for=\"email1\" class=\"form-label\">Endereço de e-mail</label>\n    <input type=\"email\" class=\"form-control\" id=\"email1\">|\n  </div>\n  <button type=\"submit\" class=\"btn btn-primary\">Enviar</button>\n</form>"
+        },
+        "spinner": {
+          "before": "<div class=\"spinner-border\" role=\"status\"><span class=\"visually-hidden\">Carregando...</span></div>|"
+        },
+        "accordion": {
+          "before": "<div class=\"accordion\" id=\"accordion1\">\n  <div class=\"accordion-item\">\n    <h2 class=\"accordion-header\"><button class=\"accordion-button\" type=\"button\">|Item nº 1</button></h2>\n    <div class=\"accordion-collapse collapse show\"><div class=\"accordion-body\">Conteúdo</div></div>\n  </div>\n</div>"
+        },
+        "tabs": {
+          "before": "<ul class=\"nav nav-tabs\">\n  <li class=\"nav-item\"><a class=\"nav-link active\" href=\"#\">|Ativo</a></li>\n  <li class=\"nav-item\"><a class=\"nav-link\" href=\"#\">Link</a></li>\n</ul>"
+        }
+      },
+      "mobile": {
+        "page": {
+          "before": "<div data-role=\"page\" id=\"page\">\n  <div data-role=\"header\"><h1>|Cabeçalho</h1></div>\n  <div data-role=\"content\">Conteúdo</div>\n  <div data-role=\"footer\"><h4>Rodapé</h4></div>\n</div>"
+        },
+        "listview": {
+          "before": "<ul data-role=\"listview\">\n  <li><a href=\"#\">|Página</a></li>\n  <li><a href=\"#\">Página</a></li>\n</ul>"
+        },
+        "collapsible": {
+          "before": "<div data-role=\"collapsible\">\n  <h3>|Cabeçalho</h3>\n  <p>Conteúdo</p>\n</div>"
+        },
+        "flipswitch": {
+          "before": "<select name=\"flipswitch\" data-role=\"slider\"><option value=\"off\">Desligado</option><option value=\"on\">Ligado</option></select>|"
+        },
+        "button": {
+          "before": "<a href=\"#\" class=\"ui-btn\">|Botão</a>"
+        }
+      },
+      "widgets": {
+        "accordion": {
+          "before": "<div id=\"Accordion1\">\n  <h3><a href=\"#\">|Seção 1</a></h3>\n  <div><p>Conteúdo 1</p></div>\n  <h3><a href=\"#\">Seção 2</a></h3>\n  <div><p>Conteúdo 2</p></div>\n</div>"
+        },
+        "tabs": {
+          "before": "<div id=\"Tabs1\">\n  <ul>\n    <li><a href=\"#tabs-1\">|Aba 1</a></li>\n    <li><a href=\"#tabs-2\">Aba 2</a></li>\n  </ul>\n  <div id=\"tabs-1\"><p>Conteúdo 1</p></div>\n  <div id=\"tabs-2\"><p>Conteúdo 2</p></div>\n</div>"
+        },
+        "dialog": {
+          "before": "<div id=\"Dialog1\" title=\"|Diálogo\">Conteúdo</div>"
+        },
+        "button": {
+          "before": "<button id=\"Button1\">|Botão</button>"
         }
       }
     },

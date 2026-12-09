@@ -134,6 +134,51 @@ pub const PIECES: &[Piece] = &[
     Piece { id: "templates.repeat", group: "templates", kind: Kind::Html, text: Text::Fixed { before: "<!-- TemplateBeginRepeat name=\"|RepeatRegion\" -->", after: "<!-- TemplateEndRepeat -->" }, caret: true, desc: false },
     Piece { id: "templates.editable_optional", group: "templates", kind: Kind::Html, text: Text::Fixed { before: "<!-- TemplateBeginIf cond=\"OptionalRegion\" --><!-- TemplateBeginEditable name=\"|EditRegion\" -->", after: "<!-- TemplateEndEditable --><!-- TemplateEndIf -->" }, caret: true, desc: false },
     Piece { id: "templates.repeating_table", group: "templates", kind: Kind::Html, text: Text::Fixed { before: "<table width=\"100%\" border=\"1\">\n  <!-- TemplateBeginRepeat name=\"|RepeatRegion\" -->\n  <tr>\n    <td><!-- TemplateBeginEditable name=\"EditRegion\" -->&nbsp;<!-- TemplateEndEditable --></td>\n  </tr>\n  <!-- TemplateEndRepeat -->\n</table>", after: "" }, caret: true, desc: false },
+    Piece { id: "grid.container", group: "grid", kind: Kind::Html, text: Text::Fixed { before: "<div class=\"container\">", after: "|</div>" }, caret: true, desc: false },
+    Piece { id: "grid.container_fluid", group: "grid", kind: Kind::Html, text: Text::Fixed { before: "<div class=\"container-fluid\">", after: "|</div>" }, caret: true, desc: false },
+    Piece { id: "grid.row", group: "grid", kind: Kind::Html, text: Text::Fixed { before: "<div class=\"row\">\n  <div class=\"col-md-6\">|</div>\n  <div class=\"col-md-6\"></div>\n</div>", after: "" }, caret: true, desc: false },
+    Piece { id: "grid.navbar", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.hero", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.button_primary", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.button_secondary", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.button_group", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.card", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.alert", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.badge", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.breadcrumbs", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.pagination", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.list_group", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.form", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.responsive_image", group: "grid", kind: Kind::Html, text: Text::Fixed { before: "<img src=\"|\" class=\"img-fluid\" alt=\"\">", after: "" }, caret: true, desc: false },
+    Piece { id: "grid.spinner", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.accordion", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.tabs", group: "grid", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "grid.carousel", group: "grid", kind: Kind::Html, text: Text::Fixed { before: "<div id=\"carousel1\" class=\"carousel slide\">\n  <div class=\"carousel-inner\">\n    <div class=\"carousel-item active\"><img src=\"|\" class=\"d-block w-100\" alt=\"\"></div>\n  </div>\n</div>", after: "" }, caret: true, desc: false },
+    Piece { id: "mobile.page", group: "mobile", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "mobile.listview", group: "mobile", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "mobile.collapsible", group: "mobile", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "mobile.flipswitch", group: "mobile", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "mobile.slider", group: "mobile", kind: Kind::Html, text: Text::Fixed { before: "<input type=\"range\" name=\"slider\" value=\"0\" min=\"0\" max=\"100\" data-highlight=\"true\">|", after: "" }, caret: true, desc: false },
+    Piece { id: "mobile.button", group: "mobile", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "widgets.accordion", group: "widgets", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "widgets.tabs", group: "widgets", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "widgets.datepicker", group: "widgets", kind: Kind::Html, text: Text::Fixed { before: "<input type=\"text\" id=\"Datepicker1\">|", after: "" }, caret: true, desc: false },
+    Piece { id: "widgets.progressbar", group: "widgets", kind: Kind::Html, text: Text::Fixed { before: "<div id=\"Progressbar1\"></div>|", after: "" }, caret: true, desc: false },
+    Piece { id: "widgets.dialog", group: "widgets", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "widgets.autocomplete", group: "widgets", kind: Kind::Html, text: Text::Fixed { before: "<input type=\"text\" id=\"Autocomplete1\">|", after: "" }, caret: true, desc: false },
+    Piece { id: "widgets.slider", group: "widgets", kind: Kind::Html, text: Text::Fixed { before: "<div id=\"Slider1\"></div>|", after: "" }, caret: true, desc: false },
+    Piece { id: "widgets.button", group: "widgets", kind: Kind::Html, text: Text::Localized { wraps: false }, caret: true, desc: false },
+    Piece { id: "php.post", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php $_POST['|']; ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.get", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php $_GET['|']; ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.session", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php $_SESSION['|']; ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.cookie", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php $_COOKIE['|']; ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.include", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php include('|'); ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.require", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php require('|'); ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.block", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php |?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.echo", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php echo |; ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.comment", group: "php", kind: Kind::Code, text: Text::Fixed { before: "/* | */", after: "" }, caret: true, desc: false },
+    Piece { id: "php.if", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php if (|) { ?>", after: "" }, caret: true, desc: false },
+    Piece { id: "php.else", group: "php", kind: Kind::Code, text: Text::Fixed { before: "<?php } else { ?>", after: "" }, caret: true, desc: false },
 ];
 
 pub fn find(id: &str) -> Option<&'static Piece> {
@@ -211,6 +256,9 @@ mod tests {
     fn catalog_counts_match_the_source() {
         let count = |g: &str| PIECES.iter().filter(|p| p.group == g).count();
         assert_eq!((count("html"), count("form"), count("templates")), (48, 29, 5));
+        assert_eq!((count("grid"), count("mobile"), count("widgets"), count("php")), (20, 6, 8, 11));
+        assert_eq!(PIECES.iter().filter(|p| is_catalog(p)).count(), 127);
+        assert!(PIECES.iter().filter(|p| p.group == "php").all(|p| p.kind == Kind::Code));
         assert!(PIECES.iter().filter(|p| is_catalog(p)).all(|p| p.caret));
     }
 
@@ -271,30 +319,58 @@ mod tests {
                         <meta name=\"viewport\" content=\"width=device-width\"><title>T</title></head>\
                         <body><main><h2>Hola</h2><p id=\"p\">Texto</p></main></body></html>";
 
+    /// Como `texts`, pero con el diccionario dado (sin tocar el idioma global).
+    fn texts_in(d: &Dict, p: &Piece) -> (String, String) {
+        let get = |key: String| d.get(&key).unwrap_or_else(|| panic!("{}: falta {key}", d.code())).to_string();
+        match p.text {
+            Text::Fixed { before, after } => (before.to_string(), after.to_string()),
+            Text::Localized { wraps } => {
+                let before = get(format!("content.pieces.{}.before", p.id));
+                let after = if wraps { get(format!("content.pieces.{}.after", p.id)) } else { String::new() };
+                (before, after)
+            }
+            Text::Legacy(key) => {
+                let html = i18n::fill(
+                    &get(format!("content.snippets.{key}.html")),
+                    &[("placeholder", &crate::snippets::PLACEHOLDER)],
+                );
+                (html, String::new())
+            }
+        }
+    }
+
     #[test]
     fn html_pieces_insert_cleanly() {
-        for p in PIECES.iter().filter(|p| matches!(p.kind, Kind::Html | Kind::Head)) {
-            let (before, after) = texts(p);
-            let (before, _) = split_caret(&fill_date(&before, "9 de diciembre"));
-            let (after, _) = split_caret(&fill_date(&after, "9 de diciembre"));
-            let d = Document::parse(PAGE);
-            let saved = d.to_saved_html().html;
-            let new = if p.kind == Kind::Head {
-                site::insert_in_head(&saved, &format!("{before}{after}")).unwrap_or_else(|| panic!("{}: sin head", p.id))
-            } else {
-                let sel = (1..200).find(|&n| d.attr(n, "id").as_deref() == Some("p")).unwrap();
-                let whole = format!("{before}{after}");
-                let n = fragment_elements(&whole);
-                if n == 0 {
-                    // Solo comentarios (regiones de plantilla): envuelven un elemento, no se pegan.
-                    assert!(!after.is_empty(), "{}: sin elementos y sin envolver", p.id);
-                    d.with_wrapped(&saved, sel, &before, &after).unwrap_or_else(|e| panic!("{}: {e}", p.id))
+        for dict in dicts() {
+            let lang = dict.code().to_string();
+            for p in PIECES.iter().filter(|p| matches!(p.kind, Kind::Html | Kind::Head)) {
+                let (before, after) = texts_in(&dict, p);
+                let (before, _) = split_caret(&fill_date(&before, "9 de diciembre"));
+                let (after, _) = split_caret(&fill_date(&after, "9 de diciembre"));
+                let d = Document::parse(PAGE);
+                let saved = d.to_saved_html().html;
+                let new = if p.kind == Kind::Head {
+                    site::insert_in_head(&saved, &format!("{before}{after}"))
+                        .unwrap_or_else(|| panic!("{lang} {}: sin head", p.id))
                 } else {
-                    d.with_pasted(&saved, sel, &whole, n).unwrap_or_else(|e| panic!("{}: {e}", p.id))
-                }
-            };
-            let reparsed = Document::parse(&new);
-            assert!(matches!(reparsed.to_saved_html().mode, SaveMode::Preserved), "{} se reformatea", p.id);
+                    let sel = (1..200).find(|&n| d.attr(n, "id").as_deref() == Some("p")).unwrap();
+                    let whole = format!("{before}{after}");
+                    let n = fragment_elements(&whole);
+                    if n == 0 {
+                        // Solo comentarios (regiones de plantilla): envuelven un elemento, no se pegan.
+                        assert!(!after.is_empty(), "{lang} {}: sin elementos y sin envolver", p.id);
+                        d.with_wrapped(&saved, sel, &before, &after).unwrap_or_else(|e| panic!("{lang} {}: {e}", p.id))
+                    } else {
+                        d.with_pasted(&saved, sel, &whole, n).unwrap_or_else(|e| panic!("{lang} {}: {e}", p.id))
+                    }
+                };
+                let reparsed = Document::parse(&new);
+                assert!(
+                    matches!(reparsed.to_saved_html().mode, SaveMode::Preserved),
+                    "{lang} {} se reformatea",
+                    p.id
+                );
+            }
         }
     }
 
@@ -304,7 +380,11 @@ mod tests {
             let (before, after) = texts(p);
             let n = fragment_elements(&format!("{before}{after}"));
             match p.kind {
-                Kind::Code => assert!(n == 0 || before.starts_with("<?php"), "{}: Code con elementos", p.id),
+                Kind::Code => {
+                    assert!(n == 0 || before.starts_with("<?php"), "{}: Code con elementos", p.id);
+                    assert!(after.is_empty(), "{}: Code que envuelve", p.id);
+                }
+                Kind::Head => assert!(n > 0, "{}: Head sin elementos", p.id),
                 Kind::Html if after.is_empty() => assert!(n > 0, "{}: Html sin elementos", p.id),
                 _ => {}
             }
