@@ -102,9 +102,7 @@ jobs:
       - name: AppImage (opcional)
         if: matrix.kind == 'linux'
         continue-on-error: true
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: (cd crates/temiktli-shell && cargo packager --release --formats appimage)
+        run: bash scripts/appimage.sh
 
       - name: Renombrar según la spec
         shell: bash

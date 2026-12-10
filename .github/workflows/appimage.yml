@@ -1,0 +1,60 @@
+name: AppImage
+
+# Construye a mano el AppImage de una versión ya etiquetada y lo deja como artefacto de la
+# ejecución. No toca la versión publicada: subirlo a ella es un paso aparte.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Etiqueta de la versión (por ejemplo v0.1.0)
+        required: true
+        default: v0.1.0
+
+permissions:
+  contents: read
+
+env:
+  RUSTFLAGS: -D warnings
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      # El código es el de la etiqueta; el guion del AppImage, el de esta rama.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: tools
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag }}
+          path: src
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src
+      - name: Dependencias de Linux
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+      - name: Instalar cargo-packager
+        run: cargo install cargo-packager --locked --version 0.11.8
+      - name: Compilar
+        working-directory: src
+        run: cargo build --release -p temiktli-shell
+      - name: AppImage
+        working-directory: src
+        run: bash ../tools/scripts/appimage.sh
+      - name: Nombre de la spec y suma SHA-256
+        working-directory: src
+        run: |
+          ver="${{ inputs.tag }}"; ver="${ver#v}"
+          f=$(ls dist/packager/*.AppImage | head -n 1)
+          mkdir -p out
+          cp "$f" "out/Temiktli-$ver-linux-x64.AppImage"
+          (cd out && sha256sum Temiktli-*.AppImage | tee SHA256-AppImage.txt)
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: appimage-${{ inputs.tag }}
+          path: src/out/*
+          if-no-files-found: error
