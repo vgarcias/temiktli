@@ -806,6 +806,8 @@
   ta.addEventListener('blur', () => { hidePopup(); if (timer) flush(); });
   // Rust inserta las piezas en la última vista que tuvo el foco.
   ta.addEventListener('focus', () => send({ type: 'Focus', view: 'code' }));
+  // También al pulsar en las pestañas o en la barra de buscar: la ventana recibe el foco.
+  window.addEventListener('focus', () => send({ type: 'Focus', view: 'code' }));
 
   // El cursor se mueve (clic o teclas de navegación): Rust selecciona ese elemento en el
   // lienzo. Solo si el texto ya es el del documento y se trata del HTML.

@@ -500,6 +500,7 @@
   },
 
   "status": {
+    "snippet_wrap_taken": "⚠ “{name}” is one of your wrapping snippets: choose another name to save the selection",
     "snippet_gone": "That snippet no longer exists",
     "snippet_name_taken": "You already have a snippet called “{name}”",
     "insert_prefs_save_failed": "⚠ Could not save the Insert panel choices: {error}",

@@ -500,6 +500,7 @@
   },
 
   "status": {
+    "snippet_wrap_taken": "⚠ «{name}» è uno dei tuoi snippet che avvolgono: scegli un altro nome per salvare la selezione",
     "snippet_gone": "Quello snippet non esiste più",
     "snippet_name_taken": "Hai già uno snippet chiamato «{name}»",
     "insert_prefs_save_failed": "⚠ Impossibile salvare le scelte del pannello Inserisci: {error}",

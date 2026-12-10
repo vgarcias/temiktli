@@ -500,6 +500,7 @@
   },
 
   "status": {
+    "snippet_wrap_taken": "⚠ „{name}” to jeden z Twoich snippetów otaczających: wybierz inną nazwę, aby zapisać zaznaczenie",
     "snippet_gone": "Ten snippet już nie istnieje",
     "snippet_name_taken": "Masz już snippet o nazwie „{name}”",
     "insert_prefs_save_failed": "⚠ Nie udało się zapisać wyborów panelu Wstaw: {error}",

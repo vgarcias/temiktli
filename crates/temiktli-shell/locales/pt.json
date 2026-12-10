@@ -500,6 +500,7 @@
   },
 
   "status": {
+    "snippet_wrap_taken": "⚠ «{name}» é um dos seus snippets que envolvem: escolha outro nome para salvar a seleção",
     "snippet_gone": "Esse snippet já não existe",
     "snippet_name_taken": "Você já tem um snippet chamado «{name}»",
     "insert_prefs_save_failed": "⚠ Não foi possível salvar as escolhas do painel Inserir: {error}",

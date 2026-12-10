@@ -291,9 +291,10 @@ fn kind_name(kind: pieces::Kind) -> &'static str {
     }
 }
 
-/// Un fragmento propio es `html` si su texto tiene elementos; si no, solo va al código.
+/// Un fragmento propio es `html` si envuelve (`after` no vacío, como las piezas de serie) o si
+/// su texto tiene elementos; si no, solo va al código.
 fn user_kind(s: &snippets::Snippet) -> pieces::Kind {
-    if temiktli_core::fragment_elements(&format!("{}{}", s.html, s.after)) > 0 {
+    if !s.after.is_empty() || temiktli_core::fragment_elements(&format!("{}{}", s.html, s.after)) > 0 {
         pieces::Kind::Html
     } else {
         pieces::Kind::Code
@@ -310,9 +311,23 @@ fn snippet_menu(user: &[snippets::Snippet]) -> serde_json::Value {
         .iter()
         .map(|g| serde_json::json!({ "id": g, "name": pieces::group_name(g) }))
         .collect();
-    let mut own: Vec<&str> = user.iter().map(|s| s.folder.as_str()).collect();
+    // Las carpetas que solo cambian en mayúsculas son una: la primera forma en que se escribió.
+    let mut spelled: Vec<&str> = Vec::new();
+    let canonical: Vec<&str> = user
+        .iter()
+        .map(|s| {
+            let f = s.folder.as_str();
+            match spelled.iter().find(|o| o.to_lowercase() == f.to_lowercase()) {
+                Some(&o) => o,
+                None => {
+                    spelled.push(f);
+                    f
+                }
+            }
+        })
+        .collect();
+    let mut own = spelled;
     own.sort_by_key(|f| (!f.is_empty(), f.to_lowercase()));
-    own.dedup();
     for f in own.into_iter().filter(|f| !pieces::SNIPPET_FOLDERS.contains(f)) {
         let name = if f.is_empty() { t("menu.snippets.mine") } else { f.to_string() };
         folders.push(serde_json::json!({ "id": f, "name": name }));
@@ -324,9 +339,9 @@ fn snippet_menu(user: &[snippets::Snippet]) -> serde_json::Value {
             "kind": kind_name(p.kind), "preview": snippet_preview(&before, &after), "builtin": true,
         })
     });
-    let mine = user.iter().enumerate().map(|(i, s)| {
+    let mine = user.iter().zip(&canonical).enumerate().map(|(i, (s, folder))| {
         serde_json::json!({
-            "key": format!("user:{i}"), "name": s.name, "desc": s.description, "folder": s.folder,
+            "key": format!("user:{i}"), "name": s.name, "desc": s.description, "folder": folder,
             "kind": kind_name(user_kind(s)), "preview": snippet_preview(&s.html, &s.after), "builtin": false,
         })
     });
@@ -355,6 +370,37 @@ fn store_user_snippet(list: &mut Vec<snippets::Snippet>, index: Option<usize>, s
             Ok(list.len() - 1)
         }
     }
+}
+
+/// «Guardar la selección como fragmento» con el nombre `name` y el código `html`. Con el nombre
+/// de uno propio sencillo lo sustituye (el código nuevo; carpeta y descripción se quedan) y
+/// devuelve `true`; uno que envuelve no se pisa (sería perder su «después»). Si no existe, va al
+/// final (`false`). `Err` es el aviso.
+fn selection_as_snippet(list: &mut Vec<snippets::Snippet>, name: &str, html: String) -> Result<bool, String> {
+    match list.iter().position(|s| s.name.eq_ignore_ascii_case(name)) {
+        Some(i) if !list[i].after.is_empty() => Err(t!("status.snippet_wrap_taken", name = name)),
+        Some(i) => {
+            list[i].html = html;
+            Ok(true)
+        }
+        None if list.len() >= snippets::MAX_SNIPPETS => Err(t!("status.snippet_limit", max = snippets::MAX_SNIPPETS)),
+        None => {
+            list.push(snippets::Snippet { name: name.to_string(), html, ..Default::default() });
+            Ok(false)
+        }
+    }
+}
+
+/// La vista (`code` o `canvas`) que pasa a tener el foco con un mensaje `Focus { view }`, o
+/// `None` si no cambia nada (la misma otra vez, o una que no cuenta): entonces no hay que
+/// volver a mandar el estado.
+fn focus_change(current: &str, view: &str) -> Option<&'static str> {
+    let to = match view {
+        "code" => "code",
+        "canvas" => "canvas",
+        _ => return None,
+    };
+    (to != current).then_some(to)
 }
 
 /// El número del fragmento propio de una clave `user:<n>`.
@@ -2259,21 +2305,13 @@ impl App {
             self.status = t!("status.snippet_needs_parent", tag = tag);
             return;
         }
-        // Con el mismo nombre que uno propio lo sustituye: el código pasa a ser el del elemento
-        // entero (ya no envuelve); la descripción y la carpeta se quedan.
-        let replaced = match self.user_snippets.iter_mut().find(|s| s.name.eq_ignore_ascii_case(&name)) {
-            Some(existing) => {
-                existing.html = html;
-                existing.after.clear();
-                true
-            }
-            None => {
-                if self.user_snippets.len() >= snippets::MAX_SNIPPETS {
-                    self.status = t!("status.snippet_limit", max = snippets::MAX_SNIPPETS);
-                    return;
-                }
-                self.user_snippets.push(snippets::Snippet { name: name.clone(), html, ..Default::default() });
-                false
+        // Con el mismo nombre que uno propio sencillo lo sustituye (la descripción y la carpeta
+        // se quedan); uno que envuelve no se pisa.
+        let replaced = match selection_as_snippet(&mut self.user_snippets, &name, html) {
+            Ok(replaced) => replaced,
+            Err(e) => {
+                self.status = e;
+                return;
             }
         };
         self.persist_snippets();
@@ -3015,6 +3053,11 @@ impl App {
     }
 
     fn handle(&mut self, msg: FromWebview) {
+        // El lienzo avisa del foco con cada pulsación: si no cambia de vista no hay nada que hacer
+        // (ni estado que volver a mandar).
+        if matches!(&msg, FromWebview::Focus { view } if focus_change(self.last_focus, view).is_none()) {
+            return;
+        }
         let is_matches = matches!(msg, FromWebview::Matches { .. });
         // Lo único que escribe el usuario en la vista de código; todo lo demás viene de fuera.
         let from_code = matches!(msg, FromWebview::SetSource { .. } | FromWebview::SetFileText { .. });
@@ -3204,11 +3247,12 @@ impl App {
                 self.close_menu();
                 self.insert_piece(&id, &today);
             }
-            FromWebview::Focus { view } => match view.as_str() {
-                "code" => self.last_focus = "code",
-                "canvas" => self.last_focus = "canvas",
-                _ => {}
-            },
+            // Ya filtrado al principio: solo llega si cambia la vista.
+            FromWebview::Focus { view } => {
+                if let Some(to) = focus_change(self.last_focus, &view) {
+                    self.last_focus = to;
+                }
+            }
             FromWebview::SetFavorite { id, on } => self.set_favorite(&id, on),
             FromWebview::SetInsertCategory { category } => self.set_insert_category(&category),
             FromWebview::DeleteSnippet { index } => self.delete_snippet(index),
@@ -5029,6 +5073,62 @@ mod tests {
         let mut full: Vec<_> = (0..snippets::MAX_SNIPPETS).map(|i| mine(&format!("s{i}"), "<p>", "", "")).collect();
         assert!(store_user_snippet(&mut full, None, mine("uno más", "<p>", "", "")).is_err());
         assert!(store_user_snippet(&mut full, Some(3), mine("s3", "<hr>", "", "")).is_ok());
+    }
+
+    #[test]
+    fn a_user_wrap_snippet_is_html_even_with_only_comments() {
+        // Como las piezas de serie: uno que envuelve (`after` no vacío) va también al lienzo.
+        assert_eq!(kind_name(user_kind(&mine("C", "<!-- a -->", "", "<!-- b -->"))), "html");
+        assert_eq!(kind_name(user_kind(&mine("N", "/* nota */", "", ""))), "code");
+        assert_eq!(kind_name(user_kind(&mine("P", "<hr>", "", ""))), "html");
+    }
+
+    #[test]
+    fn saving_the_selection_replaces_a_plain_own_snippet_but_not_a_wrap() {
+        let mut list = vec![
+            snippets::Snippet { description: "Raya".into(), ..mine("Linea", "<hr>", "Propios", "") },
+            mine("Aviso", "<b>", "", "</b>"),
+        ];
+        // Con el nombre de uno sencillo lo sustituye: código nuevo, carpeta y descripción intactas.
+        assert_eq!(selection_as_snippet(&mut list, "linea", "<p>x</p>".into()), Ok(true));
+        assert_eq!(
+            (list[0].name.as_str(), list[0].html.as_str(), list[0].folder.as_str(), list[0].description.as_str()),
+            ("Linea", "<p>x</p>", "Propios", "Raya")
+        );
+        // Con el de uno que envuelve se niega, con su aviso, y no toca nada.
+        assert_eq!(selection_as_snippet(&mut list, "AVISO", "<p>y</p>".into()), Err(t!("status.snippet_wrap_taken", name = "AVISO")));
+        assert_eq!((list[1].html.as_str(), list[1].after.as_str()), ("<b>", "</b>"));
+        // Un nombre nuevo va al final; y hay un tope.
+        assert_eq!(selection_as_snippet(&mut list, "Nuevo", "<i>z</i>".into()), Ok(false));
+        assert_eq!(list.len(), 3);
+        let mut full: Vec<_> = (0..snippets::MAX_SNIPPETS).map(|i| mine(&format!("s{i}"), "<p>", "", "")).collect();
+        assert!(selection_as_snippet(&mut full, "uno más", "<p>".into()).is_err());
+        assert_eq!(selection_as_snippet(&mut full, "s3", "<hr>".into()), Ok(true));
+    }
+
+    #[test]
+    fn user_folders_that_differ_only_in_case_are_one() {
+        let list = vec![mine("a", "<hr>", "Propios", ""), mine("b", "<hr>", "propios", ""), mine("c", "<hr>", "Propios", "")];
+        let menu = snippet_menu(&list);
+        let ids: Vec<&str> = menu["folders"].as_array().unwrap().iter().map(|f| f["id"].as_str().unwrap()).collect();
+        assert_eq!(&ids[10..], ["Propios"]);
+        // Los tres van a esa carpeta, con la primera forma en que se escribió.
+        let items = menu["items"].as_array().unwrap();
+        let user: Vec<&str> = items.iter().filter(|m| m["builtin"] == false).map(|m| m["folder"].as_str().unwrap()).collect();
+        assert_eq!(user, ["Propios", "Propios", "Propios"]);
+    }
+
+    #[test]
+    fn a_repeated_focus_changes_nothing() {
+        // Solo un cambio de vista cuenta (y empuja el estado); el mismo foco otra vez, no.
+        assert_eq!(focus_change("canvas", "code"), Some("code"));
+        assert_eq!(focus_change("code", "canvas"), Some("canvas"));
+        assert_eq!(focus_change("canvas", "canvas"), None);
+        assert_eq!(focus_change("code", "code"), None);
+        assert_eq!(focus_change("code", "otra"), None);
+        // La vista de código avisa al recibir el foco la ventana entera (pestañas, buscar), no
+        // solo el área de texto.
+        assert!(CODE_HTML.contains("window.addEventListener('focus', () => send({ type: 'Focus', view: 'code' }))"));
     }
 
     #[test]

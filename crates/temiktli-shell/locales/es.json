@@ -500,6 +500,7 @@
   },
 
   "status": {
+    "snippet_wrap_taken": "⚠ «{name}» es uno de tus snippets que envuelven: elige otro nombre para guardar la selección",
     "snippet_gone": "Ese snippet ya no existe",
     "snippet_name_taken": "Ya tienes un snippet llamado «{name}»",
     "insert_prefs_save_failed": "⚠ No se pudo guardar lo elegido en el panel Insertar: {error}",
