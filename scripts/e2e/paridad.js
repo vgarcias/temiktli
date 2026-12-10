@@ -1761,6 +1761,49 @@ async function scenarioInsert(root) {
     const after = await focusedKey();
     ok('Borrar: la primera pulsación solo pide confirmar; la segunda lo quita del menú y de snippets.json, y el foco no cae a la página',
       !!armed && !!gone && after !== 'body', JSON.stringify([stored(), after]));
+
+    // 18. En el editor, Ctrl+S guarda el fragmento (no el documento ni cierra el menú).
+    await m.popup.click('#snip-new');
+    await until(() => m.popup.$('#snipedit'), 3000);
+    await m.popup.fill('#se-name', 'Atajo');
+    await m.popup.fill('#se-before', '<em>atajo</em>');
+    await m.popup.keyboard.press('Control+s');
+    const viaKey = await until(() => {
+      const list = stored();
+      return list && list.length === 1 && list[0].name === 'Atajo' && list[0].html === '<em>atajo</em>';
+    }, 4000);
+    const stillOpen = await m.popup.$eval('#m-snippets', (n) => !n.hidden);
+    ok('Editor: Ctrl+S guarda el fragmento en snippets.json y el menú sigue abierto',
+      !!viaKey && stillOpen && !(await m.popup.$('#snipedit')), JSON.stringify([stored(), stillOpen]));
+
+    // 19. Un clic fuera cierra el menú pero no tira lo escrito: al volver, el editor sigue igual.
+    await m.popup.click('#snip-new');
+    await until(() => m.popup.$('#snipedit'), 3000);
+    await m.popup.fill('#se-name', 'Borrador');
+    await m.popup.fill('#se-desc', 'A medias');
+    await m.popup.fill('#se-folder', 'Notas');
+    await m.popup.fill('#se-before', '<mark>');
+    await m.popup.check('#se-kind-wrap');
+    await m.popup.fill('#se-after', '</mark>');
+    await m.canvas.click('p.intro');
+    const shut = await until(() => m.popup.$eval('#m-snippets', (n) => n.hidden), 3000);
+    await openSnippets();
+    const kept = await until(async () => (await m.popup.$('#snipedit')) && await m.popup.evaluate(() => {
+      const v = (id) => document.getElementById(id).value;
+      return v('se-name') === 'Borrador' && v('se-desc') === 'A medias' && v('se-folder') === 'Notas'
+        && v('se-before') === '<mark>' && v('se-after') === '</mark>' && document.getElementById('se-kind-wrap').checked
+        && document.getElementById('snipedit').contains(document.activeElement);
+    }), 3000);
+    ok('…un clic fuera cierra el menú y, al reabrirlo, el editor vuelve con lo escrito y el foco dentro', !!shut && !!kept,
+      await m.popup.evaluate(() => (document.getElementById('snipedit') ? 'editor: ' + document.getElementById('se-name').value : 'sin editor')));
+    // Cancelar sí lo descarta: al reabrir, la lista.
+    if (await m.popup.$('#se-cancel')) await m.popup.click('#se-cancel');
+    await m.popup.keyboard.press('Escape');
+    await until(() => m.popup.$eval('#m-snippets', (n) => n.hidden), 3000);
+    await openSnippets();
+    await sleep(300);
+    ok('…y Cancelar lo descarta: al reabrir se ve la lista', !(await m.popup.$('#snipedit')) && (stored() || []).length === 1,
+      JSON.stringify(stored()));
   } finally { await close(m); }
 }
 

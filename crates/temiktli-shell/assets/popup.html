@@ -714,6 +714,11 @@
   let editing = null;       // el editor abierto: { index } (`null` = uno nuevo); `null` = cerrado
   let draftPending = false; // se pidió a Rust con qué abrir un fragmento nuevo
   let refocusAfter = null;  // qué enfocar en el próximo redibujo (tras guardar o borrar)
+  // Lo escrito en el editor (cuál se edita, cada campo y dónde estaba el foco). Si el menú se
+  // cierra con el editor abierto (un clic fuera, F12…), al reabrirlo vuelve tal cual; Cancelar
+  // y Guardar lo descartan.
+  let keptDraft = null;
+  let editorSubmit = null;  // guardar el editor abierto (su botón, Enter o Ctrl+S)
   const snipMenu = () => $('m-snippets');
   // Un formulario abierto en este menú (el editor o el nombre de «Guardar la selección»): mientras
   // lo esté no se redibuja, para no pisar lo que se escribe.
@@ -914,25 +919,40 @@
       afterLabel.hidden = after.hidden = !wrap;
       report();
     };
-    (d.after ? asWrap : asInsert).checked = true;
+    ((d.wrap !== undefined ? d.wrap : !!d.after) ? asWrap : asInsert).checked = true;
     asInsert.addEventListener('change', sync);
     asWrap.addEventListener('change', sync);
     const submit = () => send({
       type: 'SaveUserSnippet', index: editing.index, name: name.value, description: desc.value,
       folder: folder.value, before: before.value, after: asWrap.checked ? after.value : '',
     });
+    editorSubmit = submit;
     ok.addEventListener('click', submit);
     cancel.addEventListener('click', cancelEditor);
     form.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'radio') { e.preventDefault(); submit(); }
     });
+    // Se guarda lo escrito con cada cambio, para devolverlo si el menú se cierra.
+    let focusId = d.focus || 'se-name';
+    const keep = () => {
+      keptDraft = { index: editing.index, name: name.value, description: desc.value, folder: folder.value,
+        before: before.value, after: after.value, wrap: asWrap.checked, focus: focusId };
+    };
+    form.addEventListener('input', keep);
+    form.addEventListener('change', keep);
+    form.addEventListener('focusin', (e) => { if (e.target.id) { focusId = e.target.id; keep(); } });
     $('snip-list').append(form);
     sync();
-    name.focus();
+    keep();
+    const back = $(focusId);
+    (back && !back.hidden ? back : name).focus();
   }
-  // Cierra el editor y vuelve a la lista, con el foco en `memo` (ver `restoreFocus`).
+  // Cierra el editor y vuelve a la lista, con el foco en `memo` (ver `restoreFocus`). Lo escrito
+  // se descarta.
   function closeEditor(memo) {
     editing = null;
+    keptDraft = null;
+    editorSubmit = null;
     filterRow.hidden = false;
     filterInput.value = '';
     refocusAfter = memo;
@@ -1234,12 +1254,14 @@
         filterRow.hidden = false;
         filterInput.value = '';
         renderSnippets();
+        // Se cerró con el editor abierto: vuelve con lo escrito y el foco donde estaba.
+        if (keptDraft) openEditor(keptDraft);
       }
       if (name === 'edit') resetRegionForm();
       if (name === 'file') resetPropsForm();
       if (name === 'search') { $('sq').focus(); $('sq').select(); }
       else if (name === 'help') $('help-list').focus();
-      else if (name === 'snippets') filterInput.focus();
+      else if (name === 'snippets') { if (!editing) filterInput.focus(); }
       else document.body.focus();
       refreshCommands();
       markChoices();
@@ -1352,9 +1374,12 @@
 
   $('help-list').setAttribute('aria-label', t('toolbar.help'));
   // Guardar y deshacer funcionan también con un menú abierto (se cierra y se ejecuta la orden).
+  // Con el editor de un fragmento abierto, Ctrl+S guarda el fragmento (como su botón) y no el
+  // documento: el menú sigue abierto y lo escrito no se pierde.
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
+    if (mod && k === 's' && editing && editorSubmit && current === 'snippets') { e.preventDefault(); editorSubmit(); return; }
     const typing = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
