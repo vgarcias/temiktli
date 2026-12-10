@@ -58,7 +58,7 @@ Descarga también `SHA256SUMS.txt` y ejecuta `sha256sum -c SHA256SUMS.txt --igno
 
 ## Tus datos
 
-Temiktli guarda tus snippets (`snippets.json`), tu configuración (`config.json`: idioma y archivos recientes) y las copias de los originales (carpeta `backups`) aquí. Se conservan al actualizar o desinstalar:
+Temiktli guarda tus snippets (`snippets.json`), tu configuración (`config.json`: idioma, archivos recientes y los favoritos y la última categoría del panel Insertar) y las copias de los originales (carpeta `backups`) aquí. Se conservan al actualizar o desinstalar:
 
 | Sistema | Carpeta |
 |---|---|

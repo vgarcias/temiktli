@@ -58,7 +58,7 @@ Also download `SHA256SUMS.txt` and run `sha256sum -c SHA256SUMS.txt --ignore-mis
 
 ## Your data
 
-Temiktli stores your snippets (`snippets.json`), your settings (`config.json`: language and recent files) and the copies of the originals (the `backups` folder) here. They are kept when you update or uninstall:
+Temiktli stores your snippets (`snippets.json`), your settings (`config.json`: language, recent files, and the Insert panel's favorites and last category) and the copies of the originals (the `backups` folder) here. They are kept when you update or uninstall:
 
 | System | Folder |
 |---|---|
