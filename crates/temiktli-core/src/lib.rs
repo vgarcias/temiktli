@@ -731,6 +731,25 @@ mod tests {
         assert!(matches!(m, FromWebview::SetFavorite { ref id, on: true } if id == "form.email"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SetInsertCategory","category":"php"}"#).unwrap();
         assert!(matches!(m, FromWebview::SetInsertCategory { ref category } if category == "php"));
+        // Fragmentos propios: nuevo (`index: null`) o el que se edita.
+        let m: FromWebview = serde_json::from_str(
+            r#"{"type":"SaveUserSnippet","index":null,"name":"Aviso","description":"","folder":"Propios","before":"<strong>","after":"</strong>"}"#,
+        )
+        .unwrap();
+        assert!(matches!(m, FromWebview::SaveUserSnippet { index: None, ref name, ref folder, ref before, ref after, .. }
+            if name == "Aviso" && folder == "Propios" && before == "<strong>" && after == "</strong>"));
+        let m: FromWebview = serde_json::from_str(
+            r#"{"type":"SaveUserSnippet","index":3,"name":"A","description":"d","folder":"","before":"<hr>","after":""}"#,
+        )
+        .unwrap();
+        assert!(matches!(m, FromWebview::SaveUserSnippet { index: Some(3), ref description, .. } if description == "d"));
+        // «Nuevo fragmento» pide la selección; «Editar», el fragmento entero.
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SnippetDraft"}"#).unwrap();
+        assert!(matches!(m, FromWebview::SnippetDraft { index: None }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SnippetDraft","index":2}"#).unwrap();
+        assert!(matches!(m, FromWebview::SnippetDraft { index: Some(2) }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"DraftText","text":"Hola"}"#).unwrap();
+        assert!(matches!(m, FromWebview::DraftText { ref text } if text == "Hola"));
         // El menú de fragmentos ya no inserta por posición.
         assert!(serde_json::from_str::<FromWebview>(r#"{"type":"InsertSnippet","index":2}"#).is_err());
     }

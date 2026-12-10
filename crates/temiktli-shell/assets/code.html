@@ -967,6 +967,8 @@
       bringIntoView(e.caret);
       flush();
     },
+    // «Nuevo fragmento» con el foco en el código: Rust pide lo seleccionado (sin mover el foco).
+    selectedText() { send({ type: 'DraftText', text: ta.value.slice(ta.selectionStart, ta.selectionEnd) }); },
     // Un comando de código pedido desde el menú: actúa sobre la selección del cuadro de texto.
     command(name) { ta.focus(); runCommand(name); },
     set(text, force, kind) {

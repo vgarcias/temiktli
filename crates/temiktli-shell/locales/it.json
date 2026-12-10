@@ -213,6 +213,27 @@
       "fix_title": "Si applica al documento e si può annullare"
     },
     "snippets": {
+      "filter": "Filtra",
+      "filter_placeholder": "Nome o descrizione",
+      "no_matches": "Nessuno snippet corrisponde",
+      "new": "Nuovo snippet…",
+      "new_title": "Apre l’editor con la selezione attuale come codice",
+      "edit": "Modifica",
+      "edit_title": "Modifica questo snippet",
+      "form_new": "Nuovo snippet",
+      "form_edit": "Modifica snippet",
+      "name": "Nome",
+      "description": "Descrizione",
+      "folder": "Cartella",
+      "kind": "Tipo",
+      "kind_insert": "Inserisci",
+      "kind_wrap": "Racchiudi la selezione",
+      "code": "Codice",
+      "before": "Prima",
+      "after": "Dopo",
+      "cancel": "Annulla",
+      "preview": "Anteprima",
+      "preview_empty": "Passa su uno snippet per vederne il codice",
       "builtin": "Predefiniti",
       "mine": "I miei snippet",
       "insert_title": "Inserisci dopo l'elemento selezionato",
@@ -479,6 +500,8 @@
   },
 
   "status": {
+    "snippet_gone": "Quello snippet non esiste più",
+    "snippet_name_taken": "Hai già uno snippet chiamato «{name}»",
     "insert_prefs_save_failed": "⚠ Impossibile salvare le scelte del pannello Inserisci: {error}",
     "piece_unknown": "⚠ Non esiste l'elemento «{id}»",
     "piece_inserted": "Inserito: {name}",
@@ -663,6 +686,10 @@
   },
 
   "snippets": {
+    "desc_too_long": "La descrizione è troppo lunga (al massimo {max} caratteri)",
+    "folder_too_long": "Il nome della cartella è troppo lungo (al massimo {max} caratteri)",
+    "code_empty": "Scrivi il codice dello snippet",
+    "code_too_large": "Il codice è troppo grande per uno snippet",
     "name_empty": "Scrivi un nome per lo snippet",
     "name_too_long": "Il nome è troppo lungo (massimo {max} caratteri)",
     "read_failed": "Impossibile leggere i tuoi snippet: {error}",

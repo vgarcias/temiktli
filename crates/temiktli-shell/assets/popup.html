@@ -76,6 +76,33 @@
   .item.armed .grow { color: var(--danger); }
   .snipform { display: flex; gap: 4px; padding: 6px 10px; }
   .snipform input { flex: 1; min-width: 0; }
+  /* Fragmentos: filtro arriba, carpetas como submenús, «Editar» y «×» en los propios y, abajo, la
+     vista previa del que se señala. La vista previa tiene tamaño fijo: pasar de uno a otro no
+     cambia lo que mide el menú (cada cambio de tamaño mueve la ventana). */
+  .snipfilter { display: flex; align-items: center; gap: 6px; padding: 4px 6px 6px 22px; }
+  .snipfilter label { color: var(--muted); font-size: 12px; }
+  .snipfilter input { flex: 1; min-width: 0; }
+  .snipresults { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; }
+  .snipnone { padding: 6px 10px 6px 22px; }
+  .snip .edit { flex: none; border: 0; background: none; color: var(--muted); padding: 0 6px; border-radius: 3px; font-size: 11px; }
+  .snip .edit:hover:not(:disabled) { color: var(--accent); }
+  #snip-preview { width: 340px; height: 150px; margin: 4px 6px 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  #snip-preview .d { color: var(--muted); font-size: 11px; margin-bottom: 4px; white-space: normal; }
+  #snip-preview pre { margin: 0; font: 11px/1.35 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+  /* El editor de un fragmento propio, dentro del menú (como Propiedades de página). */
+  .snipform.snipedit { display: grid; grid-template-columns: auto 1fr; gap: 5px 8px; align-items: center; width: 440px; }
+  .snipedit h3 { grid-column: 1 / -1; margin: 0 0 2px; font-size: 12px; font-weight: 600; }
+  .snipedit > label { color: var(--muted); font-size: 12px; align-self: start; padding-top: 4px; }
+  .snipedit fieldset { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; border: 0; margin: 0; padding: 0; }
+  .snipedit legend { float: left; margin-right: 6px; color: var(--muted); font-size: 12px; }
+  .snipedit fieldset label { display: flex; align-items: center; gap: 4px; }
+  .snipedit fieldset input { width: auto; margin: 0; }
+  .snipedit textarea { font: 12px/1.35 ui-monospace, Consolas, monospace; color: var(--fg); background: var(--field);
+                       border: 1px solid var(--line-ctl); border-radius: 4px; padding: 3px 6px; width: 100%; resize: vertical; }
+  .snipedit textarea:focus { border-color: var(--accent); }
+  .snipedit .err { grid-column: 1 / -1; color: var(--danger); font-size: 12px; }
+  .snipedit .err:empty { display: none; }
+  .snipedit .btns { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
   .item.disabled { color: var(--off); cursor: default; }
   /* Propiedades de página: etiqueta, valor y, en los colores, el selector y «ninguno». Cada
      etiqueta abre fila (la lista de fuentes no ocupa celda: sin esto la fila siguiente se corre). */
@@ -671,10 +698,11 @@
     }
   }
 
-  // ---------- Snippets ----------
-  // Rust manda la lista (claves y nombres, sin el HTML): primero los de serie y luego los
-  // propios. Insertar devuelve la clave (`InsertPiece`); borrar, el número `n` de `user:<n>`.
-  let snippetList = [];
+  // ---------- Fragmentos ----------
+  // Rust manda las carpetas (las de serie y las del usuario) y cada fragmento con su clave, nombre,
+  // descripción, carpeta, tipo y una vista previa recortada (`__popup.snippets`). Insertar
+  // devuelve la clave (`InsertPiece`); editar y borrar, el número `n` de `user:<n>`.
+  let snippetData = { folders: [], items: [] };
   // La fecha local de hoy (`YYYY-MM-DD`), para las piezas que la llevan.
   const today = () => {
     const d = new Date(), two = (n) => String(n).padStart(2, '0');
@@ -682,50 +710,237 @@
   };
   const insertPiece = (id) => send({ type: 'InsertPiece', id, today: today() });
   let lastCanSave = false;  // la última vez que se supo si había algo que guardar
-  let armedDelete = null;   // el borrado pide una segunda pulsación; esta es la que está «armada»
+  let armedDelete = null;   // el borrado pide una segunda pulsación; esta es la clave «armada»
+  let editing = null;       // el editor abierto: { index } (`null` = uno nuevo); `null` = cerrado
+  let draftPending = false; // se pidió a Rust con qué abrir un fragmento nuevo
+  let refocusAfter = null;  // qué enfocar en el próximo redibujo (tras guardar o borrar)
+  const snipMenu = () => $('m-snippets');
+  // Un formulario abierto en este menú (el editor o el nombre de «Guardar la selección»): mientras
+  // lo esté no se redibuja, para no pisar lo que se escribe.
+  const formOpen = () => !!snipMenu().querySelector('.snipform');
+  // Para comparar sin mayúsculas ni tildes: «sombra» encuentra «Sombra», «diseno» encuentra «Diseño».
+  const fold = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const folderName = (id) => (snippetData.folders.find((f) => f.id === id) || { name: id }).name;
+
+  // El filtro se crea una vez y no sale nunca del menú: así no pierde el foco al redibujar.
+  const filterInput = el('input', { id: 'snip-filter', spellcheck: false, autocomplete: 'off', placeholder: t('menu.snippets.filter_placeholder') });
+  const filterRow = el('div', { className: 'snipfilter' }, el('label', { htmlFor: 'snip-filter', textContent: t('menu.snippets.filter') }), filterInput);
+  $('snip-list').append(filterRow);
+  filterInput.addEventListener('input', () => renderSnippets());
+  // Flecha abajo baja del filtro al primer fragmento (o carpeta).
+  filterInput.addEventListener('keydown', (e) => {
+    const first = e.key === 'ArrowDown' && options($('snip-list'))[0];
+    if (first) { e.preventDefault(); first.focus(); }
+  });
+
+  // Vista previa: el código (antes + después, recortado) y la descripción del que se señala.
+  const previewDesc = el('div', { className: 'd' });
+  const previewCode = el('pre');
+  const preview = el('div', { id: 'snip-preview', title: t('menu.snippets.preview') }, previewDesc, previewCode);
+  function showPreview(s) {
+    previewDesc.textContent = s.desc || '';
+    previewCode.textContent = s.preview;
+  }
+  function clearPreview() {
+    previewDesc.textContent = t('menu.snippets.preview_empty');
+    previewCode.textContent = '';
+  }
+
+  // Las piezas de código no van al lienzo: con el foco en él quedan desactivadas (siguen
+  // alcanzables con el teclado, para ver su vista previa).
+  function markOff(item) {
+    const off = item.dataset.kind === 'code' && !!state && state.insert_where === 'canvas';
+    item.classList.toggle('disabled', off);
+    if (off) item.setAttribute('aria-disabled', 'true'); else item.removeAttribute('aria-disabled');
+    item.title = off ? t('panel.insert.code_only_title') : item.dataset.desc;
+  }
+
+  function snipItem(s, withFolder) {
+    const item = el('button', { className: 'item' }, el('span', { className: 'grow', textContent: s.name }));
+    if (withFolder) item.append(el('span', { className: 'dir', textContent: folderName(s.folder) }));
+    item.dataset.key = s.key;
+    item.dataset.kind = s.kind;
+    item.dataset.desc = s.desc || '';
+    markOff(item);
+    item.addEventListener('mouseenter', () => showPreview(s));
+    item.addEventListener('focus', () => showPreview(s));
+    item.addEventListener('click', () => { if (!item.classList.contains('disabled')) { close(); insertPiece(s.key); } });
+    if (s.builtin) return item;
+    const index = Number(s.key.slice('user:'.length));
+    const edit = el('button', { className: 'edit', textContent: t('menu.snippets.edit'), title: t('menu.snippets.edit_title') });
+    edit.setAttribute('aria-label', t('menu.snippets.edit_title') + ': ' + s.name);
+    edit.addEventListener('click', (e) => { e.stopPropagation(); send({ type: 'SnippetDraft', index }); });
+    const del = el('button', { className: 'del', textContent: '×', title: t('menu.snippets.delete_title') });
+    del.setAttribute('aria-label', t('menu.snippets.delete_title') + ': ' + s.name);
+    const disarm = () => { del.textContent = '×'; del.classList.remove('armed'); report(); };
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (armedDelete !== s.key) {
+        // Primera pulsación: pide confirmar. Se desarma sola si no se confirma.
+        armedDelete = s.key;
+        del.textContent = t('menu.snippets.confirm_delete');
+        del.classList.add('armed');
+        report();
+        setTimeout(() => { if (armedDelete === s.key) { armedDelete = null; disarm(); } }, 4000);
+        return;
+      }
+      armedDelete = null;
+      // Tras borrar, el foco va al que ocupe su sitio en la misma lista (o al anterior).
+      const row = del.closest('.snip');
+      const box = row.parentElement;
+      refocusAfter = { folder: s.folder, filtered: box.classList.contains('snipresults'), pos: options(box).indexOf(item) };
+      send({ type: 'DeleteSnippet', index });
+    });
+    return el('div', { className: 'snip' }, item, edit, del);
+  }
+
+  // Qué tiene el foco, para devolvérselo tras redibujar (las claves no cambian si la lista no cambia).
+  function focusMemo() {
+    const a = document.activeElement;
+    if (!a || a === filterInput || !snipMenu().contains(a)) return null;
+    const row = a.closest('.snip');
+    const item = row ? row.querySelector('.item') : a;
+    if (item.dataset.key) return { key: item.dataset.key, part: row && a !== item ? a.classList[0] : null };
+    if (a.dataset.folder !== undefined) return { entry: a.dataset.folder };
+    return a.id ? { id: a.id } : null;
+  }
+  function restoreFocus(memo) {
+    if (!memo) return;
+    const menu = snipMenu();
+    const entryOf = (folder) => [...menu.querySelectorAll('.item.sub')].find((b) => b.dataset.folder === folder);
+    let target = null;
+    if (memo.key) {
+      target = [...menu.querySelectorAll('.item[data-key]')].find((b) => b.dataset.key === memo.key) || null;
+      if (target && memo.part) target = target.parentElement.querySelector('.' + memo.part) || target;
+    } else if (memo.pos !== undefined) {
+      const entry = !memo.filtered && entryOf(memo.folder);
+      const box = memo.filtered ? menu.querySelector('.snipresults') : entry && $('sub-' + entry.dataset.sub);
+      const items = box ? options(box) : [];
+      target = items[Math.min(memo.pos, items.length - 1)] || $('snip-new');
+    } else if (memo.entry !== undefined) {
+      target = entryOf(memo.entry) || null;
+    } else if (memo.id) {
+      target = $(memo.id);
+    }
+    if (!target) return;
+    const sub = target.closest('.sublist');
+    if (sub) showSub('m-snippets', sub.id.slice(4));
+    target.focus();
+  }
 
   function renderSnippets() {
+    if (editing) return;
+    const memo = refocusAfter || focusMemo();
+    refocusAfter = null;
+    const menu = snipMenu();
     const list = $('snip-list');
-    list.replaceChildren();
-    const section = (title, items) => {
-      if (!items.length) return;
-      list.append(el('div', { className: 'group-label', textContent: title }));
-      items.forEach((s) => {
-        const item = el('button', { className: 'item', title: t('menu.snippets.insert_title') },
-          el('span', { className: 'grow', textContent: s.name }));
-        if (!s.builtin) {
-          const index = Number(s.key.slice('user:'.length));
-          const del = el('button', { className: 'del', textContent: '×', title: t('menu.snippets.delete_title'), ariaLabel: t('menu.snippets.delete_title') + ': ' + s.name });
-          del.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (armedDelete !== index) {
-              // Primera pulsación: pide confirmar. Se desarma sola si no se confirma.
-              armedDelete = index;
-              del.textContent = t('menu.snippets.confirm_delete');
-              del.classList.add('armed');
-              setTimeout(() => {
-                if (armedDelete !== index) return;
-                armedDelete = null;
-                if (!document.querySelector('.snipform')) renderSnippets();   // sin pisar un nombre a medias
-              }, 4000);
-            } else {
-              armedDelete = null;
-              send({ type: 'DeleteSnippet', index });
-            }
-          });
-          item.addEventListener('click', () => { close(); insertPiece(s.key); });
-          list.append(el('div', { className: 'snip' }, item, del));
-          return;
-        }
-        item.addEventListener('click', () => { close(); insertPiece(s.key); });
-        list.append(item);
+    while (filterRow.nextSibling) filterRow.nextSibling.remove();
+    menu.querySelectorAll('.sublist').forEach((s) => s.remove());
+    const q = fold(filterInput.value.trim());
+    if (q) {
+      // Con filtro, la lista se aplana: las coincidencias de nombre o descripción, con su carpeta.
+      const hits = snippetData.items.filter((s) => fold(s.name).includes(q) || fold(s.desc || '').includes(q));
+      const box = el('div', { className: 'snipresults' }, ...hits.map((s) => snipItem(s, true)));
+      if (!hits.length) box.append(el('div', { className: 'empty snipnone', role: 'status', textContent: t('menu.snippets.no_matches') }));
+      list.append(box);
+    } else {
+      // Sin filtro, cada carpeta con algo dentro es un submenú.
+      snippetData.folders.forEach((f, i) => {
+        const items = snippetData.items.filter((s) => s.folder === f.id);
+        if (!items.length) return;
+        const entry = el('button', { className: 'item sub' }, el('span', { className: 'grow', textContent: f.name }), el('span', { className: 'arrow' }));
+        entry.dataset.sub = 'sf' + i;
+        entry.dataset.folder = f.id;
+        list.append(entry);
+        menu.append(el('div', { className: 'sublist', id: 'sub-sf' + i, hidden: true }, ...items.map((s) => snipItem(s, false))));
       });
-    };
-    section(t('menu.snippets.builtin'), snippetList.filter((s) => s.builtin));
-    section(t('menu.snippets.mine'), snippetList.filter((s) => !s.builtin));
-    list.append(el('div', { className: 'rule' }), saveRow());
-    roles(list);
+    }
+    const add = el('button', { className: 'item', id: 'snip-new', title: t('menu.snippets.new_title') },
+      el('span', { className: 'grow', textContent: t('menu.snippets.new') }));
+    add.addEventListener('click', () => { draftPending = true; send({ type: 'SnippetDraft' }); });
+    list.append(el('div', { className: 'rule' }), add, saveRow(), preview);
+    clearPreview();
+    roles(menu);
+    wireSubmenus('m-snippets');
+    restoreFocus(memo);
     report();
+  }
+
+  // El editor de un fragmento propio (nuevo o el número `d.index`), dentro del menú.
+  function openEditor(d) {
+    editing = { index: typeof d.index === 'number' ? d.index : null };
+    armedDelete = null;
+    const menu = snipMenu();
+    filterRow.hidden = true;
+    while (filterRow.nextSibling) filterRow.nextSibling.remove();
+    menu.querySelectorAll('.sublist').forEach((s) => s.remove());
+    const form = el('div', { className: 'snipform snipedit', id: 'snipedit', role: 'group' });
+    form.setAttribute('aria-labelledby', 'se-title');
+    form.append(el('h3', { id: 'se-title', textContent: t(editing.index === null ? 'menu.snippets.form_new' : 'menu.snippets.form_edit') }));
+    const field = (id, label, input) => {
+      input.id = id;
+      form.append(el('label', { htmlFor: id, textContent: label }), input);
+      return input;
+    };
+    const name = field('se-name', t('menu.snippets.name'), el('input', { maxLength: 60, spellcheck: false, value: d.name || '' }));
+    const desc = field('se-desc', t('menu.snippets.description'), el('input', { maxLength: 200, value: d.description || '' }));
+    // La carpeta: una de las propias (lista) o una nueva; vacía = «Mis snippets».
+    const folder = field('se-folder', t('menu.snippets.folder'), el('input', { maxLength: 60, spellcheck: false, value: d.folder || '', placeholder: t('menu.snippets.mine') }));
+    folder.setAttribute('list', 'se-folders');
+    const own = [...new Set(snippetData.items.filter((s) => !s.builtin && s.folder).map((s) => s.folder))];
+    form.append(el('datalist', { id: 'se-folders' }, ...own.map((f) => el('option', { value: f }))));
+    // Tipo: insertar el código o envolver la selección con «antes» y «después».
+    const kind = el('fieldset', { id: 'se-kind' }, el('legend', { textContent: t('menu.snippets.kind') }));
+    const radio = (value, label) => {
+      const r = el('input', { type: 'radio', name: 'se-kind', value, id: 'se-kind-' + value });
+      kind.append(el('label', { htmlFor: r.id }, r, label));
+      return r;
+    };
+    const asInsert = radio('insert', t('menu.snippets.kind_insert'));
+    const asWrap = radio('wrap', t('menu.snippets.kind_wrap'));
+    form.append(kind);
+    const beforeLabel = el('label', { htmlFor: 'se-before' });
+    const before = el('textarea', { id: 'se-before', rows: 5, spellcheck: false, value: d.before || '' });
+    const afterLabel = el('label', { htmlFor: 'se-after', textContent: t('menu.snippets.after') });
+    const after = el('textarea', { id: 'se-after', rows: 3, spellcheck: false, value: d.after || '' });
+    form.append(beforeLabel, before, afterLabel, after);
+    const err = el('div', { className: 'err', id: 'se-error', role: 'alert' });
+    const cancel = el('button', { type: 'button', id: 'se-cancel', textContent: t('menu.snippets.cancel') });
+    const ok = el('button', { type: 'button', id: 'se-save', textContent: t('menu.snippets.save_button') });
+    form.append(err, el('div', { className: 'btns' }, cancel, ok));
+    const sync = () => {
+      const wrap = asWrap.checked;
+      beforeLabel.textContent = t(wrap ? 'menu.snippets.before' : 'menu.snippets.code');
+      afterLabel.hidden = after.hidden = !wrap;
+      report();
+    };
+    (d.after ? asWrap : asInsert).checked = true;
+    asInsert.addEventListener('change', sync);
+    asWrap.addEventListener('change', sync);
+    const submit = () => send({
+      type: 'SaveUserSnippet', index: editing.index, name: name.value, description: desc.value,
+      folder: folder.value, before: before.value, after: asWrap.checked ? after.value : '',
+    });
+    ok.addEventListener('click', submit);
+    cancel.addEventListener('click', cancelEditor);
+    form.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'radio') { e.preventDefault(); submit(); }
+    });
+    $('snip-list').append(form);
+    sync();
+    name.focus();
+  }
+  // Cierra el editor y vuelve a la lista, con el foco en `memo` (ver `restoreFocus`).
+  function closeEditor(memo) {
+    editing = null;
+    filterRow.hidden = false;
+    filterInput.value = '';
+    refocusAfter = memo;
+    renderSnippets();
+  }
+  // Cancelar: el foco vuelve a lo que abrió el editor («Nuevo fragmento…» o el propio editado).
+  function cancelEditor() {
+    closeEditor(editing.index === null ? { id: 'snip-new' } : { key: 'user:' + editing.index, part: 'edit' });
   }
 
   // Guardar la selección como snippet: pide el nombre ahí mismo, sin otra ventana.
@@ -1012,11 +1227,19 @@
       MENUS.forEach((m) => { $('m-' + m).hidden = m !== name; });
       // Un menú con submenús se abre siempre con todos cerrados, aunque se cerrase con uno abierto.
       if (name === 'view' || name === 'tags' || name === 'file' || name === 'edit') showSub('m-' + name, null);
-      if (name === 'snippets') { armedDelete = null; renderSnippets(); }
+      if (name === 'snippets') {
+        armedDelete = null;
+        editing = null;
+        draftPending = false;
+        filterRow.hidden = false;
+        filterInput.value = '';
+        renderSnippets();
+      }
       if (name === 'edit') resetRegionForm();
       if (name === 'file') resetPropsForm();
       if (name === 'search') { $('sq').focus(); $('sq').select(); }
       else if (name === 'help') $('help-list').focus();
+      else if (name === 'snippets') filterInput.focus();
       else document.body.focus();
       refreshCommands();
       markChoices();
@@ -1043,11 +1266,33 @@
       const canSave = !!(s.selection && s.selection.can_delete);
       const changed = canSave !== lastCanSave;
       lastCanSave = canSave;
-      if (changed && current === 'snippets' && !document.querySelector('.snipform')) renderSnippets();
+      if (changed && current === 'snippets' && !formOpen()) renderSnippets();
+      // Dónde va lo insertado (código o lienzo) solo cambia qué piezas están activas: sin redibujar.
+      else if (current === 'snippets') snipMenu().querySelectorAll('.item[data-kind]').forEach(markOff);
     },
     snippets(list) {
-      snippetList = list;
-      if (current === 'snippets' && !document.querySelector('.snipform')) renderSnippets();
+      const c = list || {};
+      snippetData = { folders: c.folders || [], items: c.items || [] };
+      if (current === 'snippets' && !formOpen()) renderSnippets();
+    },
+    // Con qué abrir el editor: la selección (`{ before }`, tras «Nuevo fragmento») o un propio
+    // entero (`{ index, name, description, folder, before, after }`, tras «Editar»).
+    snippetDraft(d) {
+      if (current !== 'snippets' || editing) return;
+      if (typeof d.index !== 'number' && !draftPending) return;
+      draftPending = false;
+      openEditor(d);
+    },
+    // Rust guardó el fragmento del editor: vuelta a la lista, con el foco en él.
+    snippetSaved(key) {
+      if (editing) closeEditor({ key });
+    },
+    // No se pudo guardar: el aviso, en el formulario (no se pierde lo escrito).
+    snippetError(text) {
+      const err = $('se-error');
+      if (!err) return;
+      err.textContent = text;
+      report();
     },
     review(data) {
       lastReview = data;
@@ -1068,11 +1313,14 @@
 
   // Con el teclado: flechas arriba y abajo recorren las órdenes, derecha entra en un submenú,
   // izquierda vuelve, Enter o Espacio ejecutan (son botones) y Esc cierra.
-  const options = (box) => [...box.querySelectorAll(':scope > .item, :scope > .snip > .item')].filter((n) => !n.disabled);
+  // Las opciones de una lista o submenú; en Fragmentos, también las coincidencias del filtro.
+  const options = (box) => [...box.querySelectorAll(':scope > .item, :scope > .snip > .item, :scope > .snipresults > .item, :scope > .snipresults > .snip > .item')].filter((n) => !n.disabled);
   document.addEventListener('keydown', (e) => {
+    // En el editor de un fragmento, Esc vuelve a la lista sin cerrar el menú.
+    if (e.key === 'Escape' && editing) { e.preventDefault(); cancelEditor(); return; }
     if (e.key === 'Escape') { e.preventDefault(); send({ type: 'CloseMenu', refocus: true }); return; }
     if (!current || current === 'search' || current === 'review' || current === 'help') return;
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     const menu = $('m-' + current);
     const active = document.activeElement;
     const inside = active && menu.contains(active) ? active.closest('.list, .sublist') : null;
@@ -1107,7 +1355,7 @@
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
-    const typing = e.target.tagName === 'INPUT';
+    const typing = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';

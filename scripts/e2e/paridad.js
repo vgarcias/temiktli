@@ -1658,6 +1658,110 @@ async function scenarioInsert(root) {
     const made = await until(async () => /<!-- TemplateBeginEditable name="pie" --><footer>Pie común<\/footer><!-- TemplateEndEditable -->/.test(await codeText(t)), 4000);
     ok('…pide el nombre en el panel y crea la región alrededor del elemento', !!made, JSON.stringify(await codeText(t)));
   } finally { await close(t); }
+
+  // 12-17. El menú Fragmentos: carpetas como submenús, filtro, vista previa y fragmentos propios
+  // (nuevo, insertar envolviendo, editar y borrar), que se guardan en data/snippets.json de la
+  // copia portable (nunca en los del usuario).
+  const m = await launch(APP, file, root);
+  const store = path.join(APP_DIR, 'data', 'snippets.json');
+  const stored = () => (fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, 'utf8')) : null);
+  const openSnippets = async () => {
+    await sleep(500);   // un menú recién cerrado no se reabre con el mismo botón antes de 400 ms
+    await openMenu(m, 'snippets');
+    await m.popup.waitForSelector('#m-snippets:not([hidden])');
+  };
+  const entry = (name) => m.popup.$(`#snip-list .item.sub:has(.grow:text-is("${name}"))`);
+  const shown = (sel) => m.popup.$eval(sel, (n) => !!n.offsetParent).catch(() => false);
+  const focusedKey = () => m.popup.evaluate(() => {
+    const a = document.activeElement;
+    return a === document.body ? 'body' : (a.dataset.key || a.id || a.className);
+  });
+  try {
+    await until(() => m.canvas.$('p.intro'));
+    await m.canvas.click('p.intro');
+    await sleep(300);
+    await openSnippets();
+    // 12. «Efectos CSS» es un submenú; al pasar por él se abre con la sombra dentro.
+    const effects = await until(() => entry('Efectos CSS'), 3000);
+    if (effects) await effects.hover();
+    const sub = effects && await effects.getAttribute('data-sub');
+    const opened = sub && await until(() => shown(`#sub-${sub} .item[data-key="snip_effects.box_shadow"]`), 3000);
+    ok('Fragmentos: «Efectos CSS» es un submenú con sus fragmentos', !!opened && (await effects.getAttribute('aria-haspopup')) === 'menu');
+    // 13. El filtro aplana la lista; la sombra (de código) está desactivada en el lienzo y su
+    // vista previa enseña el código.
+    await m.popup.fill('#snip-filter', 'sombra');
+    const hits = await until(async () => {
+      const names = await m.popup.$$eval('.snipresults .item .grow', (ns) => ns.map((n) => n.textContent));
+      return names.includes('Sombra paralela') && names;
+    }, 3000);
+    ok('…escribir «sombra» en el filtro deja «Sombra paralela» y quita lo que no coincide',
+      !!hits && !hits.includes('Esquinas redondeadas') && !(await m.popup.$('#snip-list > .item.sub')), JSON.stringify(hits));
+    const shadow = '.snipresults .item[data-key="snip_effects.box_shadow"]';
+    await m.popup.hover(shadow);
+    const previewed = await until(async () => (await m.popup.textContent('#snip-preview pre')).includes('box-shadow'), 3000);
+    const off = await m.popup.$eval(shadow, (b) => b.getAttribute('aria-disabled') === 'true' && b.classList.contains('disabled'));
+    ok('…al pasar por ella la vista previa muestra box-shadow, y con el foco en el lienzo está desactivada', !!previewed && off,
+      await m.popup.textContent('#snip-preview'));
+    // 14. Nuevo fragmento: se abre con el HTML del elemento seleccionado en el lienzo.
+    await m.popup.click('#snip-new');
+    const form = await until(() => m.popup.$('#snipedit'), 3000);
+    const draft = form ? await m.popup.$eval('#se-before', (x) => x.value) : '';
+    ok('Nuevo fragmento: el editor se abre con el HTML del elemento seleccionado', draft === '<p class="intro">Hola</p>', JSON.stringify(draft));
+    await m.popup.fill('#se-name', 'Aviso');
+    await m.popup.fill('#se-folder', 'Propios');
+    await m.popup.check('#se-kind-wrap');
+    await m.popup.fill('#se-before', '<strong>');
+    await m.popup.fill('#se-after', '</strong>');
+    await m.popup.click('#se-save');
+    const saved = await until(() => {
+      const list = stored();
+      return list && list.length === 1 && list[0].name === 'Aviso' && list[0].folder === 'Propios'
+        && list[0].html === '<strong>' && list[0].after === '</strong>';
+    }, 4000);
+    const inFolder = await until(() => entry('Propios'), 3000);
+    ok('…guardado con nombre «Aviso», carpeta «Propios» y tipo Envolver: aparece en su carpeta y en snippets.json',
+      !!saved && !!inFolder && !(await m.popup.$('#snipedit')), JSON.stringify(stored()));
+    ok('…y el foco queda en el fragmento guardado, no en la página', (await until(async () => (await focusedKey()) === 'user:0', 2000)) === true,
+      await focusedKey());
+    await m.popup.keyboard.press('Escape');
+    await sleep(300);
+
+    // 15. Con «Hola» seleccionado en el código, insertarlo lo envuelve.
+    await m.code.focus('#src');
+    await codeSelect(m, 'Hola');
+    await sleep(300);
+    await openSnippets();
+    await (await until(() => entry('Propios'), 3000)).hover();
+    await m.popup.click('.item[data-key="user:0"]');
+    const wrappedCode = await until(async () => (await codeText(m)).includes('<p class="intro"><strong>Hola</strong></p>'), 4000);
+    ok('…insertarlo con «Hola» seleccionado en el código da <strong>Hola</strong>', !!wrappedCode, JSON.stringify(await codeText(m)));
+
+    // 16. Editarlo a la carpeta «Otra» lo cambia de carpeta.
+    await openSnippets();
+    await (await until(() => entry('Propios'), 3000)).hover();
+    await m.popup.click('.snip:has(.item[data-key="user:0"]) .edit');
+    const editing = await until(async () => (await m.popup.$('#snipedit')) && (await m.popup.$eval('#se-name', (x) => x.value)) === 'Aviso'
+      && (await m.popup.$eval('#se-kind-wrap', (x) => x.checked)), 3000);
+    await m.popup.fill('#se-folder', 'Otra');
+    await m.popup.click('#se-save');
+    const moved = await until(async () => {
+      const list = stored();
+      return list && list.length === 1 && list[0].folder === 'Otra' && (await entry('Otra')) && !(await entry('Propios'));
+    }, 4000);
+    ok('Editar: el editor trae el fragmento entero y cambiarlo a la carpeta «Otra» lo mueve', !!editing && !!moved, JSON.stringify(stored()));
+
+    // 17. Borrarlo pide dos pulsaciones; tras borrar, el foco sigue en el menú.
+    await (await entry('Otra')).hover();
+    const del = '.snip:has(.item[data-key="user:0"]) .del';
+    await m.popup.click(del);
+    await sleep(300);
+    const armed = (stored() || []).length === 1 && await m.popup.$eval(del, (b) => b.classList.contains('armed'));
+    await m.popup.click(del);
+    const gone = await until(async () => (stored() || [1]).length === 0 && !(await m.popup.$('.item[data-key="user:0"]')) && !(await entry('Otra')), 4000);
+    const after = await focusedKey();
+    ok('Borrar: la primera pulsación solo pide confirmar; la segunda lo quita del menú y de snippets.json, y el foco no cae a la página',
+      !!armed && !!gone && after !== 'body', JSON.stringify([stored(), after]));
+  } finally { await close(m); }
 }
 
 (async () => {

@@ -213,6 +213,27 @@
       "fix_title": "Se aplica al documento y se puede deshacer"
     },
     "snippets": {
+      "filter": "Filtrar",
+      "filter_placeholder": "Nombre o descripción",
+      "no_matches": "Ningún snippet coincide",
+      "new": "Nuevo snippet…",
+      "new_title": "Abre el editor con la selección actual como código",
+      "edit": "Editar",
+      "edit_title": "Editar este snippet",
+      "form_new": "Nuevo snippet",
+      "form_edit": "Editar snippet",
+      "name": "Nombre",
+      "description": "Descripción",
+      "folder": "Carpeta",
+      "kind": "Tipo",
+      "kind_insert": "Insertar",
+      "kind_wrap": "Envolver la selección",
+      "code": "Código",
+      "before": "Antes",
+      "after": "Después",
+      "cancel": "Cancelar",
+      "preview": "Vista previa",
+      "preview_empty": "Pasa por un snippet para ver su código",
       "builtin": "De serie",
       "mine": "Mis snippets",
       "insert_title": "Insertar después del elemento seleccionado",
@@ -479,6 +500,8 @@
   },
 
   "status": {
+    "snippet_gone": "Ese snippet ya no existe",
+    "snippet_name_taken": "Ya tienes un snippet llamado «{name}»",
     "insert_prefs_save_failed": "⚠ No se pudo guardar lo elegido en el panel Insertar: {error}",
     "piece_unknown": "⚠ No existe la pieza «{id}»",
     "piece_inserted": "Insertado: {name}",
@@ -663,6 +686,10 @@
   },
 
   "snippets": {
+    "desc_too_long": "La descripción es demasiado larga (como mucho {max} caracteres)",
+    "folder_too_long": "El nombre de la carpeta es demasiado largo (como mucho {max} caracteres)",
+    "code_empty": "Escribe el código del snippet",
+    "code_too_large": "El código es demasiado grande para un snippet",
     "name_empty": "Escribe un nombre para el snippet",
     "name_too_long": "El nombre es demasiado largo (máximo {max} letras)",
     "read_failed": "No se pudieron leer tus snippets: {error}",
@@ -1368,7 +1395,7 @@
         "desc": "Redondea las esquinas"
       },
       "box_shadow": {
-        "name": "Sombra de caja",
+        "name": "Sombra paralela",
         "desc": "Sombra suave"
       },
       "inner_shadow": {

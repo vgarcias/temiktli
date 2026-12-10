@@ -213,6 +213,27 @@
       "fix_title": "Wird auf das Dokument angewendet und kann rückgängig gemacht werden"
     },
     "snippets": {
+      "filter": "Filtern",
+      "filter_placeholder": "Name oder Beschreibung",
+      "no_matches": "Kein Snippet passt",
+      "new": "Neues Snippet…",
+      "new_title": "Öffnet den Editor mit der aktuellen Auswahl als Code",
+      "edit": "Bearbeiten",
+      "edit_title": "Dieses Snippet bearbeiten",
+      "form_new": "Neues Snippet",
+      "form_edit": "Snippet bearbeiten",
+      "name": "Name",
+      "description": "Beschreibung",
+      "folder": "Ordner",
+      "kind": "Art",
+      "kind_insert": "Einfügen",
+      "kind_wrap": "Auswahl umschließen",
+      "code": "Code",
+      "before": "Davor",
+      "after": "Danach",
+      "cancel": "Abbrechen",
+      "preview": "Vorschau",
+      "preview_empty": "Zeige auf ein Snippet, um seinen Code zu sehen",
       "builtin": "Mitgeliefert",
       "mine": "Meine Snippets",
       "insert_title": "Nach dem ausgewählten Element einfügen",
@@ -479,6 +500,8 @@
   },
 
   "status": {
+    "snippet_gone": "Dieses Snippet gibt es nicht mehr",
+    "snippet_name_taken": "Du hast schon ein Snippet namens „{name}“",
     "insert_prefs_save_failed": "⚠ Die Auswahl im Bereich Einfügen konnte nicht gespeichert werden: {error}",
     "piece_unknown": "⚠ Das Element „{id}“ gibt es nicht",
     "piece_inserted": "Eingefügt: {name}",
@@ -663,6 +686,10 @@
   },
 
   "snippets": {
+    "desc_too_long": "Die Beschreibung ist zu lang (höchstens {max} Zeichen)",
+    "folder_too_long": "Der Ordnername ist zu lang (höchstens {max} Zeichen)",
+    "code_empty": "Schreibe den Code des Snippets",
+    "code_too_large": "Der Code ist zu groß für ein Snippet",
     "name_empty": "Geben Sie einen Namen für das Snippet ein",
     "name_too_long": "Der Name ist zu lang (höchstens {max} Zeichen)",
     "read_failed": "Ihre Snippets konnten nicht gelesen werden: {error}",

@@ -269,19 +269,92 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Lo que ve el menú de cada snippet: su clave (el id de la pieza de serie, o `user:<n>` para
-/// el propio número `n`), su nombre y si es de serie (esos no se borran). El HTML no viaja: el
-/// menú solo devuelve la clave del que se elige.
-fn snippet_menu(user: &[snippets::Snippet]) -> Vec<serde_json::Value> {
-    let built_in = pieces::PIECES
+/// Caracteres de código que enseña la vista previa del menú de fragmentos.
+const PREVIEW_CHARS: usize = 400;
+
+/// El código de un fragmento para la vista previa: las dos partes juntas, recortadas (con `…`
+/// al final si no caben).
+fn snippet_preview(before: &str, after: &str) -> String {
+    let whole = format!("{before}{after}");
+    if whole.chars().count() <= PREVIEW_CHARS {
+        return whole;
+    }
+    whole.chars().take(PREVIEW_CHARS - 1).chain(['…']).collect()
+}
+
+fn kind_name(kind: pieces::Kind) -> &'static str {
+    match kind {
+        pieces::Kind::Html => "html",
+        pieces::Kind::Head => "head",
+        pieces::Kind::Code => "code",
+        pieces::Kind::Region => "region",
+    }
+}
+
+/// Un fragmento propio es `html` si su texto tiene elementos; si no, solo va al código.
+fn user_kind(s: &snippets::Snippet) -> pieces::Kind {
+    if temiktli_core::fragment_elements(&format!("{}{}", s.html, s.after)) > 0 {
+        pieces::Kind::Html
+    } else {
+        pieces::Kind::Code
+    }
+}
+
+/// Lo que necesita el menú Fragmentos: las carpetas (`id` y nombre: las de serie en su orden y
+/// luego las del usuario, «Mis snippets» la primera y las demás por orden alfabético) y cada
+/// fragmento con su clave (el id de la pieza de serie, o `user:<n>` para el propio número `n`),
+/// nombre, descripción, carpeta, tipo y una vista previa recortada. El código entero no viaja:
+/// el menú devuelve la clave del que se elige (y pide el propio entero para editarlo).
+fn snippet_menu(user: &[snippets::Snippet]) -> serde_json::Value {
+    let mut folders: Vec<serde_json::Value> = pieces::SNIPPET_FOLDERS
         .iter()
-        .filter(|p| p.group == "snip_temiktli")
-        .map(|p| serde_json::json!({ "key": p.id, "name": pieces::name(p), "builtin": true }));
-    let mine = user
-        .iter()
-        .enumerate()
-        .map(|(i, s)| serde_json::json!({ "key": format!("user:{i}"), "name": s.name, "builtin": false }));
-    built_in.chain(mine).collect()
+        .map(|g| serde_json::json!({ "id": g, "name": pieces::group_name(g) }))
+        .collect();
+    let mut own: Vec<&str> = user.iter().map(|s| s.folder.as_str()).collect();
+    own.sort_by_key(|f| (!f.is_empty(), f.to_lowercase()));
+    own.dedup();
+    for f in own.into_iter().filter(|f| !pieces::SNIPPET_FOLDERS.contains(f)) {
+        let name = if f.is_empty() { t("menu.snippets.mine") } else { f.to_string() };
+        folders.push(serde_json::json!({ "id": f, "name": name }));
+    }
+    let built_in = pieces::PIECES.iter().filter(|p| pieces::SNIPPET_FOLDERS.contains(&p.group)).map(|p| {
+        let (before, after) = pieces::texts(p);
+        serde_json::json!({
+            "key": p.id, "name": pieces::name(p), "desc": pieces::desc(p).unwrap_or_default(), "folder": p.group,
+            "kind": kind_name(p.kind), "preview": snippet_preview(&before, &after), "builtin": true,
+        })
+    });
+    let mine = user.iter().enumerate().map(|(i, s)| {
+        serde_json::json!({
+            "key": format!("user:{i}"), "name": s.name, "desc": s.description, "folder": s.folder,
+            "kind": kind_name(user_kind(s)), "preview": snippet_preview(&s.html, &s.after), "builtin": false,
+        })
+    });
+    serde_json::json!({ "folders": folders, "items": built_in.chain(mine).collect::<Vec<_>>() })
+}
+
+/// Guarda `s` entre los fragmentos propios: sustituye al número `index` si se edita o va al
+/// final si es nuevo. Devuelve su número. Un nombre no se repite entre los propios (sin mirar
+/// mayúsculas), salvo el del que se edita; `Err` es el aviso.
+fn store_user_snippet(list: &mut Vec<snippets::Snippet>, index: Option<usize>, s: snippets::Snippet) -> Result<usize, String> {
+    if index.is_some_and(|i| i >= list.len()) {
+        return Err(t("status.snippet_gone"));
+    }
+    let taken = list.iter().enumerate().any(|(i, o)| Some(i) != index && o.name.to_lowercase() == s.name.to_lowercase());
+    if taken {
+        return Err(t!("status.snippet_name_taken", name = s.name));
+    }
+    match index {
+        Some(i) => {
+            list[i] = s;
+            Ok(i)
+        }
+        None if list.len() >= snippets::MAX_SNIPPETS => Err(t!("status.snippet_limit", max = snippets::MAX_SNIPPETS)),
+        None => {
+            list.push(s);
+            Ok(list.len() - 1)
+        }
+    }
 }
 
 /// El número del fragmento propio de una clave `user:<n>`.
@@ -364,13 +437,7 @@ fn catalog_json(favorites: &[String], category: Option<&str>) -> serde_json::Val
         .iter()
         .filter(|p| pieces::is_catalog(p))
         .map(|p| {
-            let kind = match p.kind {
-                pieces::Kind::Html => "html",
-                pieces::Kind::Head => "head",
-                pieces::Kind::Code => "code",
-                pieces::Kind::Region => "region",
-            };
-            serde_json::json!({ "id": p.id, "group": p.group, "name": pieces::name(p), "desc": pieces::desc(p), "kind": kind })
+            serde_json::json!({ "id": p.id, "group": p.group, "name": pieces::name(p), "desc": pieces::desc(p), "kind": kind_name(p.kind) })
         })
         .collect();
     let favorites: Vec<&String> = favorites.iter().filter(|f| valid_favorite(f)).collect();
@@ -402,8 +469,7 @@ enum PieceError {
 fn ready_piece(id: &str, user: &[snippets::Snippet], today: &str, date_pattern: &str) -> Result<ReadyPiece, PieceError> {
     if let Some(n) = user_index(id) {
         let s = user.get(n).ok_or(PieceError::Unknown)?;
-        let kind = if temiktli_core::fragment_elements(&s.html) > 0 { pieces::Kind::Html } else { pieces::Kind::Code };
-        return Ok(ReadyPiece { name: s.name.clone(), kind, before: s.html.clone(), after: String::new(), caret: None });
+        return Ok(ReadyPiece { name: s.name.clone(), kind: user_kind(s), before: s.html.clone(), after: s.after.clone(), caret: None });
     }
     let p = pieces::find(id).ok_or(PieceError::Unknown)?;
     let (mut before, mut after) = pieces::texts(p);
@@ -2193,9 +2259,12 @@ impl App {
             self.status = t!("status.snippet_needs_parent", tag = tag);
             return;
         }
+        // Con el mismo nombre que uno propio lo sustituye: el código pasa a ser el del elemento
+        // entero (ya no envuelve); la descripción y la carpeta se quedan.
         let replaced = match self.user_snippets.iter_mut().find(|s| s.name.eq_ignore_ascii_case(&name)) {
             Some(existing) => {
                 existing.html = html;
+                existing.after.clear();
                 true
             }
             None => {
@@ -2203,7 +2272,7 @@ impl App {
                     self.status = t!("status.snippet_limit", max = snippets::MAX_SNIPPETS);
                     return;
                 }
-                self.user_snippets.push(snippets::Snippet { name: name.clone(), html });
+                self.user_snippets.push(snippets::Snippet { name: name.clone(), html, ..Default::default() });
                 false
             }
         };
@@ -2454,6 +2523,66 @@ impl App {
         if !self.status.starts_with('⚠') {
             self.status = t!("status.snippet_deleted", name = removed.name);
         }
+    }
+
+    /// Guarda un fragmento propio desde el editor del menú (nuevo o el número `index`). El menú
+    /// sigue abierto: si vale recibe la lista al día y la clave del guardado (para dejarle el
+    /// foco); si no, el aviso, para mostrarlo en el formulario sin perder lo escrito.
+    fn save_user_snippet(&mut self, index: Option<usize>, fields: [&str; 5]) {
+        let [name, description, folder, before, after] = fields;
+        let stored = snippets::clean_snippet(name, description, folder, before, after)
+            .and_then(|s| store_user_snippet(&mut self.user_snippets, index, s));
+        let n = match stored {
+            Ok(n) => n,
+            Err(e) => {
+                // Unos avisos ya traen su «⚠» (los de la barra de estado) y otros no.
+                let plain = e.trim_start_matches('⚠').trim_start();
+                let json = serde_json::to_string(plain).expect("json");
+                eval(&self.popup, &format!("window.__popup && window.__popup.snippetError({json})"));
+                self.status = format!("⚠ {plain}");
+                return;
+            }
+        };
+        self.persist_snippets();
+        self.send_snippets();
+        let key = serde_json::to_string(&format!("user:{n}")).expect("json");
+        eval(&self.popup, &format!("window.__popup && window.__popup.snippetSaved({key})"));
+        if !self.status.starts_with('⚠') {
+            let name = self.user_snippets[n].name.clone();
+            self.status = t!(if index.is_some() { "status.snippet_updated" } else { "status.snippet_saved" }, name = name);
+        }
+    }
+
+    /// El editor de fragmentos pide con qué abrirse: el propio número `index` entero para
+    /// editarlo, o (nuevo) la selección de donde está el usuario: en el código se le pide a esa
+    /// vista (responde con `DraftText`); en el lienzo, el HTML del elemento seleccionado.
+    fn snippet_draft(&mut self, index: Option<usize>) {
+        if let Some(i) = index {
+            let Some(s) = self.user_snippets.get(i) else { return };
+            let json = serde_json::json!({
+                "index": i, "name": s.name, "description": s.description, "folder": s.folder, "before": s.html, "after": s.after,
+            });
+            eval(&self.popup, &format!("window.__popup && window.__popup.snippetDraft({json})"));
+            return;
+        }
+        if insert_where(self.arrangement, self.last_focus) == "code" {
+            eval(&self.code, "window.__code && window.__code.selectedText()");
+            return;
+        }
+        let selected = self
+            .selection
+            .filter(|&id| self.doc.is_attached(id) && !matches!(self.doc.tag(id).as_deref(), Some("html" | "head" | "body") | None));
+        let before = selected
+            .and_then(|id| self.doc.outer_source(&self.doc.to_saved_html().html, id))
+            .map(|(html, _)| html)
+            .unwrap_or_default();
+        self.send_draft(&before);
+    }
+
+    /// Abre el editor de un fragmento nuevo con `before` como código.
+    fn send_draft(&self, before: &str) {
+        let json = serde_json::json!({ "before": before });
+        eval(&self.popup, &format!("window.__popup && window.__popup.snippetDraft({json})"));
     }
 
     /// Sustituye el interior del elemento `id` por `inner` (HTML). Es como escribirlo en la
@@ -2898,7 +3027,7 @@ impl App {
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
                 | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
-                | FromWebview::CodeNotice { .. }
+                | FromWebview::CodeNotice { .. } | FromWebview::SaveUserSnippet { .. }
         );
         let status_before = self.status.clone();
         match msg {
@@ -3083,6 +3212,11 @@ impl App {
             FromWebview::SetFavorite { id, on } => self.set_favorite(&id, on),
             FromWebview::SetInsertCategory { category } => self.set_insert_category(&category),
             FromWebview::DeleteSnippet { index } => self.delete_snippet(index),
+            FromWebview::SaveUserSnippet { index, name, description, folder, before, after } => {
+                self.save_user_snippet(index, [&name, &description, &folder, &before, &after]);
+            }
+            FromWebview::SnippetDraft { index } => self.snippet_draft(index),
+            FromWebview::DraftText { text } => self.send_draft(&text),
             FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),            FromWebview::EditText { id, text } => {
                 if self.doc.text(id).as_deref() != Some(text.as_str())
                     && self.run(Box::new(SetText::new(id, text))).is_none()
@@ -4806,32 +4940,95 @@ mod tests {
         assert!(update.matches("renderSnippets()").count() == 1 && update.contains("changed &&"));
     }
 
+    fn mine(name: &str, html: &str, folder: &str, after: &str) -> snippets::Snippet {
+        snippets::Snippet { name: name.into(), html: html.into(), folder: folder.into(), after: after.into(), ..Default::default() }
+    }
+
     #[test]
-    fn the_snippet_menu_gets_names_keys_and_which_ones_are_built_in_but_never_the_html() {
-        let mine = vec![
-            snippets::Snippet { name: "Mío".into(), html: "<p>secreto?</p>".into() },
-            snippets::Snippet { name: "Otro".into(), html: "<hr>".into() },
+    fn the_snippet_menu_gets_folders_items_and_a_short_preview() {
+        let long = format!("<p>{}</p>", "x".repeat(600));
+        let list = vec![
+            snippets::Snippet { description: "Resalta".into(), ..mine("Aviso", "<strong>", "Propios", "</strong>") },
+            mine("Nota", "/* nota */", "", ""),
+            mine("Largo", &long, "Propios", ""),
+            mine("Otra cosa", "<hr>", "Archivo", ""),
         ];
-        let menu = snippet_menu(&mine);
-        // Primero los cinco de serie, por su id de pieza; luego los propios, por `user:<n>`.
-        let built_in: Vec<_> = menu.iter().filter(|m| m["builtin"] == true).collect();
-        assert_eq!(built_in.len(), 5);
-        assert!(built_in.iter().all(|m| m["key"].as_str().unwrap().starts_with("snip_temiktli.")));
-        let card = pieces::find("snip_temiktli.card").unwrap();
-        assert_eq!(menu[0], serde_json::json!({ "key": "snip_temiktli.card", "name": pieces::name(card), "builtin": true }));
-        assert_eq!(menu[5], serde_json::json!({ "key": "user:0", "name": "Mío", "builtin": false }));
-        assert_eq!(menu[6], serde_json::json!({ "key": "user:1", "name": "Otro", "builtin": false }));
-        assert!(!serde_json::to_string(&menu).unwrap().contains("<p>"));
-        // La página usa justo esos nombres de campo, inserta por la clave y borra por el número
-        // del fragmento propio (el de su `user:<n>`, sin contar los de serie).
-        assert!(POPUP_HTML_SRC.contains("s.builtin") && POPUP_HTML_SRC.contains("s.name") && POPUP_HTML_SRC.contains("s.key"));
-        for msg in ["SaveSnippet", "InsertPiece", "DeleteSnippet"] {
+        let menu = snippet_menu(&list);
+        // Carpetas: las diez de serie en su orden, con su nombre traducido; luego las del usuario
+        // («Mis snippets», la vacía, primero; las demás por orden alfabético), sin repetir.
+        let folders = menu["folders"].as_array().unwrap();
+        let ids: Vec<&str> = folders.iter().map(|f| f["id"].as_str().unwrap()).collect();
+        assert_eq!(&ids[..10], pieces::SNIPPET_FOLDERS);
+        assert_eq!(&ids[10..], ["", "Archivo", "Propios"]);
+        assert_eq!(folders[2]["name"], pieces::group_name("snip_effects"));
+        assert_eq!(folders[10]["name"], t("menu.snippets.mine"));
+        assert_eq!(folders[12]["name"], "Propios");
+        // Los de serie: los 69 de las diez carpetas, con descripción, tipo y vista previa.
+        let items = menu["items"].as_array().unwrap();
+        let built_in: Vec<_> = items.iter().filter(|m| m["builtin"] == true).collect();
+        assert_eq!(built_in.len(), 69);
+        let shadow = built_in.iter().find(|m| m["key"] == "snip_effects.box_shadow").unwrap();
+        let p = pieces::find("snip_effects.box_shadow").unwrap();
+        assert_eq!(shadow["name"], pieces::name(p));
+        assert_eq!(shadow["desc"], pieces::desc(p).unwrap());
+        assert_eq!(shadow["folder"], "snip_effects");
+        assert_eq!(shadow["kind"], "code");
+        assert!(shadow["preview"].as_str().unwrap().contains("box-shadow"));
+        let card = built_in.iter().find(|m| m["key"] == "snip_temiktli.card").unwrap();
+        assert_eq!((card["kind"].as_str(), card["folder"].as_str()), (Some("html"), Some("snip_temiktli")));
+        // Los propios, por `user:<n>`, con su carpeta; su tipo sale de si tienen elementos.
+        let user: Vec<_> = items.iter().filter(|m| m["builtin"] == false).collect();
+        assert_eq!(user.len(), 4);
+        assert_eq!(
+            *user[0],
+            serde_json::json!({ "key": "user:0", "name": "Aviso", "desc": "Resalta", "folder": "Propios", "kind": "html",
+                                "preview": "<strong></strong>", "builtin": false })
+        );
+        assert_eq!((user[1]["kind"].as_str(), user[1]["folder"].as_str(), user[1]["desc"].as_str()), (Some("code"), Some(""), Some("")));
+        // La vista previa se recorta a 400 caracteres.
+        let cut = user[2]["preview"].as_str().unwrap();
+        assert_eq!(cut.chars().count(), 400);
+        assert!(cut.starts_with("<p>xxx") && cut.ends_with('…'));
+        // La página usa justo esos campos y mensajes.
+        for field in ["s.builtin", "s.name", "s.key", "s.desc", "s.folder", "s.kind", "s.preview", "c.folders", "c.items"] {
+            assert!(POPUP_HTML_SRC.contains(field), "{field}");
+        }
+        for msg in ["SaveSnippet", "InsertPiece", "DeleteSnippet", "SaveUserSnippet", "SnippetDraft"] {
             assert!(POPUP_HTML_SRC.contains(&format!("type: '{msg}'")), "{msg}");
         }
+        for f in ["snippetDraft(d) {", "snippetSaved(key) {", "snippetError(text) {"] {
+            assert!(POPUP_HTML_SRC.contains(f), "{f}");
+        }
+        // El filtro tiene su etiqueta, y el tipo es un grupo de botones de radio.
+        assert!(POPUP_HTML_SRC.contains("htmlFor: 'snip-filter'") && POPUP_HTML_SRC.contains("type: 'radio'"));
+        assert!(POPUP_HTML_SRC.contains("wireSubmenus('m-snippets')"));
+        // La vista de código responde con lo seleccionado.
+        assert!(CODE_HTML.contains("selectedText() {") && CODE_HTML.contains("type: 'DraftText'"));
         assert!(!POPUP_HTML_SRC.contains("InsertSnippet"));
         assert_eq!(user_index("user:1"), Some(1));
         assert_eq!(user_index("user:x"), None);
         assert_eq!(user_index("snip_temiktli.card"), None);
+    }
+
+    #[test]
+    fn a_user_snippet_is_added_edited_in_place_and_names_do_not_repeat() {
+        let mut list = vec![mine("Aviso", "<b>", "Propios", "</b>")];
+        // Nuevo: al final; su número es el de su `user:<n>`.
+        assert_eq!(store_user_snippet(&mut list, None, mine("Nota", "<hr>", "", "")), Ok(1));
+        assert_eq!(list.len(), 2);
+        // Editar cambia ese, sin moverlo (aunque se cambie de carpeta).
+        assert_eq!(store_user_snippet(&mut list, Some(0), mine("Aviso", "<b>", "Otra", "</b>")), Ok(0));
+        assert_eq!((list[0].folder.as_str(), list.len()), ("Otra", 2));
+        // Un nombre que ya tiene otro de los propios no vale (sin mirar mayúsculas)…
+        assert!(store_user_snippet(&mut list, None, mine("NOTA", "<p>", "", "")).is_err());
+        assert!(store_user_snippet(&mut list, Some(0), mine("nota", "<p>", "", "")).is_err());
+        // …pero el que se edita puede quedarse con el suyo.
+        assert!(store_user_snippet(&mut list, Some(1), mine("nota", "<p>", "", "")).is_ok());
+        // Uno que no existe no se edita; y hay un tope.
+        assert!(store_user_snippet(&mut list, Some(9), mine("Z", "<p>", "", "")).is_err());
+        let mut full: Vec<_> = (0..snippets::MAX_SNIPPETS).map(|i| mine(&format!("s{i}"), "<p>", "", "")).collect();
+        assert!(store_user_snippet(&mut full, None, mine("uno más", "<p>", "", "")).is_err());
+        assert!(store_user_snippet(&mut full, Some(3), mine("s3", "<hr>", "", "")).is_ok());
     }
 
     #[test]
@@ -4939,15 +5136,25 @@ mod tests {
         let r = ready_piece("snip_js.cookies", &[], "2026-12-09", "{d}/{m}/{y}").unwrap();
         assert!(r.before.contains("(^|;)") && r.caret.is_none());
         // Los propios: su HTML tal cual; sin elementos son código.
-        let mine = vec![
-            snippets::Snippet { name: "Tarjeta".into(), html: "<p>a|b {date}</p>".into() },
-            snippets::Snippet { name: "Nota".into(), html: "<!-- nota -->".into() },
+        let list = vec![
+            mine("Tarjeta", "<p>a|b {date}</p>", "", ""),
+            mine("Nota", "<!-- nota -->", "", ""),
+            mine("Aviso", "<strong>", "Propios", "</strong>"),
         ];
-        let r = ready_piece("user:0", &mine, "2026-12-09", "{d}/{m}/{y}").unwrap();
+        let r = ready_piece("user:0", &list, "2026-12-09", "{d}/{m}/{y}").unwrap();
         assert_eq!((r.name.as_str(), r.before.as_str(), r.after.as_str(), r.caret, r.kind), ("Tarjeta", "<p>a|b {date}</p>", "", None, pieces::Kind::Html));
-        assert_eq!(ready_piece("user:1", &mine, "x", "{d}/{m}/{y}").unwrap().kind, pieces::Kind::Code);
-        assert_eq!(ready_piece("user:2", &mine, "x", "").err(), Some(PieceError::Unknown));
-        assert_eq!(ready_piece("no.existe", &mine, "x", "").err(), Some(PieceError::Unknown));
+        assert_eq!(ready_piece("user:1", &list, "x", "{d}/{m}/{y}").unwrap().kind, pieces::Kind::Code);
+        // Uno que envuelve trae sus dos partes; sus elementos se cuentan con las dos juntas.
+        let r = ready_piece("user:2", &list, "x", "").unwrap();
+        assert_eq!((r.before.as_str(), r.after.as_str(), r.caret, r.kind), ("<strong>", "</strong>", None, pieces::Kind::Html));
+        assert_eq!(ready_piece("user:3", &list, "x", "").err(), Some(PieceError::Unknown));
+        assert_eq!(ready_piece("no.existe", &list, "x", "").err(), Some(PieceError::Unknown));
+        // En el lienzo, el propio que envuelve rodea el elemento seleccionado, como los de serie.
+        let d = Document::parse(PIECE_PAGE);
+        let Ok(TreePlan::Wrapped { html, .. }) = plan_in_tree(&d, Some(by_id(&d, "p")), &r) else {
+            panic!("no envolvió");
+        };
+        assert!(html.contains("<strong><p id=\"p\">Texto</p></strong>"), "{html}");
     }
 
     const PIECE_PAGE: &str = "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">\

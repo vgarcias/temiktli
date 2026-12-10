@@ -45,9 +45,7 @@ pub struct Piece {
 /// Grupos del catálogo del panel, en su orden.
 pub const CATALOG_GROUPS: &[&str] = &["html", "form", "templates", "grid", "mobile", "widgets", "php"];
 
-/// Carpetas de los fragmentos de serie, en su orden.
-// Para el menú de fragmentos (tarea siguiente): hasta entonces solo la usan las pruebas.
-#[allow(dead_code)]
+/// Carpetas de los fragmentos de serie, en su orden (las del menú Fragmentos).
 pub const SNIPPET_FOLDERS: &[&str] = &[
     "snip_html",
     "snip_css",

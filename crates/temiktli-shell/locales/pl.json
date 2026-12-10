@@ -213,6 +213,27 @@
       "fix_title": "Stosuje się do dokumentu i można cofnąć"
     },
     "snippets": {
+      "filter": "Filtruj",
+      "filter_placeholder": "Nazwa lub opis",
+      "no_matches": "Żaden snippet nie pasuje",
+      "new": "Nowy snippet…",
+      "new_title": "Otwiera edytor z bieżącym zaznaczeniem jako kodem",
+      "edit": "Edytuj",
+      "edit_title": "Edytuj ten snippet",
+      "form_new": "Nowy snippet",
+      "form_edit": "Edytuj snippet",
+      "name": "Nazwa",
+      "description": "Opis",
+      "folder": "Folder",
+      "kind": "Rodzaj",
+      "kind_insert": "Wstaw",
+      "kind_wrap": "Otocz zaznaczenie",
+      "code": "Kod",
+      "before": "Przed",
+      "after": "Po",
+      "cancel": "Anuluj",
+      "preview": "Podgląd",
+      "preview_empty": "Wskaż snippet, aby zobaczyć jego kod",
       "builtin": "Wbudowane",
       "mine": "Moje snippety",
       "insert_title": "Wstaw za zaznaczonym elementem",
@@ -479,6 +500,8 @@
   },
 
   "status": {
+    "snippet_gone": "Ten snippet już nie istnieje",
+    "snippet_name_taken": "Masz już snippet o nazwie „{name}”",
     "insert_prefs_save_failed": "⚠ Nie udało się zapisać wyborów panelu Wstaw: {error}",
     "piece_unknown": "⚠ Nie ma elementu „{id}”",
     "piece_inserted": "Wstawiono: {name}",
@@ -663,6 +686,10 @@
   },
 
   "snippets": {
+    "desc_too_long": "Opis jest za długi (najwyżej {max} znaków)",
+    "folder_too_long": "Nazwa folderu jest za długa (najwyżej {max} znaków)",
+    "code_empty": "Wpisz kod snippetu",
+    "code_too_large": "Kod jest za duży na snippet",
     "name_empty": "Wpisz nazwę snippetu",
     "name_too_long": "Nazwa jest za długa (maksymalnie {max} znaków)",
     "read_failed": "Nie udało się odczytać snippetów: {error}",

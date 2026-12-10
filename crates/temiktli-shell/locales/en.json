@@ -213,6 +213,27 @@
       "fix_title": "Applied to the document; can be undone"
     },
     "snippets": {
+      "filter": "Filter",
+      "filter_placeholder": "Name or description",
+      "no_matches": "No snippet matches",
+      "new": "New snippet…",
+      "new_title": "Opens the editor with the current selection as its code",
+      "edit": "Edit",
+      "edit_title": "Edit this snippet",
+      "form_new": "New snippet",
+      "form_edit": "Edit snippet",
+      "name": "Name",
+      "description": "Description",
+      "folder": "Folder",
+      "kind": "Type",
+      "kind_insert": "Insert",
+      "kind_wrap": "Wrap the selection",
+      "code": "Code",
+      "before": "Before",
+      "after": "After",
+      "cancel": "Cancel",
+      "preview": "Preview",
+      "preview_empty": "Point at a snippet to see its code",
       "builtin": "Built-in",
       "mine": "My snippets",
       "insert_title": "Insert after the selected element",
@@ -479,6 +500,8 @@
   },
 
   "status": {
+    "snippet_gone": "That snippet no longer exists",
+    "snippet_name_taken": "You already have a snippet called “{name}”",
     "insert_prefs_save_failed": "⚠ Could not save the Insert panel choices: {error}",
     "piece_unknown": "⚠ There is no piece “{id}”",
     "piece_inserted": "Inserted: {name}",
@@ -663,6 +686,10 @@
   },
 
   "snippets": {
+    "desc_too_long": "The description is too long (at most {max} characters)",
+    "folder_too_long": "The folder name is too long (at most {max} characters)",
+    "code_empty": "Write the snippet’s code",
+    "code_too_large": "The code is too large for a snippet",
     "name_empty": "Type a name for the snippet",
     "name_too_long": "The name is too long (at most {max} characters)",
     "read_failed": "Could not read your snippets: {error}",

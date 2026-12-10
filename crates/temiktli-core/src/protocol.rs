@@ -148,6 +148,19 @@ pub enum FromWebview {
     SetInsertCategory { category: String },
     /// Borra el snippet propio número `index` (el `n` de su `user:<n>`).
     DeleteSnippet { index: usize },
+    /// Guarda un fragmento propio desde el editor del menú: el número `index` (el `n` de su
+    /// `user:<n>`) si se edita, `None` si es nuevo. `after` no vacío = envuelve la selección.
+    /// Rust responde con `__popup.snippetSaved(clave)` o, si no vale, `__popup.snippetError(aviso)`.
+    SaveUserSnippet { index: Option<usize>, name: String, description: String, folder: String, before: String, after: String },
+    /// El menú abre el editor de fragmentos: sin `index` («Nuevo fragmento») pide la selección
+    /// actual (la del código o el HTML del elemento del lienzo); con él, el fragmento propio
+    /// entero para editarlo. Rust responde con `__popup.snippetDraft(…)`.
+    SnippetDraft {
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Respuesta de la vista de código a `__code.selectedText()`: el texto seleccionado.
+    DraftText { text: String },
     /// Limpia el HTML del elemento seleccionado (o de todo el cuerpo si no hay selección):
     /// restos de Word, atributos de estilo, etiquetas vacías y formato semántico.
     CleanHtml,

@@ -7,10 +7,20 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use temiktli_core::t;
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+/// Un fragmento propio. `html` es el código de antes (se llama así para que los archivos de antes,
+/// con solo `name` y `html`, se sigan leyendo igual); `after` no vacío = envuelve la selección.
+/// Los campos vacíos no se escriben: un archivo de antes queda como estaba.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct Snippet {
     pub name: String,
     pub html: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// Carpeta del menú; vacía = «Mis snippets».
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub after: String,
 }
 
 /// Tope de snippets propios y de tamaño de cada uno: lo que pasa de ahí no es un fragmento
@@ -18,6 +28,8 @@ pub struct Snippet {
 pub const MAX_SNIPPETS: usize = 200;
 pub const MAX_HTML_BYTES: usize = 100_000;
 pub const MAX_NAME_CHARS: usize = 60;
+pub const MAX_DESC_CHARS: usize = 200;
+pub const MAX_FOLDER_CHARS: usize = 60;
 
 /// Imagen gris de 400x200 para que la tarjeta de los fragmentos de serie se vea (como la de
 /// «Insertar img»). Los de serie son piezas (`pieces`, carpeta `snip_temiktli`).
@@ -39,6 +51,29 @@ pub fn clean_name(raw: &str) -> Result<String, String> {
         return Err(t!("snippets.name_too_long", max = MAX_NAME_CHARS));
     }
     Ok(name)
+}
+
+/// Un fragmento propio válido con lo que escribió el usuario en el editor: nombre, descripción
+/// y carpeta en una línea, con los espacios juntos y dentro de sus topes; el código tal cual,
+/// con algo antes y las dos partes juntas dentro del tope de tamaño.
+pub fn clean_snippet(name: &str, description: &str, folder: &str, before: &str, after: &str) -> Result<Snippet, String> {
+    let squash = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = clean_name(name)?;
+    let description = squash(description);
+    if description.chars().count() > MAX_DESC_CHARS {
+        return Err(t!("snippets.desc_too_long", max = MAX_DESC_CHARS));
+    }
+    let folder = squash(folder);
+    if folder.chars().count() > MAX_FOLDER_CHARS {
+        return Err(t!("snippets.folder_too_long", max = MAX_FOLDER_CHARS));
+    }
+    if before.trim().is_empty() {
+        return Err(t("snippets.code_empty"));
+    }
+    if before.len() + after.len() > MAX_HTML_BYTES {
+        return Err(t("snippets.code_too_large"));
+    }
+    Ok(Snippet { name, html: before.to_string(), description, folder, after: after.to_string() })
 }
 
 /// Lo que se lee del archivo. Si está corrupto no se pierde: se aparta como `.bad` y se
@@ -63,7 +98,7 @@ pub fn load(path: &Path) -> Loaded {
             // Lo que no cumple los límites (archivo editado a mano) se ignora, no se arregla.
             let snippets = list
                 .into_iter()
-                .filter(|s| clean_name(&s.name).is_ok() && !s.html.trim().is_empty() && s.html.len() <= MAX_HTML_BYTES)
+                .filter(|s| clean_snippet(&s.name, &s.description, &s.folder, &s.html, &s.after).is_ok())
                 .take(MAX_SNIPPETS)
                 .collect();
             Loaded { snippets, warning: None }
@@ -97,6 +132,10 @@ pub fn save(path: &Path, snippets: &[Snippet]) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    fn plain(name: &str, html: &str) -> Snippet {
+        Snippet { name: name.into(), html: html.into(), ..Default::default() }
+    }
+
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("tk-snippets-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -120,8 +159,8 @@ mod tests {
         let file = d.join("Temiktli").join("snippets.json"); // la carpeta no existe aún
         assert!(load(&file).snippets.is_empty() && load(&file).warning.is_none());
         let list = vec![
-            Snippet { name: "Tarjeta".into(), html: "<div class=\"a\">\n  <p>ñandú \"x\" &amp; y</p>\n</div>".into() },
-            Snippet { name: "Otra".into(), html: "<hr>".into() },
+            plain("Tarjeta", "<div class=\"a\">\n  <p>ñandú \"x\" &amp; y</p>\n</div>"),
+            plain("Otra", "<hr>"),
         ];
         save(&file, &list).unwrap();
         let back = load(&file);
@@ -150,14 +189,70 @@ mod tests {
         let d = dir("limits");
         let file = d.join("s.json");
         let mut list = vec![
-            Snippet { name: "Bien".into(), html: "<p>x</p>".into() },
-            Snippet { name: "".into(), html: "<p>sin nombre</p>".into() },
-            Snippet { name: "Vacío".into(), html: "  ".into() },
-            Snippet { name: "Enorme".into(), html: "x".repeat(MAX_HTML_BYTES + 1) },
+            plain("Bien", "<p>x</p>"),
+            plain("", "<p>sin nombre</p>"),
+            plain("Vacío", "  "),
+            plain("Enorme", &"x".repeat(MAX_HTML_BYTES + 1)),
+            Snippet { after: "x".repeat(MAX_HTML_BYTES), ..plain("Partes enormes", "<b>") },
+            Snippet { folder: "c".repeat(MAX_FOLDER_CHARS + 1), ..plain("Carpeta larga", "<b>") },
+            Snippet { description: "d".repeat(MAX_DESC_CHARS + 1), ..plain("Descripción larga", "<b>") },
         ];
         std::fs::write(&file, serde_json::to_string(&list).unwrap()).unwrap();
         assert_eq!(load(&file).snippets, vec![list.remove(0)]);
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn an_old_file_still_loads() {
+        let d = dir("old");
+        let file = d.join("snippets.json");
+        // Un archivo de antes: solo nombre y HTML.
+        std::fs::write(&file, r#"[{"name":"Viejo","html":"<p>x</p>"}]"#).unwrap();
+        let loaded = load(&file);
+        assert!(loaded.warning.is_none());
+        let s = &loaded.snippets[0];
+        assert_eq!((s.name.as_str(), s.html.as_str()), ("Viejo", "<p>x</p>"));
+        assert!(s.description.is_empty() && s.folder.is_empty() && s.after.is_empty());
+        // Guardar y volver a cargar da lo mismo, y los campos vacíos no se escriben.
+        save(&file, &loaded.snippets).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("folder") && !text.contains("after") && !text.contains("description"), "{text}");
+        assert_eq!(load(&file).snippets, loaded.snippets);
+        // Uno nuevo, con todo, también va y vuelve.
+        let full = vec![Snippet {
+            name: "Aviso".into(),
+            html: "<strong>".into(),
+            description: "Resalta".into(),
+            folder: "Propios".into(),
+            after: "</strong>".into(),
+        }];
+        save(&file, &full).unwrap();
+        assert_eq!(load(&file).snippets, full);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn clean_snippet_checks_every_field() {
+        let ok = clean_snippet("  Mi   aviso ", " Resalta  algo ", " Mis   cosas ", "<strong>", "</strong>").unwrap();
+        assert_eq!(ok.name, "Mi aviso");
+        assert_eq!(ok.description, "Resalta algo");
+        assert_eq!(ok.folder, "Mis cosas");
+        assert_eq!((ok.html.as_str(), ok.after.as_str()), ("<strong>", "</strong>"));
+        // Sin carpeta ni descripción vale (va a «Mis snippets»).
+        assert!(clean_snippet("A", "", "", "<hr>", "").is_ok_and(|s| s.folder.is_empty() && s.after.is_empty()));
+        assert!(clean_snippet("  ", "", "", "<hr>", "").is_err());
+        assert!(clean_snippet("A", &"d".repeat(MAX_DESC_CHARS), "", "<hr>", "").is_ok());
+        assert!(clean_snippet("A", &"d".repeat(MAX_DESC_CHARS + 1), "", "<hr>", "").is_err());
+        assert!(clean_snippet("A", "", &"c".repeat(MAX_FOLDER_CHARS), "<hr>", "").is_ok());
+        assert!(clean_snippet("A", "", &"c".repeat(MAX_FOLDER_CHARS + 1), "<hr>", "").is_err());
+        // El código de antes no puede faltar (solo «después» no es un fragmento).
+        assert!(clean_snippet("A", "", "", "  \n", "</b>").is_err());
+        // El tope de tamaño cuenta las dos partes.
+        let half = "x".repeat(MAX_HTML_BYTES / 2);
+        assert!(clean_snippet("A", "", "", &half, &half).is_ok());
+        assert!(clean_snippet("A", "", "", &half, &format!("{half}x")).is_err());
+        // El código se guarda tal cual: ni se recorta ni se tocan sus espacios.
+        assert_eq!(clean_snippet("A", "", "", "  <p> a  b</p>\n", "").unwrap().html, "  <p> a  b</p>\n");
     }
 
     #[cfg(windows)]
