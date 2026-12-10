@@ -14,7 +14,7 @@ The installers are on the [Releases](https://github.com/vgarcias/temiktli/releas
 > The installers are **not signed**. Your system will show a warning the first time; that is normal for open source projects without a paid certificate.
 
 ### Windows
-1. Download [`Temiktli-<version>-windows-x64-setup.exe`](https://github.com/vgarcias/temiktli/releases/download/untagged-822b24e49fdda6865d39/Temiktli-0.1.0-rc.1-windows-x64-setup.exe) and open it.
+1. Download [`Temiktli-<version>-windows-x64-setup.exe`](https://github.com/vgarcias/temiktli/releases/download/v0.1.0/Temiktli-0.1.0-windows-x64-setup.exe) and open it.
 2. SmartScreen will say "Windows protected your PC": click **More info** → **Run anyway**.
 3. Windows 11 already includes WebView2. On Windows 10 without it, install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
