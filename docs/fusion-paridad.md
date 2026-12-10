@@ -118,8 +118,8 @@ reescriben.
 | Estilos que aplican al elemento | Sí: reglas que casan, edición de declaraciones (`panel.html:620-685`) | — | ✅ Temiktli |
 | **CSS Designer** (fuentes, @media, selectores, propiedades por grupos) | Parcial: no crea reglas ni selectores, ni lista @media | Sí (`ui_panels.rs:564-833`) | ✅ Migrado: panel Estilos → «Todas las reglas» (hoja, @media, filtro, añadir/renombrar/quitar reglas, grupos, color); API `add_rule`/`remove_rule`/`set_selector` en el core |
 | **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | ✅ Migrado: panel Recursos (+ fuentes y hojas; colores solo de valores CSS) |
-| Insertar | 8 + 16 etiquetas; menú de 17 categorías con anidado válido (`tags.rs`) | ~120 elementos en 7 categorías, favoritos | ➕ Completar, ver §3.4 |
-| Fragmentos (snippets) | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ➕ Completar, ver §3.4 |
+| Insertar | 8 + 16 etiquetas; menú de 17 categorías con anidado válido (`tags.rs`) | ~120 elementos en 7 categorías, favoritos | ✅ Hecho en la Fase 13: el panel Insertar tiene Comunes (las etiquetas de siempre), los 7 grupos del catálogo (127 piezas: HTML, Formulario, Plantillas, Rejilla, Widgets móviles, Widgets de interfaz y PHP) y Favoritos, con estrella por pieza; recuerda la categoría y los favoritos en `config.json`. Una pieza va al cursor de la vista de código o al árbol del lienzo según la última vista con el foco (o la única visible): si envuelve, rodea la selección; las de `<head>` van al `<head>`; las de PHP solo se insertan en el código (en el lienzo avisan) |
+| Fragmentos (snippets) | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ✅ Hecho en la Fase 13: 69 de serie en 10 carpetas (HTML, CSS, Efectos CSS, Animaciones y transiciones, JavaScript, PHP, Preprocesador, Diseño adaptable, Rejilla y Temiktli) y los del usuario con carpeta, descripción y envoltura (antes/después). El menú Fragmentos tiene carpetas como submenús, filtro y vista previa; Nuevo y Editar abren un formulario dentro del menú. Un `snippets.json` anterior se lee igual |
 | Árbol DOM | No (solo migas de pan) | Sí, con menú contextual (`ui_panels.rs:837-941`) | ❓ Sin fase |
 | Historial de deshacer navegable | No (pila de comandos sin panel) | Sí (`ui_panels.rs:945-987`) | ❓ Sin fase |
 | Panel de resultados | Revisión en menú emergente | Panel común (validación, enlaces, búsqueda) | Se resuelve con Fase 2 |
@@ -279,7 +279,8 @@ cubren lo marcado ❓ en la tabla. Las principales:
   Fase 8: se abren, se crean, se buscan y se editan en pestañas de la vista de código, con los
   comandos de código según el lenguaje de cada una);
 - diálogo Nuevo con maquetas, pantalla de inicio y recientes (hechos en la Fase 6, con Revertir al disco y localizar en el árbol);
-- catálogo de inserción grande (Bootstrap, jQuery, PHP, formularios) y los ~64 fragmentos;
+- catálogo de inserción grande (rejilla, widgets, PHP, formularios) y los ~64 fragmentos (hechos
+  en la Fase 13, «Insertar»);
 - paneles DOM e Historial;
 - importar y exportar CSV, Propiedades de página, Externalizar JS y vista previa en
   navegador (hechos en la Fase 12, «Página y tablas»);
@@ -289,8 +290,9 @@ cubren lo marcado ❓ en la tabla. Las principales:
 - paquetes de idioma externos.
 
 Orden acordado para lo que queda, por grupos: Página y tablas (hecho en la Fase 12) → Insertar
-(el catálogo grande y los fragmentos) → Paneles (DOM e Historial) → Preferencias (preferencias,
-tema y paquetes de idioma). Varios documentos en pestañas sigue sin fase.
+(el catálogo grande y los fragmentos; hecho en la Fase 13) → Paneles (DOM e Historial) →
+Preferencias (preferencias, tema y paquetes de idioma). Varios documentos en pestañas sigue sin
+fase.
 
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
@@ -310,6 +312,13 @@ La Fase 12 («Página y tablas») trae las cuatro órdenes de Zahualli que traba
 abierta: tablas desde y hacia CSV, Propiedades de página, Externalizar JavaScript y la vista previa
 en el navegador (F12).
 
+La Fase 13 («Insertar») trae el catálogo de inserción de Zahualli, reescrito sin nombrar productos
+de terceros (127 piezas en 7 grupos y 69 fragmentos de serie en 10 carpetas, con los textos en los
+7 idiomas), y lo pone donde se trabaja: el panel Insertar con categorías y favoritos, y el menú
+Fragmentos con carpetas, filtro y vista previa. Una pieza se inserta en el cursor de la vista de
+código o en el árbol del lienzo, según dónde esté el foco; los fragmentos propios ganan carpeta,
+descripción y la opción de envolver la selección.
+
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
 búsqueda de Temiktli usa el motor de regex de JavaScript en la WebView. Portar
@@ -321,7 +330,10 @@ antes.
 Detectados al leer el código; la migración los evita:
 - `$` en el texto de reemplazo se interpreta como referencia de grupo aunque no esté en modo
   regex.
-- Insertar un fragmento convierte cualquier `¦` del documento en `|`.
+- Insertar un fragmento convierte cualquier `¦` del documento en `|`. Evitado en la Fase 13: las
+  marcas (`|` y `{date}`) solo se interpretan en las piezas del catálogo y se resuelven
+  antes de insertar; los fragmentos propios y los de serie se insertan tal cual (un `|` de código
+  se queda como está), y el texto del documento no se toca.
 - La carpeta `Templates` se busca con el nombre traducido ("Plantillas" en español), pero se
   guarda en `Templates/`.
 - La actualización de plantillas y el reemplazo en sitio escriben en disco sin deshacer e
@@ -339,7 +351,7 @@ Detectados al leer el código; la migración los evita:
 - **Modo portable**: solo con `portable.txt` junto al ejecutable.
 - **`regex`**: no se añade (nada de la Fase 1 lo necesitó).
 - **Funciones ❓ (§3.4)**: se traen por grupos, en el orden acordado en §3.4; la Fase 12 hizo el
-  primero.
+  primero y la Fase 13 el segundo (Insertar).
 
 ### 3.8 Qué se hizo con cada parte de `tools.rs` (Fase 1)
 

@@ -68,11 +68,15 @@ el sitio» sobre ella, por el mismo diálogo nativo.
 `tablas`, `externalizar` y `vista` solo miran cuándo está activa cada orden: insertar o exportar un
 CSV y externalizar pasan por un diálogo nativo, y la vista previa abriría el navegador. `propiedades`
 rellena y aplica el formulario y guarda con Ctrl+S.
-`insertar` pide las piezas por mensaje (`InsertPiece`, con una fecha fija), como lo hará el panel
+`insertar` pide las piezas por mensaje (`InsertPiece`, con una fecha fija), como lo hace el panel
 Insertar: un fragmento de CSS al final de una hoja abierta (y Ctrl+Z en el código), un enlace que
 envuelve el texto seleccionado en el código del documento, una sección que envuelve el párrafo
 seleccionado en el lienzo (y un solo Ctrl+Z), unas palabras clave que van al `<head>` con la
-selección en el cuerpo, y una pieza de PHP que en el lienzo solo avisa. Luego recorre el menú
+selección en el cuerpo, y una pieza de PHP que en el lienzo solo avisa. Después usa el panel: elige la categoría Formulario, ve
+las piezas de PHP desactivadas con el foco en el lienzo, marca estrellas (con el ratón y con el
+teclado, que conserva el foco al redibujar) y comprueba `config.json` de la copia portable; reinicia
+y ve Favoritos y la categoría recordados, inserta desde Favoritos en el cursor del código y crea una
+región editable desde Plantillas en un `.dwt`. Luego recorre el menú
 Fragmentos: la carpeta «Efectos CSS» como submenú, el filtro y la vista previa, y un fragmento
 propio que envuelve (nuevo, insertado sobre una selección del código, cambiado de carpeta y
 borrado con sus dos pulsaciones), comprobando cada paso en `data\snippets.json` de la copia portable.
