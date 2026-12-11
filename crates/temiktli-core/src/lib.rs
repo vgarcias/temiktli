@@ -20,7 +20,7 @@ mod tags;
 pub mod template;
 
 pub use clean::{CleanReport, clean_fragment};
-pub use command::{Command, DeleteNode, History, InsertElement, MoveNode, ReplaceDocument, SetAttr, SetText};
+pub use command::{Command, DeleteNode, History, InsertElement, MoveNode, ReplaceDocument, SetAttr, SetText, StepName};
 pub use css::{CssRule, DeclView, PageStyle, RuleView, Sheet, add_rule, page_style, with_page_style, parse_rules, remove_rule, rule_views_for, set_decl, set_selector};
 pub use dom::{Document, ID_ATTR, is_void, valid_attr_name};
 pub use emmet::{Expansion, expand_abbreviation};

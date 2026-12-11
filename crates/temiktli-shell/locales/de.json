@@ -716,14 +716,17 @@
     "trash_failed": "Verschieben in den Papierkorb nicht möglich: {error}"
   },
 
+  "step": {
+    "edit_code": "Code bearbeiten",
+    "set_attr": "Attribut ändern: {name}",
+    "edit_text": "Text bearbeiten",
+    "insert_element": "Element einfügen: {tag}",
+    "move_element": "Element verschieben: {tag}",
+    "delete_element": "Element löschen: {tag}"
+  },
+
   "command": {
     "cannot_wrap": "„{tag}“ kann hier nicht umschlossen werden: das HTML wäre falsch verschachtelt",
-    "edit_code": "Code bearbeiten",
-    "set_attr": "Attribut ändern",
-    "edit_text": "Text bearbeiten",
-    "insert_element": "Element einfügen",
-    "move_element": "Element verschieben",
-    "delete_element": "Element löschen",
     "invalid_attr_name": "Ungültiger Attributname: „{name}“",
     "text_only_elements": "Nur der Text von Elementen, die ausschließlich Text enthalten, kann bearbeitet werden",
     "element_gone": "Das Element existiert nicht mehr",

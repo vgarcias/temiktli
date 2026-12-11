@@ -716,14 +716,17 @@
     "trash_failed": "No se pudo enviar a la Papelera: {error}"
   },
 
+  "step": {
+    "edit_code": "Editar código",
+    "set_attr": "Cambiar atributo: {name}",
+    "edit_text": "Editar texto",
+    "insert_element": "Insertar elemento: {tag}",
+    "move_element": "Mover elemento: {tag}",
+    "delete_element": "Eliminar elemento: {tag}"
+  },
+
   "command": {
     "cannot_wrap": "No se puede envolver «{tag}» ahí: el HTML quedaría mal anidado",
-    "edit_code": "Editar código",
-    "set_attr": "Cambiar atributo",
-    "edit_text": "Editar texto",
-    "insert_element": "Insertar elemento",
-    "move_element": "Mover elemento",
-    "delete_element": "Eliminar elemento",
     "invalid_attr_name": "Nombre de atributo no válido: «{name}»",
     "text_only_elements": "Solo se edita el texto de elementos que contienen únicamente texto",
     "element_gone": "El elemento ya no existe",

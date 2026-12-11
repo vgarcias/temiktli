@@ -2,11 +2,41 @@
 //! deshacer/rehacer y un único punto de entrada (también para scripting futuro).
 
 use crate::dom::{Document, valid_attr_name};
+use crate::i18n::{self, fill};
 use crate::protocol::{NodeId, Patch};
 use crate::t;
+use serde::Serialize;
+
+/// Nombre de un paso del deshacer: la clave de su texto y los datos que lo completan
+/// (`step.insert_element` + `tag = p`). Se guarda sin traducir; `text` lo pasa al idioma
+/// activo. Los datos que ya son texto de interfaz (nombres de pieza) se guardan traducidos:
+/// el idioma solo cambia al reiniciar.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StepName {
+    pub key: String,
+    pub args: Vec<(String, String)>,
+}
+
+impl StepName {
+    /// `key` es la clave completa, p. ej. `step.clean_html`.
+    pub fn new(key: &str) -> Self {
+        Self { key: key.to_string(), args: Vec::new() }
+    }
+
+    pub fn arg(mut self, name: &str, value: impl ToString) -> Self {
+        self.args.push((name.to_string(), value.to_string()));
+        self
+    }
+
+    /// El nombre en el idioma activo, con sus datos puestos.
+    pub fn text(&self) -> String {
+        let args: Vec<(&str, &dyn std::fmt::Display)> = self.args.iter().map(|(n, v)| (n.as_str(), v as &dyn std::fmt::Display)).collect();
+        fill(&i18n::t(&self.key), &args)
+    }
+}
 
 pub trait Command {
-    fn label(&self) -> &str;
+    fn name(&self) -> StepName;
     /// Aplica el cambio. Un `Err` significa que no se tocó el documento.
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String>;
     /// Deshace lo aplicado por `apply`.
@@ -30,12 +60,12 @@ impl History {
         Ok(patches)
     }
 
-    pub fn undo(&mut self, doc: &mut Document) -> Option<(String, Vec<Patch>)> {
+    pub fn undo(&mut self, doc: &mut Document) -> Option<(StepName, Vec<Patch>)> {
         let mut cmd = self.undo.pop()?;
         let patches = cmd.revert(doc);
-        let label = cmd.label().to_string();
+        let name = cmd.name();
         self.redo.push(cmd);
-        Some((label, patches))
+        Some((name, patches))
     }
 
     /// Revierte la orden recién ejecutada y la olvida: ni se rehace ni se deshace, y lo que se
@@ -47,13 +77,23 @@ impl History {
         Some(cmd.revert(doc))
     }
 
-    pub fn redo(&mut self, doc: &mut Document) -> Option<(String, Vec<Patch>)> {
+    pub fn redo(&mut self, doc: &mut Document) -> Option<(StepName, Vec<Patch>)> {
         let mut cmd = self.redo.pop()?;
         // Un comando que ya se aplicó una vez no debería fallar al repetirse.
         let patches = cmd.apply(doc).unwrap_or_default();
-        let label = cmd.label().to_string();
+        let name = cmd.name();
         self.undo.push(cmd);
-        Some((label, patches))
+        Some((name, patches))
+    }
+
+    /// Los pasos que se pueden deshacer, del más antiguo al último hecho.
+    pub fn undo_names(&self) -> Vec<StepName> {
+        self.undo.iter().map(|c| c.name()).collect()
+    }
+
+    /// Los pasos que se pueden rehacer, el próximo primero.
+    pub fn redo_names(&self) -> Vec<StepName> {
+        self.redo.iter().rev().map(|c| c.name()).collect()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -73,17 +113,24 @@ impl History {
 /// texto escrito se conserva literalmente al guardar.
 pub struct ReplaceDocument {
     other: Document,
+    name: StepName,
 }
 
 impl ReplaceDocument {
+    /// Con el nombre de «editar código»; `named` le pone el de la operación que lo crea.
     pub fn new(html: &str) -> Self {
-        Self { other: Document::parse(html) }
+        Self { other: Document::parse(html), name: StepName::new("step.edit_code") }
+    }
+
+    pub fn named(mut self, name: StepName) -> Self {
+        self.name = name;
+        self
     }
 }
 
 impl Command for ReplaceDocument {
-    fn label(&self) -> &str {
-        "command.edit_code"
+    fn name(&self) -> StepName {
+        self.name.clone()
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
@@ -117,8 +164,8 @@ impl SetAttr {
 }
 
 impl Command for SetAttr {
-    fn label(&self) -> &str {
-        "command.set_attr"
+    fn name(&self) -> StepName {
+        StepName::new("step.set_attr").arg("name", &self.name)
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
@@ -155,8 +202,8 @@ impl SetText {
 }
 
 impl Command for SetText {
-    fn label(&self) -> &str {
-        "command.edit_text"
+    fn name(&self) -> StepName {
+        StepName::new("step.edit_text")
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
@@ -203,8 +250,8 @@ impl InsertElement {
 }
 
 impl Command for InsertElement {
-    fn label(&self) -> &str {
-        "command.insert_element"
+    fn name(&self) -> StepName {
+        StepName::new("step.insert_element").arg("tag", &self.tag)
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
@@ -253,11 +300,13 @@ pub struct MoveNode {
     index: usize,
     /// Dónde estaba antes de aplicar.
     from: Option<(NodeId, usize)>,
+    /// Su etiqueta, tomada al aplicar (para el nombre del paso).
+    tag: String,
 }
 
 impl MoveNode {
     pub fn new(id: NodeId, parent: NodeId, index: usize) -> Self {
-        Self { id, parent, index, from: None }
+        Self { id, parent, index, from: None, tag: String::new() }
     }
 
     fn moved_patches(&self, doc: &Document, at: (NodeId, usize)) -> Vec<Patch> {
@@ -269,14 +318,12 @@ impl MoveNode {
 }
 
 impl Command for MoveNode {
-    fn label(&self) -> &str {
-        "command.move_element"
+    fn name(&self) -> StepName {
+        StepName::new("step.move_element").arg("tag", &self.tag)
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
-        if doc.tag(self.id).is_none() {
-            return Err(t("command.element_gone"));
-        }
+        self.tag = doc.tag(self.id).ok_or_else(|| t("command.element_gone"))?;
         let (old_parent, old_index) = doc.detach(self.id).ok_or_else(|| t("command.no_parent"))?;
         // Al quitarlo de delante, los hermanos siguientes se corren una posición.
         let index = if old_parent == self.parent && old_index < self.index { self.index - 1 } else { self.index };
@@ -305,24 +352,26 @@ impl Command for MoveNode {
 pub struct DeleteNode {
     id: NodeId,
     saved: Option<(NodeId, usize)>,
+    /// Su etiqueta, tomada al aplicar (para el nombre del paso).
+    tag: String,
 }
 
 impl DeleteNode {
     pub fn new(id: NodeId) -> Self {
-        Self { id, saved: None }
+        Self { id, saved: None, tag: String::new() }
     }
 }
 
 impl Command for DeleteNode {
-    fn label(&self) -> &str {
-        "command.delete_element"
+    fn name(&self) -> StepName {
+        StepName::new("step.delete_element").arg("tag", &self.tag)
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
         match doc.tag(self.id).as_deref() {
             None => return Err(t("command.element_gone")),
             Some("html" | "head" | "body") => return Err(t("command.cannot_delete_root")),
-            Some(_) => {}
+            Some(tag) => self.tag = tag.to_string(),
         }
         self.saved = Some(doc.detach(self.id).ok_or_else(|| t("command.no_parent"))?);
         Ok(vec![Patch::Remove { id: self.id }])
@@ -335,5 +384,63 @@ impl Command for DeleteNode {
             Some(html) => vec![Patch::Insert { parent, index, html }],
             None => Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PAGE: &str = "<!DOCTYPE html><html><body><div class=\"a\"><section><p>x</p></section></div></body></html>";
+
+    fn id_of_tag(doc: &Document, tag: &str) -> NodeId {
+        (1..100).find(|&i| doc.tag(i).as_deref() == Some(tag)).unwrap()
+    }
+
+    #[test]
+    fn step_names_follow_undo_and_redo() {
+        let mut d = Document::parse(PAGE);
+        let mut h = History::default();
+        let div = id_of_tag(&d, "div");
+        h.execute(&mut d, Box::new(InsertElement::new(div, 0, "p".into()))).unwrap();
+        h.execute(&mut d, Box::new(SetAttr::new(div, "class".into(), Some("b".into())))).unwrap();
+        assert_eq!(
+            h.undo_names(),
+            vec![StepName::new("step.insert_element").arg("tag", "p"), StepName::new("step.set_attr").arg("name", "class")]
+        );
+        let (undone, _) = h.undo(&mut d).unwrap();
+        assert_eq!(undone, StepName::new("step.set_attr").arg("name", "class"));
+        assert_eq!(h.undo_names().len(), 1);
+        assert_eq!(h.redo_names()[0].key, "step.set_attr");
+        let (redone, _) = h.redo(&mut d).unwrap();
+        assert_eq!(redone, undone);
+        assert!(h.redo_names().is_empty());
+    }
+
+    #[test]
+    fn replace_document_keeps_its_name() {
+        let mut d = Document::parse(PAGE);
+        let mut h = History::default();
+        h.execute(&mut d, Box::new(ReplaceDocument::new("<p>a</p>").named(StepName::new("step.clean_html")))).unwrap();
+        assert_eq!(h.undo_names()[0].key, "step.clean_html");
+        let mut h = History::default();
+        h.execute(&mut d, Box::new(ReplaceDocument::new("<p>b</p>"))).unwrap();
+        assert_eq!(h.undo_names()[0].key, "step.edit_code");
+    }
+
+    #[test]
+    fn deleting_and_moving_name_the_tag() {
+        let mut d = Document::parse(PAGE);
+        let mut h = History::default();
+        let (section, div) = (id_of_tag(&d, "section"), id_of_tag(&d, "div"));
+        h.execute(&mut d, Box::new(MoveNode::new(section, div, 0))).unwrap();
+        h.execute(&mut d, Box::new(DeleteNode::new(section))).unwrap();
+        let names = h.undo_names();
+        assert_eq!(names[0], StepName::new("step.move_element").arg("tag", "section"));
+        assert_eq!(names[1].key, "step.delete_element");
+        assert_eq!(names[1].args, vec![("tag".to_string(), "section".to_string())]);
+        // Tras deshacer y rehacer el nombre sigue siendo el mismo.
+        h.undo(&mut d).unwrap();
+        assert_eq!(h.redo_names()[0].args, vec![("tag".to_string(), "section".to_string())]);
     }
 }

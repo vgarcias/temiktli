@@ -716,14 +716,17 @@
     "trash_failed": "Could not send to the Recycle Bin: {error}"
   },
 
+  "step": {
+    "edit_code": "Edit code",
+    "set_attr": "Change attribute: {name}",
+    "edit_text": "Edit text",
+    "insert_element": "Insert element: {tag}",
+    "move_element": "Move element: {tag}",
+    "delete_element": "Delete element: {tag}"
+  },
+
   "command": {
     "cannot_wrap": "Cannot wrap “{tag}” there: the HTML would end up badly nested",
-    "edit_code": "Edit code",
-    "set_attr": "Change attribute",
-    "edit_text": "Edit text",
-    "insert_element": "Insert element",
-    "move_element": "Move element",
-    "delete_element": "Delete element",
     "invalid_attr_name": "Invalid attribute name: “{name}”",
     "text_only_elements": "Only the text of elements that contain nothing but text can be edited",
     "element_gone": "The element no longer exists",

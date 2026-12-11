@@ -716,14 +716,17 @@
     "trash_failed": "Não foi possível enviar para a Lixeira: {error}"
   },
 
+  "step": {
+    "edit_code": "Editar código",
+    "set_attr": "Alterar atributo: {name}",
+    "edit_text": "Editar texto",
+    "insert_element": "Inserir elemento: {tag}",
+    "move_element": "Mover elemento: {tag}",
+    "delete_element": "Excluir elemento: {tag}"
+  },
+
   "command": {
     "cannot_wrap": "Não é possível envolver «{tag}» aí: o HTML ficaria mal aninhado",
-    "edit_code": "Editar código",
-    "set_attr": "Mudar atributo",
-    "edit_text": "Editar texto",
-    "insert_element": "Inserir elemento",
-    "move_element": "Mover elemento",
-    "delete_element": "Excluir elemento",
     "invalid_attr_name": "Nome de atributo inválido: «{name}»",
     "text_only_elements": "Só se edita o texto de elementos que contêm unicamente texto",
     "element_gone": "O elemento já não existe",

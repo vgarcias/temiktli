@@ -1652,9 +1652,9 @@ impl App {
             None => self.status = t("status.nothing_to_undo"),
             Some(Step::Doc) => {
                 let key = self.selection_key();
-                if let Some((label, patches)) = self.history.undo(&mut self.doc) {
+                if let Some((name, patches)) = self.history.undo(&mut self.doc) {
                     self.redo_log.push(Step::Doc);
-                    self.after_history(&t!("status.undo", label = t(&label)), &patches);
+                    self.after_history(&t!("status.undo", label = name.text()), &patches);
                     self.restore_selection(&patches, key);
                 }
             }
@@ -1672,9 +1672,9 @@ impl App {
             None => self.status = t("status.nothing_to_redo"),
             Some(Step::Doc) => {
                 let key = self.selection_key();
-                if let Some((label, patches)) = self.history.redo(&mut self.doc) {
+                if let Some((name, patches)) = self.history.redo(&mut self.doc) {
                     self.undo_log.push(Step::Doc);
-                    self.after_history(&t!("status.redo", label = t(&label)), &patches);
+                    self.after_history(&t!("status.redo", label = name.text()), &patches);
                     self.restore_selection(&patches, key);
                 }
             }

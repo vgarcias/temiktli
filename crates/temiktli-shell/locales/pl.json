@@ -716,14 +716,17 @@
     "trash_failed": "Nie udało się przenieść do Kosza: {error}"
   },
 
+  "step": {
+    "edit_code": "Edytuj kod",
+    "set_attr": "Zmień atrybut: {name}",
+    "edit_text": "Edytuj tekst",
+    "insert_element": "Wstaw element: {tag}",
+    "move_element": "Przenieś element: {tag}",
+    "delete_element": "Usuń element: {tag}"
+  },
+
   "command": {
     "cannot_wrap": "Nie można otoczyć „{tag}” tutaj: HTML byłby źle zagnieżdżony",
-    "edit_code": "Edytuj kod",
-    "set_attr": "Zmień atrybut",
-    "edit_text": "Edytuj tekst",
-    "insert_element": "Wstaw element",
-    "move_element": "Przenieś element",
-    "delete_element": "Usuń element",
     "invalid_attr_name": "Nieprawidłowa nazwa atrybutu: „{name}”",
     "text_only_elements": "Można edytować tylko tekst elementów zawierających wyłącznie tekst",
     "element_gone": "Element już nie istnieje",

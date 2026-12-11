@@ -716,14 +716,17 @@
     "trash_failed": "Impossible d'envoyer à la Corbeille : {error}"
   },
 
+  "step": {
+    "edit_code": "Modifier le code",
+    "set_attr": "Changer l’attribut : {name}",
+    "edit_text": "Modifier le texte",
+    "insert_element": "Insérer un élément : {tag}",
+    "move_element": "Déplacer l’élément : {tag}",
+    "delete_element": "Supprimer l’élément : {tag}"
+  },
+
   "command": {
     "cannot_wrap": "Impossible d'envelopper « {tag} » ici : le HTML serait mal imbriqué",
-    "edit_code": "Modifier le code",
-    "set_attr": "Changer l'attribut",
-    "edit_text": "Modifier le texte",
-    "insert_element": "Insérer l'élément",
-    "move_element": "Déplacer l'élément",
-    "delete_element": "Supprimer l'élément",
     "invalid_attr_name": "Nom d'attribut non valide : « {name} »",
     "text_only_elements": "Seul le texte des éléments ne contenant que du texte peut être modifié",
     "element_gone": "L'élément n'existe plus",

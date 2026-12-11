@@ -716,14 +716,17 @@
     "trash_failed": "Impossibile spostare nel Cestino: {error}"
   },
 
+  "step": {
+    "edit_code": "Modifica il codice",
+    "set_attr": "Cambia attributo: {name}",
+    "edit_text": "Modifica il testo",
+    "insert_element": "Inserisci elemento: {tag}",
+    "move_element": "Sposta elemento: {tag}",
+    "delete_element": "Elimina elemento: {tag}"
+  },
+
   "command": {
     "cannot_wrap": "Impossibile racchiudere «{tag}» qui: l'HTML risulterebbe annidato male",
-    "edit_code": "Modifica codice",
-    "set_attr": "Cambia attributo",
-    "edit_text": "Modifica testo",
-    "insert_element": "Inserisci elemento",
-    "move_element": "Sposta elemento",
-    "delete_element": "Elimina elemento",
     "invalid_attr_name": "Nome di attributo non valido: «{name}»",
     "text_only_elements": "Si può modificare solo il testo degli elementi che contengono unicamente testo",
     "element_gone": "L'elemento non esiste più",
