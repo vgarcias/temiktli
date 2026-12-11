@@ -729,7 +729,7 @@
     "make_region": "Obszar edytowalny: {name}",
     "paste": "Wklej",
     "insert_snippet": "Wstaw fragment: {name}",
-    "insert_piece": "Wstaw element: {name}",
+    "insert_piece": "Wstaw blok: {name}",
     "insert_csv_table": "Wstaw tabelę CSV",
     "externalize_script": "Wydziel skrypt do pliku",
     "set_inner_html": "Zmień wewnętrzny HTML",

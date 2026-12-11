@@ -725,7 +725,7 @@
     "replace_in_site": "Substituir no site",
     "link_css": "Vincular folha: {file}",
     "add_script": "Adicionar script: {file}",
-    "make_template": "Guardar como modelo",
+    "make_template": "Salvar como modelo",
     "make_region": "Região editável: {name}",
     "paste": "Colar",
     "insert_snippet": "Inserir fragmento: {name}",

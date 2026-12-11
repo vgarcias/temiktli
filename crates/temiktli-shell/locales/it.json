@@ -729,7 +729,7 @@
     "make_region": "Regione modificabile: {name}",
     "paste": "Incolla",
     "insert_snippet": "Inserisci frammento: {name}",
-    "insert_piece": "Inserisci elemento: {name}",
+    "insert_piece": "Inserisci blocco: {name}",
     "insert_csv_table": "Inserisci tabella CSV",
     "externalize_script": "Esternalizza script",
     "set_inner_html": "Cambia l'HTML interno",
