@@ -819,6 +819,19 @@ mod tests {
     }
 
     #[test]
+    fn the_tree_messages_round_trip() {
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SetDomOpen","open":true}"#).unwrap();
+        assert!(matches!(m, FromWebview::SetDomOpen { open: true }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"TreeAction","id":4,"action":"wrap"}"#).unwrap();
+        assert!(matches!(m, FromWebview::TreeAction { id: 4, ref action } if action == "wrap"));
+        let m: FromWebview =
+            serde_json::from_str(r#"{"type":"TreeDragOver","id":4,"target":9,"place":"inside"}"#).unwrap();
+        assert!(matches!(m, FromWebview::TreeDragOver { id: 4, target: 9, ref place } if place == "inside"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"HistoryGoTo","done":0}"#).unwrap();
+        assert!(matches!(m, FromWebview::HistoryGoTo { done: 0 }));
+    }
+
+    #[test]
     fn insert_piece_messages_parse() {
         let m: FromWebview =
             serde_json::from_str(r#"{"type":"InsertPiece","id":"html.div","today":"2026-12-09"}"#).unwrap();

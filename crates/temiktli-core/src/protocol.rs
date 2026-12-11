@@ -34,6 +34,17 @@ pub enum FromWebview {
     MoveElement { id: NodeId, target: NodeId, place: String },
     /// Terminó el arrastre (suelte o cancelación): se restaura el cursor de inserción.
     DragEnd,
+    /// La sección DOM del panel se abre (`true`) o se pliega. Abierta, el estado lleva el árbol
+    /// del documento (`PanelState::outline`) cada vez que cambia.
+    SetDomOpen { open: bool },
+    /// Desde el árbol DOM: `action` (`"duplicate"`, `"wrap"`, `"unwrap"` o `"delete"`) sobre `id`.
+    TreeAction { id: NodeId, action: String },
+    /// Arrastrando en el árbol DOM: como `DragOver`, pero responde al panel
+    /// (`__panel.dropState({ok, why})`) y no toca el lienzo. Soltar es `MoveElement`.
+    TreeDragOver { id: NodeId, target: NodeId, place: String },
+    /// Historial: deshace o rehace hasta que queden `done` pasos hechos (0 = el documento tal
+    /// como se abrió).
+    HistoryGoTo { done: usize },
     /// Cierra el documento actual (pregunta por cambios sin guardar) y deja uno en blanco.
     CloseDocument,
     /// Archivo → Revertir al disco: descarta los cambios del documento y vuelve a leer su
@@ -395,4 +406,11 @@ pub struct PanelState {
     pub recent: Vec<String>,
     /// Dónde irá la próxima pieza que se inserte: `"canvas"` o `"code"`.
     pub insert_where: String,
+    /// Resumen del árbol del documento para la sección DOM: `Some` solo con la sección abierta y
+    /// si el documento cambió desde el último envío (`None` = el panel conserva el que tiene).
+    pub outline: Option<Vec<OutlineItem>>,
+    /// Nombres (traducidos) de los pasos que se pueden deshacer, del más antiguo al último.
+    pub undo_names: Vec<String>,
+    /// Nombres de los pasos que se pueden rehacer, el próximo a rehacer primero.
+    pub redo_names: Vec<String>,
 }

@@ -500,6 +500,10 @@
   },
 
   "status": {
+    "duplicated": "Duplicated: {tag}",
+    "duplicate_forbidden": "⚠ <{tag}> cannot be duplicated",
+    "history_jump": "History: {name}",
+    "history_start": "History: document as opened",
     "snippet_wrap_taken": "⚠ “{name}” is one of your wrapping snippets: choose another name to save the selection",
     "snippet_gone": "That snippet no longer exists",
     "snippet_name_taken": "You already have a snippet called “{name}”",
@@ -715,6 +719,9 @@
   },
 
   "step": {
+    "duplicate": "Duplicate: {tag}",
+    "wrap": "Wrap in div: {tag}",
+    "unwrap": "Remove tag: {tag}",
     "type_code": "Type in the code view",
     "clean_html": "Clean HTML",
     "indent_html": "Indent HTML",

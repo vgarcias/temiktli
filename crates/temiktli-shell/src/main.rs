@@ -1000,6 +1000,10 @@ struct App {
     /// Orden en que se hicieron los cambios deshacibles (documento y hojas externas).
     undo_log: Vec<Step>,
     redo_log: Vec<Step>,
+    /// La sección DOM del panel está abierta: el estado lleva el árbol del documento.
+    dom_open: bool,
+    /// `doc_version` del último árbol enviado al panel (`None` = hay que enviarlo).
+    outline_sent: Option<u32>,
     canvas: WebView,
     panel: WebView,
 }
@@ -1036,16 +1040,27 @@ struct TextEdit {
 /// Los nombres de los pasos de `log` (una pila del deshacer, del más antiguo al último; para el
 /// rehacer, la pila al revés), en el mismo orden. Los de documento no llevan nombre en `log`:
 /// salen, uno por paso, de `doc` (`History::undo_names` / `redo_names`). Si faltan, `edit_code`.
-/// Todavía solo lo prueban los tests: lo usará el panel Historial.
-#[cfg_attr(not(test), allow(dead_code))]
-fn history_names(log: &[Step], doc: &[StepName]) -> Vec<StepName> {
+fn history_names<'a>(log: impl IntoIterator<Item = &'a Step>, doc: &[StepName]) -> Vec<StepName> {
     let mut doc = doc.iter();
-    log.iter()
+    log.into_iter()
         .map(|step| match step {
             Step::Doc => doc.next().cloned().unwrap_or_else(|| StepName::new("step.edit_code")),
             Step::Text(e) => e.name.clone(),
         })
         .collect()
+}
+
+/// Cuántos pasos hay que mover para que queden `done` hechos, con `done_now` hechos y `can_redo`
+/// por rehacer: `(true, n)` = deshacer `n`, `(false, n)` = rehacer `n`. `None` si `done` ya es
+/// el actual o si rehacer pasaría de lo que hay.
+fn history_moves(done_now: usize, done: usize, can_redo: usize) -> Option<(bool, usize)> {
+    if done < done_now {
+        Some((true, done_now - done))
+    } else if done > done_now && done - done_now <= can_redo {
+        Some((false, done - done_now))
+    } else {
+        None
+    }
 }
 
 impl TextBuf {
@@ -1190,7 +1205,17 @@ impl App {
     fn state(&mut self) -> PanelState {
         // La lista de archivos solo viaja cuando cambió.
         let files = std::mem::take(&mut self.files_dirty).then(|| self.site_files.clone());
+        // El árbol, igual: solo con la sección DOM abierta y si el documento cambió. El documento
+        // siempre es HTML (uno en blanco si no hay archivo), así que siempre hay árbol que mandar.
+        let outline = (self.dom_open && self.outline_sent != Some(self.doc_version)).then(|| {
+            self.outline_sent = Some(self.doc_version);
+            self.doc.outline()
+        });
+        let names = |list: Vec<StepName>| list.iter().map(StepName::text).collect();
         PanelState {
+            outline,
+            undo_names: names(history_names(&self.undo_log, &self.history.undo_names())),
+            redo_names: names(history_names(self.redo_log.iter().rev(), &self.history.redo_names())),
             selection: self.selection.and_then(|id| self.doc.selection_info(id)),
             can_undo: !self.undo_log.is_empty(),
             can_redo: !self.redo_log.is_empty(),
@@ -1665,48 +1690,122 @@ impl App {
         }
     }
 
-    fn undo(&mut self) {
-        match self.undo_log.pop() {
-            None => self.status = t("status.nothing_to_undo"),
-            Some(Step::Doc) => {
-                let key = self.selection_key();
-                if let Some((name, patches)) = self.history.undo(&mut self.doc) {
-                    self.redo_log.push(Step::Doc);
-                    self.after_history(&t!("status.undo", label = name.text()), &patches);
-                    self.restore_selection(&patches, key);
-                }
+    /// Deshace el último paso sin proyectarlo: su nombre y, si era del documento, sus parches
+    /// (`None` en un paso de hoja, que ya dejó su pestaña al día). `None` si no hay nada que
+    /// deshacer o el paso no se pudo aplicar: entonces sigue siendo el último y `restore_text`
+    /// dejó el aviso.
+    fn step_back(&mut self) -> Option<(StepName, Option<Vec<Patch>>)> {
+        match self.undo_log.pop()? {
+            Step::Doc => {
+                let (name, patches) = self.history.undo(&mut self.doc)?;
+                self.redo_log.push(Step::Doc);
+                Some((name, Some(patches)))
             }
-            Some(Step::Text(e)) => {
+            Step::Text(e) => {
                 if self.restore_text(&e, &e.after, &e.before) {
-                    self.status = t!("status.undo", label = e.name.text());
+                    let name = e.name.clone();
                     self.redo_log.push(Step::Text(e));
+                    Some((name, None))
                 } else {
                     // No se pudo aplicar (la hoja cambió después): el paso sigue siendo el último.
                     self.undo_log.push(Step::Text(e));
+                    None
                 }
             }
         }
     }
 
-    fn redo(&mut self) {
-        match self.redo_log.pop() {
-            None => self.status = t("status.nothing_to_redo"),
-            Some(Step::Doc) => {
-                let key = self.selection_key();
-                if let Some((name, patches)) = self.history.redo(&mut self.doc) {
-                    self.undo_log.push(Step::Doc);
-                    self.after_history(&t!("status.redo", label = name.text()), &patches);
-                    self.restore_selection(&patches, key);
-                }
+    /// Como `step_back`, rehaciendo el próximo paso.
+    fn step_forward(&mut self) -> Option<(StepName, Option<Vec<Patch>>)> {
+        match self.redo_log.pop()? {
+            Step::Doc => {
+                let (name, patches) = self.history.redo(&mut self.doc)?;
+                self.undo_log.push(Step::Doc);
+                Some((name, Some(patches)))
             }
-            Some(Step::Text(e)) => {
+            Step::Text(e) => {
                 if self.restore_text(&e, &e.before, &e.after) {
-                    self.status = t!("status.redo", label = e.name.text());
+                    let name = e.name.clone();
                     self.undo_log.push(Step::Text(e));
+                    Some((name, None))
                 } else {
                     self.redo_log.push(Step::Text(e));
+                    None
                 }
             }
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.undo_log.is_empty() {
+            self.status = t("status.nothing_to_undo");
+            return;
+        }
+        let key = self.selection_key();
+        match self.step_back() {
+            Some((name, Some(patches))) => {
+                self.after_history(&t!("status.undo", label = name.text()), &patches);
+                self.restore_selection(&patches, key);
+            }
+            Some((name, None)) => self.status = t!("status.undo", label = name.text()),
+            None => {}
+        }
+    }
+
+    fn redo(&mut self) {
+        if self.redo_log.is_empty() {
+            self.status = t("status.nothing_to_redo");
+            return;
+        }
+        let key = self.selection_key();
+        match self.step_forward() {
+            Some((name, Some(patches))) => {
+                self.after_history(&t!("status.redo", label = name.text()), &patches);
+                self.restore_selection(&patches, key);
+            }
+            Some((name, None)) => self.status = t!("status.redo", label = name.text()),
+            None => {}
+        }
+    }
+
+    /// Historial: deshace o rehace hasta que queden `done` pasos hechos, como una serie de
+    /// deshacer/rehacer, pero el lienzo, el código y el panel se refrescan una sola vez al final
+    /// (una recarga si cambió más de un paso del documento) y la selección se busca por la
+    /// posición que tenía antes. Si un paso no se puede aplicar, se para ahí con su aviso.
+    fn history_go_to(&mut self, done: usize) {
+        let Some((back, n)) = history_moves(self.undo_log.len(), done, self.redo_log.len()) else { return };
+        let key = self.selection_key();
+        let mut doc_patches = Vec::new();
+        let mut doc_steps = 0;
+        let mut stopped = false;
+        for _ in 0..n {
+            match if back { self.step_back() } else { self.step_forward() } {
+                Some((_, Some(patches))) => {
+                    doc_steps += 1;
+                    doc_patches = patches;
+                }
+                Some((_, None)) => {}
+                None => {
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+        // El paso que falló dejó su aviso (`restore_text`): se conserva.
+        let status = if stopped {
+            self.status.clone()
+        } else {
+            match history_names(&self.undo_log, &self.history.undo_names()).last() {
+                Some(name) => t!("status.history_jump", name = name.text()),
+                None => t("status.history_start"),
+            }
+        };
+        if doc_steps > 0 {
+            let patches = if doc_steps > 1 { vec![Patch::Reload] } else { doc_patches };
+            self.after_history(&status, &patches);
+            self.restore_selection(&patches, key);
+        } else {
+            self.status = status;
         }
     }
 
@@ -2990,13 +3089,17 @@ impl App {
         self.locks.as_ref().is_some_and(|(_, ids)| ids.contains(&id))
     }
 
-    fn drag_over(&mut self, id: NodeId, target: NodeId, place: &str) {
+    /// Dónde caería `id` soltado en `place` de `target` (padre y posición), o por qué no se puede:
+    /// lo que fija la plantilla no se mueve, y el resto sigue las reglas de anidación.
+    fn drop_check(&self, id: NodeId, target: NodeId, place: &str) -> Result<(NodeId, usize), String> {
         if self.is_locked(id) || self.is_locked(target) {
-            self.send_patch(&Patch::InsertMark { parent: None, index: 0 });
-            self.send_patch(&Patch::DropState { ok: false, why: Some(t("status.template_locked_select")) });
-            return;
+            return Err(t("status.template_locked_select"));
         }
-        match self.doc.resolve_drop(id, target, place) {
+        self.doc.resolve_drop(id, target, place)
+    }
+
+    fn drag_over(&mut self, id: NodeId, target: NodeId, place: &str) {
+        match self.drop_check(id, target, place) {
             Ok((parent, index)) => {
                 self.send_patch(&Patch::InsertMark { parent: Some(parent), index });
                 self.send_patch(&Patch::DropState { ok: true, why: None });
@@ -3005,6 +3108,85 @@ impl App {
                 self.send_patch(&Patch::InsertMark { parent: None, index: 0 });
                 self.send_patch(&Patch::DropState { ok: false, why: Some(why) });
             }
+        }
+    }
+
+    /// Arrastrando en el árbol DOM: la misma regla que `drag_over`, pero la respuesta va al
+    /// panel (que pinta dónde caería) y el lienzo no se toca.
+    fn tree_drag_over(&self, id: NodeId, target: NodeId, place: &str) {
+        let reply = match self.drop_check(id, target, place) {
+            Ok(_) => serde_json::json!({ "ok": true, "why": null }),
+            Err(why) => serde_json::json!({ "ok": false, "why": why }),
+        };
+        eval(&self.panel, &format!("window.__panel && window.__panel.dropState({reply})"));
+    }
+
+    /// Una orden del menú contextual del árbol DOM sobre `id`: `duplicate` (la copia justo
+    /// detrás, seleccionada), `wrap` (con `<div>`, que queda seleccionado), `unwrap` (quita la
+    /// etiqueta; queda seleccionado el primer hijo que sube o, si no sube ninguno, el padre) o
+    /// `delete`. Una orden desconocida (un panel más nuevo) se ignora.
+    fn tree_action(&mut self, id: NodeId, action: &str) {
+        let Some(tag) = self.doc.tag(id).filter(|_| self.doc.is_attached(id)) else {
+            self.status = format!("⚠ {}", t("command.element_gone"));
+            return;
+        };
+        match action {
+            "duplicate" => {
+                if matches!(tag.as_str(), "html" | "head" | "body") {
+                    self.status = t!("status.duplicate_forbidden", tag = tag);
+                    return;
+                }
+                let html = self.doc.to_saved_html().html;
+                match self.doc.outer_source(&html, id) {
+                    Some((fragment, elements)) => {
+                        let done = t!("status.duplicated", tag = tag);
+                        self.paste_fragment(id, &fragment, elements, &done, StepName::new("step.duplicate").arg("tag", &tag));
+                    }
+                    None => self.status = t("status.element_not_located"),
+                }
+            }
+            "wrap" => {
+                let html = self.doc.to_saved_html().html;
+                // El `<div>` ocupa el sitio del elemento.
+                let key = self.doc.structural_key(id);
+                let wrapped = self.doc.with_wrapped(&html, id, "<div>", "</div>");
+                self.replace_from_tree(wrapped, StepName::new("step.wrap").arg("tag", &tag), key);
+            }
+            "unwrap" => {
+                let html = self.doc.to_saved_html().html;
+                // Con hijos elemento, el primero sube al sitio del elemento; si no, el padre.
+                let has_kids = self.doc.outer_source(&html, id).is_some_and(|(_, elements)| elements > 1);
+                let mut key = self.doc.structural_key(id);
+                if let Some(k) = key.as_mut().filter(|_| !has_kids) {
+                    k.pop();
+                }
+                let unwrapped = self.doc.with_unwrapped(&html, id);
+                self.replace_from_tree(unwrapped, StepName::new("step.unwrap").arg("tag", &tag), key);
+            }
+            "delete" => self.delete_node(id),
+            _ => {}
+        }
+    }
+
+    /// Elimina `id` y deja la selección vacía.
+    fn delete_node(&mut self, id: NodeId) {
+        if self.run(Box::new(DeleteNode::new(id))).is_some() {
+            self.selection = None;
+            self.highlight();
+        }
+    }
+
+    /// Sustituye el documento por `html` (calculado desde el árbol) como un paso `name` y
+    /// selecciona lo que quede en la posición `key`. Un error se dice en la barra de estado.
+    fn replace_from_tree(&mut self, html: Result<String, String>, name: StepName, key: Option<Vec<usize>>) {
+        match html {
+            Ok(html) => {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html).named(name))) {
+                    self.restore_selection(&patches, key);
+                    self.code_force = true;
+                }
+            }
+            Err(e) => self.status = format!("⚠ {e}"),
         }
     }
 
@@ -3101,6 +3283,7 @@ impl App {
                 | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. } | FromWebview::SaveUserSnippet { .. }
+                | FromWebview::TreeAction { .. }
         );
         let status_before = self.status.clone();
         match msg {
@@ -3308,17 +3491,22 @@ impl App {
             }
             FromWebview::Insert { tag } => self.insert(tag),
             FromWebview::Delete => match self.selection {
-                Some(id) => {
-                    if self.run(Box::new(DeleteNode::new(id))).is_some() {
-                        self.selection = None;
-                        self.highlight();
-                    }
-                }
+                Some(id) => self.delete_node(id),
                 None => self.status = t("status.delete_select"),
             },
             FromWebview::DragOver { id, target, place } => self.drag_over(id, target, &place),
             FromWebview::MoveElement { id, target, place } => self.move_element(id, target, &place),
             FromWebview::DragEnd => self.send_insert_mark(),
+            FromWebview::SetDomOpen { open } => {
+                self.dom_open = open;
+                // Al abrir, el árbol viaja en este mismo ciclo aunque el documento no cambiara.
+                if open {
+                    self.outline_sent = None;
+                }
+            }
+            FromWebview::TreeAction { id, action } => self.tree_action(id, &action),
+            FromWebview::TreeDragOver { id, target, place } => self.tree_drag_over(id, target, &place),
+            FromWebview::HistoryGoTo { done } => self.history_go_to(done),
             FromWebview::Undo => self.undo(),
             FromWebview::Redo => self.redo(),
             FromWebview::Open => self.open_dialog(),
@@ -4008,6 +4196,8 @@ impl App {
         // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
         self.undo_log.retain(|s| matches!(s, Step::Text(_)));
         self.redo_log.retain(|s| matches!(s, Step::Text(_)));
+        // Documento nuevo: árbol nuevo aunque la versión coincidiera.
+        self.outline_sent = None;
         self.selection = None;
         self.dirty = false;
         self.code_dirty = true;
@@ -4115,6 +4305,8 @@ impl App {
         self.history = History::default();
         self.undo_log.clear();
         self.redo_log.clear();
+        // Documento nuevo: árbol nuevo aunque la versión coincidiera.
+        self.outline_sent = None;
         self.selection = None;
         self.set_path(path);
         self.remember_current();
@@ -5256,6 +5448,26 @@ mod tests {
         assert!(!valid_category("snip_css") && !valid_category(""));
     }
 
+    // Se activa en la Tarea 7 (el árbol y el Historial del panel).
+    #[test]
+    #[ignore]
+    fn the_panel_speaks_the_tree_and_history_messages() {
+        for msg in ["SetDomOpen", "TreeAction", "TreeDragOver", "HistoryGoTo", "MoveElement", "DragEnd"] {
+            assert!(PANEL_HTML_SRC.contains(&format!("'{msg}'")), "{msg}");
+        }
+        assert!(PANEL_HTML_SRC.contains("dropState("));
+    }
+
+    #[test]
+    fn history_moves_count_steps_to_undo_or_redo() {
+        assert_eq!(history_moves(5, 2, 0), Some((true, 3)));
+        assert_eq!(history_moves(2, 4, 3), Some((false, 2)));
+        assert_eq!(history_moves(2, 5, 3), Some((false, 3)));
+        assert_eq!(history_moves(2, 6, 3), None);
+        assert_eq!(history_moves(3, 3, 0), None);
+        assert_eq!(history_moves(3, 0, 0), Some((true, 3)));
+    }
+
     #[test]
     fn the_insert_panel_speaks_the_catalog_messages() {
         for msg in ["SetFavorite", "SetInsertCategory", "InsertPiece", "MakeRegion", "Insert"] {
@@ -6350,6 +6562,8 @@ fn run() -> wry::Result<()> {
         pending_goto: None,
         undo_log: Vec::new(),
         redo_log: Vec::new(),
+        dom_open: false,
+        outline_sent: None,
         code,
         code_open: true,
         arrangement: Arrangement::Below,

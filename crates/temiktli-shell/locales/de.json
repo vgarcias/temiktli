@@ -500,6 +500,10 @@
   },
 
   "status": {
+    "duplicated": "Dupliziert: {tag}",
+    "duplicate_forbidden": "⚠ <{tag}> kann nicht dupliziert werden",
+    "history_jump": "Verlauf: {name}",
+    "history_start": "Verlauf: Dokument wie geöffnet",
     "snippet_wrap_taken": "⚠ „{name}“ ist eines Ihrer umschließenden Snippets: Wählen Sie einen anderen Namen, um die Auswahl zu speichern",
     "snippet_gone": "Dieses Snippet gibt es nicht mehr",
     "snippet_name_taken": "Du hast schon ein Snippet namens „{name}“",
@@ -715,6 +719,9 @@
   },
 
   "step": {
+    "duplicate": "Duplizieren: {tag}",
+    "wrap": "Mit div umschließen: {tag}",
+    "unwrap": "Tag entfernen: {tag}",
     "type_code": "Im Code tippen",
     "clean_html": "HTML bereinigen",
     "indent_html": "HTML einrücken",

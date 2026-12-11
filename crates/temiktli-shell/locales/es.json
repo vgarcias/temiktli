@@ -500,6 +500,10 @@
   },
 
   "status": {
+    "duplicated": "Duplicado: {tag}",
+    "duplicate_forbidden": "⚠ No se puede duplicar <{tag}>",
+    "history_jump": "Historial: {name}",
+    "history_start": "Historial: documento abierto",
     "snippet_wrap_taken": "⚠ «{name}» es uno de tus snippets que envuelven: elige otro nombre para guardar la selección",
     "snippet_gone": "Ese snippet ya no existe",
     "snippet_name_taken": "Ya tienes un snippet llamado «{name}»",
@@ -715,6 +719,9 @@
   },
 
   "step": {
+    "duplicate": "Duplicar: {tag}",
+    "wrap": "Envolver con div: {tag}",
+    "unwrap": "Quitar etiqueta: {tag}",
     "type_code": "Escribir en el código",
     "clean_html": "Limpiar HTML",
     "indent_html": "Sangrar HTML",
