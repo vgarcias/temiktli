@@ -748,6 +748,9 @@
   },
 
   "command": {
+    "cannot_unwrap": "Nie można usunąć „{tag}”: jego zawartość byłaby źle zagnieżdżona",
+    "cannot_unwrap_root": "Nie można usunąć znacznika html, head ani body",
+    "cannot_unwrap_void": "„{tag}” nie ma zawartości do zachowania",
     "cannot_wrap": "Nie można otoczyć „{tag}” tutaj: HTML byłby źle zagnieżdżony",
     "invalid_attr_name": "Nieprawidłowa nazwa atrybutu: „{name}”",
     "text_only_elements": "Można edytować tylko tekst elementów zawierających wyłącznie tekst",

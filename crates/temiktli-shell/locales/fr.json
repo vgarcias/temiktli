@@ -748,6 +748,9 @@
   },
 
   "command": {
+    "cannot_unwrap": "Impossible de retirer « {tag} » : son contenu serait mal imbriqué",
+    "cannot_unwrap_root": "Impossible de retirer la balise de html, head ou body",
+    "cannot_unwrap_void": "« {tag} » n'a pas de contenu à conserver",
     "cannot_wrap": "Impossible d'envelopper « {tag} » ici : le HTML serait mal imbriqué",
     "invalid_attr_name": "Nom d'attribut non valide : « {name} »",
     "text_only_elements": "Seul le texte des éléments ne contenant que du texte peut être modifié",

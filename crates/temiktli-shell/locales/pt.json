@@ -748,6 +748,9 @@
   },
 
   "command": {
+    "cannot_unwrap": "Não é possível remover «{tag}»: o conteúdo ficaria mal aninhado",
+    "cannot_unwrap_root": "Não é possível remover a etiqueta de html, head nem body",
+    "cannot_unwrap_void": "«{tag}» não tem conteúdo para manter",
     "cannot_wrap": "Não é possível envolver «{tag}» aí: o HTML ficaria mal aninhado",
     "invalid_attr_name": "Nome de atributo inválido: «{name}»",
     "text_only_elements": "Só se edita o texto de elementos que contêm unicamente texto",

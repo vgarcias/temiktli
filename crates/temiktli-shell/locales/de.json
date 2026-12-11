@@ -748,6 +748,9 @@
   },
 
   "command": {
+    "cannot_unwrap": "„{tag}“ kann nicht entfernt werden: sein Inhalt wäre falsch verschachtelt",
+    "cannot_unwrap_root": "Das Tag von html, head oder body kann nicht entfernt werden",
+    "cannot_unwrap_void": "„{tag}“ hat keinen Inhalt, der erhalten bleiben könnte",
     "cannot_wrap": "„{tag}“ kann hier nicht umschlossen werden: das HTML wäre falsch verschachtelt",
     "invalid_attr_name": "Ungültiger Attributname: „{name}“",
     "text_only_elements": "Nur der Text von Elementen, die ausschließlich Text enthalten, kann bearbeitet werden",

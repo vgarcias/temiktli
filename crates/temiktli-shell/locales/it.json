@@ -748,6 +748,9 @@
   },
 
   "command": {
+    "cannot_unwrap": "Impossibile rimuovere «{tag}»: il suo contenuto risulterebbe annidato male",
+    "cannot_unwrap_root": "Impossibile rimuovere il tag di html, head o body",
+    "cannot_unwrap_void": "«{tag}» non ha contenuto da conservare",
     "cannot_wrap": "Impossibile racchiudere «{tag}» qui: l'HTML risulterebbe annidato male",
     "invalid_attr_name": "Nome di attributo non valido: «{name}»",
     "text_only_elements": "Si può modificare solo il testo degli elementi che contengono unicamente testo",

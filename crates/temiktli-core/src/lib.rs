@@ -272,6 +272,44 @@ mod tests {
         }
     }
 
+    fn unwrap_page(body: &str) -> (Document, String) {
+        let d = Document::parse(&format!("<!DOCTYPE html><html><head><title>t</title></head><body>{body}</body></html>"));
+        let saved = d.to_saved_html().html;
+        (d, saved)
+    }
+
+    #[test]
+    fn unwrapping_keeps_the_content_source() {
+        let (d, saved) = unwrap_page("<p>antes</p><div id=\"x\">Hola  <b>tú</b>\n<i>y</i></div><p>después</p>");
+        let new = d.with_unwrapped(&saved, id_of_tag(&d, "div")).unwrap();
+        assert!(new.contains("<p>antes</p>Hola  <b>tú</b>\n<i>y</i><p>después</p>"), "{new}");
+        assert!(!new.contains("<div"), "{new}");
+        assert_eq!(Document::parse(&new).to_saved_html().mode, SaveMode::Preserved);
+    }
+
+    #[test]
+    fn unwrapping_an_empty_element_removes_it() {
+        let (d, saved) = unwrap_page("<p>a<span id=\"x\"></span>b</p>");
+        let new = d.with_unwrapped(&saved, id_of_tag(&d, "span")).unwrap();
+        assert!(new.contains("<p>ab</p>"), "{new}");
+    }
+
+    #[test]
+    fn unwrapping_into_invalid_nesting_is_refused() {
+        // Un `<ul>` con texto suelto sí se guarda tal cual, así que se usa una tabla: sin su
+        // `<tbody>`, la `<tr>` quedaría directa en `<table>` y el parser la reorganizaría.
+        let (d, saved) = unwrap_page("<table><tbody id=\"x\"><tr><td>1</td></tr></tbody></table>");
+        assert!(d.with_unwrapped(&saved, id_of_tag(&d, "tbody")).is_err());
+    }
+
+    #[test]
+    fn unwrapping_body_or_void_is_refused() {
+        let (d, saved) = unwrap_page("<p>a</p><img id=\"x\" src=\"a.png\">");
+        for tag in ["html", "head", "body", "img"] {
+            assert!(d.with_unwrapped(&saved, id_of_tag(&d, tag)).is_err(), "{tag}");
+        }
+    }
+
     #[test]
     fn rejects_html_that_would_break_the_surrounding_document() {
         let d = Document::parse(MIXED);

@@ -45,6 +45,14 @@ pub fn fragment_elements(fragment: &str) -> usize {
     Document::parse_plain(&page).element_tree().len().saturating_sub(3)
 }
 
+/// Comprobación final de las ediciones que reescriben la fuente (`with_wrapped`,
+/// `with_unwrapped`): `new`, reparseado, tiene exactamente `expected` elementos (el parser no
+/// ha descartado ni creado ninguno) y se guardaría tal cual (`SaveMode::Preserved`).
+pub fn reparses_unchanged(new: &str, expected: usize) -> bool {
+    let again = Document::parse(new);
+    again.element_tree().len() == expected && again.to_saved_html().mode == SaveMode::Preserved
+}
+
 /// Elementos cuyo contenido es texto crudo: sin su cierre, se tragan todo lo que sigue.
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "plaintext"];
 
@@ -741,10 +749,39 @@ impl Document {
         // El parser no puede haber reorganizado nada: los elementos del resultado son los de
         // antes más los de `before` y `after` juntos (un `<p>` con un `<div>` dentro crearía
         // un `<p>` de más), y se guarda tal cual.
-        let again = Document::parse(&new);
         let expected = self.element_tree().len() + fragment_elements(&format!("{before}{after}"));
-        if again.element_tree().len() != expected || again.to_saved_html().mode != SaveMode::Preserved {
+        if !reparses_unchanged(&new, expected) {
             return Err(refuse());
+        }
+        Ok(new)
+    }
+
+    /// `html` sin la etiqueta de inicio ni la de cierre de `target`: su interior queda en su
+    /// lugar, tal cual. Se rechaza `html`/`head`/`body`, un elemento vacío por definición o sin
+    /// interior localizable, y todo resultado que, reparseado, no se guardaría tal cual
+    /// (`SaveMode::Preserved`) o perdería otro elemento que no sea `target`: por ejemplo un
+    /// `<li>` cuyo texto quedaría suelto dentro de un `<ul>`.
+    pub fn with_unwrapped(&self, html: &str, target: NodeId) -> Result<String, String> {
+        let tag = self.tag(target).ok_or_else(|| t("source.element_detached"))?;
+        if matches!(tag.as_str(), "html" | "head" | "body") {
+            return Err(t("command.cannot_unwrap_root"));
+        }
+        let void = || t!("command.cannot_unwrap_void", tag = tag.as_str());
+        if is_void(&tag) {
+            return Err(void());
+        }
+        let index = self.source_index(html).ok_or_else(void)?;
+        let outer = index.outer_range(target).ok_or_else(void)?;
+        let inner = index.inner_range(target).ok_or_else(void)?;
+
+        let mut new = String::with_capacity(html.len());
+        new.push_str(&html[..outer.start]);
+        new.push_str(&html[inner]);
+        new.push_str(&html[outer.end..]);
+
+        // Solo desaparece `target`: el resto de elementos sigue ahí.
+        if !reparses_unchanged(&new, self.element_tree().len() - 1) {
+            return Err(t!("command.cannot_unwrap", tag = tag.as_str()));
         }
         Ok(new)
     }
