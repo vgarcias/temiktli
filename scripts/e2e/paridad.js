@@ -1845,7 +1845,7 @@ async function scenarioDomTree(root) {
 
     // Clic en una fila: selecciona el elemento, como en el lienzo.
     await domRow(s, 'p.uno').locator('.lbl').click();
-    const picked = await until(async () => (await currentCrumb(s)).startsWith('p') && (await domSelected(s)) === 'p.uno', 3000);
+    const picked = await until(async () => (await currentCrumb(s)) === 'p.uno' && (await domSelected(s)) === 'p.uno', 3000);
     ok('…clic en p.uno: Propiedades muestra el p y la fila queda seleccionada', !!picked, JSON.stringify([await currentCrumb(s), await domSelected(s)]));
 
     // Duplicar.
@@ -1895,26 +1895,43 @@ async function scenarioDomTree(root) {
   // Un árbol más alto que #dom (320 px): seleccionar en el lienzo el último elemento desplaza
   // solo el árbol, no el panel.
   const tall = path.join(root, 'largo.html');
-  const many = Array.from({ length: 120 }, (_, i) => `<p>Línea ${i + 1}</p>`).join('\n');
-  fs.writeFileSync(tall, `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Largo</title>\n</head>\n<body>\n${many}\n<p id="ultimo">Fin</p>\n</body>\n</html>\n`);
+  // Todos los p con una clase: el primero y el último ocupan lo mismo en Propiedades, así que
+  // cambiar de uno a otro no mueve nada por encima del árbol.
+  const many = Array.from({ length: 120 }, (_, i) => `<p class="${i ? 'l' : 'ini'}">Línea ${i + 1}</p>`).join('\n');
+  fs.writeFileSync(tall, `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Largo</title>\n</head>\n<body>\n${many}\n<p class="fin">Fin</p>\n</body>\n</html>\n`);
   s = await launch(APP, tall, root);
   try {
-    await until(() => s.canvas.$('#ultimo'));
-    await until(async () => (await domLabels(s)).includes('p#ultimo'), 5000);
+    await until(() => s.canvas.$('p.fin'));
+    await until(async () => (await domLabels(s)).includes('p.fin'), 5000);
     const scrolls = () => s.panel.evaluate(() => {
       const d = document.getElementById('dom'), m = document.querySelector('main');
       const row = d.querySelector('.n[aria-selected="true"]');
-      const inView = row ? row.getBoundingClientRect().bottom <= d.getBoundingClientRect().bottom + 1 && row.getBoundingClientRect().top >= d.getBoundingClientRect().top - 1 : false;
-      return { dom: d.scrollTop, main: m.scrollTop, height: d.clientHeight, inView };
+      const box = d.getBoundingClientRect();
+      const inView = row ? row.getBoundingClientRect().bottom <= box.bottom + 1 && row.getBoundingClientRect().top >= box.top - 1 : false;
+      return { dom: d.scrollTop, main: m.scrollTop, height: d.clientHeight, inView,
+        domBottom: Math.round(box.bottom), mainTop: Math.round(m.getBoundingClientRect().top),
+        files: Math.round(document.querySelector('section[data-sec="files"]').getBoundingClientRect().top) };
+    });
+    await s.canvas.click('p.ini');
+    await until(async () => (await domSelected(s)) === 'p.ini', 3000);
+    // `main` tiene que desbordar, y se deja con el árbol entero por encima de lo que se ve: si
+    // revelar la fila arrastrara el panel, se notaría.
+    const room = await s.panel.evaluate(() => {
+      const m = document.querySelector('main'), d = document.getElementById('dom');
+      const below = d.getBoundingClientRect().bottom - m.getBoundingClientRect().top + m.scrollTop;
+      m.scrollTop = Math.min(m.scrollHeight - m.clientHeight, Math.ceil(below) + 10);
+      return { scroll: m.scrollHeight, client: m.clientHeight, top: m.scrollTop };
     });
     const first = await scrolls();
-    await s.canvas.click('#ultimo');
-    const moved = await until(async () => (await domSelected(s)) === 'p#ultimo' && (await scrolls()).dom > 0, 4000);
-    await sleep(300);
+    ok('Árbol largo: el panel desborda y queda desplazado con el árbol fuera de la vista', room.scroll > room.client && room.top > 0
+      && first.domBottom <= first.mainTop && first.dom === 0, JSON.stringify([room, first]));
+    await s.canvas.click('p.fin');
+    const moved = await until(async () => (await domSelected(s)) === 'p.fin' && (await currentCrumb(s)) === 'p.fin' && (await scrolls()).dom > 0, 4000);
     const after = await scrolls();
     ok('Árbol largo: al elegir el último p en el lienzo, #dom se desplaza hasta su fila',
-      !!moved && after.inView && first.dom === 0 && after.height <= 320, JSON.stringify([first, after]));
-    ok('…y el panel (main) no se mueve', after.main === first.main, JSON.stringify([first, after]));
+      !!moved && after.inView && after.height <= 320, JSON.stringify([first, after]));
+    ok('…y el panel (main) no se mueve: mismo scrollTop y lo que se ve sigue en su sitio',
+      after.main === first.main && after.files === first.files && after.domBottom <= after.mainTop, JSON.stringify([first, after]));
   } finally { await close(s); }
 
   // En una página de plantilla, una orden sobre lo fijado se rechaza y el árbol no cambia.
@@ -1939,6 +1956,22 @@ async function scenarioDomDrag(root) {
     + '<ul id="a"><li>Uno</li><li>Dos</li></ul>\n<ul id="b"><li>Tres</li></ul>\n<p id="c">Párrafo</p>\n</body>\n</html>\n');
   const s = await launch(APP, file, root);
   // Lleva la fila `from` sobre el centro de `to` («dentro»), espera la respuesta de Rust y suelta.
+  // Se cuentan las respuestas de Rust (`dropState`) para esperar a la última en vez de dormir.
+  // (`window.ipc` no se deja envolver, así que las preguntas no se cuentan: se espera a que las
+  // respuestas dejen de llegar con la marca ya en la fila de destino.)
+  await until(() => s.panel.evaluate(() => !!window.__panel), 5000);
+  await s.panel.evaluate(() => {
+    const real = window.__panel.dropState;
+    window.__e2eDrops = 0;
+    window.__panel.dropState = (r) => { window.__e2eDrops++; real(r); };
+  });
+  let seen = -1, still = 0;
+  const answered = async () => {
+    const n = await s.panel.evaluate(() => window.__e2eDrops);
+    still = n > 0 && n === seen ? still + 1 : 0;
+    seen = n;
+    return still >= 3;   // tres lecturas seguidas (~300 ms) sin respuestas nuevas
+  };
   const dragInside = async (from, to) => {
     await to.scrollIntoViewIfNeeded();
     const a = await from.boundingBox(), b = await to.boundingBox();
@@ -1946,10 +1979,19 @@ async function scenarioDomDrag(root) {
     await s.panel.mouse.down();
     await s.panel.mouse.move(a.x + a.width / 2, a.y + a.height / 2 + 4, { steps: 2 });
     await s.panel.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
-    await until(() => to.evaluate((r) => r.classList.contains('drop-inside')), 2000, 50);
-    await sleep(500);   // la respuesta de Rust (`dropState`)
-    await s.panel.mouse.move(b.x + b.width / 2 + 2, b.y + b.height / 2, { steps: 1 });
+    // La marca ya en `to` y todas las preguntas contestadas: la última es la de `to`. Tras pasar
+    // por filas prohibidas, el arrastre emulado no siempre manda `dragover` hasta otro
+    // movimiento: se mueve un píxel a cada vuelta, sin salir del tercio central de la fila.
+    seen = -1; still = 0;
+    let nudge = 0;
+    const settled = await until(async () => {
+      nudge = 1 - nudge;
+      await s.panel.mouse.move(b.x + b.width / 2 + nudge, b.y + b.height / 2);
+      return (await to.evaluate((r) => r.classList.contains('drop-inside'))) && (await answered());
+    }, 4000, 100);
     const mark = await to.evaluate((r) => ({ inside: r.classList.contains('drop-inside'), no: r.classList.contains('drop-no'), title: r.title }));
+    mark.answered = !!settled;
+    mark.replies = await s.panel.evaluate(() => window.__e2eDrops);
     await s.panel.mouse.up();
     return mark;
   };
@@ -1959,21 +2001,21 @@ async function scenarioDomDrag(root) {
 
     const into = await dragInside(domRow(s, 'li', 0), domRow(s, 'ul#b'));
     const movedCode = await until(async () => /<ul id="a"><li>Dos<\/li><\/ul>\s*<ul id="b"><li>Tres<\/li><li>Uno<\/li><\/ul>/.test(await codeText(s)), 4000);
-    ok('Arrastrar el primer li dentro de ul#b: el código lo refleja', !!movedCode && into.inside && !into.no,
+    ok('Arrastrar el primer li dentro de ul#b: el código lo refleja', !!movedCode && into.answered && into.inside && !into.no,
       JSON.stringify([into, await codeText(s)]));
     ok('…y el árbol también', await until(() => s.panel.evaluate(() => {
       const rows = [...document.querySelectorAll('#dom .n .lbl')].map((n) => n.textContent);
-      const b = rows.indexOf('ul#b');
       // Los li (nivel 3) empiezan cerrados: su texto no se ve.
       return rows.join(' ').includes('ul#a li ul#b li li p#c');
     }), 3000), JSON.stringify(await domLabels(s)));
 
     const before = await codeText(s);
     const bad = await dragInside(domRow(s, 'li', 0), domRow(s, 'p#c'));
-    await sleep(600);
+    // Al soltar (`dragend`) se quitan las marcas; con la respuesta negativa no sale `MoveElement`.
+    const cleared = await until(async () => !(await s.panel.$('#dom .n.drop-no, #dom .n.drop-inside')), 3000);
     ok('Arrastrar un li dentro de un p: cursor prohibido (drop-no, con el motivo) y nada cambia',
-      bad.inside && bad.no && /<li>/.test(bad.title) && (await codeText(s)) === before, JSON.stringify(bad));
-    ok('…al soltar, la fila no conserva la marca', !(await s.panel.$('#dom .n.drop-no, #dom .n.drop-inside')));
+      bad.answered && bad.inside && bad.no && /<li>/.test(bad.title) && (await codeText(s)) === before, JSON.stringify(bad));
+    ok('…al soltar, la fila no conserva la marca', !!cleared);
   } finally { await close(s); }
 }
 
@@ -2020,24 +2062,26 @@ async function scenarioHistory(root) {
 
     // Clic en el paso 1 (Limpiar HTML): queda como actual y los dos de detrás, atenuados.
     const at1 = await goStep(1);
-    const code1 = await codeText(s);
     ok('Clic en «Limpiar HTML»: ese paso queda actual y los siguientes como rehacer', !!at1
       && (await histMarks(s)).join() === 'hecho,actual,rehacer,rehacer', (await histMarks(s)).join());
-    ok('…y el documento y la hoja quedan como tras ese paso', !code1.includes('MsoNormal') && !code1.includes('Texto nuevo')
+    const code1 = await until(async () => { const t = await codeText(s); return !t.includes('Texto nuevo') && t; }, 3000);
+    ok('…y el documento y la hoja quedan como tras ese paso', !!code1 && !code1.includes('MsoNormal')
       && (await until(async () => (await color()) === 'rgb(17, 17, 17)', 3000)), JSON.stringify([await color(), code1]));
 
     // Al principio: código y hoja como al abrir.
     const at0 = await goStep(0);
     const back0 = await until(async () => (await codeText(s)) === opened, 3000);
     ok('Clic en «Documento abierto»: el código vuelve al de abrir', !!at0 && !!back0, JSON.stringify(await codeText(s)));
-    ok('…y la hoja también (color de antes, pestaña sin cambios)', (await color()) === 'rgb(17, 17, 17)' && !(await sheetDirty()),
+    ok('…y la hoja también (color de antes, pestaña sin cambios)',
+      !!(await until(async () => (await color()) === 'rgb(17, 17, 17)', 3000)) && !(await sheetDirty()),
       JSON.stringify([await color(), await codeTabs(s)]));
     ok('…todos los pasos quedan como rehacer', (await histMarks(s)).join() === 'actual,rehacer,rehacer,rehacer', (await histMarks(s)).join());
 
     // Al último: todo vuelve.
     const at3 = await goStep(3);
     const code3 = await until(async () => { const t = await codeText(s); return t.includes('Texto nuevo') && t; }, 3000);
-    ok('Clic en el último: vuelven los tres cambios', !!at3 && !!code3 && !code3.includes('MsoNormal') && (await color()) === 'rgb(255, 0, 0)',
+    ok('Clic en el último: vuelven los tres cambios', !!at3 && !!code3 && !code3.includes('MsoNormal')
+      && !!(await until(async () => (await color()) === 'rgb(255, 0, 0)', 3000)),
       JSON.stringify([await color(), code3]));
     ok('…y el aviso nombra el paso', /Historial: Escribir en el código/.test(await status()), await status());
 
@@ -2045,14 +2089,20 @@ async function scenarioHistory(root) {
     // selección sigue en el mismo elemento y Propiedades lo muestra.
     await s.canvas.click('h1#t');
     await until(async () => (await domSelected(s)) === 'h1#t', 3000);
+    // La selección ya era h1#t antes del salto: primero se espera a que el documento recargado
+    // llegue (el código cambia) y solo entonces se mira la selección.
+    const selected = async () => (await domSelected(s)) === 'h1#t' && (await currentCrumb(s)) === 'h1';
     await goStep(0);
-    const sel0 = await until(async () => (await domSelected(s)) === 'h1#t' && (await currentCrumb(s)).startsWith('h1') && (await currentCrumb(s)), 3000);
-    ok('Salto atrás con h1#t seleccionado: la selección sigue en h1#t y Propiedades lo muestra', !!sel0,
-      JSON.stringify([await domSelected(s), await currentCrumb(s)]));
+    // El código y también el árbol del panel (que trae la selección en la misma actualización).
+    const reloaded0 = await until(async () => (await codeText(s)) === opened && (await domLabels(s)).includes('p.MsoNormal'), 4000);
+    const sel0 = reloaded0 && await until(selected, 3000);
+    ok('Salto atrás con h1#t seleccionado: tras la recarga, la selección sigue en h1#t y Propiedades lo muestra', !!sel0,
+      JSON.stringify([!!reloaded0, await domSelected(s), await currentCrumb(s)]));
     await goStep(3);
-    const sel3 = await until(async () => (await domSelected(s)) === 'h1#t' && (await currentCrumb(s)).startsWith('h1') && (await currentCrumb(s)), 3000);
+    const reloaded3 = await until(async () => (await codeText(s)).includes('Texto nuevo') && !(await domLabels(s)).includes('p.MsoNormal'), 4000);
+    const sel3 = reloaded3 && await until(selected, 3000);
     ok('…y tras saltar adelante, también', !!sel3,
-      JSON.stringify([await domSelected(s), await currentCrumb(s)]));
+      JSON.stringify([!!reloaded3, await domSelected(s), await currentCrumb(s)]));
 
     // Editar la hoja a mano y saltar atrás: el salto se para en el paso de la hoja con su aviso.
     await post({ type: 'ActivateFile', path: 'css/hist.css' });
