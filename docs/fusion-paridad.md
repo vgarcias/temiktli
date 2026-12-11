@@ -120,8 +120,8 @@ reescriben.
 | **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | ✅ Migrado: panel Recursos (+ fuentes y hojas; colores solo de valores CSS) |
 | Insertar | 8 + 16 etiquetas; menú de 17 categorías con anidado válido (`tags.rs`) | ~120 elementos en 7 categorías, favoritos | ✅ Hecho en la Fase 13: el panel Insertar tiene Comunes (las etiquetas de siempre), los 7 grupos del catálogo (127 piezas: HTML, Formulario, Plantillas, Rejilla, Widgets móviles, Widgets de interfaz y PHP) y Favoritos, con estrella por pieza; recuerda la categoría y los favoritos en `config.json`. Una pieza va al cursor de la vista de código o al árbol del lienzo según la última vista con el foco (o la única visible): si envuelve, rodea la selección; las de `<head>` van al `<head>`; las de PHP solo se insertan en el código (en el lienzo avisan) |
 | Fragmentos (snippets) | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ✅ Hecho en la Fase 13: 69 de serie en 10 carpetas (HTML, CSS, Efectos CSS, Animaciones y transiciones, JavaScript, PHP, Preprocesador, Diseño adaptable, Rejilla y Temiktli) y los del usuario con carpeta, descripción y envoltura (antes/después). El menú Fragmentos tiene carpetas como submenús, filtro y vista previa; Nuevo y Editar abren un formulario dentro del menú. Un `snippets.json` anterior se lee igual |
-| Árbol DOM | No (solo migas de pan) | Sí, con menú contextual (`ui_panels.rs:837-941`) | ❓ Sin fase |
-| Historial de deshacer navegable | No (pila de comandos sin panel) | Sí (`ui_panels.rs:945-987`) | ❓ Sin fase |
+| Árbol DOM | No (solo migas de pan) | Sí, con menú contextual (`ui_panels.rs:837-941`) | ✅ Hecho en la Fase 14: el panel DOM muestra el árbol del documento con `tag#id.clase` y líneas de texto recortadas; abre por defecto 3 niveles y siempre los antepasados de la selección. Clic o Intro selecciona el elemento. El menú contextual ofrece Seleccionar, Duplicar, Envolver con `<div>`, Quitar etiqueta (conserva el contenido) y Eliminar, con las que no aplican desactivadas. Un elemento se arrastra para moverlo antes, después o dentro de otro, con la misma regla de anidado válido que el lienzo. Se usa con teclado, y el árbol solo se envía con la sección abierta |
+| Historial de deshacer navegable | No (pila de comandos sin panel) | Sí (`ui_panels.rs:945-987`) | ✅ Hecho en la Fase 14: el panel Historial muestra «● Documento abierto», los pasos hechos con el actual marcado y los que se pueden rehacer atenuados. Un clic en un paso vuelve a él y el lienzo se refresca una sola vez. Incluye los pasos del documento y los de hojas CSS externas; cada paso tiene un nombre concreto, que también se ve en la barra de estado. Si un paso no se puede aplicar, el salto se detiene y lo explica, y ese paso no se pierde de la pila |
 | Panel de resultados | Revisión en menú emergente | Panel común (validación, enlaces, búsqueda) | Se resuelve con Fase 2 |
 
 ### 1.8 Herramientas
@@ -281,7 +281,7 @@ cubren lo marcado ❓ en la tabla. Las principales:
 - diálogo Nuevo con maquetas, pantalla de inicio y recientes (hechos en la Fase 6, con Revertir al disco y localizar en el árbol);
 - catálogo de inserción grande (rejilla, widgets, PHP, formularios) y los ~64 fragmentos (hechos
   en la Fase 13, «Insertar»);
-- paneles DOM e Historial;
+- paneles DOM e Historial (hechos en la Fase 14, «Paneles»);
 - importar y exportar CSV, Propiedades de página, Externalizar JS y vista previa en
   navegador (hechos en la Fase 12, «Página y tablas»);
 - comandos de código (hechos en la Fase 7: comentar, duplicar línea, mayúsculas, ir a línea,
@@ -290,9 +290,9 @@ cubren lo marcado ❓ en la tabla. Las principales:
 - paquetes de idioma externos.
 
 Orden acordado para lo que queda, por grupos: Página y tablas (hecho en la Fase 12) → Insertar
-(el catálogo grande y los fragmentos; hecho en la Fase 13) → Paneles (DOM e Historial) →
-Preferencias (preferencias, tema y paquetes de idioma). Varios documentos en pestañas sigue sin
-fase.
+(el catálogo grande y los fragmentos; hecho en la Fase 13) → Paneles (DOM e Historial; hecho en
+la Fase 14) → Preferencias (preferencias, tema y paquetes de idioma). Queda por hacer el grupo
+Preferencias; varios documentos en pestañas sigue sin fase.
 
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
@@ -318,6 +318,10 @@ de terceros (127 piezas en 7 grupos y 69 fragmentos de serie en 10 carpetas, con
 Fragmentos con carpetas, filtro y vista previa. Una pieza se inserta en el cursor de la vista de
 código o en el árbol del lienzo, según dónde esté el foco; los fragmentos propios ganan carpeta,
 descripción y la opción de envolver la selección.
+
+La Fase 14 («Paneles») trae los dos paneles de Zahualli que faltaban: el árbol DOM, con menú
+contextual, arrastrar para mover y teclado, y el Historial, para volver a cualquier paso de
+deshacer o rehacer, también en las hojas CSS externas.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
@@ -351,7 +355,7 @@ Detectados al leer el código; la migración los evita:
 - **Modo portable**: solo con `portable.txt` junto al ejecutable.
 - **`regex`**: no se añade (nada de la Fase 1 lo necesitó).
 - **Funciones ❓ (§3.4)**: se traen por grupos, en el orden acordado en §3.4; la Fase 12 hizo el
-  primero y la Fase 13 el segundo (Insertar).
+  primero, la Fase 13 el segundo (Insertar) y la Fase 14 el tercero (Paneles).
 
 ### 3.8 Qué se hizo con cada parte de `tools.rs` (Fase 1)
 
@@ -400,6 +404,10 @@ Detectados al leer el código; la migración los evita:
 | 3 | Panel Assets | Hecho (panel Recursos) |
 | 3 | CSS Designer (con API nuevas del core: añadir/borrar regla, editar selector) | Hecho (dentro del panel Estilos) |
 | 4 | Paridad, CI, README | Hecho (ver §5) |
+| 14 | Panel DOM: árbol del documento, menú contextual, arrastrar para mover, teclado | Hecho: el árbol solo se envía con la sección abierta; el movimiento usa la misma regla de anidado válido que el lienzo |
+| 14 | Panel Historial: pasos hechos y por rehacer, salto a cualquier paso | Hecho: el lienzo se refresca una sola vez, incluye las hojas CSS externas y cada paso tiene nombre concreto |
+| 14 | Textos nuevos en 7 idiomas | Hecho |
+| 14 | Rendimiento con ~2000 elementos y la sección DOM abierta | Medido: cada envío desde el código tarda menos de 0,7 s (depuración) |
 
 ---
 
