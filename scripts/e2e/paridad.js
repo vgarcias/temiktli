@@ -1807,11 +1807,309 @@ async function scenarioInsert(root) {
   } finally { await close(m); }
 }
 
+// El panel DOM: filas del árbol (`role="treeitem"`), su menú contextual (#ctx) y el arrastre.
+// Una fila se busca por su etiqueta («p.uno», «ul#b»…) y, si se repite, por su orden.
+const domRow = (s, label, nth = 0) => s.panel.locator(`#dom .n[data-index]:has(> .lbl:text-is("${label}"))`).nth(nth);
+const domLabels = (s) => s.panel.$$eval('#dom .n', (ns) => ns.map((n) => n.querySelector('.lbl').textContent));
+const domSelected = (s) => s.panel.$$eval('#dom .n[aria-selected="true"] .lbl', (ns) => ns.map((n) => n.textContent).join(','));
+const currentCrumb = (s) => s.panel.$eval('#path .crumb.cur', (b) => b.textContent).catch(() => '');
+// Abre el menú del árbol con clic derecho en la fila.
+const domMenu = async (s, label, nth = 0) => {
+  await domRow(s, label, nth).locator('.lbl').click({ button: 'right' });
+  return s.panel.waitForSelector('#ctx:not([hidden])', { timeout: 3000 }).catch(() => null);
+};
+const domAction = async (s, label, nth, action) => {
+  await domMenu(s, label, nth);
+  await s.panel.click(`#ctx button[data-menu="dom"][data-action="${action}"]`);
+};
+const closeCtx = (s) => s.panel.evaluate(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+const histLabels = (s) => s.panel.$$eval('#history .h', (hs) => hs.map((h) => h.textContent));
+// El paso actual (`aria-current="step"`) y cuáles van atenuados como rehacer.
+const histMarks = (s) => s.panel.$$eval('#history .h', (hs) => hs.map((h) => (h.getAttribute('aria-current') === 'step' ? 'actual' : h.classList.contains('redo') ? 'rehacer' : 'hecho')));
+
+async function scenarioDomTree(root) {
+  console.log('\n● Panel DOM (arbol.html)');
+  const file = path.join(root, 'arbol.html');
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Árbol</title>\n</head>\n<body>\n'
+    + '<h1>Árbol</h1>\n<p class="uno">Primero</p>\n<p class="dos">Segundo</p>\n</body>\n</html>\n');
+  let s = await launch(APP, file, root);
+  const status = () => s.toolbar.textContent('#status');
+  try {
+    await until(() => s.canvas.$('p.dos'));
+    const labels = await until(async () => { const l = await domLabels(s); return l.includes('p.uno') && l; }, 5000);
+    const levels = await s.panel.$$eval('#dom .n[role="treeitem"]', (ns) => ns.slice(0, 2).map((n) => n.querySelector('.lbl').textContent + ':' + n.getAttribute('aria-level')));
+    const textRow = await s.panel.$eval('#dom .n.txt', (n) => [n.getAttribute('role'), n.textContent, getComputedStyle(n).color !== getComputedStyle(document.querySelector('#dom .n[role="treeitem"]')).color]).catch(() => null);
+    ok('DOM: el árbol muestra html, head, body y los elementos de la página', !!labels && labels[0] === 'html' && labels.includes('head') && labels.includes('body')
+      && labels.includes('h1') && levels.join() === 'html:1,head:2', JSON.stringify([labels, levels]));
+    ok('…las líneas de texto van atenuadas y no son filas que se elijan', !!textRow && textRow[0] === 'none' && textRow[1] === '“Árbol”' && textRow[2], JSON.stringify(textRow));
+
+    // Clic en una fila: selecciona el elemento, como en el lienzo.
+    await domRow(s, 'p.uno').locator('.lbl').click();
+    const picked = await until(async () => (await currentCrumb(s)).startsWith('p') && (await domSelected(s)) === 'p.uno', 3000);
+    ok('…clic en p.uno: Propiedades muestra el p y la fila queda seleccionada', !!picked, JSON.stringify([await currentCrumb(s), await domSelected(s)]));
+
+    // Duplicar.
+    await domAction(s, 'p.uno', 0, 'duplicate');
+    const twice = await until(async () => (await s.canvas.$$('p.uno')).length === 2 && /Duplicado: p/.test(await status()), 3000);
+    ok('Menú del árbol: Duplicar deja dos p.uno en el lienzo y avisa «Duplicado»', !!twice,
+      JSON.stringify([(await s.canvas.$$('p.uno')).length, await status()]));
+    ok('…y la copia aparece en el árbol', await until(async () => (await domLabels(s)).filter((l) => l === 'p.uno').length === 2, 3000));
+
+    // Envolver con <div> y quitar la etiqueta: vuelve el código de antes.
+    const before = await codeText(s);
+    await domAction(s, 'p.dos', 0, 'wrap');
+    const wrapped = await until(async () => (await codeText(s)).includes('<div><p class="dos">'), 3000);
+    ok('Envolver con <div>: el código contiene <div><p class="dos">', !!wrapped, JSON.stringify(await codeText(s)));
+    ok('…y el div queda seleccionado', await until(async () => (await domSelected(s)) === 'div', 3000), await domSelected(s));
+    await domAction(s, 'div', 0, 'unwrap');
+    const restored = await until(async () => (await codeText(s)) === before, 3000);
+    ok('Quitar etiqueta sobre ese div: vuelve el texto de antes', !!restored, JSON.stringify(await codeText(s)));
+
+    // Eliminar.
+    await domAction(s, 'p.dos', 0, 'delete');
+    ok('Eliminar: p.dos desaparece del lienzo y del árbol', await until(async () => !(await s.canvas.$('p.dos')) && !(await domLabels(s)).includes('p.dos'), 3000));
+
+    // html y body no se duplican, envuelven ni eliminan.
+    const states = async (label) => {
+      await domMenu(s, label);
+      const st = await s.panel.$$eval('#ctx button[data-menu="dom"]', (bs) => bs.map((b) => b.dataset.action + (b.disabled ? ':no' : ':sí')).join(' '));
+      await closeCtx(s);
+      return st;
+    };
+    const body = await states('body');
+    ok('body: Eliminar, Duplicar, Envolver y Quitar etiqueta desactivados; Seleccionar no', body === 'select:sí duplicate:no wrap:no unwrap:no delete:no', body);
+    const h1 = await states('h1');
+    ok('…en h1 están todas activas', h1 === 'select:sí duplicate:sí wrap:sí unwrap:sí delete:sí', h1);
+
+    // Con el teclado: Mayús+F10 abre el menú con el foco en la primera orden; Esc lo cierra y vuelve a la fila.
+    await domRow(s, 'h1').focus();
+    await s.panel.keyboard.press('Shift+F10');
+    const kbd = await until(() => s.panel.evaluate(() => !document.getElementById('ctx').hidden && document.activeElement.dataset.action), 2000);
+    await s.panel.keyboard.press('Escape');
+    const back = await until(() => s.panel.evaluate(() => document.getElementById('ctx').hidden
+      && document.activeElement.closest('#dom .n') && document.activeElement.querySelector('.lbl').textContent), 2000);
+    ok('Mayús+F10 abre el menú con el foco en Seleccionar; Esc lo cierra y devuelve el foco a la fila', kbd === 'select' && back === 'h1',
+      JSON.stringify([kbd, back]));
+  } finally { await close(s); }
+
+  // Un árbol más alto que #dom (320 px): seleccionar en el lienzo el último elemento desplaza
+  // solo el árbol, no el panel.
+  const tall = path.join(root, 'largo.html');
+  const many = Array.from({ length: 120 }, (_, i) => `<p>Línea ${i + 1}</p>`).join('\n');
+  fs.writeFileSync(tall, `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Largo</title>\n</head>\n<body>\n${many}\n<p id="ultimo">Fin</p>\n</body>\n</html>\n`);
+  s = await launch(APP, tall, root);
+  try {
+    await until(() => s.canvas.$('#ultimo'));
+    await until(async () => (await domLabels(s)).includes('p#ultimo'), 5000);
+    const scrolls = () => s.panel.evaluate(() => {
+      const d = document.getElementById('dom'), m = document.querySelector('main');
+      const row = d.querySelector('.n[aria-selected="true"]');
+      const inView = row ? row.getBoundingClientRect().bottom <= d.getBoundingClientRect().bottom + 1 && row.getBoundingClientRect().top >= d.getBoundingClientRect().top - 1 : false;
+      return { dom: d.scrollTop, main: m.scrollTop, height: d.clientHeight, inView };
+    });
+    const first = await scrolls();
+    await s.canvas.click('#ultimo');
+    const moved = await until(async () => (await domSelected(s)) === 'p#ultimo' && (await scrolls()).dom > 0, 4000);
+    await sleep(300);
+    const after = await scrolls();
+    ok('Árbol largo: al elegir el último p en el lienzo, #dom se desplaza hasta su fila',
+      !!moved && after.inView && first.dom === 0 && after.height <= 320, JSON.stringify([first, after]));
+    ok('…y el panel (main) no se mueve', after.main === first.main, JSON.stringify([first, after]));
+  } finally { await close(s); }
+
+  // En una página de plantilla, una orden sobre lo fijado se rechaza y el árbol no cambia.
+  s = await launch(APP, path.join(root, 'index.html'), root);
+  try {
+    await until(() => s.canvas.$('footer'));
+    const tree = await until(async () => { const l = await domLabels(s); return l.includes('footer') && l; }, 5000);
+    await domAction(s, 'footer', 0, 'delete');
+    const refused = await until(async () => /fija la plantilla/.test(await s.toolbar.textContent('#status')), 3000);
+    await sleep(400);
+    const same = JSON.stringify(await domLabels(s)) === JSON.stringify(tree);
+    ok('Plantilla: Eliminar sobre el pie avisa de la plantilla y el árbol queda igual', !!refused && same && !!(await s.canvas.$('footer')),
+      JSON.stringify([await s.toolbar.textContent('#status'), await domLabels(s)]));
+  } finally { await close(s); }
+}
+
+// Arrastrar en el árbol DOM con el ratón (Rust contesta con `dropState` mientras se arrastra).
+async function scenarioDomDrag(root) {
+  console.log('\n● Panel DOM: arrastrar (arrastre.html)');
+  const file = path.join(root, 'arrastre.html');
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Arrastre</title>\n</head>\n<body>\n'
+    + '<ul id="a"><li>Uno</li><li>Dos</li></ul>\n<ul id="b"><li>Tres</li></ul>\n<p id="c">Párrafo</p>\n</body>\n</html>\n');
+  const s = await launch(APP, file, root);
+  // Lleva la fila `from` sobre el centro de `to` («dentro»), espera la respuesta de Rust y suelta.
+  const dragInside = async (from, to) => {
+    await to.scrollIntoViewIfNeeded();
+    const a = await from.boundingBox(), b = await to.boundingBox();
+    await s.panel.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await s.panel.mouse.down();
+    await s.panel.mouse.move(a.x + a.width / 2, a.y + a.height / 2 + 4, { steps: 2 });
+    await s.panel.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
+    await until(() => to.evaluate((r) => r.classList.contains('drop-inside')), 2000, 50);
+    await sleep(500);   // la respuesta de Rust (`dropState`)
+    await s.panel.mouse.move(b.x + b.width / 2 + 2, b.y + b.height / 2, { steps: 1 });
+    const mark = await to.evaluate((r) => ({ inside: r.classList.contains('drop-inside'), no: r.classList.contains('drop-no'), title: r.title }));
+    await s.panel.mouse.up();
+    return mark;
+  };
+  try {
+    await until(() => s.canvas.$('#c'));
+    await until(async () => (await domLabels(s)).includes('ul#b'), 5000);
+
+    const into = await dragInside(domRow(s, 'li', 0), domRow(s, 'ul#b'));
+    const movedCode = await until(async () => /<ul id="a"><li>Dos<\/li><\/ul>\s*<ul id="b"><li>Tres<\/li><li>Uno<\/li><\/ul>/.test(await codeText(s)), 4000);
+    ok('Arrastrar el primer li dentro de ul#b: el código lo refleja', !!movedCode && into.inside && !into.no,
+      JSON.stringify([into, await codeText(s)]));
+    ok('…y el árbol también', await until(() => s.panel.evaluate(() => {
+      const rows = [...document.querySelectorAll('#dom .n .lbl')].map((n) => n.textContent);
+      const b = rows.indexOf('ul#b');
+      // Los li (nivel 3) empiezan cerrados: su texto no se ve.
+      return rows.join(' ').includes('ul#a li ul#b li li p#c');
+    }), 3000), JSON.stringify(await domLabels(s)));
+
+    const before = await codeText(s);
+    const bad = await dragInside(domRow(s, 'li', 0), domRow(s, 'p#c'));
+    await sleep(600);
+    ok('Arrastrar un li dentro de un p: cursor prohibido (drop-no, con el motivo) y nada cambia',
+      bad.inside && bad.no && /<li>/.test(bad.title) && (await codeText(s)) === before, JSON.stringify(bad));
+    ok('…al soltar, la fila no conserva la marca', !(await s.panel.$('#dom .n.drop-no, #dom .n.drop-inside')));
+  } finally { await close(s); }
+}
+
+// El panel Historial: los pasos con nombre, saltar a cualquiera y lo que lo para.
+async function scenarioHistory(root) {
+  console.log('\n● Panel Historial (historial.html)');
+  const file = path.join(root, 'historial.html');
+  const sheet = path.join(root, 'css', 'hist.css');
+  fs.mkdirSync(path.dirname(sheet), { recursive: true });
+  const CSS = '.x {\n  color: #111111;\n}\n';
+  fs.writeFileSync(sheet, CSS);
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Historial</title>\n'
+    + '<link rel="stylesheet" href="css/hist.css">\n</head>\n<body>\n<h1 id="t">Título</h1>\n<p class="MsoNormal">Limpio</p>\n<p class="x">Texto</p>\n</body>\n</html>\n');
+  let s = await launch(APP, file, root);
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const status = () => s.toolbar.textContent('#status');
+  const color = () => s.canvas.$eval('p.x', (p) => getComputedStyle(p).color).catch(() => '');
+  const sheetDirty = async () => (await codeTabs(s)).some((x) => x.includes('hist.css') && x.includes('●'));
+  const goStep = async (i) => {
+    await s.panel.click(`#history .h[data-done="${i}"]`);
+    return until(async () => (await histMarks(s))[i] === 'actual', 4000);
+  };
+  const STEPS = ['● Documento abierto', 'Limpiar HTML', 'Cambiar color en css/hist.css', 'Escribir en el código'];
+  try {
+    await until(() => s.canvas.$('p.x'));
+    const opened = await until(async () => { const t = await codeText(s); return t.includes('MsoNormal') && t; }, 4000);
+    const start = await until(async () => { const h = await histLabels(s); return h.length === 1 && h; }, 3000);
+    ok('Historial: al abrir, un solo paso «● Documento abierto», el actual', !!start && start[0] === STEPS[0]
+      && (await histMarks(s)).join() === 'actual', JSON.stringify(start));
+
+    // Tres cambios: Limpiar HTML (documento), una declaración de la hoja externa y escribir en el código.
+    await post({ type: 'CleanHtml' });
+    await until(async () => !(await codeText(s)).includes('MsoNormal'), 4000);
+    await post({ type: 'SetFileDecl', path: 'css/hist.css', rule: 0, name: 'color', value: '#ff0000' });
+    await until(async () => (await color()) === 'rgb(255, 0, 0)', 4000);
+    await until(async () => (await codeText(s)).includes('<p>Limpio</p>'), 3000);
+    await s.code.focus('#src');
+    await codeCaret(s, 'Texto</p>', 'Texto'.length);
+    await s.code.keyboard.type(' nuevo');
+    await until(() => s.canvas.$('p.x >> text="Texto nuevo"'), 4000);
+    const names = await until(async () => { const h = await histLabels(s); return h.length === 4 && h; }, 3000);
+    ok('…tres cambios: la lista muestra sus nombres concretos', JSON.stringify(names) === JSON.stringify(STEPS), JSON.stringify(await histLabels(s)));
+    ok('…el último es el actual y no hay nada que rehacer', (await histMarks(s)).join() === 'hecho,hecho,hecho,actual', (await histMarks(s)).join());
+
+    // Clic en el paso 1 (Limpiar HTML): queda como actual y los dos de detrás, atenuados.
+    const at1 = await goStep(1);
+    const code1 = await codeText(s);
+    ok('Clic en «Limpiar HTML»: ese paso queda actual y los siguientes como rehacer', !!at1
+      && (await histMarks(s)).join() === 'hecho,actual,rehacer,rehacer', (await histMarks(s)).join());
+    ok('…y el documento y la hoja quedan como tras ese paso', !code1.includes('MsoNormal') && !code1.includes('Texto nuevo')
+      && (await until(async () => (await color()) === 'rgb(17, 17, 17)', 3000)), JSON.stringify([await color(), code1]));
+
+    // Al principio: código y hoja como al abrir.
+    const at0 = await goStep(0);
+    const back0 = await until(async () => (await codeText(s)) === opened, 3000);
+    ok('Clic en «Documento abierto»: el código vuelve al de abrir', !!at0 && !!back0, JSON.stringify(await codeText(s)));
+    ok('…y la hoja también (color de antes, pestaña sin cambios)', (await color()) === 'rgb(17, 17, 17)' && !(await sheetDirty()),
+      JSON.stringify([await color(), await codeTabs(s)]));
+    ok('…todos los pasos quedan como rehacer', (await histMarks(s)).join() === 'actual,rehacer,rehacer,rehacer', (await histMarks(s)).join());
+
+    // Al último: todo vuelve.
+    const at3 = await goStep(3);
+    const code3 = await until(async () => { const t = await codeText(s); return t.includes('Texto nuevo') && t; }, 3000);
+    ok('Clic en el último: vuelven los tres cambios', !!at3 && !!code3 && !code3.includes('MsoNormal') && (await color()) === 'rgb(255, 0, 0)',
+      JSON.stringify([await color(), code3]));
+    ok('…y el aviso nombra el paso', /Historial: Escribir en el código/.test(await status()), await status());
+
+    // Con un elemento seleccionado, saltar varios pasos del documento (una recarga) y volver: la
+    // selección sigue en el mismo elemento y Propiedades lo muestra.
+    await s.canvas.click('h1#t');
+    await until(async () => (await domSelected(s)) === 'h1#t', 3000);
+    await goStep(0);
+    const sel0 = await until(async () => (await domSelected(s)) === 'h1#t' && (await currentCrumb(s)).startsWith('h1') && (await currentCrumb(s)), 3000);
+    ok('Salto atrás con h1#t seleccionado: la selección sigue en h1#t y Propiedades lo muestra', !!sel0,
+      JSON.stringify([await domSelected(s), await currentCrumb(s)]));
+    await goStep(3);
+    const sel3 = await until(async () => (await domSelected(s)) === 'h1#t' && (await currentCrumb(s)).startsWith('h1') && (await currentCrumb(s)), 3000);
+    ok('…y tras saltar adelante, también', !!sel3,
+      JSON.stringify([await domSelected(s), await currentCrumb(s)]));
+
+    // Editar la hoja a mano y saltar atrás: el salto se para en el paso de la hoja con su aviso.
+    await post({ type: 'ActivateFile', path: 'css/hist.css' });
+    await until(async () => (await codeText(s)).startsWith('.x {'), 4000);
+    await s.code.focus('#src');
+    await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.setSelectionRange(ta.value.length, ta.value.length); });
+    await s.code.keyboard.type('/* a mano */');
+    await s.code.evaluate(() => document.getElementById('src').blur());   // envía lo escrito ya
+    await until(sheetDirty, 3000);
+    await sleep(300);
+    await s.panel.click('#history .h[data-done="0"]');
+    const stopped = await until(async () => /«css\/hist\.css» cambió desde entonces/.test(await status()), 4000);
+    ok('Editar la hoja a mano y saltar al principio: el salto se para con el aviso de la hoja', !!stopped, await status());
+    ok('…en el paso de la hoja (deshecho solo «Escribir en el código»)', (await histMarks(s)).join() === 'hecho,hecho,actual,rehacer'
+      && (await codeText(s)).includes('/* a mano */'), JSON.stringify([await histMarks(s), await codeText(s)]));
+  } finally { await close(s); }
+
+  // Rendimiento: con ~2000 elementos y la sección DOM abierta, cada envío desde el código (lo
+  // escrito llega a Rust al salir del cuadro) tarda menos de 1 s en verse en el árbol.
+  const big = path.join(root, 'grande.html');
+  const blocks = Array.from({ length: 400 }, (_, i) => `<div class="c"><h2>Bloque ${i}</h2><p>a <b>b</b> <i>c</i></p></div>`).join('\n');
+  fs.writeFileSync(big, `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Grande</title>\n</head>\n<body>\n<p id="eco">E</p>\n${blocks}\n</body>\n</html>\n`);
+  s = await launch(APP, big, root);
+  try {
+    await until(() => s.canvas.$('#eco'), 15000);
+    const count = await s.canvas.$$eval('body *', (n) => n.length);
+    await until(async () => (await domLabels(s)).includes('p#eco'), 10000);
+    await until(async () => (await codeText(s)).includes('<p id="eco">E</p>'), 5000);
+    const times = [];
+    let typed = 'E';
+    for (const ch of 'abcdefghijklmnopqrst') {
+      await s.code.focus('#src');
+      await s.code.evaluate(() => {
+        const ta = document.getElementById('src');
+        const at = ta.value.indexOf('</p>', ta.value.indexOf('id="eco"'));
+        ta.setSelectionRange(at, at);
+      });
+      await s.code.keyboard.type(ch);
+      typed += ch;
+      const t0 = Date.now();
+      await s.code.evaluate(() => document.getElementById('src').blur());
+      const seen = await until(() => s.panel.$eval('#dom', (d, want) => d.textContent.includes(want), '“' + typed + '”'), 5000, 10);
+      times.push(seen ? Date.now() - t0 : Infinity);
+    }
+    const sorted = [...times].sort((a, b) => a - b);
+    const detail = `${count} elementos; máx ${sorted.at(-1)} ms, mediana ${sorted[10]} ms, mín ${sorted[0]} ms`;
+    console.log('    medida: ' + detail + ' · ' + times.join(' '));
+    ok('Rendimiento: con ~2000 elementos y el árbol abierto, cada uno de 20 envíos se ve en el árbol en menos de 1 s',
+      count >= 2000 && sorted.at(-1) < 1000, detail);
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
