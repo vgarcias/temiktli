@@ -5461,9 +5461,7 @@ mod tests {
         assert!(!valid_category("snip_css") && !valid_category(""));
     }
 
-    // Se activa en la Tarea 7 (el árbol y el Historial del panel).
     #[test]
-    #[ignore]
     fn the_panel_speaks_the_tree_and_history_messages() {
         for msg in ["SetDomOpen", "TreeAction", "TreeDragOver", "HistoryGoTo", "MoveElement", "DragEnd"] {
             assert!(PANEL_HTML_SRC.contains(&format!("'{msg}'")), "{msg}");

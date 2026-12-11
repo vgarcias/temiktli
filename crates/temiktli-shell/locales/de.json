@@ -277,6 +277,11 @@
   },
 
   "panel": {
+    "history": {
+      "title": "Verlauf",
+      "hint": "Klicke auf einen Schritt, um dorthin zurückzukehren",
+      "start": "● Dokument geöffnet"
+    },
     "dom": {
       "title": "DOM",
       "empty": "Öffnen Sie eine HTML-Seite, um ihre Struktur zu sehen",

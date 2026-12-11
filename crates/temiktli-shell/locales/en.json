@@ -277,6 +277,11 @@
   },
 
   "panel": {
+    "history": {
+      "title": "History",
+      "hint": "Click a step to go back to it",
+      "start": "● Document opened"
+    },
     "dom": {
       "title": "DOM",
       "empty": "Open an HTML page to see its structure",
