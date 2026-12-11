@@ -154,6 +154,25 @@
   @keyframes flash { from { background: var(--accent-soft); } }
   @media (prefers-reduced-motion: reduce) { .tree .f.flash { animation: none; background: var(--accent-soft); } }
   .tree input.rn { flex: 1; min-width: 0; padding: 0 4px; height: 24px; }
+  /* Árbol DOM: una fila por elemento, sangrada por su nivel; el texto va atenuado y entre comillas. */
+  #dom[hidden], #dom-empty[hidden] { display: none; }
+  #dom { overflow-x: hidden; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  #dom .n { --drop: var(--accent); display: flex; align-items: center; gap: 2px; padding: 0 2px; border-radius: 3px;
+            white-space: nowrap; cursor: pointer; }
+  #dom .n:hover { background: var(--bg); }
+  #dom .n[aria-selected="true"] { background: var(--accent-soft); }
+  #dom .n:focus-visible { outline-offset: -2px; }
+  #dom .tw { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 18px;
+             color: var(--muted); }
+  #dom .n[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+  #dom .lbl { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #dom .n.txt { color: var(--muted); cursor: default; }
+  #dom .n.txt:hover { background: none; }
+  /* Dónde caería lo arrastrado: una línea encima o debajo, o un recuadro si va dentro; en rojo si no se puede. */
+  #dom .n.drop-before { box-shadow: inset 0 2px 0 var(--drop); }
+  #dom .n.drop-after { box-shadow: inset 0 -2px 0 var(--drop); }
+  #dom .n.drop-inside { box-shadow: inset 0 0 0 1px var(--drop); }
+  #dom .n.drop-no { --drop: var(--danger); }
   #ctx { position: fixed; z-index: 10; min-width: 150px; padding: 3px; background: var(--panel);
          border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); }
   #ctx[hidden] { display: none; }
@@ -182,6 +201,15 @@
     </div>
     <div class="sec-body" id="sec-props">
       <div id="props"><div class="empty" data-i18n="panel.props.empty"></div><p class="hint tip" data-i18n="panel.props.hint"></p></div>
+    </div>
+  </section>
+  <section data-sec="dom">
+    <div class="sec-head">
+      <h2><button class="sec-toggle" aria-expanded="true" aria-controls="sec-dom"><svg class="chev" aria-hidden="true"><use href="#chev"/></svg><span data-i18n="panel.dom.title"></span></button></h2>
+    </div>
+    <div class="sec-body" id="sec-dom">
+      <div id="dom-empty" class="empty" data-i18n="panel.dom.empty"></div>
+      <div id="dom" role="tree" hidden></div>
     </div>
   </section>
   <section data-sec="styles">
@@ -266,12 +294,22 @@
     </div>
   </section>
 </main>
+<!-- Un solo menú contextual: `data-menu` dice si la orden es de la lista de archivos o del árbol DOM. -->
 <div id="ctx" role="menu" hidden>
-  <button id="ctx-open" role="menuitem" data-i18n-title="panel.files.open_code_title"><span data-i18n="panel.files.open_code"></span></button>
-  <button id="ctx-link" role="menuitem" data-i18n-title="panel.files.link_title"><span data-i18n="panel.files.link"></span></button>
-  <button id="ctx-rename" role="menuitem" data-i18n-title="panel.files.rename_title"><span data-i18n="panel.files.rename"></span><span class="key">F2</span></button>
-  <button id="ctx-delete" role="menuitem" data-i18n-title="panel.files.delete_title"><span data-i18n="panel.files.delete"></span><span class="key" data-i18n="keys.delete"></span></button>
+  <button id="ctx-open" role="menuitem" data-menu="files" data-i18n-title="panel.files.open_code_title"><span data-i18n="panel.files.open_code"></span></button>
+  <button id="ctx-link" role="menuitem" data-menu="files" data-i18n-title="panel.files.link_title"><span data-i18n="panel.files.link"></span></button>
+  <button id="ctx-rename" role="menuitem" data-menu="files" data-i18n-title="panel.files.rename_title"><span data-i18n="panel.files.rename"></span><span class="key">F2</span></button>
+  <button id="ctx-delete" role="menuitem" data-menu="files" data-i18n-title="panel.files.delete_title"><span data-i18n="panel.files.delete"></span><span class="key" data-i18n="keys.delete"></span></button>
+  <button role="menuitem" data-menu="dom" data-action="select" hidden><span data-i18n="panel.dom.select"></span></button>
+  <button role="menuitem" data-menu="dom" data-action="duplicate" hidden><span data-i18n="panel.dom.duplicate"></span></button>
+  <button role="menuitem" data-menu="dom" data-action="wrap" hidden><span data-i18n="panel.dom.wrap"></span></button>
+  <button role="menuitem" data-menu="dom" data-action="unwrap" hidden><span data-i18n="panel.dom.unwrap"></span></button>
+  <button role="menuitem" data-menu="dom" data-action="delete" hidden><span data-i18n="panel.dom.delete"></span></button>
 </div>
+
+<script>
+/*DOMTREE_JS*/
+</script>
 
 <script>
 (function () {
@@ -662,26 +700,40 @@
     if (path) send({ type: 'DeletePath', path });
   }
 
-  // Menú contextual de la lista (clic derecho) con los mismos comandos que F2 / Supr.
+  // Menú contextual de la lista (clic derecho) con los mismos comandos que F2 / Supr. El árbol
+  // DOM usa el mismo menú con sus órdenes (`data-menu`); `ctxBack` devuelve el foco a la fila.
   const ctx = $('ctx');
   let ctxPath = null;
+  let ctxItem = null;   // el elemento del árbol DOM sobre el que se abrió el menú
+  let ctxBack = focusRow;
+  // Muestra las órdenes de `kind` (`files` o `dom`) y coloca el menú dentro de la ventana.
+  function openMenu(x, y, kind, back) {
+    ctxBack = back;
+    ctx.querySelectorAll('[data-menu]').forEach((b) => { b.hidden = b.dataset.menu !== kind; });
+    return () => {
+      ctx.hidden = false;
+      ctx.style.left = Math.max(2, Math.min(x, window.innerWidth - ctx.offsetWidth - 4)) + 'px';
+      ctx.style.top = Math.max(2, Math.min(y, window.innerHeight - ctx.offsetHeight - 4)) + 'px';
+    };
+  }
+  // La primera orden que se puede usar (para abrir el menú con el teclado).
+  const firstMenuItem = () => ctx.querySelector('button:not([hidden]):not(:disabled)');
   function showMenu(x, y, path) {
+    const place = openMenu(x, y, 'files', focusRow);
     ctxPath = path;
     const entry = files.find((f) => f.path === path);
     $('ctx-open').hidden = !(entry && entry.tab);
     $('ctx-link').hidden = ext(path) !== 'css';
-    ctx.hidden = false;
-    ctx.style.left = Math.max(2, Math.min(x, window.innerWidth - ctx.offsetWidth - 4)) + 'px';
-    ctx.style.top = Math.max(2, Math.min(y, window.innerHeight - ctx.offsetHeight - 4)) + 'px';
+    place();
   }
-  function hideMenu() { ctx.hidden = true; ctxPath = null; }
+  function hideMenu() { ctx.hidden = true; ctxPath = null; ctxItem = null; }
   ctx.addEventListener('keydown', (e) => {
-    const items = [...ctx.querySelectorAll('button:not([hidden])')];
+    const items = [...ctx.querySelectorAll('button:not([hidden]):not(:disabled)')];
     const i = items.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
-    } else if (e.key === 'Escape') { e.preventDefault(); hideMenu(); focusRow(); }
+    } else if (e.key === 'Escape') { e.preventDefault(); const back = ctxBack; hideMenu(); back(); }
   });
   $('ctx-open').addEventListener('click', () => { const p = ctxPath; hideMenu(); send({ type: 'OpenCss', path: p }); focusRow(); });
   $('ctx-rename').addEventListener('click', () => { const p = ctxPath; hideMenu(); startRename(p); });
@@ -720,7 +772,7 @@
       const r = row.getBoundingClientRect();
       selectRow(path);
       showMenu(r.left + 24, r.bottom, path);
-      ctx.querySelector('button:not([hidden])').focus();
+      firstMenuItem().focus();
     }
     else return;
     e.preventDefault();
@@ -738,6 +790,224 @@
   };
   $('create').addEventListener('click', createFile);
   $('newfile').addEventListener('keydown', (e) => { if (e.key === 'Enter') createFile(); });
+
+  // ---------- DOM: el árbol del documento ----------
+  // Rust manda el resumen (`outline`) solo con la sección abierta y cuando el documento cambió;
+  // entre medias llega null y se conserva el último. Qué filas se ven y adónde lleva cada tecla
+  // lo dice domtree.js; aquí se pinta, se abre el menú y se arrastra.
+  const DT = window.domTree;
+  let outline = [];
+  const manual = new Map();   // clave estructural → abierto (true) o cerrado (false) a mano
+  let domRows = [];           // las filas de la última pintura (también las que no se ven)
+  let domSelId = null;        // la selección con la que se pintó
+  let focusKey = null;        // la fila que es la parada del teclado (un solo tabindex="0")
+  let domPending = false;     // llegó un cambio durante un arrastre: se pinta al soltar
+  let drag = null;            // { id, target, place, ok, row } mientras se arrastra en el árbol
+  const domTree = $('dom');
+  domTree.setAttribute('aria-label', t('panel.dom.title'));
+
+  // Rust solo calcula el árbol con la sección abierta: se le dice al plegarla y al desplegarla
+  // (la cabecera ya cambió de estado cuando llega este clic) y al cargar.
+  const sendDomOpen = () => send({ type: 'SetDomOpen', open: !$('sec-dom').hidden });
+  document.querySelector('section[data-sec="dom"] .sec-toggle').addEventListener('click', sendDomOpen);
+
+  const selKeyOf = (id) => {
+    const it = outline.find((o) => !o.text && o.id === id);
+    return it ? DT.keyOf(it) : null;
+  };
+  const domRowEls = () => [...domTree.querySelectorAll('.n[data-index]')];
+  const domRowOf = (target) => target.closest('.n[data-index]');
+  const itemOf = (row) => domRows[+row.dataset.index].item;
+
+  function renderDom() {
+    if (drag) { domPending = true; return; }
+    const hadFocus = domTree.contains(document.activeElement);
+    $('dom-empty').hidden = outline.length > 0;
+    domTree.hidden = outline.length === 0;
+    const selKey = selKeyOf(domSelId);
+    domRows = DT.rows(outline, manual, selKey);
+    // La parada del teclado: la fila que la tenía si se sigue viendo; si no, la seleccionada o la primera.
+    const shownKeys = domRows.filter((r) => r.visible && !r.item.text).map((r) => DT.keyOf(r.item));
+    if (!shownKeys.includes(focusKey)) focusKey = shownKeys.includes(selKey) ? selKey : shownKeys[0] || null;
+    const out = [];
+    domRows.forEach((r, i) => {
+      if (!r.visible) return;
+      const it = r.item;
+      const twisty = el('span', { className: 'tw' });
+      if (it.kids) twisty.append(icon('chev'));
+      const row = el('div', { className: it.text ? 'n txt' : 'n' }, twisty,
+        el('span', { className: 'lbl', textContent: it.text ? '“' + it.label + '”' : it.label }));
+      row.style.paddingLeft = it.depth * 12 + 'px';
+      if (it.text) {
+        row.setAttribute('role', 'none');   // una línea de texto se lee, pero no se elige
+      } else {
+        row.dataset.index = i;
+        row.title = it.label;
+        row.setAttribute('role', 'treeitem');
+        row.setAttribute('aria-level', String(it.depth + 1));
+        if (it.kids) row.setAttribute('aria-expanded', String(r.open));
+        row.setAttribute('aria-selected', String(it.id === domSelId));
+        row.tabIndex = DT.keyOf(it) === focusKey ? 0 : -1;
+        row.draggable = it.can_delete;
+      }
+      out.push(row);
+    });
+    domTree.replaceChildren(...out);
+    if (hadFocus) focusDom(false);
+  }
+
+  // Pone el foco en la fila de `focusKey` (y la pasa a ser la parada del teclado).
+  function focusDom(scroll = true) {
+    let target = null;
+    for (const row of domRowEls()) {
+      const on = DT.keyOf(itemOf(row)) === focusKey;
+      row.tabIndex = on ? 0 : -1;
+      if (on) target = row;
+    }
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (scroll) target.scrollIntoView({ block: 'nearest' });
+  }
+
+  function toggleDom(index, open) {
+    manual.set(DT.keyOf(domRows[index].item), open);
+    renderDom();
+  }
+
+  // Clic: el triángulo abre o cierra; el resto de la fila selecciona (como una miga).
+  domTree.addEventListener('click', (e) => {
+    const row = domRowOf(e.target);
+    if (!row) return;
+    const i = +row.dataset.index;
+    const it = domRows[i].item;
+    focusKey = DT.keyOf(it);
+    if (it.kids && e.target.closest('.tw')) { toggleDom(i, !domRows[i].open); focusDom(); return; }
+    focusDom(false);
+    send({ type: 'Select', id: it.id });
+  });
+
+  domTree.addEventListener('keydown', (e) => {
+    const row = domRowOf(e.target);
+    if (!row) return;
+    const i = +row.dataset.index;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      const r = row.getBoundingClientRect();
+      showDomMenu(r.left + 24, r.bottom, i);
+      firstMenuItem().focus();
+      return;
+    }
+    const m = DT.move(domRows, i, e.key);
+    if (!m) return;
+    e.preventDefault();
+    const it = domRows[m.index].item;
+    focusKey = DT.keyOf(it);
+    if (m.toggle) toggleDom(m.index, m.toggle === 'open');
+    focusDom();
+    if (m.select) send({ type: 'Select', id: it.id });
+  });
+
+  // Menú contextual: el de Archivos con las órdenes del árbol; las que no aplican, desactivadas.
+  function showDomMenu(x, y, index) {
+    const it = domRows[index].item;
+    const place = openMenu(x, y, 'dom', focusDom);
+    ctxItem = it;
+    ctx.querySelectorAll('[data-menu="dom"]').forEach((b) => {
+      const action = b.dataset.action;
+      b.disabled = action === 'unwrap' ? !it.can_unwrap : action !== 'select' && !it.can_delete;
+    });
+    place();
+  }
+  domTree.addEventListener('contextmenu', (e) => {
+    const row = domRowOf(e.target);
+    if (!row) return;
+    e.preventDefault();
+    focusKey = DT.keyOf(itemOf(row));
+    focusDom(false);
+    showDomMenu(e.clientX, e.clientY, +row.dataset.index);
+  });
+  ctx.querySelectorAll('[data-menu="dom"]').forEach((b) => b.addEventListener('click', () => {
+    const it = ctxItem;
+    hideMenu();
+    if (!it) return;
+    if (b.dataset.action === 'select') send({ type: 'Select', id: it.id });
+    else send({ type: 'TreeAction', id: it.id, action: b.dataset.action });
+    focusDom();
+  }));
+
+  // Arrastrar para mover: como en el lienzo, el tercio de arriba de la fila es «antes», el de
+  // abajo «después» y el centro «dentro». Rust dice si se puede (`dropState`).
+  function clearDropMark() {
+    if (!drag || !drag.row) return;
+    drag.row.classList.remove('drop-before', 'drop-after', 'drop-inside', 'drop-no');
+    if (drag.row.isConnected) drag.row.title = itemOf(drag.row).label;
+    drag.row = null;
+  }
+  domTree.addEventListener('dragstart', (e) => {
+    const row = domRowOf(e.target);
+    if (!row || !row.draggable) return;
+    const it = itemOf(row);
+    drag = { id: it.id, target: null, place: null, ok: null, row: null };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', it.label);
+  });
+  domTree.addEventListener('dragover', (e) => {
+    if (!drag) return;
+    const row = domRowOf(e.target);
+    if (!row) return;
+    e.preventDefault();
+    const r = row.getBoundingClientRect();
+    const f = (e.clientY - r.top) / r.height;
+    const place = f < 1 / 3 ? 'before' : f > 2 / 3 ? 'after' : 'inside';
+    const target = itemOf(row).id;
+    if (target !== drag.target || place !== drag.place) {
+      clearDropMark();
+      Object.assign(drag, { target, place, ok: null, row });
+      row.classList.add('drop-' + place);
+      send({ type: 'TreeDragOver', id: drag.id, target, place });
+    }
+    e.dataTransfer.dropEffect = drag.ok === false ? 'none' : 'move';
+  });
+  domTree.addEventListener('dragleave', (e) => {
+    if (!drag || domTree.contains(e.relatedTarget)) return;
+    clearDropMark();
+    Object.assign(drag, { target: null, place: null, ok: null });
+  });
+  domTree.addEventListener('drop', (e) => {
+    if (!drag) return;
+    e.preventDefault();
+    if (drag.ok === true) send({ type: 'MoveElement', id: drag.id, target: drag.target, place: drag.place });
+  });
+  domTree.addEventListener('dragend', () => {
+    if (!drag) return;
+    clearDropMark();
+    drag = null;
+    send({ type: 'DragEnd' });
+    if (domPending) { domPending = false; renderDom(); }
+  });
+
+  // Lo que dice Rust de la caída: si no se puede, cursor prohibido y el motivo en el título.
+  function dropState(reply) {
+    if (!drag || !drag.row) return;
+    drag.ok = reply.ok;
+    drag.row.classList.toggle('drop-no', !reply.ok);
+    drag.row.title = reply.ok ? itemOf(drag.row).label : reply.why || '';
+  }
+
+  function updateDom(s) {
+    if (s.outline) outline = s.outline;
+    const selId = s.selection ? s.selection.id : null;
+    const selChanged = selId !== domSelId;
+    if (!s.outline && !selChanged) return;
+    domSelId = selId;
+    const selKey = selChanged ? selKeyOf(selId) : null;
+    if (selKey) focusKey = selKey;
+    renderDom();
+    if (selChanged && !drag) {
+      const row = domTree.querySelector('.n[aria-selected="true"]');
+      if (row) row.scrollIntoView({ block: 'nearest' });
+    }
+  }
 
   // ---------- Propiedades ----------
   let lastSig = null;
@@ -1227,6 +1497,9 @@
     catalog(c) {
       setCatalog(c);
     },
+    dropState(reply) {
+      dropState(reply);
+    },
     update(s) {
       // Los avisos (también los errores) van en la franja de la barra de menús, a todo el ancho.
       lastState = s;
@@ -1238,6 +1511,7 @@
       if (s.files) askAssets();
       renderFiles(s);
       renderProps(s.selection);
+      updateDom(s);
       renderRules(s.selection, s.rules);
       renderDesigner(s);
     },
@@ -1258,6 +1532,7 @@
   });
 
   send({ type: 'Ready' });
+  sendDomOpen();
 })();
 </script>
 </body>

@@ -277,6 +277,15 @@
   },
 
   "panel": {
+    "dom": {
+      "title": "DOM",
+      "empty": "Abre una página HTML para ver su estructura",
+      "select": "Seleccionar",
+      "duplicate": "Duplicar",
+      "wrap": "Envolver con <div>",
+      "unwrap": "Quitar etiqueta (conservar el contenido)",
+      "delete": "Eliminar"
+    },
     "assets": {
       "title": "Recursos",
       "refresh": "Actualizar",

@@ -277,6 +277,15 @@
   },
 
   "panel": {
+    "dom": {
+      "title": "DOM",
+      "empty": "Otwórz stronę HTML, aby zobaczyć jej strukturę",
+      "select": "Zaznacz",
+      "duplicate": "Duplikuj",
+      "wrap": "Otocz elementem <div>",
+      "unwrap": "Usuń znacznik (zachowaj zawartość)",
+      "delete": "Usuń"
+    },
     "assets": {
       "title": "Zasoby",
       "refresh": "Odśwież",

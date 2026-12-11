@@ -62,6 +62,7 @@ const HIGHLIGHT_JS: &str = include_str!("../assets/highlight.js");
 const COMPLETE_JS: &str = include_str!("../assets/complete.js");
 const FIND_JS: &str = include_str!("../assets/find.js");
 const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
+const DOMTREE_JS: &str = include_str!("../assets/domtree.js");
 
 /// La vista de código con coloreador y autocompletado incluidos (un solo documento, sin
 /// cargas externas).
@@ -101,9 +102,9 @@ fn active_lang(active_file: Option<&str>) -> &'static str {
     active_file.map_or(filekind::Lang::Html, filekind::tab_lang).code()
 }
 
-/// El panel (un solo documento, sin cargas externas).
+/// El panel con la lógica del árbol DOM incluida (un solo documento, sin cargas externas).
 fn panel_page() -> String {
-    with_i18n(PANEL_HTML_SRC)
+    with_i18n(PANEL_HTML_SRC).replacen("/*DOMTREE_JS*/", DOMTREE_JS, 1)
 }
 
 /// La barra de menús.
@@ -3294,6 +3295,8 @@ impl App {
                 self.code_dirty = true;
                 self.code_force = true;
                 self.files_dirty = true;
+                // Un panel recargado con la sección DOM abierta vuelve a necesitar el árbol.
+                self.outline_sent = None;
                 self.send_snippets();
                 self.send_catalog();
             }
@@ -4835,6 +4838,16 @@ mod tests {
         // Seis bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos y
         // lógica): cualquier otro cierre dentro del JS insertado rompería la página.
         assert_eq!(page.matches("</script").count(), 6);
+    }
+
+    #[test]
+    fn panel_page_embeds_the_dom_tree_without_breaking_out_of_its_script() {
+        let page = panel_page();
+        assert!(!page.contains("/*DOMTREE_JS*/"), "marcador sin sustituir");
+        assert!(page.contains("root.domTree") && PANEL_HTML_SRC.contains("window.domTree"));
+        // Tres bloques <script> (textos, árbol y panel): otro cierre dentro del JS insertado
+        // rompería la página.
+        assert_eq!(page.matches("</script").count(), 3);
     }
 
     #[test]
