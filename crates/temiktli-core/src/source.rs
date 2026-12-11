@@ -756,9 +756,21 @@ impl Document {
         Ok(new)
     }
 
+    /// `with_wrapped` con un `<div>` (la orden del árbol DOM), que además tiene que ser anidado
+    /// válido según `tags.rs`: el texto literal reparsea igual aunque el navegador lo
+    /// reorganizara (un `<title>` envuelto acabaría en el `<body>`, un `<div>` dentro de un `<ul>`).
+    pub fn with_wrapped_in_div(&self, html: &str, target: NodeId) -> Result<String, String> {
+        if !self.wrap_in_div_allowed(target) {
+            let tag = self.tag(target).ok_or_else(|| t("source.element_detached"))?;
+            return Err(t!("command.cannot_wrap", tag = tag.as_str()));
+        }
+        self.with_wrapped(html, target, "<div>", "</div>")
+    }
+
     /// `html` sin la etiqueta de inicio ni la de cierre de `target`: su interior queda en su
     /// lugar, tal cual. Se rechaza `html`/`head`/`body`, un elemento vacío por definición o sin
-    /// interior localizable, y todo resultado que, reparseado, no se guardaría tal cual
+    /// interior localizable, un hijo elemento que no puede ir en el padre (`unwrap_allowed`,
+    /// la regla de `tags.rs`), y todo resultado que, reparseado, no se guardaría tal cual
     /// (`SaveMode::Preserved`) o perdería otro elemento que no sea `target`: por ejemplo un
     /// `<li>` cuyo texto quedaría suelto dentro de un `<ul>`.
     pub fn with_unwrapped(&self, html: &str, target: NodeId) -> Result<String, String> {
@@ -769,6 +781,11 @@ impl Document {
         let void = || t!("command.cannot_unwrap_void", tag = tag.as_str());
         if is_void(&tag) {
             return Err(void());
+        }
+        // Cada hijo elemento tiene que poder ir en el padre: un `<li>` suelto en el `<body>`
+        // reparsea igual, pero ya no es una lista.
+        if !self.unwrap_allowed(target) {
+            return Err(t!("command.cannot_unwrap", tag = tag.as_str()));
         }
         let index = self.source_index(html).ok_or_else(void)?;
         let outer = index.outer_range(target).ok_or_else(void)?;

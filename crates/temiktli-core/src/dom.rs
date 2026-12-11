@@ -155,7 +155,7 @@ impl Document {
         let mut siblings = 0;
         for child in self.dom.document.children.borrow().iter() {
             if let Some(&id) = ptrs.get(&(Rc::as_ptr(child) as usize)) {
-                outline_element(child, id, 0, vec![siblings], &ptrs, &mut out);
+                outline_element(child, id, None, 0, vec![siblings], &ptrs, &mut out);
                 siblings += 1;
             }
         }
@@ -595,6 +595,7 @@ const OUTLINE_TEXT_CHARS: usize = 40;
 fn outline_element(
     node: &Handle,
     id: NodeId,
+    parent: Option<&str>,
     depth: usize,
     key: Vec<usize>,
     ptrs: &HashMap<usize, NodeId>,
@@ -626,6 +627,7 @@ fn outline_element(
         kids: false,
         can_delete,
         can_unwrap: can_delete && !is_void(&tag) && !raw,
+        can_wrap: parent.is_some_and(|p| crate::tags::can_wrap_in_div(p, &tag)),
     });
     if raw {
         return;
@@ -638,7 +640,7 @@ fn outline_element(
                     let mut child_key = key.clone();
                     child_key.push(siblings);
                     siblings += 1;
-                    outline_element(child, cid, depth + 1, child_key, ptrs, out);
+                    outline_element(child, cid, Some(tag.as_str()), depth + 1, child_key, ptrs, out);
                 }
             }
             NodeData::Text { contents } => {
@@ -659,6 +661,7 @@ fn outline_element(
                     kids: false,
                     can_delete: false,
                     can_unwrap: false,
+                    can_wrap: false,
                 });
             }
             _ => {}

@@ -945,7 +945,8 @@
     ctxItem = it;
     ctx.querySelectorAll('[data-menu="dom"]').forEach((b) => {
       const action = b.dataset.action;
-      b.disabled = action === 'unwrap' ? !it.can_unwrap : action !== 'select' && !it.can_delete;
+      b.disabled = action === 'unwrap' ? !it.can_unwrap : action === 'wrap' ? !it.can_wrap
+        : action !== 'select' && !it.can_delete;
     });
     place();
   }

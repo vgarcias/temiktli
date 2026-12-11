@@ -189,6 +189,12 @@ fn accept_into(doc: &Document, parent: NodeId, child_tag: &str) -> Result<(), St
     accepts_child(&parent_tag, child_tag)
 }
 
+/// ¿Se puede envolver un `<tag>` hijo de `<parent>` con un `<div>`? El `<div>` tiene que caber
+/// en el padre y el elemento dentro del `<div>`.
+pub(crate) fn can_wrap_in_div(parent: &str, tag: &str) -> bool {
+    !matches!(tag, "html" | "head" | "body") && accepts_child(parent, "div").is_ok() && accepts_child("div", tag).is_ok()
+}
+
 /// ¿Es una etiqueta «en línea» (cuyo espacio alrededor se ve)?
 pub(crate) fn is_phrasing_tag(tag: &str) -> bool {
     PHRASING.contains(&tag)
@@ -242,6 +248,22 @@ impl Document {
         }
         accept_into(self, parent, &tag)?;
         Ok((parent, index))
+    }
+
+    /// ¿Se puede envolver `id` con un `<div>` sin romper el anidado (`can_wrap_in_div`)?
+    pub fn wrap_in_div_allowed(&self, id: NodeId) -> bool {
+        let parent = self.parent_and_index(id).and_then(|(p, _)| self.tag(p));
+        match (parent, self.tag(id)) {
+            (Some(parent), Some(tag)) => can_wrap_in_div(&parent, &tag),
+            _ => false,
+        }
+    }
+
+    /// ¿Pueden todos los hijos elemento de `id` quedar directamente en su padre (lo que hace
+    /// quitarle la etiqueta)?
+    pub fn unwrap_allowed(&self, id: NodeId) -> bool {
+        let Some(parent) = self.parent_and_index(id).and_then(|(p, _)| self.tag(p)) else { return false };
+        self.child_tags(id).iter().all(|child| accepts_child(&parent, child).is_ok())
     }
 
     /// Dónde insertar un elemento `tag` teniendo `selection` seleccionado: `(padre, posición)`.

@@ -3150,7 +3150,7 @@ impl App {
                 let html = self.doc.to_saved_html().html;
                 // El `<div>` ocupa el sitio del elemento.
                 let key = self.doc.structural_key(id);
-                let wrapped = self.doc.with_wrapped(&html, id, "<div>", "</div>");
+                let wrapped = self.doc.with_wrapped_in_div(&html, id);
                 self.replace_from_tree(wrapped, StepName::new("step.wrap").arg("tag", &tag), key);
             }
             "unwrap" => {

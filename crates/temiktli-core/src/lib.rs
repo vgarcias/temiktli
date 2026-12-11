@@ -310,6 +310,36 @@ mod tests {
         }
     }
 
+    const NEST_PAGE: &str = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>t</title></head><body>\
+        <ul><li>uno</li></ul><dl><dt>t</dt><dd>d</dd></dl><select><option>a</option></select>\
+        <figure><img src=\"a.png\" alt=\"\"><figcaption>c</figcaption></figure><p>texto</p></body></html>";
+
+    #[test]
+    fn wrapping_in_a_div_follows_the_nesting_rules() {
+        let d = Document::parse(NEST_PAGE);
+        let saved = d.to_saved_html().html;
+        // El texto literal reparsea igual, así que solo la regla de anidado lo impide: un
+        // `<div>` no va en el `<head>` ni en una lista.
+        for tag in ["title", "meta", "li"] {
+            let e = d.with_wrapped_in_div(&saved, id_of_tag(&d, tag)).unwrap_err();
+            assert!(e.contains("Cannot wrap"), "{tag}: {e}");
+        }
+        let new = d.with_wrapped_in_div(&saved, id_of_tag(&d, "p")).unwrap();
+        assert!(new.contains("<div><p>texto</p></div>"), "{new}");
+        assert_eq!(Document::parse(&new).to_saved_html().mode, SaveMode::Preserved);
+    }
+
+    #[test]
+    fn unwrapping_is_refused_when_a_child_cannot_go_in_the_parent() {
+        let d = Document::parse(NEST_PAGE);
+        let saved = d.to_saved_html().html;
+        // Los `<li>`, `<dt>`, `<option>` y `<figcaption>` quedarían sueltos en el `<body>`.
+        for tag in ["ul", "dl", "select", "figure"] {
+            let e = d.with_unwrapped(&saved, id_of_tag(&d, tag)).unwrap_err();
+            assert!(e.contains("Cannot remove"), "{tag}: {e}");
+        }
+    }
+
     #[test]
     fn rejects_html_that_would_break_the_surrounding_document() {
         let d = Document::parse(MIXED);
@@ -670,6 +700,18 @@ mod tests {
         assert_eq!(flags("div"), (true, true));
         for raw in ["script", "style", "title", "textarea"] {
             assert_eq!(flags(raw), (true, false), "{raw}");
+        }
+    }
+
+    #[test]
+    fn outline_marks_what_can_be_wrapped_in_a_div() {
+        let d = Document::parse(NEST_PAGE);
+        let can_wrap = |tag: &str| d.outline().into_iter().find(|i| i.label == tag).unwrap().can_wrap;
+        for tag in ["title", "meta", "li", "dt", "option", "figcaption", "html", "head", "body"] {
+            assert!(!can_wrap(tag), "{tag}");
+        }
+        for tag in ["ul", "dl", "select", "figure", "img", "p"] {
+            assert!(can_wrap(tag), "{tag}");
         }
     }
 

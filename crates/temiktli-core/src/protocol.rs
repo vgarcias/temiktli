@@ -304,6 +304,9 @@ pub struct OutlineItem {
     pub can_delete: bool,
     /// `can_delete` y no es un elemento vacío ni de texto crudo.
     pub can_unwrap: bool,
+    /// Se puede envolver con un `<div>` sin romper el anidado (ni `html`, `head`, `body`, ni lo
+    /// que solo va en el `<head>` o dentro de una lista, tabla…).
+    pub can_wrap: bool,
 }
 
 /// Rust → panel: elemento seleccionado.
