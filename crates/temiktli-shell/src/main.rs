@@ -35,7 +35,7 @@ use temiktli_core::markers;
 use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
-    PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit, StyleSource,
+    PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
     add_rule, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
     expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr,
@@ -1029,6 +1029,23 @@ struct TextEdit {
     rel: String,
     before: String,
     after: String,
+    /// Lo que hizo el paso, para el aviso de deshacer/rehacer y el panel Historial.
+    name: StepName,
+}
+
+/// Los nombres de los pasos de `log` (una pila del deshacer, del más antiguo al último; para el
+/// rehacer, la pila al revés), en el mismo orden. Los de documento no llevan nombre en `log`:
+/// salen, uno por paso, de `doc` (`History::undo_names` / `redo_names`). Si faltan, `edit_code`.
+/// Todavía solo lo prueban los tests: lo usará el panel Historial.
+#[cfg_attr(not(test), allow(dead_code))]
+fn history_names(log: &[Step], doc: &[StepName]) -> Vec<StepName> {
+    let mut doc = doc.iter();
+    log.iter()
+        .map(|step| match step {
+            Step::Doc => doc.next().cloned().unwrap_or_else(|| StepName::new("step.edit_code")),
+            Step::Text(e) => e.name.clone(),
+        })
+        .collect()
 }
 
 impl TextBuf {
@@ -1407,14 +1424,14 @@ impl App {
         }
         if let Some(target) = target {
             let done = match target {
-                Some(target) => self.edit_sheet(target.style, target.file.as_deref(), |css| {
+                Some(target) => self.edit_sheet(target.style, target.file.as_deref(), "step.page_props", |css| {
                     with_page_style(css, &style).filter(|new| new != css)
                 }),
                 None => {
                     let css = with_page_style("", &style).unwrap_or_default();
                     let html = self.doc.to_saved_html().html;
                     match site::insert_in_head(&html, &format!("<style>\n{css}</style>")) {
-                        Some(out) => self.run(Box::new(ReplaceDocument::new(&out))).is_some(),
+                        Some(out) => self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.page_props")))).is_some(),
                         None => {
                             self.status = t("status.css_no_head");
                             return;
@@ -1437,7 +1454,7 @@ impl App {
                 let html = self.doc.to_saved_html().html;
                 let escaped = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
                 match site::insert_in_head(&html, &format!("<title>{escaped}</title>")) {
-                    Some(out) => self.run(Box::new(ReplaceDocument::new(&out))).is_some(),
+                    Some(out) => self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.page_props")))).is_some(),
                     None => {
                         self.status = t("status.css_no_head");
                         false
@@ -1465,12 +1482,13 @@ impl App {
 
     /// Aplica `edit` al CSS de una hoja: el `.css` `file` (que queda abierto con el cambio sin
     /// guardar) o el `<style>` `style` (un comando del documento). Ambos se pueden deshacer.
-    fn edit_sheet(&mut self, style: NodeId, file: Option<&str>, edit: impl FnOnce(&str) -> Option<String>) -> bool {
+    /// `key` es la clave `step.*` del paso: en un `.css`, con el archivo como dato `file`.
+    fn edit_sheet(&mut self, style: NodeId, file: Option<&str>, key: &str, edit: impl FnOnce(&str) -> Option<String>) -> bool {
         match file {
             Some(rel) => {
                 let Some(i) = self.load_buffer(rel) else { return false };
                 let Some(new) = edit(&self.text_files[i].text) else { return false };
-                self.commit_text(i, new);
+                self.commit_text(i, new, StepName::new(key).arg("file", rel));
                 self.code_dirty = true;
                 true
             }
@@ -1491,7 +1509,7 @@ impl App {
     }
 
     fn add_css_rule(&mut self, style: NodeId, file: Option<&str>, selector: &str, context: Option<&str>) {
-        if self.edit_sheet(style, file, |css| add_rule(css, selector, context)) {
+        if self.edit_sheet(style, file, "step.add_rule", |css| add_rule(css, selector, context)) {
             self.status = t!("status.rule_added", selector = selector.trim());
         } else if !self.status.starts_with('⚠') {
             self.status = t("status.invalid_selector");
@@ -1501,14 +1519,14 @@ impl App {
     fn remove_css_rule(&mut self, style: NodeId, file: Option<&str>, index: usize) {
         let Some(rule) = self.sheet_rule(style, file, index) else { return };
         let selector = rule.selector.clone();
-        if self.edit_sheet(style, file, |css| Some(remove_rule(css, &rule))) {
+        if self.edit_sheet(style, file, "step.remove_rule", |css| Some(remove_rule(css, &rule))) {
             self.status = t!("status.rule_removed", selector = selector);
         }
     }
 
     fn set_css_selector(&mut self, style: NodeId, file: Option<&str>, index: usize, selector: &str) {
         let Some(rule) = self.sheet_rule(style, file, index) else { return };
-        if !self.edit_sheet(style, file, |css| set_selector(css, &rule, selector)) && !self.status.starts_with('⚠') {
+        if !self.edit_sheet(style, file, "step.set_selector", |css| set_selector(css, &rule, selector)) && !self.status.starts_with('⚠') {
             self.status = t("status.invalid_selector");
         }
     }
@@ -1518,7 +1536,7 @@ impl App {
         let html = self.doc.to_saved_html().html;
         match site::insert_in_head(&html, "<style>\n</style>") {
             Some(out) => {
-                if self.run(Box::new(ReplaceDocument::new(&out))).is_some() {
+                if self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.add_style_block")))).is_some() {
                     self.status = t("status.style_added");
                 }
             }
@@ -1536,17 +1554,17 @@ impl App {
             self.status = t("status.invalid_declaration");
             return;
         };
-        self.commit_text(i, new);
+        self.commit_text(i, new, StepName::new("step.set_decl").arg("prop", name).arg("file", rel));
         self.code_dirty = true; // si esa hoja está en pantalla, se actualiza
     }
 
     /// Cambia el texto de la pestaña abierta `i` dejando el cambio en el historial. Lo que llega
     /// de fuera de la vista de código (un reemplazo en el sitio, una página rehecha desde su
     /// plantilla) puede traer `\r\n`: se deja con `\n`, como todo texto de pestaña.
-    fn commit_text(&mut self, i: usize, new: String) {
+    fn commit_text(&mut self, i: usize, new: String, name: StepName) {
         let new = if new.contains('\r') { lf(&new) } else { new };
         let before = std::mem::replace(&mut self.text_files[i].text, new.clone());
-        self.undo_log.push(Step::Text(TextEdit { rel: self.text_files[i].rel.clone(), before, after: new }));
+        self.undo_log.push(Step::Text(TextEdit { rel: self.text_files[i].rel.clone(), before, after: new, name }));
         self.redo_log.clear();
         self.tab_text_changed(i);
     }
@@ -1589,7 +1607,7 @@ impl App {
                 match eol::replacement(&self.doc.to_saved_html().html, f.from_len, &f.text) {
                     None => stale += 1,
                     Some(text) => {
-                        if self.run(Box::new(ReplaceDocument::new(&text))).is_some() {
+                        if self.run(Box::new(ReplaceDocument::new(&text).named(StepName::new("step.replace_in_site")))).is_some() {
                             self.code_force = true;
                             done += 1;
                         }
@@ -1600,7 +1618,7 @@ impl App {
                 if self.text_files[i].text.encode_utf16().count() != f.from_len {
                     stale += 1;
                 } else {
-                    self.commit_text(i, f.text);
+                    self.commit_text(i, f.text, StepName::new("step.replace_in_site"));
                     done += 1;
                 }
             }
@@ -1660,8 +1678,11 @@ impl App {
             }
             Some(Step::Text(e)) => {
                 if self.restore_text(&e, &e.after, &e.before) {
-                    self.status = t!("status.undo_css", file = e.rel);
+                    self.status = t!("status.undo", label = e.name.text());
                     self.redo_log.push(Step::Text(e));
+                } else {
+                    // No se pudo aplicar (la hoja cambió después): el paso sigue siendo el último.
+                    self.undo_log.push(Step::Text(e));
                 }
             }
         }
@@ -1680,8 +1701,10 @@ impl App {
             }
             Some(Step::Text(e)) => {
                 if self.restore_text(&e, &e.before, &e.after) {
-                    self.status = t!("status.redo_css", file = e.rel);
+                    self.status = t!("status.redo", label = e.name.text());
                     self.undo_log.push(Step::Text(e));
+                } else {
+                    self.redo_log.push(Step::Text(e));
                 }
             }
         }
@@ -1725,7 +1748,7 @@ impl App {
         if site::is_linked(&html, &href) {
             self.status = t!("status.css_already_linked", path = rel);
         } else if let Some(linked) = site::insert_link(&html, &href) {
-            if self.run(Box::new(ReplaceDocument::new(&linked))).is_some() {
+            if self.run(Box::new(ReplaceDocument::new(&linked).named(StepName::new("step.link_css").arg("file", rel)))).is_some() {
                 self.status = t!("status.css_linked", path = rel);
                 // Se muestra el HTML para que se vea la etiqueta insertada.
                 self.show_code();
@@ -1812,7 +1835,7 @@ impl App {
         if site::has_script(&html, &src) {
             self.status = t!("status.script_already", path = rel);
         } else if let Some(out) = site::insert_script(&html, &src) {
-            if self.run(Box::new(ReplaceDocument::new(&out))).is_some() {
+            if self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.add_script").arg("file", rel)))).is_some() {
                 self.status = t!("status.script_added", path = rel);
             }
         } else {
@@ -1873,7 +1896,7 @@ impl App {
         if tpl != html {
             let key = self.selection_key();
             // Las marcas de página pasan a ser de plantilla: no es editar lo bloqueado.
-            if let Some(patches) = self.run_unlocked(Box::new(ReplaceDocument::new(&tpl))) {
+            if let Some(patches) = self.run_unlocked(Box::new(ReplaceDocument::new(&tpl).named(StepName::new("step.make_template")))) {
                 self.restore_selection(&patches, key);
             }
         }
@@ -1979,7 +2002,8 @@ impl App {
         match template::wrap_in_region(&html, range, name) {
             Ok(out) => {
                 let key = self.selection_key();
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out))) {
+                let step = StepName::new("step.make_region").arg("name", name.trim());
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out).named(step))) {
                     self.restore_selection(&patches, key);
                 }
                 self.status = t!("status.region_created", name = name.trim());
@@ -2010,7 +2034,7 @@ impl App {
                     if up.html != text {
                         match self.load_buffer(&rel) {
                             Some(i) => {
-                                self.commit_text(i, up.html);
+                                self.commit_text(i, up.html, StepName::new("step.update_from_template").arg("file", &tpl_rel));
                                 updated += 1;
                             }
                             None => failed.push(rel),
@@ -2178,13 +2202,13 @@ impl App {
             self.status = t("status.paste_select");
             return;
         };
-        self.paste_fragment(target, &fragment, elements, &t("status.pasted"));
+        self.paste_fragment(target, &fragment, elements, &t("status.pasted"), StepName::new("step.paste"));
     }
 
     /// Inserta `fragment` justo después de `target` (al final del cuerpo si es el `<body>`) y
     /// selecciona lo insertado. Sirve para pegar lo copiado y para los snippets: las mismas
     /// comprobaciones, el mismo deshacer.
-    fn paste_fragment(&mut self, target: NodeId, fragment: &str, elements: usize, done: &str) {
+    fn paste_fragment(&mut self, target: NodeId, fragment: &str, elements: usize, done: &str, name: StepName) {
         let current = self.doc.to_saved_html().html;
         let new = match self.doc.with_pasted(&current, target, fragment, elements) {
             Ok(new) => new,
@@ -2202,7 +2226,7 @@ impl App {
         {
             *last += 1;
         }
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(name))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = done.into();
@@ -2367,7 +2391,7 @@ impl App {
                 return;
             }
         };
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.insert_csv_table")))) {
             self.restore_selection(&patches, Some(key));
             self.code_force = true;
             self.status = t!("status.csv_inserted", rows = table.rows, cols = table.cols);
@@ -2411,9 +2435,9 @@ impl App {
     /// Abre (o reutiliza) la pestaña `rel` con `text` sin guardar: sobre lo que tenga el archivo
     /// si existe, o vacía en disco si es nuevo. El cambio de la pestaña es un paso de deshacer.
     /// `None` (con el aviso) si el archivo existe y no se puede leer como texto.
-    fn load_new_buffer(&mut self, rel: &str, abs: PathBuf, text: &str) -> Option<usize> {
+    fn load_new_buffer(&mut self, rel: &str, abs: PathBuf, text: &str, name: StepName) -> Option<usize> {
         if let Some(i) = self.tab_index(rel) {
-            self.commit_text(i, lf(text));
+            self.commit_text(i, lf(text), name);
             return Some(i);
         }
         let on_disk = if abs.is_file() {
@@ -2432,7 +2456,7 @@ impl App {
             None
         };
         let buf = new_text_buf(rel, abs, on_disk.as_deref(), text, self.doc_eol);
-        self.undo_log.push(Step::Text(TextEdit { rel: buf.rel.clone(), before: buf.saved.clone(), after: buf.text.clone() }));
+        self.undo_log.push(Step::Text(TextEdit { rel: buf.rel.clone(), before: buf.saved.clone(), after: buf.text.clone(), name }));
         self.redo_log.clear();
         self.text_files.push(buf);
         Some(self.text_files.len() - 1)
@@ -2478,8 +2502,9 @@ impl App {
         let text = self.doc.text(id).unwrap_or_default();
         let key = self.doc.structural_key(id);
         // El código va primero a la pestaña: si algo falla después, no se ha perdido.
-        let Some(i) = self.load_new_buffer(&rel, target, &text) else { return };
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+        let step = StepName::new("step.externalize_script");
+        let Some(i) = self.load_new_buffer(&rel, target, &text, step.clone()) else { return };
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(step))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = t!("status.script_externalized", path = self.text_files[i].rel.clone());
@@ -2502,6 +2527,8 @@ impl App {
             }
         };
         let done = t!("status.piece_inserted", name = piece.name);
+        // Un fragmento propio (`user:<n>`) y una pieza de serie se nombran distinto.
+        let step = StepName::new(if id.starts_with("user:") { "step.insert_snippet" } else { "step.insert_piece" }).arg("name", &piece.name);
         if insert_where(self.arrangement, self.last_focus) == "code" {
             self.show_code();
             let caret = piece.caret.map(|(part, at)| serde_json::json!({ "part": part, "at": at }));
@@ -2524,29 +2551,29 @@ impl App {
                     }
                 };
                 let key = self.selection_key();
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(step))) {
                     self.restore_selection(&patches, key);
                     self.code_force = true;
                     self.status = done;
                 }
             }
-            pieces::Kind::Html => self.insert_piece_in_tree(&piece, &done),
+            pieces::Kind::Html => self.insert_piece_in_tree(&piece, &done, step),
         }
     }
 
     /// Una pieza de HTML en el lienzo (ver `plan_in_tree`): envolviendo la selección o pegada
     /// como bloque.
-    fn insert_piece_in_tree(&mut self, piece: &ReadyPiece, done: &str) {
+    fn insert_piece_in_tree(&mut self, piece: &ReadyPiece, done: &str, name: StepName) {
         match plan_in_tree(&self.doc, self.selection, piece) {
             Err(e) => self.status = e,
             Ok(TreePlan::Wrapped { html, key }) => {
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html).named(name))) {
                     self.restore_selection(&patches, key);
                     self.code_force = true;
                     self.status = done.into();
                 }
             }
-            Ok(TreePlan::Paste { target, fragment, elements }) => self.paste_fragment(target, &fragment, elements, done),
+            Ok(TreePlan::Paste { target, fragment, elements }) => self.paste_fragment(target, &fragment, elements, done, name),
         }
     }
 
@@ -2639,7 +2666,7 @@ impl App {
             return;
         }
         let key = self.doc.structural_key(id);
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.set_inner_html")))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
         }
@@ -2674,7 +2701,7 @@ impl App {
             return;
         }
         let key = self.doc.structural_key(target);
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.clean_html")))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = t!("status.clean_done", scope = scope, report = report.describe());
@@ -2683,7 +2710,7 @@ impl App {
 
     /// «Indentar código» / «Reducir código»: reformatea todo el HTML del documento con `format`
     /// como una sola acción que se puede deshacer. `done` abre el mensaje de la barra de estado.
-    fn reformat_html(&mut self, format: fn(&str) -> String, done: &str) {
+    fn reformat_html(&mut self, format: fn(&str) -> String, done: &str, name: StepName) {
         let current = self.doc.to_saved_html().html;
         let new = format(&current);
         if new == current {
@@ -2691,7 +2718,7 @@ impl App {
             return;
         }
         let key = self.selection_key();
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(name))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = t!("status.reformat_done", done = done, sizes = size_summary(current.len(), new.len()));
@@ -2726,8 +2753,11 @@ impl App {
     /// Aplica el arreglo de un clic del aviso `index` de la última revisión y vuelve a revisar, para
     /// que la lista refleje el resultado. Cuenta como cualquier otra edición: se puede deshacer.
     fn fix_issue(&mut self, index: usize) {
-        let fix = match &self.review {
-            Some((v, issues)) if *v == self.doc_version => issues.get(index).and_then(|i| i.fix.clone()),
+        let (fix, issue) = match &self.review {
+            Some((v, issues)) if *v == self.doc_version => match issues.get(index) {
+                Some(i) => (i.fix.clone(), i.message.clone()),
+                None => return,
+            },
             // Los ids de la revisión ya no valen: aplicar un arreglo podría tocar otro elemento.
             _ => {
                 self.status = t("status.review_stale");
@@ -2750,7 +2780,7 @@ impl App {
                     Ok(new) => {
                         // Los ids cambian al reemplazar el texto: la selección se conserva por posición.
                         let key = self.selection_key();
-                        match self.run(Box::new(ReplaceDocument::new(&new))) {
+                        match self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.fix_issue").arg("issue", &issue)))) {
                             Some(patches) => {
                                 self.restore_selection(&patches, key);
                                 self.code_force = true;
@@ -3138,7 +3168,7 @@ impl App {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
-                    let done = self.run(Box::new(ReplaceDocument::new(&html)));
+                    let done = self.run(Box::new(ReplaceDocument::new(&html).named(StepName::new("step.type_code"))));
                     if let Some(patches) = &done {
                         self.restore_selection(patches, key);
                     }
@@ -3228,11 +3258,11 @@ impl App {
             }
             FromWebview::IndentHtml => {
                 self.close_menu();
-                self.reformat_html(temiktli_core::indent_html, &t("status.indent_done"));
+                self.reformat_html(temiktli_core::indent_html, &t("status.indent_done"), StepName::new("step.indent_html"));
             }
             FromWebview::MinifyHtml => {
                 self.close_menu();
-                self.reformat_html(temiktli_core::minify_html, &t("status.minify_done"));
+                self.reformat_html(temiktli_core::minify_html, &t("status.minify_done"), StepName::new("step.minify_html"));
             }
             FromWebview::SetLanguage { lang } => {
                 self.close_menu();
@@ -3856,7 +3886,7 @@ impl App {
                 let (new_html, n) = relink::retarget(&html, relink::Kind::Html, &old, now, from, to, is_dir);
                 // Reajustar enlaces no es editar lo que fija la plantilla: la plantilla y las
                 // demás páginas reciben el mismo cambio.
-                if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html))).is_some() {
+                if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html).named(StepName::new("step.relink")))).is_some() {
                     in_memory += n;
                 }
             }
@@ -4524,7 +4554,7 @@ mod tests {
 
     #[test]
     fn undo_steps_follow_a_renamed_sheet() {
-        let css = |rel: &str| Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into() });
+        let css = |rel: &str| Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into(), name: StepName::new("step.set_decl") });
         let rel_of = |s: &Step| match s {
             Step::Text(e) => e.rel.clone(),
             Step::Doc => "doc".into(),
@@ -4536,6 +4566,25 @@ mod tests {
         let mut one = vec![css("a.css")];
         remap_steps(&mut one, "a.css", "b.css", false);
         assert_eq!(rel_of(&one[0]), "b.css");
+    }
+
+    fn sheet_step(rel: &str, key: &str) -> Step {
+        Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into(), name: StepName::new(key) })
+    }
+
+    #[test]
+    fn history_names_interleave_document_and_sheet_steps() {
+        let log = [Step::Doc, sheet_step("a.css", "step.set_decl"), Step::Doc];
+        let doc = [StepName::new("step.clean_html"), StepName::new("step.type_code")];
+        let keys: Vec<_> = history_names(&log, &doc).into_iter().map(|n| n.key).collect();
+        assert_eq!(keys, ["step.clean_html", "step.set_decl", "step.type_code"]);
+    }
+
+    #[test]
+    fn history_names_tolerate_a_short_document_list() {
+        let log = [Step::Doc, sheet_step("a.css", "step.set_decl"), Step::Doc];
+        let keys: Vec<_> = history_names(&log, &[StepName::new("step.clean_html")]).into_iter().map(|n| n.key).collect();
+        assert_eq!(keys, ["step.clean_html", "step.set_decl", "step.edit_code"]);
     }
 
     fn referrer(rel: &str, links: usize) -> fileops::Referrer {

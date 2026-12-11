@@ -593,8 +593,6 @@
 
     "undo": "Annuler : {label}",
     "redo": "Rétablir : {label}",
-    "undo_css": "Annuler : modification de {file}",
-    "redo_css": "Rétablir : modification de {file}",
     "nothing_to_undo": "Rien à annuler",
     "nothing_to_redo": "Rien à rétablir",
 
@@ -717,12 +715,36 @@
   },
 
   "step": {
+    "type_code": "Saisie dans le code",
+    "clean_html": "Nettoyer le HTML",
+    "indent_html": "Indenter le HTML",
+    "minify_html": "Minifier le HTML",
+    "fix_issue": "Corriger : {issue}",
+    "page_props": "Propriétés de la page",
+    "add_style_block": "Ajouter un bloc de style",
+    "replace_in_site": "Remplacer dans le site",
+    "link_css": "Lier la feuille : {file}",
+    "add_script": "Ajouter un script : {file}",
+    "make_template": "Enregistrer comme modèle",
+    "make_region": "Région modifiable : {name}",
+    "paste": "Coller",
+    "insert_snippet": "Insérer un fragment : {name}",
+    "insert_piece": "Insérer une pièce : {name}",
+    "insert_csv_table": "Insérer un tableau CSV",
+    "externalize_script": "Externaliser le script",
+    "set_inner_html": "Modifier le HTML intérieur",
+    "relink": "Mettre à jour les liens",
+    "update_from_template": "Mettre à jour depuis le modèle : {file}",
+    "set_decl": "Modifier {prop} dans {file}",
+    "add_rule": "Ajouter une règle dans {file}",
+    "remove_rule": "Supprimer une règle dans {file}",
+    "set_selector": "Modifier le sélecteur dans {file}",
     "edit_code": "Modifier le code",
-    "set_attr": "Changer l’attribut : {name}",
+    "set_attr": "Changer l'attribut : {name}",
     "edit_text": "Modifier le texte",
     "insert_element": "Insérer un élément : {tag}",
-    "move_element": "Déplacer l’élément : {tag}",
-    "delete_element": "Supprimer l’élément : {tag}"
+    "move_element": "Déplacer l'élément : {tag}",
+    "delete_element": "Supprimer l'élément : {tag}"
   },
 
   "command": {
