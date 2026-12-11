@@ -156,7 +156,8 @@
   .tree input.rn { flex: 1; min-width: 0; padding: 0 4px; height: 24px; }
   /* Árbol DOM: una fila por elemento, sangrada por su nivel; el texto va atenuado y entre comillas. */
   #dom[hidden], #dom-empty[hidden] { display: none; }
-  #dom { overflow-x: hidden; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  /* Con altura máxima: una página grande se recorre dentro de la sección, sin alargar el panel. */
+  #dom { max-height: 320px; overflow-x: hidden; overflow-y: auto; font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
   #dom .n { --drop: var(--accent); display: flex; align-items: center; gap: 2px; padding: 0 2px; border-radius: 3px;
             white-space: nowrap; cursor: pointer; }
   #dom .n:hover { background: var(--bg); }
@@ -866,7 +867,15 @@
     }
     if (!target) return;
     target.focus({ preventScroll: true });
-    if (scroll) target.scrollIntoView({ block: 'nearest' });
+    if (scroll) revealDom(target);
+  }
+
+  // Lleva `row` a la vista desplazando solo el árbol (no el panel: quien mira Estilos o Archivos
+  // no salta a la sección DOM al cambiar la selección).
+  function revealDom(row) {
+    const box = domTree.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.top < box.top) domTree.scrollTop -= box.top - r.top;
+    else if (r.bottom > box.bottom) domTree.scrollTop += r.bottom - box.bottom;
   }
 
   function toggleDom(index, open) {
@@ -881,7 +890,12 @@
     const i = +row.dataset.index;
     const it = domRows[i].item;
     focusKey = DT.keyOf(it);
-    if (it.kids && e.target.closest('.tw')) { toggleDom(i, !domRows[i].open); focusDom(); return; }
+    if (it.kids && e.target.closest('.tw')) {
+      // Lo que contiene la selección no se cierra (y no se apunta un cierre que no se ve).
+      if (!domRows[i].forced) toggleDom(i, !domRows[i].open);
+      focusDom();
+      return;
+    }
     focusDom(false);
     send({ type: 'Select', id: it.id });
   });
@@ -1005,7 +1019,7 @@
     renderDom();
     if (selChanged && !drag) {
       const row = domTree.querySelector('.n[aria-selected="true"]');
-      if (row) row.scrollIntoView({ block: 'nearest' });
+      if (row) revealDom(row);
     }
   }
 

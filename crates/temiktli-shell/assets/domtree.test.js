@@ -40,6 +40,11 @@ assert.equal(D.keyOf(OUTLINE[2]), '');
   const rs = D.rows(OUTLINE, manual, '0/0/0/0/0');
   assert.equal(open(rs), 'oo-ooc-o', 'body y section se abren por el p seleccionado (nivel 4)');
   assert.equal(visible(rs), '11111101', 'el p se ve; su texto no (el p sigue cerrado)');
+  assert.deepEqual(rs.map((r) => (r.forced ? 1 : 0)).join(''), '11011000', 'abiertos por la selección');
+  // ArrowLeft sobre un antepasado de la selección no puede cerrarlo: sube a su padre.
+  assert.deepEqual(D.move(rs, 4, 'ArrowLeft'), { index: 3, toggle: null, select: false });
+  assert.deepEqual(D.move(rs, 1, 'ArrowLeft'), { index: 0, toggle: null, select: false });
+  assert.deepEqual(D.move(rs, 0, 'ArrowLeft'), { index: 0, toggle: null, select: false }, 'html forzado: se queda');
 }
 
 // --- Lo cerrado a mano oculta a los descendientes ---

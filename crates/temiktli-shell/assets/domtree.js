@@ -13,7 +13,8 @@
   const keyOf = (item) => item.key.join('/');
 
   // Las filas en el orden del resumen, cada una con si está abierta y si se ve. `selKey` es la
-  // clave del elemento seleccionado (o null): sus antepasados se abren siempre, para que se vea.
+  // clave del elemento seleccionado (o null): sus antepasados se abren siempre, para que se vea,
+  // y llevan `forced` (no se pueden cerrar mientras contengan la selección).
   function rows(outline, manual, selKey) {
     const out = [];
     const opened = []; // los antepasados elemento de la fila actual: [{ depth, open }]
@@ -21,13 +22,14 @@
       while (opened.length && opened[opened.length - 1].depth >= item.depth) opened.pop();
       const visible = opened.every((a) => a.open);
       let open = false;
+      let forced = false;
       if (!item.text) {
         const key = keyOf(item);
-        const holdsSelection = !!selKey && selKey.startsWith(key + '/');
-        open = holdsSelection || (manual.has(key) ? manual.get(key) : item.depth < OPEN_DEPTH);
+        forced = !!selKey && selKey.startsWith(key + '/');
+        open = forced || (manual.has(key) ? manual.get(key) : item.depth < OPEN_DEPTH);
         opened.push({ depth: item.depth, open });
       }
-      out.push({ item, open, visible });
+      out.push({ item, open, visible, forced });
     }
     return out;
   }
@@ -57,7 +59,8 @@
       return i >= 0 && rs[i].item.depth > row.item.depth ? go(i) : stay;
     }
     if (keyName === 'ArrowLeft') {
-      if (row.item.kids && row.open) return { index, toggle: 'close', select: false };
+      // Lo que contiene la selección no se cierra: se sube al padre, como desde una hoja.
+      if (row.item.kids && row.open && !row.forced) return { index, toggle: 'close', select: false };
       for (let i = index - 1; i >= 0; i--) {
         if (!rs[i].item.text && rs[i].item.depth < row.item.depth) return go(i);
       }
