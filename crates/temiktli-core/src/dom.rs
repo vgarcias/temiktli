@@ -1,7 +1,7 @@
 //! Documento HTML editable. El árbol `RcDom` es la fuente de verdad; cada elemento
 //! lleva un `NodeId` estable, también visible en el lienzo como `data-tk-id`.
 
-use crate::protocol::{Crumb, NodeId, SelectionInfo};
+use crate::protocol::{Crumb, NodeId, OutlineItem, SelectionInfo};
 use crate::source::SourceMap;
 use html5ever::serialize::{SerializeOpts, TraversalScope};
 use html5ever::tendril::{StrTendril, TendrilSink};
@@ -145,6 +145,21 @@ impl Document {
         }
         segs.reverse();
         Some(segs)
+    }
+
+    /// Resumen plano del árbol en preorden, de `html` abajo: un elemento por línea, con sus
+    /// textos. Las claves se construyen durante el recorrido (coinciden con `structural_key`).
+    pub fn outline(&self) -> Vec<OutlineItem> {
+        let ptrs = self.pointer_ids();
+        let mut out = Vec::new();
+        let mut siblings = 0;
+        for child in self.dom.document.children.borrow().iter() {
+            if let Some(&id) = ptrs.get(&(Rc::as_ptr(child) as usize)) {
+                outline_element(child, id, 0, vec![siblings], &ptrs, &mut out);
+                siblings += 1;
+            }
+        }
+        out
     }
 
     pub fn attrs(&self, id: NodeId) -> Vec<(String, String)> {
@@ -569,6 +584,87 @@ impl Document {
         let s = String::from_utf8(out).expect("utf8");
         if strip { strip_ids(&s) } else { s }
     }
+}
+
+/// Elementos cuyo contenido es texto crudo: no se resumen sus hijos ni se pueden desenvolver.
+const RAW_TEXT_TAGS: &[&str] = &["script", "style", "title", "textarea"];
+
+/// Longitud máxima, en caracteres, del texto de una línea del resumen.
+const OUTLINE_TEXT_CHARS: usize = 40;
+
+fn outline_element(
+    node: &Handle,
+    id: NodeId,
+    depth: usize,
+    key: Vec<usize>,
+    ptrs: &HashMap<usize, NodeId>,
+    out: &mut Vec<OutlineItem>,
+) {
+    let NodeData::Element { name, attrs, .. } = &node.data else { return };
+    let tag = name.local.to_string();
+    let attr = |wanted: &str| {
+        attrs.borrow().iter().find(|a| &*a.name.local == wanted).map(|a| a.value.to_string())
+    };
+    let mut label = tag.clone();
+    if let Some(elem_id) = attr("id").filter(|v| !v.is_empty()) {
+        label.push('#');
+        label.push_str(&elem_id);
+    }
+    if let Some(class) = attr("class").and_then(|v| v.split_whitespace().next().map(str::to_string)) {
+        label.push('.');
+        label.push_str(&class);
+    }
+    let can_delete = !matches!(tag.as_str(), "html" | "head" | "body");
+    let raw = RAW_TEXT_TAGS.contains(&tag.as_str());
+    let at = out.len();
+    out.push(OutlineItem {
+        id,
+        depth,
+        label,
+        text: false,
+        key: key.clone(),
+        kids: false,
+        can_delete,
+        can_unwrap: can_delete && !is_void(&tag) && !raw,
+    });
+    if raw {
+        return;
+    }
+    let mut siblings = 0;
+    for child in node.children.borrow().iter() {
+        match &child.data {
+            NodeData::Element { .. } => {
+                if let Some(&cid) = ptrs.get(&(Rc::as_ptr(child) as usize)) {
+                    let mut child_key = key.clone();
+                    child_key.push(siblings);
+                    siblings += 1;
+                    outline_element(child, cid, depth + 1, child_key, ptrs, out);
+                }
+            }
+            NodeData::Text { contents } => {
+                let text = contents.borrow().split_whitespace().collect::<Vec<_>>().join(" ");
+                if text.is_empty() {
+                    continue;
+                }
+                let label = match text.char_indices().nth(OUTLINE_TEXT_CHARS) {
+                    Some((end, _)) => format!("{}…", &text[..end]),
+                    None => text,
+                };
+                out.push(OutlineItem {
+                    id: 0,
+                    depth: depth + 1,
+                    label,
+                    text: true,
+                    key: Vec::new(),
+                    kids: false,
+                    can_delete: false,
+                    can_unwrap: false,
+                });
+            }
+            _ => {}
+        }
+    }
+    out[at].kids = out.len() > at + 1;
 }
 
 pub(crate) fn parent_of(node: &Handle) -> Option<Handle> {

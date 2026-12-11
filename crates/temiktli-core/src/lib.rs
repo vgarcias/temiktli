@@ -28,7 +28,7 @@ pub use i18n::{t, tn, tnr, tr};
 pub use tags::{CATEGORIES as TAG_CATEGORIES, Category as TagCategory, is_insertable, menu_json as tag_menu_json};
 pub use lint::{Category, Fix, FixAction, Issue, ReviewCounts, Severity};
 pub use reformat::{indent_html, minify_html};
-pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
+pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineItem, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
 pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements};
 
 #[cfg(test)]
@@ -622,6 +622,66 @@ mod tests {
         // Y cada tramo se puede seleccionar: tiene su propia ruta, prefijo de la completa.
         let div = info.crumbs[2].id;
         assert_eq!(d.selection_info(div).unwrap().path, "html > body > div.hero");
+    }
+
+    #[test]
+    fn outline_lists_elements_and_text_in_order() {
+        let d = Document::parse(
+            r#"<html><head><title>T</title></head><body><div id="m" class="a b"><p>Hola   mundo</p></div></body></html>"#,
+        );
+        let items = d.outline();
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["html", "head", "title", "body", "div#m.a", "p", "Hola mundo"]);
+        let depths: Vec<usize> = items.iter().map(|i| i.depth).collect();
+        assert_eq!(depths, [0, 1, 2, 1, 2, 3, 4]);
+        assert!(!items[2].kids);
+        assert!(items[1].kids);
+        let last = items.last().unwrap();
+        assert!(last.text && last.id == 0 && last.key.is_empty() && !last.kids);
+        assert!(items[..6].iter().all(|i| !i.text && i.id != 0));
+    }
+
+    #[test]
+    fn outline_cuts_long_text_by_chars() {
+        let d = Document::parse(&format!("<body><p>{}</p></body>", "ñ".repeat(60)));
+        let text = d.outline().into_iter().find(|i| i.text).unwrap();
+        assert_eq!(text.label, format!("{}…", "ñ".repeat(40)));
+    }
+
+    #[test]
+    fn outline_skips_comments_and_whitespace_and_raw_text_children() {
+        let d = Document::parse("<body><!-- c --><div>\n  </div><script>var a;</script><p>x</p></body>");
+        let labels: Vec<String> = d.outline().into_iter().map(|i| i.label).collect();
+        assert_eq!(labels, ["html", "head", "body", "div", "script", "p", "x"]);
+    }
+
+    #[test]
+    fn outline_marks_what_can_be_deleted_or_unwrapped() {
+        let d = Document::parse(
+            "<html><head><title>T</title><style>a{}</style></head><body><img><div><textarea>t</textarea><script>1</script></div></body></html>",
+        );
+        let flags = |tag: &str| {
+            let it = d.outline().into_iter().find(|i| i.label == tag).unwrap();
+            (it.can_delete, it.can_unwrap)
+        };
+        assert_eq!(flags("body"), (false, false));
+        assert_eq!(flags("html"), (false, false));
+        assert_eq!(flags("img"), (true, false));
+        assert_eq!(flags("div"), (true, true));
+        for raw in ["script", "style", "title", "textarea"] {
+            assert_eq!(flags(raw), (true, false), "{raw}");
+        }
+    }
+
+    #[test]
+    fn outline_keys_find_the_same_node() {
+        let d = Document::parse(SAMPLE);
+        let items: Vec<_> = d.outline().into_iter().filter(|i| !i.text).collect();
+        assert!(items.len() > 4);
+        for item in items {
+            assert_eq!(d.node_at_key(&item.key), Some(item.id), "{}", item.label);
+            assert_eq!(d.structural_key(item.id), Some(item.key.clone()));
+        }
     }
 
     #[test]

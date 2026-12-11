@@ -274,6 +274,27 @@ pub struct Crumb {
     pub label: String,
 }
 
+/// Una línea del resumen plano del árbol (panel DOM): un elemento o un texto.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct OutlineItem {
+    /// 0 en las líneas de texto.
+    pub id: NodeId,
+    /// `html` = 0.
+    pub depth: usize,
+    /// `div#main.hero`, `p`; en texto, el texto recortado y sin comillas.
+    pub label: String,
+    /// Línea de texto (no seleccionable).
+    pub text: bool,
+    /// `structural_key` del elemento; vacío en las líneas de texto.
+    pub key: Vec<usize>,
+    /// Tiene hijos que se muestran.
+    pub kids: bool,
+    /// No es `html`, `head` ni `body`.
+    pub can_delete: bool,
+    /// `can_delete` y no es un elemento vacío ni de texto crudo.
+    pub can_unwrap: bool,
+}
+
 /// Rust → panel: elemento seleccionado.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SelectionInfo {
