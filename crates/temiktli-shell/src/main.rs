@@ -34,7 +34,7 @@ use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::markers;
 use temiktli_core::template;
 use temiktli_core::{
-    Command, DeleteNode, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
+    Command, DeleteNode, Dialect, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
     add_rule, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
@@ -295,7 +295,7 @@ fn kind_name(kind: pieces::Kind) -> &'static str {
 /// Un fragmento propio es `html` si envuelve (`after` no vacío, como las piezas de serie) o si
 /// su texto tiene elementos; si no, solo va al código.
 fn user_kind(s: &snippets::Snippet) -> pieces::Kind {
-    if !s.after.is_empty() || temiktli_core::fragment_elements(&format!("{}{}", s.html, s.after)) > 0 {
+    if !s.after.is_empty() || temiktli_core::fragment_elements(&format!("{}{}", s.html, s.after), Dialect::Html) > 0 {
         pieces::Kind::Html
     } else {
         pieces::Kind::Code
@@ -552,7 +552,7 @@ fn plan_in_tree(doc: &Document, selection: Option<NodeId>, piece: &ReadyPiece) -
     let attached = selection.filter(|&id| doc.is_attached(id));
     let wrappable = attached.filter(|&id| !matches!(doc.tag(id).as_deref(), Some("html" | "head" | "body") | None));
     let whole = format!("{}{}", piece.before, piece.after);
-    let elements = temiktli_core::fragment_elements(&whole);
+    let elements = temiktli_core::fragment_elements(&whole, doc.dialect());
     if !piece.after.is_empty() {
         if let Some(target) = wrappable {
             let current = doc.to_saved_html().html;
@@ -671,7 +671,7 @@ fn csv_table_fragment(bytes: &[u8], tsv_name: bool) -> Result<CsvTable, String> 
     let text = csv::decode_csv(bytes).ok_or_else(|| t("status.csv_not_utf8"))?;
     let rows = csv::parse_delimited(&text, csv::detect_separator(&text, tsv_name));
     let html = csv::table_html(&rows).ok_or_else(|| t("status.csv_empty"))?;
-    let elements = temiktli_core::fragment_elements(&html);
+    let elements = temiktli_core::fragment_elements(&html, Dialect::Html);
     let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
     Ok(CsvTable { html, elements, rows: rows.len(), cols })
 }
@@ -1492,7 +1492,7 @@ impl App {
                     let css = with_page_style("", &style).unwrap_or_default();
                     let html = self.doc.to_saved_html().html;
                     match site::insert_in_head(&html, &format!("<style>\n{css}</style>")) {
-                        Some(out) => self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.page_props")))).is_some(),
+                        Some(out) => self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.page_props")))).is_some(),
                         None => {
                             self.status = t("status.css_no_head");
                             return;
@@ -1515,7 +1515,7 @@ impl App {
                 let html = self.doc.to_saved_html().html;
                 let escaped = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
                 match site::insert_in_head(&html, &format!("<title>{escaped}</title>")) {
-                    Some(out) => self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.page_props")))).is_some(),
+                    Some(out) => self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.page_props")))).is_some(),
                     None => {
                         self.status = t("status.css_no_head");
                         false
@@ -1597,7 +1597,7 @@ impl App {
         let html = self.doc.to_saved_html().html;
         match site::insert_in_head(&html, "<style>\n</style>") {
             Some(out) => {
-                if self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.add_style_block")))).is_some() {
+                if self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.add_style_block")))).is_some() {
                     self.status = t("status.style_added");
                 }
             }
@@ -1668,7 +1668,7 @@ impl App {
                 match eol::replacement(&self.doc.to_saved_html().html, f.from_len, &f.text) {
                     None => stale += 1,
                     Some(text) => {
-                        if self.run(Box::new(ReplaceDocument::new(&text).named(StepName::new("step.replace_in_site")))).is_some() {
+                        if self.run(Box::new(ReplaceDocument::new(&text, self.doc.dialect()).named(StepName::new("step.replace_in_site")))).is_some() {
                             self.code_force = true;
                             done += 1;
                         }
@@ -1883,7 +1883,7 @@ impl App {
         if site::is_linked(&html, &href) {
             self.status = t!("status.css_already_linked", path = rel);
         } else if let Some(linked) = site::insert_link(&html, &href) {
-            if self.run(Box::new(ReplaceDocument::new(&linked).named(StepName::new("step.link_css").arg("file", rel)))).is_some() {
+            if self.run(Box::new(ReplaceDocument::new(&linked, self.doc.dialect()).named(StepName::new("step.link_css").arg("file", rel)))).is_some() {
                 self.status = t!("status.css_linked", path = rel);
                 // Se muestra el HTML para que se vea la etiqueta insertada.
                 self.show_code();
@@ -1970,7 +1970,7 @@ impl App {
         if site::has_script(&html, &src) {
             self.status = t!("status.script_already", path = rel);
         } else if let Some(out) = site::insert_script(&html, &src) {
-            if self.run(Box::new(ReplaceDocument::new(&out).named(StepName::new("step.add_script").arg("file", rel)))).is_some() {
+            if self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.add_script").arg("file", rel)))).is_some() {
                 self.status = t!("status.script_added", path = rel);
             }
         } else {
@@ -2031,7 +2031,7 @@ impl App {
         if tpl != html {
             let key = self.selection_key();
             // Las marcas de página pasan a ser de plantilla: no es editar lo bloqueado.
-            if let Some(patches) = self.run_unlocked(Box::new(ReplaceDocument::new(&tpl).named(StepName::new("step.make_template")))) {
+            if let Some(patches) = self.run_unlocked(Box::new(ReplaceDocument::new(&tpl, self.doc.dialect()).named(StepName::new("step.make_template")))) {
                 self.restore_selection(&patches, key);
             }
         }
@@ -2138,7 +2138,7 @@ impl App {
             Ok(out) => {
                 let key = self.selection_key();
                 let step = StepName::new("step.make_region").arg("name", name.trim());
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out).named(step))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(step))) {
                     self.restore_selection(&patches, key);
                 }
                 self.status = t!("status.region_created", name = name.trim());
@@ -2361,7 +2361,7 @@ impl App {
         {
             *last += 1;
         }
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(name))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(name))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = done.into();
@@ -2460,7 +2460,7 @@ impl App {
             self.status = t!("status.snippet_builtin_name", name = name);
             return;
         }
-        if temiktli_core::fragment_elements(&html) != elements {
+        if temiktli_core::fragment_elements(&html, self.doc.dialect()) != elements {
             self.status = t!("status.snippet_needs_parent", tag = tag);
             return;
         }
@@ -2526,7 +2526,7 @@ impl App {
                 return;
             }
         };
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.insert_csv_table")))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.insert_csv_table")))) {
             self.restore_selection(&patches, Some(key));
             self.code_force = true;
             self.status = t!("status.csv_inserted", rows = table.rows, cols = table.cols);
@@ -2639,7 +2639,7 @@ impl App {
         // El código va primero a la pestaña: si algo falla después, no se ha perdido.
         let step = StepName::new("step.externalize_script");
         let Some(i) = self.load_new_buffer(&rel, target, &text, step.clone()) else { return };
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(step))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(step))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = t!("status.script_externalized", path = self.text_files[i].rel.clone());
@@ -2686,7 +2686,7 @@ impl App {
                     }
                 };
                 let key = self.selection_key();
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(step))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(step))) {
                     self.restore_selection(&patches, key);
                     self.code_force = true;
                     self.status = done;
@@ -2702,7 +2702,7 @@ impl App {
         match plan_in_tree(&self.doc, self.selection, piece) {
             Err(e) => self.status = e,
             Ok(TreePlan::Wrapped { html, key }) => {
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html).named(name))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html, self.doc.dialect()).named(name))) {
                     self.restore_selection(&patches, key);
                     self.code_force = true;
                     self.status = done.into();
@@ -2801,7 +2801,7 @@ impl App {
             return;
         }
         let key = self.doc.structural_key(id);
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.set_inner_html")))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.set_inner_html")))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
         }
@@ -2836,7 +2836,7 @@ impl App {
             return;
         }
         let key = self.doc.structural_key(target);
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.clean_html")))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.clean_html")))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = t!("status.clean_done", scope = scope, report = report.describe());
@@ -2853,7 +2853,7 @@ impl App {
             return;
         }
         let key = self.selection_key();
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new).named(name))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(name))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = t!("status.reformat_done", done = done, sizes = size_summary(current.len(), new.len()));
@@ -2915,7 +2915,7 @@ impl App {
                     Ok(new) => {
                         // Los ids cambian al reemplazar el texto: la selección se conserva por posición.
                         let key = self.selection_key();
-                        match self.run(Box::new(ReplaceDocument::new(&new).named(StepName::new("step.fix_issue").arg("issue", &issue)))) {
+                        match self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.fix_issue").arg("issue", &issue)))) {
                             Some(patches) => {
                                 self.restore_selection(&patches, key);
                                 self.code_force = true;
@@ -3216,7 +3216,7 @@ impl App {
     fn replace_from_tree(&mut self, html: Result<String, String>, name: StepName, key: Option<Vec<usize>>) {
         match html {
             Ok(html) => {
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html).named(name))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html, self.doc.dialect()).named(name))) {
                     self.restore_selection(&patches, key);
                     self.code_force = true;
                 }
@@ -3391,7 +3391,7 @@ impl App {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
-                    let done = self.run(Box::new(ReplaceDocument::new(&html).named(StepName::new("step.type_code"))));
+                    let done = self.run(Box::new(ReplaceDocument::new(&html, self.doc.dialect()).named(StepName::new("step.type_code"))));
                     if let Some(patches) = &done {
                         self.restore_selection(patches, key);
                     }
@@ -4114,7 +4114,7 @@ impl App {
                 let (new_html, n) = relink::retarget(&html, relink::Kind::Html, &old, now, from, to, is_dir);
                 // Reajustar enlaces no es editar lo que fija la plantilla: la plantilla y las
                 // demás páginas reciben el mismo cambio.
-                if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html).named(StepName::new("step.relink")))).is_some() {
+                if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html, self.doc.dialect()).named(StepName::new("step.relink")))).is_some() {
                     in_memory += n;
                 }
             }
@@ -5845,7 +5845,7 @@ mod tests {
     fn a_csv_becomes_a_table_fragment() {
         let CsvTable { html, elements, rows, cols } = csv_table_fragment(b"a;b\n1;2;3\n4", false).unwrap();
         assert!(html.contains("<th>a</th>") && html.contains("<td>2</td>"), "{html}");
-        assert_eq!(elements, temiktli_core::fragment_elements(&html));
+        assert_eq!(elements, temiktli_core::fragment_elements(&html, Dialect::Html));
         assert_eq!((rows, cols), (3, 3), "el aviso cuenta lo leído, sin volver a leer la tabla");
         for (bytes, key) in [(&[0xffu8][..], "status.csv_not_utf8"), (&b""[..], "status.csv_empty"), (&b"\r\n\r\n"[..], "status.csv_empty")] {
             let e = csv_table_fragment(bytes, false).unwrap_err();

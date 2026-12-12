@@ -808,6 +808,8 @@
   },
 
   "source": {
+    "cannot_place_here": "Non si può collocare lì dalla vista di progettazione: fallo nella vista del codice.",
+    "cannot_remove_here": "Non si può rimuovere dalla vista di progettazione senza alterare il resto: fallo nella vista del codice.",
     "not_an_inline_script": "Non è uno script con codice scritto nella pagina",
     "close_without_open": "«</{name}>» non ha il suo tag di apertura: chiuderebbe l'elemento esterno",
     "tag_not_closed": "«<{raw}>» non è chiuso: inghiottirebbe il resto del documento",

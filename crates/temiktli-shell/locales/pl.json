@@ -808,6 +808,8 @@
   },
 
   "source": {
+    "cannot_place_here": "Nie można tego tam umieścić w widoku projektu: zrób to w widoku kodu.",
+    "cannot_remove_here": "Nie można tego usunąć w widoku projektu bez zmiany reszty: zrób to w widoku kodu.",
     "not_an_inline_script": "To nie jest skrypt z kodem zapisanym w stronie",
     "close_without_open": "„</{name}>” nie ma znacznika otwierającego: zamknąłby element zewnętrzny",
     "tag_not_closed": "„<{raw}>” nie jest zamknięty: pochłonąłby resztę dokumentu",

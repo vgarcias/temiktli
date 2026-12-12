@@ -610,6 +610,22 @@ impl Document {
         self.id_of(&handle)
     }
 
+    /// El HTML del elemento nuevo que crearía `create_element(tag)` con `attrs` puestos encima
+    /// (como `InsertElement::with_attrs`), sin `data-tk-id`: lo que se escribe en el texto para
+    /// insertarlo sin pasar por el árbol. `None` donde `create_element` da `None` o si algún
+    /// nombre de atributo no es válido.
+    pub fn fragment_for(tag: &str, attrs: &[(String, String)]) -> Option<String> {
+        if attrs.iter().any(|(n, _)| !valid_attr_name(n)) {
+            return None;
+        }
+        let mut scratch = Document::parse("");
+        let id = scratch.create_element(tag)?;
+        for (name, value) in attrs {
+            scratch.set_attr(id, name, Some(value.clone()));
+        }
+        Some(strip_ids(&scratch.raw_subtree_html(id)?))
+    }
+
     /// Un elemento con sus hijos directos: `(etiqueta, atributos, texto)` cada uno.
     fn with_children(
         &mut self,

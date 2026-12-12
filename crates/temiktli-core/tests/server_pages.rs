@@ -1,7 +1,10 @@
 //! Páginas de servidor (`.aspx`, `.ascx`, `.master`): se analizan con el código tapado, se
 //! guardan con el texto original y nada de lo que sale del núcleo lleva el relleno.
 
-use temiktli_core::{Dialect, Document, History, NodeId, SaveMode, SavedHtml, SetAttr, SetText};
+use temiktli_core::{
+    Dialect, Document, History, InsertElement, MoveNode, NodeId, ReplaceDocument, SaveMode, SavedHtml, SetAttr, SetText,
+    fragment_elements, t,
+};
 
 const S: Dialect = Dialect::Server;
 const FILL: char = '\u{1a}';
@@ -317,4 +320,269 @@ fn crlf_pages_round_trip_and_patch() {
     let mut h = History::default();
     h.execute(&mut d, Box::new(SetText::new(h1, "U".into()))).unwrap();
     assert_eq!(d.to_saved_html(), preserved(&src.replace("<h1>T</h1>", "<h1>U</h1>")));
+}
+
+// ---------- Órdenes de texto con el dialecto del documento ----------
+
+/// Una lista con código en el segundo elemento.
+const LIST: &str = "<ul>\n  <li>a</li>\n  <li>b <%= x %></li>\n  <li>c</li>\n</ul>\n";
+
+/// El elemento `n` (desde 0) con esa etiqueta.
+fn nth(d: &Document, tag: &str, n: usize) -> NodeId {
+    elements(d).into_iter().filter(|&i| d.tag(i).as_deref() == Some(tag)).nth(n).unwrap_or_else(|| panic!("falta <{tag}> {n}"))
+}
+
+#[test]
+fn inserting_lands_on_the_right_side_of_the_marks() {
+    let src = load("contenido.aspx");
+    let d = Document::parse_in(src, S);
+    let body = d.find_tag("body").unwrap();
+    let h1 = d.find_tag("h1").unwrap();
+    let (parent, i) = d.parent_and_index(h1).unwrap();
+    assert_eq!(parent, body);
+    let (new, key) = d.with_inserted(src, body, i + 1, "<p>n</p>", 1).unwrap();
+    // Tras el h1 y antes del cierre de la primera región, en su propia línea.
+    assert_eq!(new, src.replacen("<h1>Uno</h1>\n</asp:Content>", "<h1>Uno</h1>\n    <p>n</p>\n</asp:Content>", 1));
+    let after = Document::parse_in(&new, S);
+    assert_eq!(after.tag(after.node_at_key(&key).unwrap()).as_deref(), Some("p"));
+    assert!(after.design_editable());
+}
+
+#[test]
+fn appending_to_a_control_goes_to_the_end() {
+    let src = load("control_vb.ascx");
+    let d = Document::parse_in(src, S);
+    let body = d.find_tag("body").unwrap();
+    let (new, key) = d.with_inserted(src, body, d.child_count(body), "<p>n</p>", 1).unwrap();
+    assert!(new.trim_end().ends_with("<p>n</p>"), "{new}");
+    assert!(new.starts_with("<%@ Control Language=\"VB\""), "{new}");
+    assert_eq!(new, format!("{}\n<p>n</p>\n", src.trim_end()));
+    let after = Document::parse_in(&new, S);
+    assert_eq!(after.tag(after.node_at_key(&key).unwrap()).as_deref(), Some("p"));
+}
+
+#[test]
+fn nothing_goes_outside_the_regions_of_a_content_page() {
+    // En una página de contenido, el final del texto queda fuera de toda región: no es sitio.
+    let src = load("contenido.aspx");
+    let d = Document::parse_in(src, S);
+    let body = d.find_tag("body").unwrap();
+    let end = d.child_count(body);
+    assert_eq!(d.with_inserted(src, body, end, "<p>n</p>", 1), Err(t("source.cannot_place_here")));
+    assert_eq!(d.with_moved(src, d.find_tag("h1").unwrap(), body, end), Err(t("source.cannot_place_here")));
+}
+
+#[test]
+fn removing_takes_the_code_inside_and_nothing_else() {
+    let d = Document::parse_in(LIST, S);
+    let li2 = nth(&d, "li", 1);
+    assert_eq!(d.with_removed(LIST, li2).unwrap(), "<ul>\n  <li>a</li>\n  <li>c</li>\n</ul>\n");
+    // Lo mismo en HTML, con un elemento sin código.
+    let plain = "<ul>\n  <li>a</li>\n  <li>b</li>\n</ul>\n";
+    let h = Document::parse(plain);
+    assert_eq!(h.with_removed(plain, nth(&h, "li", 0)).unwrap(), "<ul>\n  <li>b</li>\n</ul>\n");
+    // Si comparte línea con otra cosa, solo se va el elemento.
+    let inline = "<p>a <b>b</b> <%= c %></p>";
+    let d = Document::parse_in(inline, S);
+    assert_eq!(d.with_removed(inline, nth(&d, "b", 0)).unwrap(), "<p>a  <%= c %></p>");
+}
+
+#[test]
+fn moving_carries_the_original_bytes() {
+    let d = Document::parse_in(LIST, S);
+    let (ul, li2) = (nth(&d, "ul", 0), nth(&d, "li", 1));
+    let (new, key) = d.with_moved(LIST, li2, ul, 0).unwrap();
+    assert_eq!(new, "<ul>\n  <li>b <%= x %></li>\n  <li>a</li>\n  <li>c</li>\n</ul>\n");
+    let after = Document::parse_in(&new, S);
+    let moved = after.node_at_key(&key).unwrap();
+    assert_eq!(after.tag(moved).as_deref(), Some("li"));
+    assert!(after.has_server_code(moved));
+    // Al final de la lista.
+    let (new, key) = d.with_moved(LIST, li2, ul, d.child_count(ul)).unwrap();
+    assert_eq!(new, "<ul>\n  <li>a</li>\n  <li>c</li>\n  <li>b <%= x %></li>\n</ul>\n");
+    let after = Document::parse_in(&new, S);
+    assert!(after.has_server_code(after.node_at_key(&key).unwrap()));
+}
+
+#[test]
+fn moving_a_data_bound_element_keeps_its_quotes() {
+    let src = "<div>\n  <p>x</p>\n  <img runat=\"server\" src='<%# Eval(\"Url\") %>' />\n</div>\n";
+    let d = Document::parse_in(src, S);
+    let (div, img) = (nth(&d, "div", 0), nth(&d, "img", 0));
+    let (new, _) = d.with_moved(src, img, div, 0).unwrap();
+    assert!(new.contains(r#"<img runat="server" src='<%# Eval("Url") %>' />"#), "{new}");
+    // Una imagen es un elemento en línea: en un <div> va pegada, como al guardar un movimiento
+    // (un salto de línea delante sería un espacio visible).
+    assert_eq!(new, "<div><img runat=\"server\" src='<%# Eval(\"Url\") %>' />\n  <p>x</p>\n</div>\n");
+}
+
+#[test]
+fn between_two_marks_is_refused() {
+    let src = "<div><% a %><% b %></div>";
+    let d = Document::parse_in(src, S);
+    let div = nth(&d, "div", 0);
+    assert_eq!(d.with_inserted(src, div, 1, "<p>n</p>", 1), Err(t("source.cannot_place_here")));
+    assert_ne!(t("source.cannot_place_here"), "source.cannot_place_here");
+    // Al principio y al final sí hay sitio.
+    assert_eq!(d.with_inserted(src, div, 0, "<p>n</p>", 1).unwrap().0, "<div><p>n</p><% a %><% b %></div>");
+    assert_eq!(d.with_inserted(src, div, 2, "<p>n</p>", 1).unwrap().0, "<div><% a %><% b %><p>n</p></div>");
+}
+
+#[test]
+fn pasting_code_is_checked_tapado() {
+    let src = "<div>\n  <p>x</p>\n</div>\n";
+    let d = Document::parse_in(src, S);
+    let p = nth(&d, "p", 0);
+    let inner = r#"Ver <a href="<%= U("x") %>">y</a>"#;
+    assert_eq!(d.with_inner_html(src, p, inner).unwrap(), src.replace("<p>x</p>", &format!("<p>{inner}</p>")));
+    // Un cierre dentro de un bloque es código, no HTML: en una página de servidor no cuenta.
+    let code = r#"a <%= "</b>" %>"#;
+    assert_eq!(d.with_inner_html(src, p, code).unwrap(), src.replace("<p>x</p>", &format!("<p>{code}</p>")));
+    // En HTML, el mismo texto se rechaza.
+    let h = Document::parse(src);
+    assert!(h.with_inner_html(src, nth(&h, "p", 0), code).is_err());
+}
+
+#[test]
+fn replace_document_keeps_the_dialect() {
+    let mut d = Document::parse("<p>a</p>");
+    let mut h = History::default();
+    h.execute(&mut d, Box::new(ReplaceDocument::new("<% a %><p>x</p>", S))).unwrap();
+    assert!(d.is_server());
+    assert_eq!(d.to_saved_html(), preserved("<% a %><p>x</p>"));
+    h.undo(&mut d).unwrap();
+    assert!(!d.is_server());
+    assert_eq!(d.to_saved_html(), preserved("<p>a</p>"));
+}
+
+#[test]
+fn copied_source_carries_the_code() {
+    let d = Document::parse_in(LIST, S);
+    let li2 = nth(&d, "li", 1);
+    assert_eq!(d.outer_source(LIST, li2), Some(("<li>b <%= x %></li>".to_string(), 1)));
+    let frag = "<asp:Label runat=\"server\" /><p>x</p>";
+    assert_eq!(fragment_elements(frag, S), 1);
+    assert_eq!(fragment_elements(frag, Dialect::Html), 2);
+}
+
+#[test]
+fn duplicating_repeats_the_code() {
+    let d = Document::parse_in(LIST, S);
+    let li2 = nth(&d, "li", 1);
+    let new = d.with_pasted(LIST, li2, "<li>b <%= x %></li>", 1).unwrap();
+    assert_eq!(new.matches("<%= x %>").count(), 2, "{new}");
+    let again = Document::parse_in(&new, S);
+    assert!(again.design_editable());
+    assert_eq!(again.to_saved_html(), preserved(&new));
+}
+
+#[test]
+fn template_marks_do_nothing_in_a_server_page() {
+    let page = "<!DOCTYPE html><html><!-- InstanceBegin template=\"/Templates/b.dwt\" --><head>\
+        <!-- InstanceBeginEditable name=\"t\" --><title>T</title><!-- InstanceEndEditable --></head>\
+        <body><nav>Menú</nav><main><!-- InstanceBeginEditable name=\"body\" --><p>Hola</p>\
+        <!-- InstanceEndEditable --></main></body><!-- InstanceEnd --></html>";
+    // En HTML la plantilla fija el menú.
+    assert!(!Document::parse(page).template_locked(page).is_empty());
+    for src in [page.to_string(), format!("<%@ Page %>\n{page}")] {
+        let d = Document::parse_in(&src, S);
+        assert!(d.template_locked(&src).is_empty(), "{src}");
+    }
+}
+
+#[test]
+fn fragment_for_matches_a_new_element() {
+    // Lo que guarda hoy una página HTML tras insertar el elemento.
+    let saved_after_insert = |tag: &str, attrs: Vec<(String, String)>| {
+        let mut d = Document::parse("<body></body>");
+        let body = d.find_tag("body").unwrap();
+        let mut h = History::default();
+        h.execute(&mut d, Box::new(InsertElement::with_attrs(body, 0, tag.into(), attrs))).unwrap();
+        let saved = d.to_saved_html();
+        assert_eq!(saved.mode, SaveMode::Preserved);
+        saved.html.strip_prefix("<body>").unwrap().strip_suffix("</body>").unwrap().to_string()
+    };
+    assert_eq!(Document::fragment_for("p", &[]), Some(saved_after_insert("p", vec![])));
+    let attrs = vec![("src".to_string(), "a \"b\".png".to_string()), ("alt".to_string(), "x".to_string())];
+    assert_eq!(Document::fragment_for("img", &attrs), Some(saved_after_insert("img", attrs.clone())));
+    assert_eq!(Document::fragment_for("ul", &[]), Some(saved_after_insert("ul", vec![])));
+    for none in ["body", "html", "head", "no-such-tag"] {
+        assert_eq!(Document::fragment_for(none, &[]), None, "{none}");
+    }
+    assert_eq!(Document::fragment_for("p", &[("on\"x".to_string(), "1".to_string())]), None);
+}
+
+#[test]
+fn inner_source_is_the_text_between_the_tags() {
+    let d = Document::parse_in(LIST, S);
+    assert_eq!(d.inner_source(LIST, nth(&d, "li", 1)).as_deref(), Some("b <%= x %>"));
+    assert_eq!(
+        d.inner_source(LIST, nth(&d, "ul", 0)).as_deref(),
+        Some("\n  <li>a</li>\n  <li>b <%= x %></li>\n  <li>c</li>\n")
+    );
+    assert_eq!(d.inner_source("<p>otro texto</p>", nth(&d, "li", 1)), None);
+}
+
+#[test]
+fn moving_in_html_writes_what_saving_the_move_writes() {
+    let src = "<body>\n  <h1>T</h1>\n  <p>a</p>\n  <div>\n    <p>b</p>\n  </div>\n</body>";
+    let d = Document::parse(src);
+    let (body, h1, p, div) = (nth(&d, "body", 0), nth(&d, "h1", 0), nth(&d, "p", 0), nth(&d, "div", 0));
+    let (_, h1_at) = d.parent_and_index(h1).unwrap();
+    for (what, parent, index) in [(p, div, d.child_count(div)), (div, body, h1_at), (h1, body, d.child_count(body)), (p, div, 0)] {
+        let mut tree = Document::parse(src);
+        let mut h = History::default();
+        h.execute(&mut tree, Box::new(MoveNode::new(what, parent, index))).unwrap();
+        let saved = tree.to_saved_html();
+        assert_eq!(saved.mode, SaveMode::Preserved);
+        let (new, key) = d.with_moved(src, what, parent, index).unwrap();
+        assert_eq!(new, saved.html, "{:?} → {index}", d.tag(what));
+        assert_eq!(Some(key), tree.structural_key(what));
+    }
+}
+
+#[test]
+fn removing_and_moving_refuse_what_they_cannot_do() {
+    let d = Document::parse_in(LIST, S);
+    let (ul, li1, li2) = (nth(&d, "ul", 0), nth(&d, "li", 0), nth(&d, "li", 1));
+    for root in ["html", "head", "body"] {
+        let id = d.find_tag(root).unwrap();
+        assert!(d.with_removed(LIST, id).is_err(), "{root}");
+        assert!(d.with_moved(LIST, id, ul, 0).is_err(), "{root}");
+    }
+    // Dentro de sí mismo o de un descendiente suyo.
+    assert!(d.with_moved(LIST, ul, ul, 0).is_err());
+    assert!(d.with_moved(LIST, ul, li1, 0).is_err());
+    // Fuera de rango.
+    assert!(d.with_moved(LIST, li2, ul, d.child_count(ul) + 1).is_err());
+    // Un texto que no es el del documento.
+    assert!(d.with_removed("<p>otro</p>", li2).is_err());
+    assert!(d.with_moved("<p>otro</p>", li2, ul, 0).is_err());
+    // Ids que no existen.
+    assert!(d.with_removed(LIST, 9999).is_err());
+    assert!(d.with_moved(LIST, 9999, ul, 0).is_err());
+    assert!(d.with_moved(LIST, li2, 9999, 0).is_err());
+}
+
+#[test]
+fn removing_what_would_reorganize_the_page_is_refused() {
+    // Sin la única fila, el <tbody> implícito desaparecería: no quedarían los elementos de
+    // antes menos el borrado, y se rechaza.
+    let src = "<table><tr><td>1</td></tr></table><% x %>";
+    let d = Document::parse_in(src, S);
+    assert!(d.with_removed(src, nth(&d, "tr", 0)).is_err());
+}
+
+#[test]
+fn text_with_accents_moves_and_removes_cleanly() {
+    let src = "<div>\n  <p>áé <%= ñ %></p>\n  <p>ü</p>\n</div>\n";
+    for dialect in [S, Dialect::Html] {
+        let d = Document::parse_in(src, dialect);
+        let (div, p1, p2) = (nth(&d, "div", 0), nth(&d, "p", 0), nth(&d, "p", 1));
+        let removed = d.with_removed(src, p1).unwrap();
+        assert_eq!(removed, "<div>\n  <p>ü</p>\n</div>\n");
+        let (moved, _) = d.with_moved(src, p2, div, 0).unwrap();
+        assert_eq!(moved, "<div>\n  <p>ü</p>\n  <p>áé <%= ñ %></p>\n</div>\n");
+        assert_eq!(Document::parse_in(&moved, dialect).to_saved_html(), preserved(&moved));
+    }
 }

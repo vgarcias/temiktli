@@ -808,6 +808,8 @@
   },
 
   "source": {
+    "cannot_place_here": "Impossible de le placer ici depuis la vue de conception : faites-le dans la vue du code.",
+    "cannot_remove_here": "Impossible de le supprimer depuis la vue de conception sans modifier le reste : faites-le dans la vue du code.",
     "not_an_inline_script": "Ce n'est pas un script avec du code écrit dans la page",
     "close_without_open": "« </{name}> » n'a pas de balise ouvrante : elle fermerait l'élément extérieur",
     "tag_not_closed": "« <{raw}> » n'est pas fermée : elle avalerait le reste du document",

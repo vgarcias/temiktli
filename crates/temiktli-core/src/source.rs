@@ -37,29 +37,49 @@ pub enum SaveMode {
     Normalized(String),
 }
 
-/// Cuántos elementos crea `fragment` al colocarlo en el cuerpo de una página. Si el parser
-/// descarta alguno (una celda suelta fuera de una tabla), no se cuenta: el recuento deja de
-/// cuadrar al pegarlo y se rechaza, que es lo que se quiere.
-pub fn fragment_elements(fragment: &str) -> usize {
+/// Cuántos elementos crea `fragment` al colocarlo en el cuerpo de una página del dialecto dado.
+/// Si el parser descarta alguno (una celda suelta fuera de una tabla), no se cuenta: el recuento
+/// deja de cuadrar al pegarlo y se rechaza, que es lo que se quiere. En una página de servidor
+/// se cuenta con el código tapado (una etiqueta de servidor no es un elemento).
+pub fn fragment_elements(fragment: &str, dialect: Dialect) -> usize {
     let page = format!("<!DOCTYPE html><html><head></head><body>{fragment}</body></html>");
     // html, head y body ya estaban: no son del fragmento.
-    Document::parse_plain(&page).element_tree().len().saturating_sub(3)
+    Document::parse_plain_in(&page, dialect).element_tree().len().saturating_sub(3)
 }
 
 /// Comprobación final de las ediciones que reescriben la fuente (`with_wrapped`,
-/// `with_unwrapped`): `new`, reparseado, tiene exactamente `expected` elementos (el parser no
-/// ha descartado ni creado ninguno) y se guardaría tal cual (`SaveMode::Preserved`).
-pub fn reparses_unchanged(new: &str, expected: usize) -> bool {
-    let again = Document::parse(new);
-    again.element_tree().len() == expected && again.to_saved_html().mode == SaveMode::Preserved
+/// `with_unwrapped`…): `new`, reanalizado en `dialect`, tiene exactamente `expected` elementos
+/// (el parser no ha descartado ni creado ninguno) y se guardaría tal cual (`saves_as_is`).
+pub fn reparses_unchanged(new: &str, expected: usize, dialect: Dialect) -> bool {
+    let again = Document::parse_in(new, dialect);
+    again.element_tree().len() == expected && saves_as_is(&again)
+}
+
+/// ¿Se guardaría tal cual el documento recién analizado? En HTML, si su guardado por parches
+/// vale (`SaveMode::Preserved`). En una página de servidor el guardado sin cambios siempre es
+/// el texto de partida, así que se pide más: que su código se haya podido tapar y que el
+/// guardado por parches reproduzca el texto (`design_editable`).
+fn saves_as_is(doc: &Document) -> bool {
+    if doc.is_server() { doc.design_editable() } else { doc.to_saved_html().mode == SaveMode::Preserved }
 }
 
 /// Elementos cuyo contenido es texto crudo: sin su cierre, se tragan todo lo que sigue.
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "plaintext"];
 
-/// ¿Se puede insertar este HTML dentro de un elemento sin descuadrar lo que lo rodea?
-fn check_fragment(inner: &str) -> Result<(), String> {
-    let spans = parse_spans(inner).ok_or_else(|| t("source.parse_failed"))?;
+/// `fragment` como lo lee el analizador en el dialecto dado: en una página de servidor, con
+/// el código tapado. `None` si tiene un bloque o una etiqueta de servidor sin cerrar.
+fn readable(fragment: &str, dialect: Dialect) -> Option<std::borrow::Cow<'_, str>> {
+    match dialect {
+        Dialect::Html => Some(fragment.into()),
+        Dialect::Server => Some(server::cover(fragment)?.text.into()),
+    }
+}
+
+/// ¿Se puede insertar este HTML dentro de un elemento sin descuadrar lo que lo rodea? En una
+/// página de servidor se lee con el código tapado: lo que hay dentro de un bloque no cuenta.
+fn check_fragment(inner: &str, dialect: Dialect) -> Result<(), String> {
+    let text = readable(inner, dialect).ok_or_else(|| t("source.parse_failed"))?;
+    let spans = parse_spans(&text).ok_or_else(|| t("source.parse_failed"))?;
     let mut open: Vec<&str> = Vec::new();
     for t in &spans.tags {
         let name = t.name.as_str();
@@ -357,20 +377,7 @@ impl SourceMap {
         html: &str,
     ) -> Option<Edit> {
         let pe = &self.elems[&parent];
-        if is_raw(&pe.tag) {
-            return None;
-        }
-        // Un elemento en línea dentro de un bloque con texto añadiría un espacio visible.
-        if is_phrasing_tag(&doc.tag(child)?) && !whitespace_free_parent(&pe.tag) {
-            return None;
-        }
         let src = &self.text;
-        let (gap, has_newline) = gap_around(src, at);
-        if !has_newline {
-            return None;
-        }
-        let unit = detect_unit(src);
-        let eol = detect_eol(src);
         let sibling_indent = kinds.iter().find_map(|k| match k {
             ChildKind::Elem(c) if !moved.contains(c) => {
                 let s = self.elems.get(c)?.start.as_ref()?;
@@ -378,12 +385,8 @@ impl SourceMap {
             }
             _ => None,
         });
-        let indent = match sibling_indent {
-            Some(i) => i,
-            None => format!("{}{unit}", line_indent(src, pe.start.as_ref()?.start)),
-        };
-        let text = format!("{eol}{indent}{}", format_fragment(html, &indent, &unit, eol));
-        Some(Edit { start: gap, end: gap, text })
+        let parent_indent = pe.start.as_ref().map(|s| line_indent(src, s.start));
+        own_line(src, at, &pe.tag, &doc.tag(child)?, sibling_indent, parent_indent, html, true)
     }
 
     fn insert_edits(
@@ -440,6 +443,80 @@ impl SourceMap {
         }
         Some(())
     }
+}
+
+/// Cómo se escribe en `src` un elemento `child_tag` (su texto, `html`) que cae en `at` dentro
+/// de un `parent_tag`: si el hueco de espacio en blanco de `at` ya tiene saltos de línea, al
+/// principio de ese hueco, en su propia línea, con la sangría de sus hermanos (`sibling_indent`)
+/// o, si no hay, la del padre (`parent_indent`) más un nivel del archivo, sin dejar líneas
+/// vacías. Con `reformat`, sus hijos se reparten en líneas (`format_fragment`); sin él, `html`
+/// va tal cual. `None` = va pegado en `at`, como estaba escrito el texto.
+fn own_line(
+    src: &str,
+    at: usize,
+    parent_tag: &str,
+    child_tag: &str,
+    sibling_indent: Option<String>,
+    parent_indent: Option<&str>,
+    html: &str,
+    reformat: bool,
+) -> Option<Edit> {
+    if is_raw(parent_tag) {
+        return None;
+    }
+    // Un elemento en línea dentro de un bloque con texto añadiría un espacio visible.
+    if is_phrasing_tag(child_tag) && !whitespace_free_parent(parent_tag) {
+        return None;
+    }
+    let (gap, has_newline) = gap_around(src, at);
+    if !has_newline {
+        return None;
+    }
+    let unit = detect_unit(src);
+    let eol = detect_eol(src);
+    let indent = match sibling_indent {
+        Some(i) => i,
+        None => format!("{}{unit}", parent_indent?),
+    };
+    let body = if reformat { format_fragment(html, &indent, &unit, eol) } else { html.to_string() };
+    Some(Edit { start: gap, end: gap, text: format!("{eol}{indent}{body}") })
+}
+
+/// Un hijo de un elemento, visto desde el texto: un elemento (con su rango de la etiqueta de
+/// inicio al final, si está escrito) o cualquier otro nodo (texto, comentario, código tapado).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Slot {
+    Elem(Option<Range<usize>>),
+    Other,
+}
+
+/// Dónde cae en el texto un fragmento que va en la posición `index` entre los hijos `kids` de
+/// un elemento cuyo interior es `inner` (`None` si no está escrito):
+/// 1. tras el elemento anterior, si lo hay;
+/// 2. si no, delante del elemento que ocupa esa posición;
+/// 3. si no, en la posición 0, al principio del interior;
+/// 4. si no, pasado el último hijo, al final del interior (o en `end_of_text`, si el padre no
+///    está escrito y puede ir ahí);
+/// 5. en otro caso (entre dos nodos que no son elementos, como dos bloques de código), en
+///    ninguna parte: `None`. También si el elemento que sirve de referencia no está escrito.
+pub(crate) fn landing(kids: &[Slot], index: usize, inner: Option<Range<usize>>, end_of_text: Option<usize>) -> Option<usize> {
+    if index > 0 {
+        if let Some(Slot::Elem(r)) = kids.get(index - 1) {
+            return r.as_ref().map(|r| r.end);
+        }
+    }
+    if let Some(Slot::Elem(r)) = kids.get(index) {
+        return r.as_ref().map(|r| r.start);
+    }
+    if index == 0 {
+        if let Some(r) = &inner {
+            return Some(r.start);
+        }
+    }
+    if index >= kids.len() {
+        return inner.map(|r| r.end).or(end_of_text);
+    }
+    None
 }
 
 /// Cuáles de `ranks` forman la subsecuencia creciente más larga (`true` = se queda donde está).
@@ -711,7 +788,7 @@ impl Document {
     pub fn with_inner_html(&self, html: &str, id: NodeId, inner: &str) -> Result<String, String> {
         let index = self.source_index(html).ok_or_else(|| t("source.element_not_located"))?;
         let range = index.inner_range(id).ok_or_else(|| t("source.nothing_to_edit"))?;
-        check_fragment(inner)?;
+        check_fragment(inner, self.dialect())?;
 
         let mut new = String::with_capacity(html.len() + inner.len());
         new.push_str(&html[..range.start]);
@@ -721,7 +798,7 @@ impl Document {
         // Lo de fuera del elemento no puede cambiar: mismo elemento en el mismo sitio y el
         // mismo número de elementos a su alrededor.
         let key = self.structural_key(id).ok_or_else(|| t("source.element_detached"))?;
-        let after = Document::parse_plain(&new);
+        let after = self.reparsed(&new).ok_or_else(|| t("source.breaks_structure"))?;
         let same = after.node_at_key(&key).filter(|&n| after.tag(n) == self.tag(id));
         let outside_before = self.element_tree().len() - self.subtree_len(id);
         let outside_after = same.map(|n| after.element_tree().len() - after.subtree_len(n));
@@ -736,6 +813,14 @@ impl Document {
     pub fn outer_source(&self, html: &str, id: NodeId) -> Option<(String, usize)> {
         let range = self.source_index(html)?.outer_range(id)?;
         Some((html[range].to_string(), self.subtree_len(id)))
+    }
+
+    /// El texto entre la etiqueta de inicio y la de cierre de `id` tal como está escrito en
+    /// `html` (con su código de servidor, si lo lleva). `None` si `id` no tiene interior
+    /// (`<br>`), no está escrito o `html` no corresponde a este documento.
+    pub fn inner_source(&self, html: &str, id: NodeId) -> Option<String> {
+        let range = self.source_index(html)?.inner_range(id)?;
+        html.get(range).map(str::to_string)
     }
 
     /// `html` con `fragment` (un elemento copiado antes con `outer_source`) pegado justo
@@ -753,7 +838,7 @@ impl Document {
         } else {
             index.outer_range(target).ok_or_else(|| t("source.element_not_found"))?.end
         };
-        check_fragment(fragment)?;
+        check_fragment(fragment, self.dialect())?;
 
         let mut new = String::with_capacity(html.len() + fragment.len() + 1);
         new.push_str(&html[..at]);
@@ -761,7 +846,7 @@ impl Document {
         new.push_str(&html[at..]);
 
         let key = self.structural_key(target).ok_or_else(|| t("source.element_detached"))?;
-        let after = Document::parse_plain(&new);
+        let after = self.reparsed(&new).ok_or_else(|| t("source.paste_reorganized"))?;
         let same = after.node_at_key(&key).is_some_and(|n| after.tag(n).as_deref() == Some(tag.as_str()));
         if !same || after.element_tree().len() != self.element_tree().len() + elements {
             return Err(t("source.paste_reorganized"));
@@ -792,8 +877,8 @@ impl Document {
         // El parser no puede haber reorganizado nada: los elementos del resultado son los de
         // antes más los de `before` y `after` juntos (un `<p>` con un `<div>` dentro crearía
         // un `<p>` de más), y se guarda tal cual.
-        let expected = self.element_tree().len() + fragment_elements(&format!("{before}{after}"));
-        if !reparses_unchanged(&new, expected) {
+        let expected = self.element_tree().len() + fragment_elements(&format!("{before}{after}"), self.dialect());
+        if !reparses_unchanged(&new, expected, self.dialect()) {
             return Err(refuse());
         }
         Ok(new)
@@ -840,15 +925,18 @@ impl Document {
         new.push_str(&html[outer.end..]);
 
         // Solo desaparece `target`: el resto de elementos sigue ahí.
-        if !reparses_unchanged(&new, self.element_tree().len() - 1) {
+        if !reparses_unchanged(&new, self.element_tree().len() - 1, self.dialect()) {
             return Err(t!("command.cannot_unwrap", tag = tag.as_str()));
         }
         Ok(new)
     }
 
     /// `html` con `fragment` dentro de `parent`, en la posición `index` de sus hijos (la que da
-    /// `insertion_point`): delante del primer hijo elemento que esté en `index` o después, o al
-    /// final de su interior si no hay ninguno. Las mismas comprobaciones que `with_pasted`.
+    /// `insertion_point`). En HTML: delante del primer hijo elemento que esté en `index` o
+    /// después, o al final de su interior si no hay ninguno, pegado tal cual. En una página de
+    /// servidor, donde los hijos que no son elementos pueden ser código, cae según `landing`
+    /// (`Err(source.cannot_place_here)` si no hay un sitio seguro) y se escribe como el guardado
+    /// escribe un elemento nuevo (`own_line`). Las mismas comprobaciones que `with_pasted`.
     /// Devuelve también la posición estructural del primer elemento insertado.
     pub fn with_inserted(
         &self,
@@ -864,19 +952,33 @@ impl Document {
         // Los hijos elemento del padre: cuántos quedan delante y cuál es el siguiente.
         let kids: Vec<NodeId> = node.children.borrow().iter().filter_map(|c| self.id_of(c)).collect();
         let before = node.children.borrow().iter().take(index).filter(|c| self.id_of(c).is_some()).count();
-        let at = match kids.get(before) {
-            Some(&next) => source.outer_range(next).ok_or_else(|| t("source.element_not_found"))?.start,
-            None => source.inner_range(parent).ok_or_else(|| t("source.nothing_to_edit"))?.end,
+        let new = if self.is_server() {
+            check_fragment(fragment, self.dialect())?;
+            let slots = self.slots(parent, &source, None);
+            let at = landing(&slots, index, source.inner_range(parent), self.end_of_text(html, &source, parent))
+                .ok_or_else(|| t("source.cannot_place_here"))?;
+            let child_tag = readable(fragment, self.dialect())
+                .and_then(|f| parse_spans(&f)?.tags.into_iter().find(|tg| !tg.scan.is_end).map(|tg| tg.name));
+            let (sibling_indent, parent_indent) = self.indents(html, &source, parent, None);
+            let edit = child_tag
+                .and_then(|c| own_line(html, at, &tag, &c, sibling_indent, parent_indent, fragment, true))
+                .unwrap_or(Edit { start: at, end: at, text: fragment.to_string() });
+            apply(html, vec![edit]).ok_or_else(|| t("source.cannot_place_here"))?
+        } else {
+            let at = match kids.get(before) {
+                Some(&next) => source.outer_range(next).ok_or_else(|| t("source.element_not_found"))?.start,
+                None => source.inner_range(parent).ok_or_else(|| t("source.nothing_to_edit"))?.end,
+            };
+            check_fragment(fragment, self.dialect())?;
+            let mut new = String::with_capacity(html.len() + fragment.len());
+            new.push_str(&html[..at]);
+            new.push_str(fragment);
+            new.push_str(&html[at..]);
+            new
         };
-        check_fragment(fragment)?;
-
-        let mut new = String::with_capacity(html.len() + fragment.len());
-        new.push_str(&html[..at]);
-        new.push_str(fragment);
-        new.push_str(&html[at..]);
 
         let parent_key = self.structural_key(parent).ok_or_else(|| t("source.element_detached"))?;
-        let after = Document::parse_plain(&new);
+        let after = self.reparsed(&new).ok_or_else(|| t("source.paste_reorganized"))?;
         let same = after.node_at_key(&parent_key).is_some_and(|n| after.tag(n).as_deref() == Some(tag.as_str()));
         if !same || after.element_tree().len() != self.element_tree().len() + elements {
             return Err(t("source.paste_reorganized"));
@@ -912,7 +1014,7 @@ impl Document {
     /// está escrito en el archivo pero sí `<html>`, se escribe uno con ello dentro. Solo cambia
     /// ese sitio: el resto conserva su formato.
     pub fn with_head_prepended(&self, html: &str, fragment: &str) -> Result<String, String> {
-        check_fragment(fragment)?;
+        check_fragment(fragment, self.dialect())?;
         let index = self.source_index(html).ok_or_else(|| t("source.head_not_located"))?;
         let head = self.find_tag("head").ok_or_else(|| t("source.no_head"))?;
         let (at, wrap) = match index.inner_range(head) {
@@ -935,9 +1037,11 @@ impl Document {
 
         // Debe haber aparecido exactamente lo escrito, nada más. (Un <head> que no estaba escrito
         // ya existía de forma implícita: escribirlo no añade un elemento.)
-        let added = parse_spans(fragment).map_or(0, |s| s.tags.iter().filter(|t| !t.scan.is_end).count());
+        let added = readable(fragment, self.dialect())
+            .and_then(|f| parse_spans(&f))
+            .map_or(0, |s| s.tags.iter().filter(|t| !t.scan.is_end).count());
         let expected = self.element_tree().len() + added;
-        let after = Document::parse_plain(&new);
+        let after = self.reparsed(&new).ok_or_else(|| t("source.head_prepend_failed"))?;
         if after.element_tree().len() != expected {
             return Err(t("source.head_prepend_failed"));
         }
@@ -947,11 +1051,193 @@ impl Document {
     /// `html` con `<!DOCTYPE html>` al principio.
     pub fn with_doctype(&self, html: &str) -> Result<String, String> {
         let new = format!("<!DOCTYPE html>\n{}", html.trim_start_matches('\u{feff}'));
-        let after = Document::parse_plain(&new);
+        let after = self.reparsed(&new).ok_or_else(|| t("source.doctype_failed"))?;
         if after.element_tree().len() != self.element_tree().len() {
             return Err(t("source.doctype_failed"));
         }
         Ok(new)
+    }
+
+    /// `html` sin el elemento `id` (de su etiqueta de inicio al final de lo que le pertenece, con
+    /// el código de servidor que lleve dentro): si estaba solo en su(s) línea(s), se van enteras,
+    /// como al guardar un borrado. Se rechaza `html`/`head`/`body`, un elemento que no está
+    /// escrito en `html`, y todo resultado que, reanalizado en el dialecto del documento, no
+    /// tenga exactamente los elementos de antes menos los de `id` o no se guardaría tal cual.
+    pub fn with_removed(&self, html: &str, id: NodeId) -> Result<String, String> {
+        match self.tag(id).as_deref() {
+            None => return Err(t("source.element_detached")),
+            Some("html" | "head" | "body") => return Err(t("command.cannot_delete_root")),
+            Some(_) => {}
+        }
+        let source = self.source_index(html).ok_or_else(|| t("source.element_not_located"))?;
+        let outer = source.outer_range(id).ok_or_else(|| t("source.element_not_found"))?;
+        let (a, b) = whole_lines(html, outer.start, outer.end);
+        let refuse = || t("source.cannot_remove_here");
+        let new = apply(html, vec![Edit::cut(a, b)]).ok_or_else(refuse)?;
+
+        // Los elementos de antes, en el mismo orden, sin los de `id`.
+        let gone = self.subtree_ids(id);
+        let expected: Vec<String> =
+            self.element_tree().iter().filter(|(n, _)| !gone.contains(n)).filter_map(|(n, _)| self.tag(*n)).collect();
+        let after = Document::parse_in(&new, self.dialect());
+        if !saves_as_is(&after) || after.preorder_tags() != expected {
+            return Err(refuse());
+        }
+        Ok(new)
+    }
+
+    /// `html` con el elemento `id` llevado a la posición `index` de los hijos de `parent`, contada
+    /// con `id` todavía en su sitio (como en `MoveNode`). Lleva sus bytes tal cual, con su código
+    /// de servidor: se corta de donde estaba como al guardar un borrado y cae según `landing`,
+    /// escrito como el guardado escribe un elemento movido (`own_line`, sin reformatear su
+    /// interior). Se rechaza `html`/`head`/`body`, un destino dentro del propio elemento, un
+    /// `index` fuera de rango, un sitio sin hueco seguro (`source.cannot_place_here`), y todo
+    /// resultado que, reanalizado en el dialecto del documento, no tenga los mismos elementos,
+    /// con `id` donde se pidió, o no se guardaría tal cual. Devuelve también la posición
+    /// estructural del elemento movido en el texto nuevo.
+    pub fn with_moved(&self, html: &str, id: NodeId, parent: NodeId, index: usize) -> Result<(String, Vec<usize>), String> {
+        let tag = self.tag(id).ok_or_else(|| t("source.element_detached"))?;
+        if matches!(tag.as_str(), "html" | "head" | "body") {
+            return Err(t("nesting.cannot_move_root"));
+        }
+        let parent_tag = self.tag(parent).ok_or_else(|| t("source.element_detached"))?;
+        let moved = self.subtree_ids(id);
+        if moved.contains(&parent) {
+            return Err(t("nesting.inside_itself"));
+        }
+        if is_void(&parent_tag) || index > self.child_count(parent) || !self.is_attached(parent) {
+            return Err(t("command.cannot_drop_here"));
+        }
+        let (from, from_index) = self.parent_and_index(id).ok_or_else(|| t("command.no_parent"))?;
+        let source = self.source_index(html).ok_or_else(|| t("source.element_not_located"))?;
+        let outer = source.outer_range(id).ok_or_else(|| t("source.element_not_found"))?;
+        let piece = html.get(outer.clone()).ok_or_else(|| t("source.element_not_found"))?;
+
+        // Dónde cae, entre los hijos del destino sin `id` (al quitarlo de delante, los
+        // siguientes se corren una posición).
+        let slots = self.slots(parent, &source, Some(id));
+        let index = if from == parent && from_index < index { index - 1 } else { index };
+        let place = || t("source.cannot_place_here");
+        let at = landing(&slots, index, source.inner_range(parent), self.end_of_text(html, &source, parent))
+            .ok_or_else(place)?;
+        // Se corta con sus líneas si estaba solo en ellas; el sitio nuevo no puede quedar dentro
+        // de lo cortado.
+        let (mut a, mut b) = whole_lines(html, outer.start, outer.end);
+        if a < at && at < b {
+            (a, b) = (outer.start, outer.end);
+        }
+        if a < at && at < b {
+            return Err(place());
+        }
+        let cut = apply(html, vec![Edit::cut(a, b)]).ok_or_else(place)?;
+        let at = if at >= b { at - (b - a) } else { at };
+        let (sibling_indent, parent_indent) = self.indents(html, &source, parent, Some(id));
+        let edit = own_line(&cut, at, &parent_tag, &tag, sibling_indent, parent_indent, piece, false)
+            .unwrap_or(Edit { start: at, end: at, text: piece.to_string() });
+        let new = apply(&cut, vec![edit]).ok_or_else(place)?;
+
+        // Su posición estructural: la del destino (corrida si `id` iba antes que uno de sus
+        // ancestros) y, dentro, los elementos que le quedan delante.
+        let mut key = self.structural_key(parent).ok_or_else(|| t("source.element_detached"))?;
+        let own = self.structural_key(id).ok_or_else(|| t("source.element_detached"))?;
+        let depth = own.len() - 1;
+        if key.len() > depth && key[..depth] == own[..depth] && key[depth] > own[depth] {
+            key[depth] -= 1;
+        }
+        key.push(slots[..index.min(slots.len())].iter().filter(|s| matches!(s, Slot::Elem(_))).count());
+
+        // Los mismos elementos, `id` (con todo lo suyo) dentro del destino, y se guarda tal cual.
+        let after = Document::parse_in(&new, self.dialect());
+        let landed = after.node_at_key(&key).is_some_and(|n| {
+            after.tag(n).as_deref() == Some(tag.as_str())
+                && after.subtree_len(n) == moved.len()
+                && after.node_at_key(&key[..key.len() - 1]).and_then(|p| after.tag(p)).as_deref() == Some(parent_tag.as_str())
+        });
+        let mut before_tags = self.preorder_tags();
+        let mut after_tags = after.preorder_tags();
+        before_tags.sort_unstable();
+        after_tags.sort_unstable();
+        if !landed || before_tags != after_tags || !saves_as_is(&after) {
+            return Err(t("command.cannot_drop_here"));
+        }
+        Ok((new, key))
+    }
+
+    /// Los hijos de `parent` vistos desde el texto que indexa `source` (sin `skip`), para
+    /// `landing`.
+    fn slots(&self, parent: NodeId, source: &SourceIndex, skip: Option<NodeId>) -> Vec<Slot> {
+        let Some(node) = self.nodes.get(&parent) else { return Vec::new() };
+        let ptrs = self.pointer_ids();
+        node.children
+            .borrow()
+            .iter()
+            .filter_map(|c| match ptrs.get(&(Rc::as_ptr(c) as usize)) {
+                Some(&cid) if Some(cid) == skip => None,
+                Some(&cid) => Some(Slot::Elem(source.outer_range(cid))),
+                None => Some(Slot::Other),
+            })
+            .collect()
+    }
+
+    /// Dónde acaba el cuerpo de `parent` cuando no está escrito: si es el `body` y ni él ni
+    /// `html` están escritos (un control de servidor, un fragmento), al final del texto. No en
+    /// una página de contenido: fuera de sus regiones no puede ir nada.
+    fn end_of_text(&self, html: &str, source: &SourceIndex, parent: NodeId) -> Option<usize> {
+        if self.tag(parent).as_deref() != Some("body") {
+            return None;
+        }
+        let root = self.find_tag("html")?;
+        let written = source.tag_range(parent).is_some() || source.tag_range(root).is_some();
+        let content_page = self.is_server() && server::outside_regions(html).is_some();
+        (!written && !content_page).then_some(html.len())
+    }
+
+    /// Sangrías para `own_line` de un hijo nuevo de `parent` en `html`: la del primer hermano
+    /// elemento (sin contar `skip`) que empieza su línea, y la de la línea del padre, si está
+    /// escrito.
+    fn indents<'a>(
+        &self,
+        html: &'a str,
+        source: &SourceIndex,
+        parent: NodeId,
+        skip: Option<NodeId>,
+    ) -> (Option<String>, Option<&'a str>) {
+        let ptrs = self.pointer_ids();
+        let sibling = self.nodes.get(&parent).and_then(|node| {
+            node.children.borrow().iter().find_map(|c| {
+                let cid = *ptrs.get(&(Rc::as_ptr(c) as usize))?;
+                let r = source.tag_range(cid).filter(|_| Some(cid) != skip)?;
+                starts_line(html, r.start).then(|| line_indent(html, r.start).to_string())
+            })
+        });
+        let parent_indent = source.tag_range(parent).map(|r| line_indent(html, r.start));
+        (sibling, parent_indent)
+    }
+
+    /// `new` reanalizado en el dialecto del documento, para comprobar una edición de texto. En
+    /// una página de servidor, solo si se podría seguir editando en diseño (su código se tapa y
+    /// guardarlo sin cambios lo reproduce): si no, `None`.
+    fn reparsed(&self, new: &str) -> Option<Document> {
+        match self.dialect() {
+            Dialect::Html => Some(Document::parse_plain(new)),
+            Dialect::Server => Some(Document::parse_in(new, Dialect::Server)).filter(Document::design_editable),
+        }
+    }
+
+    /// Los ids del subárbol de `id`, contándolo a él.
+    fn subtree_ids(&self, id: NodeId) -> HashSet<NodeId> {
+        let mut out = HashSet::new();
+        for (n, p) in self.element_tree() {
+            if n == id || p.is_some_and(|p| out.contains(&p)) {
+                out.insert(n);
+            }
+        }
+        out
+    }
+
+    /// Las etiquetas de los elementos conectados, en preorden.
+    fn preorder_tags(&self) -> Vec<String> {
+        self.element_tree().iter().filter_map(|(n, _)| self.tag(*n)).collect()
     }
 
     /// Cuántos elementos hay en el subárbol de `id`, contándolo a él.
@@ -980,10 +1266,11 @@ impl Document {
 
     /// Elementos de una página de plantilla que la plantilla fija: los que quedan fuera de
     /// toda región editable y no contienen ninguna. Vacío si `html` (el texto de este
-    /// documento) no es una página de plantilla o sus marcas no cuadran.
+    /// documento) no es una página de plantilla o sus marcas no cuadran. Siempre vacío en una
+    /// página de servidor: sus marcas de plantilla no fijan nada.
     pub fn template_locked(&self, html: &str) -> Vec<NodeId> {
         use crate::template::{Marks, locked_text, regions};
-        if locked_text(html).is_none() {
+        if self.is_server() || locked_text(html).is_none() {
             return Vec::new();
         }
         let (Ok(regions), Some(index)) = (regions(html, Marks::Instance), self.source_index(html)) else {
@@ -1408,7 +1695,7 @@ mod tests {
         let mut h = History::default();
         let p = id(&doc, "p");
         h.execute(&mut doc, Box::new(SetAttr::new(p, "class".into(), Some("b".into())))).unwrap();
-        let patches = h.execute(&mut doc, Box::new(ReplaceDocument::new(typed))).unwrap();
+        let patches = h.execute(&mut doc, Box::new(ReplaceDocument::new(typed, Dialect::Html))).unwrap();
         assert_eq!(patches, vec![Patch::Reload]);
         let saved = doc.to_saved_html();
         assert_eq!((saved.mode, saved.html.as_str()), (SaveMode::Preserved, typed));
@@ -1475,6 +1762,30 @@ mod tests {
         let second = doc.to_saved_html();
         assert_eq!(second.mode, SaveMode::Preserved);
         assert_eq!(second.html, "<p class=\"b\">z</p><p>y</p>");
+    }
+
+    #[test]
+    fn landing_follows_the_five_rules() {
+        use Slot::{Elem, Other};
+        let kids = [Other, Elem(Some(10..20)), Other, Other, Elem(Some(30..40)), Other];
+        let inner = Some(5..50);
+        // 1. Tras el elemento anterior.
+        assert_eq!(landing(&kids, 2, inner.clone(), None), Some(20));
+        // 2. Delante del elemento que ocupa la posición.
+        assert_eq!(landing(&kids, 4, inner.clone(), None), Some(30));
+        // 3. Al principio del interior.
+        assert_eq!(landing(&kids, 0, inner.clone(), None), Some(5));
+        // 4. Al final del interior, o del texto si el padre no está escrito.
+        assert_eq!(landing(&kids, 6, inner.clone(), None), Some(50));
+        assert_eq!(landing(&kids, 9, inner.clone(), None), Some(50));
+        assert_eq!(landing(&[Other], 1, None, Some(99)), Some(99));
+        assert_eq!(landing(&[], 0, None, Some(9)), Some(9));
+        // 5. Entre dos nodos que no son elementos: en ninguna parte.
+        assert_eq!(landing(&kids, 3, inner.clone(), None), None);
+        // Ni si la referencia o el padre no están escritos.
+        assert_eq!(landing(&[Other], 1, None, None), None);
+        assert_eq!(landing(&[Elem(None)], 1, inner, None), None);
+        assert_eq!(landing(&[Other, Other], 0, None, Some(9)), None);
     }
 
     #[test]

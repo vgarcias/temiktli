@@ -808,6 +808,8 @@
   },
 
   "source": {
+    "cannot_place_here": "Das lässt sich in der Entwurfsansicht nicht dort platzieren: tun Sie es in der Codeansicht.",
+    "cannot_remove_here": "Das lässt sich in der Entwurfsansicht nicht entfernen, ohne den Rest zu verändern: tun Sie es in der Codeansicht.",
     "not_an_inline_script": "Das ist kein Skript mit Code in der Seite",
     "close_without_open": "„</{name}>“ hat kein öffnendes Tag: es würde das äußere Element schließen",
     "tag_not_closed": "„<{raw}>“ ist nicht geschlossen: es würde den Rest des Dokuments verschlucken",

@@ -4,6 +4,7 @@
 use crate::dom::{Document, valid_attr_name};
 use crate::i18n::{self, fill};
 use crate::protocol::{NodeId, Patch};
+use crate::server::Dialect;
 use crate::t;
 use serde::Serialize;
 
@@ -118,8 +119,10 @@ pub struct ReplaceDocument {
 
 impl ReplaceDocument {
     /// Con el nombre de «editar código»; `named` le pone el de la operación que lo crea.
-    pub fn new(html: &str) -> Self {
-        Self { other: Document::parse(html), name: StepName::new("step.edit_code") }
+    /// `html` se analiza en `dialect` (el del documento al que sustituye): una página de
+    /// servidor sigue siéndolo.
+    pub fn new(html: &str, dialect: Dialect) -> Self {
+        Self { other: Document::parse_in(html, dialect), name: StepName::new("step.edit_code") }
     }
 
     pub fn named(mut self, name: StepName) -> Self {
@@ -425,10 +428,10 @@ mod tests {
     fn replace_document_keeps_its_name() {
         let mut d = Document::parse(PAGE);
         let mut h = History::default();
-        h.execute(&mut d, Box::new(ReplaceDocument::new("<p>a</p>").named(StepName::new("step.clean_html")))).unwrap();
+        h.execute(&mut d, Box::new(ReplaceDocument::new("<p>a</p>", Dialect::Html).named(StepName::new("step.clean_html")))).unwrap();
         assert_eq!(h.undo_names()[0].key, "step.clean_html");
         let mut h = History::default();
-        h.execute(&mut d, Box::new(ReplaceDocument::new("<p>b</p>"))).unwrap();
+        h.execute(&mut d, Box::new(ReplaceDocument::new("<p>b</p>", Dialect::Html))).unwrap();
         assert_eq!(h.undo_names()[0].key, "step.edit_code");
     }
 

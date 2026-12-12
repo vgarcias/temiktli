@@ -808,6 +808,8 @@
   },
 
   "source": {
+    "cannot_place_here": "This cannot be placed there from the design view: do it in the code view.",
+    "cannot_remove_here": "This cannot be removed from the design view without changing the rest: do it in the code view.",
     "not_an_inline_script": "It is not a script with code written in the page",
     "close_without_open": "“</{name}>” has no opening tag: it would close the outer element",
     "tag_not_closed": "“<{raw}>” is not closed: it would swallow the rest of the document",

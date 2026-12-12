@@ -808,6 +808,8 @@
   },
 
   "source": {
+    "cannot_place_here": "Não é possível colocar isso aí a partir do design: faça-o na vista de código.",
+    "cannot_remove_here": "Não é possível remover isso a partir do design sem alterar o resto: faça-o na vista de código.",
     "not_an_inline_script": "Não é um script com código escrito na página",
     "close_without_open": "«</{name}>» não tem a sua tag de abertura: fecharia o elemento de fora",
     "tag_not_closed": "«<{raw}>» não está fechada: engoliria o resto do documento",

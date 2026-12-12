@@ -311,7 +311,7 @@ mod tests {
     use crate::site;
     use temiktli_core::i18n::Dict;
     use temiktli_core::markers::{fill_date, split_caret};
-    use temiktli_core::{fragment_elements, Document, SaveMode};
+    use temiktli_core::{fragment_elements, Dialect, Document, SaveMode};
 
     /// `<grupo>.<nombre>`: grupo `[a-z_]+`, nombre `[a-z0-9_]+` (sin regex).
     fn well_formed(id: &str) -> bool {
@@ -425,7 +425,7 @@ mod tests {
                 } else {
                     let sel = (1..200).find(|&n| d.attr(n, "id").as_deref() == Some("p")).unwrap();
                     let whole = format!("{before}{after}");
-                    let n = fragment_elements(&whole);
+                    let n = fragment_elements(&whole, Dialect::Html);
                     if n == 0 {
                         // Solo comentarios (regiones de plantilla): envuelven un elemento, no se pegan.
                         assert!(!after.is_empty(), "{lang} {}: sin elementos y sin envolver", p.id);
@@ -448,7 +448,7 @@ mod tests {
     fn kinds_follow_the_rules() {
         for p in PIECES {
             let (before, after) = texts(p);
-            let n = fragment_elements(&format!("{before}{after}"));
+            let n = fragment_elements(&format!("{before}{after}"), Dialect::Html);
             match p.kind {
                 Kind::Code => {
                     assert!(n == 0 || before.starts_with("<?php"), "{}: Code con elementos", p.id);
@@ -496,7 +496,7 @@ mod tests {
             let d = Document::parse(PAGE);
             let saved = d.to_saved_html().html;
             let sel = (1..200).find(|&n| d.attr(n, "id").as_deref() == Some("p")).unwrap();
-            let n = fragment_elements(&html);
+            let n = fragment_elements(&html, Dialect::Html);
             assert!(n > 0, "{name}");
             let new = d.with_pasted(&saved, sel, &html, n).unwrap_or_else(|e| panic!("{name}: {e}"));
 

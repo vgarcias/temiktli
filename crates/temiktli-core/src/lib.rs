@@ -144,7 +144,7 @@ mod tests {
         let div = id_of_tag(&d, "div");
         let second = (1..50).filter(|&i| d.tag(i).as_deref() == Some("p")).nth(1).unwrap();
         let (_, index) = d.parent_and_index(second).unwrap();
-        let (new, key) = d.with_inserted(&saved, div, index, TABLE, fragment_elements(TABLE)).unwrap();
+        let (new, key) = d.with_inserted(&saved, div, index, TABLE, fragment_elements(TABLE, Dialect::Html)).unwrap();
         assert!(new.contains(&format!("<p>1</p>\n  {TABLE}<p>2</p>")), "{new}");
         let after = Document::parse(&new);
         assert_eq!(after.tag(after.node_at_key(&key).unwrap()).as_deref(), Some("table"));
@@ -156,7 +156,7 @@ mod tests {
         let d = Document::parse(html);
         let saved = d.to_saved_html().html;
         let div = id_of_tag(&d, "div");
-        let (new, key) = d.with_inserted(&saved, div, d.child_count(div), TABLE, fragment_elements(TABLE)).unwrap();
+        let (new, key) = d.with_inserted(&saved, div, d.child_count(div), TABLE, fragment_elements(TABLE, Dialect::Html)).unwrap();
         assert!(new.contains(&format!("<p>2</p>{TABLE}</div>")), "{new}");
         let after = Document::parse(&new);
         let table = after.node_at_key(&key).unwrap();
