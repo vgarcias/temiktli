@@ -110,7 +110,7 @@ function makeSite(root) {
 
 // `file = null` arranca sin argumento (se reabre el último documento, o la pantalla de inicio).
 async function launch(exe, file, cwd) {
-  const app = spawn(exe, file ? [file] : [], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: 'ignore' });
+  const app = spawn(exe, file ? [file] : [], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: ['ignore', 'ignore', process.env.E2E_STDERR ? fs.openSync(process.env.E2E_STDERR, 'a') : 'ignore'] });
   let browser;
   for (let i = 0; i < 60 && !browser; i++) {
     try { browser = await chromium.connectOverCDP('http://127.0.0.1:' + PORT); } catch (_) { await sleep(500); }
@@ -2267,7 +2267,13 @@ async function scenarioServer(root) {
     }, [needle, text]);
     await typeAt('</body>', '<% ');
     const locked = await said(s, 'bloqueado porque su HTML', 6000);
-    const marked = await until(() => s.canvas.$('h1[data-tk-locked]'), 8000);
+    const tMark = Date.now();
+    const marked = await until(() => s.canvas.$('h1[data-tk-locked]'), 4000);
+    if (!marked) {
+      // Diagnóstico: por qué no llegó la marca al lienzo.
+      const dump = await s.canvas.evaluate(() => ({ locked: document.querySelectorAll('[data-tk-locked]').length, tk: !!window.__tk, href: location.href }));
+      console.log('    diagnóstico: ' + JSON.stringify({ ...dump, ms: Date.now() - tMark, now: Date.now(), status: await statusOf(s) }));
+    } else console.log('    marca tras ' + (Date.now() - tMark) + ' ms');
     // Seleccionar se puede (como con lo que fija una plantilla: se ve), pero no se edita.
     await s.canvas.click('h1');
     await until(async () => (await currentCrumb(s)) === 'h1', 3000);
