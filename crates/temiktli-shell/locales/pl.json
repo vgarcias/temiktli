@@ -514,6 +514,16 @@
   },
 
   "status": {
+    "server_locked_design": "⚠ Projekt tej strony jest zablokowany, bo jej HTML nie da się bezpiecznie przeanalizować. Edytuj ją w widoku kodu.",
+    "server_edit_refused": "⚠ Tej zmiany nie da się wprowadzić w widoku projektu bez naruszenia reszty strony. Zrób to w widoku kodu.",
+    "server_outside_region": "⚠ Na tej stronie cała treść znajduje się w obszarze. Najpierw zaznacz element treści.",
+    "server_text_has_code": "⚠ Ten tekst zawiera kod serwera: edytuj go w widoku kodu.",
+    "server_attr_has_code": "⚠ Atrybut {name} zawiera kod serwera: edytuj go w widoku kodu.",
+    "server_code_in_value": "⚠ Kod serwera wpisuje się w widoku kodu.",
+    "server_not_available": "⚠ To polecenie nie jest dostępne na stronie serwera.",
+    "server_no_head": "⚠ Ta strona nie ma własnego <head> ani <body>: zrób to na stronie, która je ma.",
+    "server_deleted_with_code": "Usunięto. ⚠ Zawierał kod serwera, którego nie widać w widoku projektu; można to cofnąć.",
+    "server_copied_with_code": "⚠ Kopia zawiera kod serwera, którego nie widać w widoku projektu, i może powtarzać identyfikatory: sprawdź ją w widoku kodu.",
     "duplicated": "Zduplikowano: {tag}",
     "duplicate_forbidden": "⚠ Nie można zduplikować <{tag}>",
     "history_jump": "Historia: {name}",

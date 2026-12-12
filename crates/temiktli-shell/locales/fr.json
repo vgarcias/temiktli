@@ -514,6 +514,16 @@
   },
 
   "status": {
+    "server_locked_design": "⚠ La conception de cette page est verrouillée, car son HTML ne peut pas être analysé en toute sécurité. Modifiez-la dans la vue du code.",
+    "server_edit_refused": "⚠ Cette modification ne peut pas être faite depuis la vue de conception sans altérer le reste de la page. Faites-la dans la vue du code.",
+    "server_outside_region": "⚠ Sur cette page, tout le contenu va dans une région. Sélectionnez d'abord un élément du contenu.",
+    "server_text_has_code": "⚠ Ce texte contient du code serveur : modifiez-le dans la vue du code.",
+    "server_attr_has_code": "⚠ L'attribut {name} contient du code serveur : modifiez-le dans la vue du code.",
+    "server_code_in_value": "⚠ Le code serveur s'écrit dans la vue du code.",
+    "server_not_available": "⚠ Cette commande n'est pas disponible dans une page serveur.",
+    "server_no_head": "⚠ Cette page n'a ni <head> ni <body> propres : cela se fait dans la page qui les contient.",
+    "server_deleted_with_code": "Supprimé. ⚠ Il contenait du code serveur, invisible dans la vue de conception ; cela peut être annulé.",
+    "server_copied_with_code": "⚠ La copie contient du code serveur invisible dans la vue de conception et peut répéter des identifiants : vérifiez-la dans la vue du code.",
     "duplicated": "Dupliqué : {tag}",
     "duplicate_forbidden": "⚠ Impossible de dupliquer <{tag}>",
     "history_jump": "Historique : {name}",

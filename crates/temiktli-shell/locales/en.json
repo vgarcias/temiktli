@@ -514,6 +514,16 @@
   },
 
   "status": {
+    "server_locked_design": "⚠ The design of this page is locked because its HTML can't be analyzed safely. Edit it in the code view.",
+    "server_edit_refused": "⚠ This change can't be made from the design view without altering the rest of the page. Make it in the code view.",
+    "server_outside_region": "⚠ On this page all content goes inside a region. First select an element of the content.",
+    "server_text_has_code": "⚠ This text contains server code: edit it in the code view.",
+    "server_attr_has_code": "⚠ The {name} attribute contains server code: edit it in the code view.",
+    "server_code_in_value": "⚠ Server code is written in the code view.",
+    "server_not_available": "⚠ This command isn't available on a server page.",
+    "server_no_head": "⚠ This page has no <head> or <body> of its own: do this in the page that has them.",
+    "server_deleted_with_code": "Deleted. ⚠ It contained server code, which isn't shown in the design view; it can be undone.",
+    "server_copied_with_code": "⚠ The copy contains server code that isn't shown in the design view and may repeat identifiers: check it in the code view.",
     "duplicated": "Duplicated: {tag}",
     "duplicate_forbidden": "⚠ <{tag}> cannot be duplicated",
     "history_jump": "History: {name}",

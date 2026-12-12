@@ -514,6 +514,16 @@
   },
 
   "status": {
+    "server_locked_design": "⚠ Der Entwurf dieser Seite ist gesperrt, weil sich ihr HTML nicht sicher analysieren lässt. Bearbeiten Sie sie in der Codeansicht.",
+    "server_edit_refused": "⚠ Diese Änderung lässt sich in der Entwurfsansicht nicht vornehmen, ohne den Rest der Seite zu verändern. Nehmen Sie sie in der Codeansicht vor.",
+    "server_outside_region": "⚠ Auf dieser Seite steht der gesamte Inhalt in einem Bereich. Wählen Sie zuerst ein Element des Inhalts aus.",
+    "server_text_has_code": "⚠ Dieser Text enthält Servercode: Bearbeiten Sie ihn in der Codeansicht.",
+    "server_attr_has_code": "⚠ Das Attribut {name} enthält Servercode: Bearbeiten Sie es in der Codeansicht.",
+    "server_code_in_value": "⚠ Servercode wird in der Codeansicht geschrieben.",
+    "server_not_available": "⚠ Dieser Befehl ist auf einer Serverseite nicht verfügbar.",
+    "server_no_head": "⚠ Diese Seite hat kein eigenes <head> oder <body>: Das geschieht auf der Seite, die sie hat.",
+    "server_deleted_with_code": "Gelöscht. ⚠ Es enthielt Servercode, der in der Entwurfsansicht nicht zu sehen ist; das lässt sich rückgängig machen.",
+    "server_copied_with_code": "⚠ Die Kopie enthält Servercode, der in der Entwurfsansicht nicht zu sehen ist, und kann Bezeichner wiederholen: Prüfen Sie sie in der Codeansicht.",
     "duplicated": "Dupliziert: {tag}",
     "duplicate_forbidden": "⚠ <{tag}> kann nicht dupliziert werden",
     "history_jump": "Verlauf: {name}",

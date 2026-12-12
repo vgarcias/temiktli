@@ -35,7 +35,7 @@ use temiktli_core::markers;
 use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Dialect, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
-    PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
+    PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SavedHtml, SelectionInfo, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
     add_rule, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
     expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr,
@@ -796,6 +796,81 @@ fn guard_locked(before: &str, after: &str) -> Result<(), String> {
     if template::changes_locked_text(before, after) { Err(t("status.template_locked")) } else { Ok(()) }
 }
 
+/// Cómo se vigila una orden que cambia el documento (`App::run_guarded`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Guard {
+    /// Una orden del diseño: respeta lo que fija la plantilla y, en una página de servidor,
+    /// se deshace si su resultado no se puede guardar conservando el texto.
+    Design,
+    /// Texto escrito por el usuario (la vista de código, «Reemplazar en el sitio»): respeta la
+    /// plantilla, pero en una página de servidor nunca se rechaza.
+    Typed,
+    /// Las órdenes que cambian a propósito lo que fija la plantilla (o reajustan enlaces).
+    Unlocked,
+}
+
+/// Por qué no vale el resultado de una orden del diseño sobre un documento de servidor.
+/// `editable` es el `design_editable()` del documento tras la orden.
+fn server_refusal(before: &str, after: &SavedHtml, editable: bool) -> Option<String> {
+    if !editable || after.mode != SaveMode::Preserved {
+        // Guardar escribiría el texto anterior (o el diseño quedaría sin poder editarse).
+        Some(t("status.server_edit_refused"))
+    } else if temiktli_core::server::outside_regions(before) != temiktli_core::server::outside_regions(&after.html) {
+        Some(t("status.server_outside_region"))
+    } else {
+        None
+    }
+}
+
+/// Lo que se comprueba antes de una orden del diseño en una página de servidor.
+#[derive(Clone, Copy, Debug)]
+enum ServerCheck<'a> {
+    /// Limpiar, Indentar, Reducir, plantilla, región, vista previa: no se ofrecen.
+    Unavailable,
+    /// Escribe en el `<head>`.
+    NeedsHead,
+    /// Escribe en el `<body>` (Añadir script).
+    NeedsBody,
+    /// Cambia el texto de ese elemento.
+    Text(NodeId),
+    /// Cambia (o quita) ese atributo.
+    Attr(NodeId, &'a str, Option<&'a str>),
+}
+
+/// El aviso que impide la orden, o `None`. En un documento que no es de servidor, siempre `None`.
+/// `saved` es el texto actual del documento (`to_saved_html().html`).
+fn server_precheck(doc: &Document, saved: &str, check: ServerCheck) -> Option<String> {
+    if !doc.is_server() {
+        return None;
+    }
+    // ¿Está la etiqueta escrita en el texto? (Un control o una página de contenido no la tienen.)
+    let written = |tag: &str| doc.find_tag(tag).is_some_and(|id| doc.tag_range(saved, id).is_some());
+    match check {
+        ServerCheck::Unavailable => Some(t("status.server_not_available")),
+        ServerCheck::NeedsHead => (!written("head")).then(|| t("status.server_no_head")),
+        ServerCheck::NeedsBody => (!written("body")).then(|| t("status.server_no_head")),
+        // Un texto con código no se puede escribir como texto (`text` da `None`): se perdería.
+        ServerCheck::Text(id) => {
+            (doc.has_server_code(id) && doc.text(id).is_none()).then(|| t("status.server_text_has_code"))
+        }
+        ServerCheck::Attr(id, name, value) => {
+            if doc.attr_has_server_code(id, &name.to_ascii_lowercase()) {
+                Some(t!("status.server_attr_has_code", name = name))
+            } else if value.is_some_and(temiktli_core::server::has_code) {
+                Some(t("status.server_code_in_value"))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// ¿Lleva `fragment` código de servidor (bloques o controles), leído como página de servidor?
+fn fragment_has_server_code(fragment: &str) -> bool {
+    let doc = Document::parse_in(fragment, Dialect::Server);
+    doc.find_tag("html").is_some_and(|html| doc.has_server_code(html))
+}
+
 /// Como `rel_within`, para una carpeta: `""` si es la propia raíz.
 fn rel_dir_within(root: &Path, dir: &Path) -> Option<String> {
     if same_dir(root, dir) {
@@ -1023,6 +1098,10 @@ struct App {
     /// Elementos que fija la plantilla de la página y la versión del documento para la que se
     /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
     locks: Option<(u32, Vec<NodeId>)>,
+    /// ¿Se avisó ya de que el diseño de esta página de servidor está bloqueado? Se avisa una
+    /// vez cada vez que queda bloqueado (al abrirla, o al escribir en el código algo que lo
+    /// bloquea), no en cada pulsación.
+    lock_told: bool,
     /// Última revisión y la versión del documento sobre la que se hizo (`None` = sin
     /// revisión vigente). Los ids que contiene solo valen mientras el documento no cambie.
     review: Option<(u32, Vec<Issue>)>,
@@ -1215,6 +1294,10 @@ fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<String, String> {
     tabs.iter().filter(|c| filekind::is_sheet(&c.rel)).map(|c| (site::rel_key(&c.rel), c.text.clone())).collect()
 }
 
+/// Tamaño máximo del interior que Propiedades ofrece para editar (el mismo tope que el núcleo
+/// aplica en `selection_info`); más allá, se edita en la vista de código.
+const MAX_INNER_HTML: usize = 20_000;
+
 /// Anchos que ofrece el selector del panel. Cualquier otro valor se rechaza.
 const VIEWPORT_PRESETS: &[u32] = &[375, 768, 1024];
 
@@ -1286,7 +1369,7 @@ impl App {
             outline,
             undo_names,
             redo_names,
-            selection: self.selection.and_then(|id| self.doc.selection_info(id)),
+            selection: self.selection.and_then(|id| self.selection_info(id)),
             can_undo: !self.undo_log.is_empty(),
             can_redo: !self.redo_log.is_empty(),
             can_paste: self.clipboard.is_some(),
@@ -1321,6 +1404,20 @@ impl App {
             recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
             insert_where: insert_where(self.arrangement, self.last_focus).to_string(),
         }
+    }
+
+    /// Lo que Propiedades muestra de `id`. En una página de servidor, el interior que se ofrece
+    /// para editar es el escrito, con su código (el del núcleo lo trae vaciado), con el mismo
+    /// límite de tamaño.
+    fn selection_info(&self, id: NodeId) -> Option<SelectionInfo> {
+        let mut info = self.doc.selection_info(id)?;
+        if self.doc.is_server() && info.text.is_none() && info.can_delete {
+            (info.inner_html, info.inner_large) = match self.doc.inner_source(&self.doc.to_saved_html().html, id) {
+                Some(inner) if inner.len() > MAX_INNER_HTML => (None, true),
+                other => (other, false),
+            };
+        }
+        Some(info)
     }
 
     fn push_state(&mut self) {
@@ -1468,7 +1565,13 @@ impl App {
     /// Manda al menú el título de la página, su fuente y colores (los de la hoja en la que se
     /// escribirán) y el nombre de esa hoja.
     fn send_page_props(&mut self) {
-        let title = self.doc.find_tag("title").and_then(|id| self.doc.text(id)).unwrap_or_default();
+        // En una página de servidor, el título tal como está escrito (con su código, si lo
+        // lleva): `text` no lo daría.
+        let title = self
+            .doc
+            .find_tag("title")
+            .and_then(|id| if self.doc.is_server() { self.doc.inner_source(&self.doc.to_saved_html().html, id) } else { self.doc.text(id) })
+            .unwrap_or_default();
         let sources = self.style_sources();
         let (css, target) = match page_style_target(&sources) {
             Some(StyleSource { file: Some(rel), .. }) => (self.sheet_text(rel), rel.clone()),
@@ -1484,6 +1587,22 @@ impl App {
     /// colores en las reglas `body` y `a` de la hoja de la página (ver `page_style_target`).
     fn set_page_props(&mut self, title: Option<String>, style: PageStyle) {
         // Todo lo que puede fallar se comprueba antes de tocar nada: o se aplica todo, o nada.
+        // En una página de servidor: hace falta su `<head>`, y un título o un `<style>` con
+        // código no se cambian desde aquí (el título sin cambiar no llega: `title` es `None`).
+        if self.server_refuses(Some(ServerCheck::NeedsHead)) {
+            return;
+        }
+        if let Some(id) = self.doc.find_tag("title").filter(|_| title.is_some())
+            && self.server_refuses(Some(ServerCheck::Text(id)))
+        {
+            return;
+        }
+        if style != PageStyle::default()
+            && let Some(StyleSource { file: None, style: id }) = page_style_target(&self.style_sources()).cloned()
+            && self.server_refuses(Some(ServerCheck::Text(id)))
+        {
+            return;
+        }
         let target = if style != PageStyle::default() {
             if with_page_style("", &style).is_none() {
                 self.status = t("status.invalid_declaration");
@@ -1589,6 +1708,9 @@ impl App {
                 true
             }
             None => {
+                if self.server_refuses(Some(ServerCheck::Text(style))) {
+                    return false;
+                }
                 let Some(new) = self.doc.style_css(style).and_then(|css| edit(&css)) else { return false };
                 self.run(Box::new(SetText::new(style, new))).is_some()
             }
@@ -1629,6 +1751,9 @@ impl App {
 
     /// Crea un `<style>` vacío al final del `<head>` para definir estilos en la página.
     fn add_style_block(&mut self) {
+        if self.server_refuses(Some(ServerCheck::NeedsHead)) {
+            return;
+        }
         let html = self.doc.to_saved_html().html;
         match site::insert_in_head(&html, "<style>\n</style>") {
             Some(out) => {
@@ -1703,7 +1828,8 @@ impl App {
                 match eol::replacement(&self.doc.to_saved_html().html, f.from_len, &f.text) {
                     None => stale += 1,
                     Some(text) => {
-                        if self.run(Box::new(ReplaceDocument::new(&text, self.doc.dialect()).named(StepName::new("step.replace_in_site")))).is_some() {
+                        let step = ReplaceDocument::new(&text, self.doc.dialect()).named(StepName::new("step.replace_in_site"));
+                        if self.run_guarded(Box::new(step), Guard::Typed).is_some() {
                             self.code_force = true;
                             done += 1;
                         }
@@ -1912,6 +2038,9 @@ impl App {
     }
 
     fn link_css(&mut self, rel: &str) {
+        if self.server_refuses(Some(ServerCheck::NeedsHead)) {
+            return;
+        }
         let html = self.doc.to_saved_html().html;
         // Desde la carpeta del documento (una plantilla está en Templates/).
         let href = relink::href_from(&self.doc_rel(), rel);
@@ -2000,6 +2129,9 @@ impl App {
             self.status = t!("status.media_cannot_insert", path = rel);
             return;
         }
+        if self.server_refuses(Some(ServerCheck::NeedsBody)) {
+            return;
+        }
         let html = self.doc.to_saved_html().html;
         let src = relink::href_from(&self.doc_rel(), rel);
         if site::has_script(&html, &src) {
@@ -2026,6 +2158,9 @@ impl App {
     /// `Templates/` del sitio) con regiones editables, y sus enlaces relativos se reescriben
     /// para seguir funcionando desde allí. Es un cambio que se puede deshacer, como «Guardar como».
     fn save_as_template(&mut self) {
+        if self.server_refuses(Some(ServerCheck::Unavailable)) {
+            return;
+        }
         let Some(root) = self.site_root() else {
             self.status = t("status.template_need_site");
             return;
@@ -2150,6 +2285,9 @@ impl App {
     /// Marca el elemento seleccionado de la plantilla abierta como región editable. Con el
     /// `<body>` seleccionado, la región es su contenido.
     fn make_region(&mut self, name: &str) {
+        if self.server_refuses(Some(ServerCheck::Unavailable)) {
+            return;
+        }
         if !self.is_template() {
             self.status = t("status.region_only_template");
             return;
@@ -2372,19 +2510,26 @@ impl App {
             self.status = t("status.paste_select");
             return;
         };
-        self.paste_fragment(target, &fragment, elements, &t("status.pasted"), StepName::new("step.paste"));
+        let had_code = self.doc.is_server() && fragment_has_server_code(&fragment);
+        if self.paste_fragment(target, &fragment, elements, &t("status.pasted"), StepName::new("step.paste")) {
+            self.warn_copied_code(had_code);
+        }
     }
 
     /// Inserta `fragment` justo después de `target` (al final del cuerpo si es el `<body>`) y
     /// selecciona lo insertado. Sirve para pegar lo copiado y para los snippets: las mismas
     /// comprobaciones, el mismo deshacer.
-    fn paste_fragment(&mut self, target: NodeId, fragment: &str, elements: usize, done: &str, name: StepName) {
+    /// `true` si se insertó.
+    fn paste_fragment(&mut self, target: NodeId, fragment: &str, elements: usize, done: &str, name: StepName) -> bool {
+        if self.server_refuses(None) {
+            return false;
+        }
         let current = self.doc.to_saved_html().html;
         let new = match self.doc.with_pasted(&current, target, fragment, elements) {
             Ok(new) => new,
             Err(e) => {
                 self.status = format!("⚠ {e}");
-                return;
+                return false;
             }
         };
         // La copia queda justo después del elemento (o al final del cuerpo): su posición es
@@ -2396,10 +2541,22 @@ impl App {
         {
             *last += 1;
         }
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(name))) {
-            self.restore_selection(&patches, key);
-            self.code_force = true;
-            self.status = done.into();
+        match self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(name))) {
+            Some(patches) => {
+                self.restore_selection(&patches, key);
+                self.code_force = true;
+                self.status = done.into();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Tras pegar o duplicar en una página de servidor algo con código (`had_code`, mirado
+    /// antes de la orden): la copia lleva código que no se ve. Se añade al aviso de la orden.
+    fn warn_copied_code(&mut self, had_code: bool) {
+        if had_code {
+            self.status = format!("{} · {}", self.status, t("status.server_copied_with_code"));
         }
     }
 
@@ -2636,6 +2793,12 @@ impl App {
     /// sitio (pestaña sin guardar, antes de tocar la página) y el `<script>` queda con `src` y
     /// vacío, en un solo paso.
     fn externalize_script(&mut self) {
+        // Un `<script>` con código de servidor no sale de la página: antes de abrir nada.
+        if let Some(id) = self.selection.filter(|&id| self.doc.tag(id).as_deref() == Some("script"))
+            && self.server_refuses(Some(ServerCheck::Text(id)))
+        {
+            return;
+        }
         let Some(id) = self.selection.filter(|_| can_externalize(&self.doc, self.selection)) else {
             self.status = t("status.externalize_not_script");
             return;
@@ -2669,7 +2832,11 @@ impl App {
                 return;
             }
         };
-        let text = self.doc.text(id).unwrap_or_default();
+        // `can_externalize` ya exige texto; si faltara, no se escribe un `.js` vacío.
+        let Some(text) = self.doc.text(id) else {
+            self.status = t("status.externalize_not_script");
+            return;
+        };
         let key = self.doc.structural_key(id);
         // El código va primero a la pestaña: si algo falla después, no se ha perdido.
         let step = StepName::new("step.externalize_script");
@@ -2713,6 +2880,9 @@ impl App {
             // Las regiones editables las crea el panel Insertar (con su nombre).
             pieces::Kind::Region => {}
             pieces::Kind::Head => {
+                if self.server_refuses(Some(ServerCheck::NeedsHead)) {
+                    return;
+                }
                 let new = match head_with_piece(&self.doc, &piece) {
                     Ok(new) => new,
                     Err(e) => {
@@ -2743,7 +2913,9 @@ impl App {
                     self.status = done.into();
                 }
             }
-            Ok(TreePlan::Paste { target, fragment, elements }) => self.paste_fragment(target, &fragment, elements, done, name),
+            Ok(TreePlan::Paste { target, fragment, elements }) => {
+                self.paste_fragment(target, &fragment, elements, done, name);
+            }
         }
     }
 
@@ -2824,6 +2996,9 @@ impl App {
     /// vista de código: solo cambia ese trozo del texto, se puede deshacer, y el elemento
     /// sigue seleccionado aunque el lienzo se recargue.
     fn set_inner_html(&mut self, id: NodeId, inner: &str) {
+        if self.server_refuses(None) {
+            return;
+        }
         let current = self.doc.to_saved_html().html;
         let new = match self.doc.with_inner_html(&current, id, inner) {
             Ok(new) => new,
@@ -2845,6 +3020,9 @@ impl App {
     /// Limpia el HTML del elemento seleccionado, o de todo el `<body>` si no hay selección (o es
     /// `<html>`/`<head>`). Es una sola acción que se puede deshacer.
     fn clean_html(&mut self) {
+        if self.server_refuses(Some(ServerCheck::Unavailable)) {
+            return;
+        }
         let Some(body) = self.doc.find_tag("body") else {
             self.status = t("status.no_body");
             return;
@@ -2881,6 +3059,9 @@ impl App {
     /// «Indentar código» / «Reducir código»: reformatea todo el HTML del documento con `format`
     /// como una sola acción que se puede deshacer. `done` abre el mensaje de la barra de estado.
     fn reformat_html(&mut self, format: fn(&str) -> String, done: &str, name: StepName) {
+        if self.server_refuses(Some(ServerCheck::Unavailable)) {
+            return;
+        }
         let current = self.doc.to_saved_html().html;
         let new = format(&current);
         if new == current {
@@ -2938,7 +3119,8 @@ impl App {
 
         let applied = match &fix.action {
             FixAction::SetAttr { id, name, value } => {
-                self.run(Box::new(SetAttr::new(*id, name.clone(), value.clone()))).is_some()
+                !self.server_refuses(Some(ServerCheck::Attr(*id, name, value.as_deref())))
+                    && self.run(Box::new(SetAttr::new(*id, name.clone(), value.clone()))).is_some()
             }
             FixAction::InsertInHead { .. } | FixAction::AddDoctype => {
                 let current = self.doc.to_saved_html().html;
@@ -3151,10 +3333,72 @@ impl App {
         if self.locks.as_ref().is_some_and(|(v, _)| *v == self.doc_version) {
             return;
         }
-        let ids = self.doc.template_locked(&self.doc.to_saved_html().html);
+        // En una página de servidor no hay plantilla que valga: si su diseño está bloqueado, lo
+        // está entero.
+        let ids = if self.doc.is_server() {
+            if self.design_locked() { self.doc.outline().into_iter().filter(|i| !i.text).map(|i| i.id).collect() } else { Vec::new() }
+        } else {
+            self.doc.template_locked(&self.doc.to_saved_html().html)
+        };
         let json = serde_json::to_string(&ids).expect("json");
         eval(&self.canvas, &format!("window.__tk && window.__tk.setLocked({json})"));
         self.locks = Some((self.doc_version, ids));
+    }
+
+    /// ¿Es una página de servidor cuyo diseño no se puede editar sin arriesgar su texto?
+    fn design_locked(&self) -> bool {
+        self.doc.is_server() && !self.doc.design_editable()
+    }
+
+    /// Antes de una orden del diseño en una página de servidor: si su diseño está bloqueado o
+    /// `check` (si la hay) la impide, deja el aviso y da `true`. En HTML, siempre `false`.
+    fn server_refuses(&mut self, check: Option<ServerCheck>) -> bool {
+        if !self.doc.is_server() {
+            return false;
+        }
+        // Lo que no se ofrece en una página de servidor no se ofrece, esté o no bloqueado su diseño.
+        let why = match check {
+            Some(c @ ServerCheck::Unavailable) => server_precheck(&self.doc, "", c),
+            _ if self.design_locked() => Some(t("status.server_locked_design")),
+            Some(c) => server_precheck(&self.doc, &self.doc.to_saved_html().html, c),
+            None => None,
+        };
+        match why {
+            Some(why) => {
+                self.status = why;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Avisa, una vez, de que el diseño de la página de servidor está bloqueado: al abrirla o
+    /// cuando el texto escrito en el código la deja así. El aviso va detrás del que haya.
+    fn notice_locked_design(&mut self) {
+        if !self.design_locked() {
+            self.lock_told = false;
+            return;
+        }
+        if self.lock_told {
+            return;
+        }
+        self.lock_told = true;
+        let notice = t("status.server_locked_design");
+        if self.status.is_empty() {
+            self.status = notice;
+        } else if !self.status.contains(&notice) {
+            self.status = format!("{} · {notice}", self.status);
+        }
+    }
+
+    /// Por qué no se puede soltar sobre un elemento bloqueado: lo fija la plantilla o, en una
+    /// página de servidor, su diseño está bloqueado (sin el «⚠», que pone quien lo cuenta).
+    fn locked_notice(&self) -> String {
+        if self.doc.is_server() {
+            t("status.server_locked_design").trim_start_matches('⚠').trim_start().to_string()
+        } else {
+            t("status.template_locked_select")
+        }
     }
 
     /// ¿Lo fija la plantilla? (Según lo último enviado al lienzo, que es lo que ve el usuario.)
@@ -3166,7 +3410,7 @@ impl App {
     /// lo que fija la plantilla no se mueve, y el resto sigue las reglas de anidación.
     fn drop_check(&self, id: NodeId, target: NodeId, place: &str) -> Result<(NodeId, usize), String> {
         if self.is_locked(id) || self.is_locked(target) {
-            return Err(t("status.template_locked_select"));
+            return Err(self.locked_notice());
         }
         self.doc.resolve_drop(id, target, place)
     }
@@ -3201,6 +3445,9 @@ impl App {
             self.status = format!("⚠ {}", t("command.element_gone"));
             return;
         };
+        if self.server_refuses(None) {
+            return;
+        }
         match action {
             "duplicate" => {
                 // Ni `html`, `head`, `body`, ni lo único del `<head>` (título, base, juego de caracteres).
@@ -3212,7 +3459,10 @@ impl App {
                 match self.doc.outer_source(&html, id) {
                     Some((fragment, elements)) => {
                         let done = t!("status.duplicated", tag = tag);
-                        self.paste_fragment(id, &fragment, elements, &done, StepName::new("step.duplicate").arg("tag", &tag));
+                        let had_code = self.doc.has_server_code(id);
+                        if self.paste_fragment(id, &fragment, elements, &done, StepName::new("step.duplicate").arg("tag", &tag)) {
+                            self.warn_copied_code(had_code);
+                        }
                     }
                     None => self.status = t("status.element_not_located"),
                 }
@@ -3242,9 +3492,38 @@ impl App {
 
     /// Elimina `id` y deja la selección vacía.
     fn delete_node(&mut self, id: NodeId) {
-        if self.run(Box::new(DeleteNode::new(id))).is_some() {
+        if self.doc.is_server() {
+            self.delete_by_text(id);
+        } else if self.run(Box::new(DeleteNode::new(id))).is_some() {
             self.selection = None;
             self.highlight();
+        }
+    }
+
+    /// `delete_node` en una página de servidor: se quita su texto, sin tocar el resto. Si
+    /// llevaba código de servidor (que en el diseño no se ve), se avisa.
+    fn delete_by_text(&mut self, id: NodeId) {
+        if self.server_refuses(None) {
+            return;
+        }
+        let tag = self.doc.tag(id).unwrap_or_default();
+        let had_code = self.doc.has_server_code(id);
+        let saved = self.doc.to_saved_html().html;
+        let removed = match self.doc.with_removed(&saved, id) {
+            Ok(removed) => removed,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return;
+            }
+        };
+        let step = ReplaceDocument::new(&removed, self.doc.dialect()).named(StepName::new("step.delete_element").arg("tag", &tag));
+        if self.run(Box::new(step)).is_some() {
+            self.selection = None;
+            self.highlight();
+            self.code_force = true;
+            if had_code {
+                self.status = t("status.server_deleted_with_code");
+            }
         }
     }
 
@@ -3271,6 +3550,8 @@ impl App {
                     self.doc.parent_and_index(id).is_some_and(|(p, i)| p == parent && (index == i || index == i + 1));
                 if same_place {
                     self.status = t("status.moved_same_place");
+                } else if self.doc.is_server() {
+                    self.move_by_text(id, parent, index);
                 } else if self.run(Box::new(MoveNode::new(id, parent, index))).is_some() {
                     self.selection = Some(id);
                     self.status = t!("status.moved", path = self.doc.path(id).unwrap_or_default());
@@ -3281,6 +3562,30 @@ impl App {
         self.highlight();
     }
 
+    /// `move_element` en una página de servidor: su texto pasa, tal cual, al hueco de destino
+    /// (`index` de `parent`, como en `MoveNode`), y queda seleccionado.
+    fn move_by_text(&mut self, id: NodeId, parent: NodeId, index: usize) {
+        if self.server_refuses(None) {
+            return;
+        }
+        let tag = self.doc.tag(id).unwrap_or_default();
+        let saved = self.doc.to_saved_html().html;
+        let (moved, key) = match self.doc.with_moved(&saved, id, parent, index) {
+            Ok(done) => done,
+            Err(why) => {
+                self.status = t!("status.move_rejected", why = why);
+                return;
+            }
+        };
+        let step = ReplaceDocument::new(&moved, self.doc.dialect()).named(StepName::new("step.move_element").arg("tag", &tag));
+        if let Some(patches) = self.run(Box::new(step)) {
+            self.restore_selection(&patches, Some(key));
+            self.code_force = true;
+            let path = self.selection.and_then(|id| self.doc.path(id)).unwrap_or_default();
+            self.status = t!("status.moved", path = path);
+        }
+    }
+
     /// Pinta en el lienzo dónde caerá el próximo elemento.
     fn send_insert_mark(&self) {
         self.send_patch(&insert_mark(&self.doc, self.selection));
@@ -3288,22 +3593,45 @@ impl App {
 
     /// Ejecuta un comando y proyecta sus parches al lienzo.
     fn run(&mut self, cmd: Box<dyn Command>) -> Option<Vec<Patch>> {
-        self.run_guarded(cmd, true)
+        self.run_guarded(cmd, Guard::Design)
     }
 
     /// `run` para las órdenes que cambian a propósito lo que fija la plantilla (convertir la
     /// página en plantilla).
     fn run_unlocked(&mut self, cmd: Box<dyn Command>) -> Option<Vec<Patch>> {
-        self.run_guarded(cmd, false)
+        self.run_guarded(cmd, Guard::Unlocked)
     }
 
-    fn run_guarded(&mut self, cmd: Box<dyn Command>, guard: bool) -> Option<Vec<Patch>> {
+    fn run_guarded(&mut self, cmd: Box<dyn Command>, guard: Guard) -> Option<Vec<Patch>> {
+        // Una página de servidor con el diseño bloqueado solo se edita en la vista de código.
+        let server = self.doc.is_server();
+        if server && guard == Guard::Design && !self.doc.design_editable() {
+            self.status = t("status.server_locked_design");
+            return None;
+        }
         // En una página de plantilla, lo que fija la plantilla no se cambia: la orden se
-        // aplica, se compara y, si lo tocó, se revierte y se olvida.
-        let before = if guard { self.doc.to_saved_html().html } else { String::new() };
-        let locked = guard && template::locked_text(&before).is_some();
-        match self.history.execute(&mut self.doc, cmd) {
-            Ok(patches) if locked && guard_locked(&before, &self.doc.to_saved_html().html).is_err() => {
+        // aplica, se compara y, si lo tocó, se revierte y se olvida. En una página de servidor
+        // las marcas de plantilla son comentarios corrientes; lo que se vigila es que el
+        // resultado de una orden del diseño se pueda guardar conservando el texto.
+        let checked = if server { guard == Guard::Design } else { guard != Guard::Unlocked };
+        let before = if checked { self.doc.to_saved_html().html } else { String::new() };
+        let locked = checked && !server && template::locked_text(&before).is_some();
+        let patches = match self.history.execute(&mut self.doc, cmd) {
+            Ok(patches) => patches,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return None;
+            }
+        };
+        let refusal = if locked {
+            guard_locked(&before, &self.doc.to_saved_html().html).err()
+        } else if server && checked {
+            server_refusal(&before, &self.doc.to_saved_html(), self.doc.design_editable())
+        } else {
+            None
+        };
+        match refusal {
+            Some(why) => {
                 let back = self.history.discard_last(&mut self.doc).unwrap_or_default();
                 // El lienzo pudo mostrar ya el cambio (texto escrito en él): se le envía y se
                 // deshace (una recarga basta si alguno recarga), y la vista de código vuelve al
@@ -3316,10 +3644,10 @@ impl App {
                 self.locks = None;
                 self.code_dirty = true;
                 self.code_force = true;
-                self.status = t("status.template_locked");
+                self.status = why;
                 None
             }
-            Ok(patches) => {
+            None => {
                 self.doc_version += 1;
                 self.undo_log.push(Step::Doc);
                 self.redo_log.clear();
@@ -3328,10 +3656,6 @@ impl App {
                 self.code_dirty = true;
                 self.status.clear();
                 Some(patches)
-            }
-            Err(e) => {
-                self.status = format!("⚠ {e}");
-                None
             }
         }
     }
@@ -3428,7 +3752,8 @@ impl App {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
-                    let done = self.run(Box::new(ReplaceDocument::new(&html, self.doc.dialect()).named(StepName::new("step.type_code"))));
+                    let step = ReplaceDocument::new(&html, self.doc.dialect()).named(StepName::new("step.type_code"));
+                    let done = self.run_guarded(Box::new(step), Guard::Typed);
                     if let Some(patches) = &done {
                         self.restore_selection(patches, key);
                     }
@@ -3463,7 +3788,11 @@ impl App {
                     self.selection = Some(id);
                     self.clear_notice();
                     if self.is_locked(id) {
-                        self.status = t("status.template_locked_select");
+                        self.status = if self.doc.is_server() {
+                            t("status.server_locked_design")
+                        } else {
+                            t("status.template_locked_select")
+                        };
                     }
                     self.highlight();
                     self.show_in_code(id);
@@ -3552,7 +3881,12 @@ impl App {
             FromWebview::SnippetDraft { index } => self.snippet_draft(index),
             FromWebview::DraftText { text } => self.send_draft(&text),
             FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),            FromWebview::EditText { id, text } => {
-                if self.doc.text(id).as_deref() != Some(text.as_str())
+                if self.server_refuses(Some(ServerCheck::Text(id))) {
+                    // Su texto con código no se puede escribir (`text` da `None`): el lienzo,
+                    // que ya muestra lo tecleado, vuelve a cargar el documento, que no cambió.
+                    self.sync_shared();
+                    self.reload_canvas();
+                } else if self.doc.text(id).as_deref() != Some(text.as_str())
                     && self.run(Box::new(SetText::new(id, text))).is_none()
                 {
                     // El lienzo ya muestra el texto editado: devolverle el real.
@@ -3562,7 +3896,9 @@ impl App {
                 }
             }
             FromWebview::SetAttr { id, name, value } => {
-                if self.doc.attr(id, &name.to_ascii_lowercase()) != value {
+                if self.doc.attr(id, &name.to_ascii_lowercase()) != value
+                    && !self.server_refuses(Some(ServerCheck::Attr(id, &name, value.as_deref())))
+                {
                     self.run(Box::new(SetAttr::new(id, name, value)));
                 }
             }
@@ -3652,11 +3988,14 @@ impl App {
                 other => self.status = t!("status.theme_unknown", theme = other),
             },
             FromWebview::SetDecl { style, rule, name, value } => {
-                match self.doc.css_with_decl(style, rule, &name, value.as_deref()) {
-                    Some(css) => {
-                        self.run(Box::new(SetText::new(style, css)));
+                // Un `<style>` con código de servidor no se toca desde Estilos.
+                if !self.server_refuses(Some(ServerCheck::Text(style))) {
+                    match self.doc.css_with_decl(style, rule, &name, value.as_deref()) {
+                        Some(css) => {
+                            self.run(Box::new(SetText::new(style, css)));
+                        }
+                        None => self.status = t("status.invalid_declaration"),
                     }
-                    None => self.status = t("status.invalid_declaration"),
                 }
             }
             FromWebview::Matches { id, rules } => {
@@ -3679,6 +4018,7 @@ impl App {
         if !from_code && self.code_dirty {
             self.code_force = true;
         }
+        self.notice_locked_design();
         if !self.status.is_empty() && (reports || self.status != status_before) {
             self.status_seq += 1;
         }
@@ -4189,6 +4529,9 @@ impl App {
                 return false;
             }
         };
+        if self.doc.is_server() {
+            return self.insert_by_text(&tag, &attrs, parent, index);
+        }
 
         let Some(patches) = self.run(Box::new(InsertElement::with_attrs(parent, index, tag, attrs))) else {
             return false;
@@ -4199,6 +4542,32 @@ impl App {
                 self.highlight();
             }
         }
+        true
+    }
+
+    /// `insert_with` en una página de servidor: el HTML del elemento nuevo se escribe en el
+    /// hueco `index` de `parent`, sin tocar el resto del texto, y queda seleccionado.
+    fn insert_by_text(&mut self, tag: &str, attrs: &[(String, String)], parent: NodeId, index: usize) -> bool {
+        if self.server_refuses(None) {
+            return false;
+        }
+        let Some(fragment) = Document::fragment_for(tag, attrs) else {
+            self.status = format!("⚠ {}", t!("command.cannot_insert_tag", tag = tag));
+            return false;
+        };
+        let elements = temiktli_core::fragment_elements(&fragment, self.doc.dialect());
+        let saved = self.doc.to_saved_html().html;
+        let (inserted, key) = match self.doc.with_inserted(&saved, parent, index, &fragment, elements) {
+            Ok(done) => done,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return false;
+            }
+        };
+        let step = ReplaceDocument::new(&inserted, self.doc.dialect()).named(StepName::new("step.insert_element").arg("tag", tag));
+        let Some(patches) = self.run(Box::new(step)) else { return false };
+        self.restore_selection(&patches, Some(key));
+        self.code_force = true;
         true
     }
 
@@ -4280,6 +4649,7 @@ impl App {
         self.doc = Document::parse_in(text, dialect);
         self.doc_version += 1;
         self.history = History::default();
+        self.lock_told = false;
         // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
         self.undo_log.retain(|s| matches!(s, Step::Text(_)));
         self.redo_log.retain(|s| matches!(s, Step::Text(_)));
@@ -4390,6 +4760,8 @@ impl App {
         self.doc_bom = bom;
         self.doc_version += 1;
         self.history = History::default();
+        // Otro documento: si su diseño está bloqueado, se avisa de nuevo.
+        self.lock_told = false;
         self.undo_log.clear();
         self.redo_log.clear();
         // Documento nuevo: árbol nuevo aunque la versión coincidiera.
@@ -4416,6 +4788,9 @@ impl App {
     /// guardó, abre el documento con el programa del sistema para `.html`. El aviso del guardado
     /// se queda y se le añade el de la vista previa. Una plantilla no se abre (el sistema no sabe).
     fn preview_in_browser(&mut self) {
+        if self.server_refuses(Some(ServerCheck::Unavailable)) {
+            return;
+        }
         if self.is_template() {
             self.status = t("status.preview_template");
             return;
@@ -4628,6 +5003,150 @@ mod tests {
         assert_eq!(super::guard_locked(page, &page.replace("Hola", "Adiós")), Ok(()));
         assert_eq!(super::guard_locked(page, &page.replace("Menú", "Otro")), Err(t("status.template_locked")));
         assert_eq!(super::guard_locked("<p>a</p>", "<nav>b</nav>"), Ok(()));
+    }
+
+    /// Una página de contenido: lo que se ve va dentro de sus regiones.
+    const CONTENT_PAGE: &str = "<%@ Page Title=\"C\" MasterPageFile=\"~/Site.Master\" %>\n\
+        <asp:Content ID=\"Cuerpo\" ContentPlaceHolderID=\"Main\" runat=\"server\">\n    <h2>Noticias</h2>\n</asp:Content>\n";
+    /// Una página de servidor completa, con código en textos y en un atributo.
+    const FULL_PAGE: &str = "<%@ Page Language=\"C#\" %>\n<!DOCTYPE html>\n<html>\n<head runat=\"server\">\n\
+        <title><%: T %></title>\n<script>var u = \"<%= Url %>\";</script>\n<script>var u = 1;</script>\n</head>\n<body>\n\
+        <h1>Hola</h1>\n<p>Hoy: <%= DateTime.Now %></p>\n<a href=\"<%= U %>\" title=\"t\" class=\"c\">enlace</a>\n</body>\n</html>\n";
+    /// Un control: ni `<head>` ni `<body>` escritos.
+    const CONTROL: &str = "<%@ Control Language=\"C#\" %>\n<div>\n<a href=\"<%= U %>\">x</a>\n</div>\n";
+
+    fn preserved(html: String) -> SavedHtml {
+        SavedHtml { html, mode: SaveMode::Preserved }
+    }
+
+    /// Los elementos `tag` de `doc`, en orden (los ids se dan en orden de documento al analizar).
+    fn tagged(doc: &Document, tag: &str) -> Vec<NodeId> {
+        (1..500).filter(|&id| doc.tag(id).as_deref() == Some(tag)).collect()
+    }
+
+    #[test]
+    fn server_refusal_reasons() {
+        let before = CONTENT_PAGE;
+        let inside = before.replace("</h2>\n", "</h2>\n    <p>n</p>\n");
+        assert_eq!(server_refusal(before, &preserved(inside.clone()), true), None);
+        let outside = format!("{before}<p>n</p>\n");
+        assert_eq!(server_refusal(before, &preserved(outside), true), Some(t("status.server_outside_region")));
+        let normalized = SavedHtml { html: before.to_string(), mode: SaveMode::Normalized("x".into()) };
+        assert_eq!(server_refusal(before, &normalized, true), Some(t("status.server_edit_refused")));
+        assert_eq!(server_refusal(before, &preserved(inside), false), Some(t("status.server_edit_refused")));
+        // Lo que ya estaba fuera de las regiones no cuenta: solo que cambie.
+        let with_outside = format!("{before}<p>fuera</p>\n");
+        let changed = with_outside.replace("Noticias", "Avisos");
+        assert_eq!(server_refusal(&with_outside, &preserved(changed), true), None);
+        // Una página completa no tiene regiones: cualquier resultado que se guarde tal cual vale.
+        assert_eq!(server_refusal(FULL_PAGE, &preserved(format!("{FULL_PAGE}<p>n</p>\n")), true), None);
+        assert_eq!(server_refusal(FULL_PAGE, &preserved(FULL_PAGE.replace("Hola", "Adiós")), true), None);
+    }
+
+    #[test]
+    fn server_precheck_reasons() {
+        let full = Document::parse_in(FULL_PAGE, Dialect::Server);
+        let full_saved = full.to_saved_html().html;
+        let control = Document::parse_in(CONTROL, Dialect::Server);
+        let control_saved = control.to_saved_html().html;
+        let check = |d: &Document, s: &str, c: ServerCheck| server_precheck(d, s, c);
+        let refused = |key: &str| Some(t(key));
+
+        assert_eq!(check(&full, &full_saved, ServerCheck::Unavailable), refused("status.server_not_available"));
+        assert_eq!(check(&full, &full_saved, ServerCheck::NeedsHead), None);
+        assert_eq!(check(&full, &full_saved, ServerCheck::NeedsBody), None);
+        assert_eq!(check(&control, &control_saved, ServerCheck::NeedsHead), refused("status.server_no_head"));
+        assert_eq!(check(&control, &control_saved, ServerCheck::NeedsBody), refused("status.server_no_head"));
+
+        let scripts = tagged(&full, "script");
+        let title = full.find_tag("title").unwrap();
+        assert_eq!(check(&full, &full_saved, ServerCheck::Text(scripts[0])), refused("status.server_text_has_code"));
+        assert_eq!(check(&full, &full_saved, ServerCheck::Text(title)), refused("status.server_text_has_code"));
+        assert_eq!(check(&full, &full_saved, ServerCheck::Text(scripts[1])), None);
+
+        let a = full.find_tag("a").unwrap();
+        assert_eq!(
+            check(&full, &full_saved, ServerCheck::Attr(a, "href", Some("x"))),
+            Some(t!("status.server_attr_has_code", name = "href"))
+        );
+        assert_eq!(check(&full, &full_saved, ServerCheck::Attr(a, "title", Some("<%= x %>"))), refused("status.server_code_in_value"));
+        assert_eq!(check(&full, &full_saved, ServerCheck::Attr(a, "class", Some("y"))), None);
+        assert_eq!(check(&full, &full_saved, ServerCheck::Attr(a, "class", None)), None);
+
+        // En un documento HTML no hay nada que comprobar.
+        let html = Document::parse(FULL_PAGE);
+        let html_saved = html.to_saved_html().html;
+        let (h_scripts, h_title, h_a) = (tagged(&html, "script"), html.find_tag("title").unwrap(), html.find_tag("a").unwrap());
+        for c in [
+            ServerCheck::Unavailable,
+            ServerCheck::NeedsHead,
+            ServerCheck::NeedsBody,
+            ServerCheck::Text(h_scripts[0]),
+            ServerCheck::Text(h_title),
+            ServerCheck::Attr(h_a, "href", Some("x")),
+            ServerCheck::Attr(h_a, "title", Some("<%= x %>")),
+        ] {
+            assert_eq!(check(&html, &html_saved, c), None);
+        }
+        let plain_control = Document::parse(CONTROL);
+        assert_eq!(check(&plain_control, &plain_control.to_saved_html().html, ServerCheck::NeedsHead), None);
+    }
+
+    #[test]
+    fn a_fragment_with_blocks_or_controls_has_server_code() {
+        assert!(fragment_has_server_code("<p>Hoy: <%= DateTime.Now %></p>"));
+        assert!(fragment_has_server_code("<div><asp:Button ID=\"b\" runat=\"server\" /></div>"));
+        assert!(fragment_has_server_code("<a href=\"<%= U %>\">x</a>"));
+        assert!(!fragment_has_server_code("<p class=\"a\">Hola <b>mundo</b></p>"));
+    }
+
+    /// Insertar al final del cuerpo de una página de contenido cae fuera de sus regiones: el
+    /// núcleo lo hace y `server_refusal` lo rechaza; dentro de una región vale.
+    #[test]
+    fn inserting_outside_the_regions_of_a_content_page_is_refused() {
+        let doc = Document::parse_in(CONTENT_PAGE, Dialect::Server);
+        assert!(doc.design_editable());
+        let body = doc.find_tag("body").unwrap();
+        let frag = Document::fragment_for("p", &[]).unwrap();
+        let n = temiktli_core::fragment_elements(&frag, Dialect::Server);
+        let (after, _) = doc.with_inserted(CONTENT_PAGE, body, usize::MAX, &frag, n).unwrap();
+        let after = Document::parse_in(&after, Dialect::Server);
+        assert_eq!(
+            server_refusal(CONTENT_PAGE, &after.to_saved_html(), after.design_editable()),
+            Some(t("status.server_outside_region"))
+        );
+        let h2 = doc.find_tag("h2").unwrap();
+        let (parent, index) = doc.parent_and_index(h2).unwrap();
+        let (after, _) = doc.with_inserted(CONTENT_PAGE, parent, index + 1, &frag, n).unwrap();
+        let after = Document::parse_in(&after, Dialect::Server);
+        assert_eq!(server_refusal(CONTENT_PAGE, &after.to_saved_html(), after.design_editable()), None);
+    }
+
+    #[test]
+    fn undo_returns_the_exact_text() {
+        let mut doc = Document::parse_in(FULL_PAGE, Dialect::Server);
+        assert!(doc.design_editable());
+        let mut history = History::default();
+        let h1 = doc.find_tag("h1").unwrap();
+        history.execute(&mut doc, Box::new(SetText::new(h1, "Adiós".into()))).unwrap();
+        let p = doc.find_tag("p").unwrap();
+        assert!(doc.has_server_code(p));
+        let removed = doc.with_removed(&doc.to_saved_html().html, p).unwrap();
+        history.execute(&mut doc, Box::new(ReplaceDocument::new(&removed, Dialect::Server))).unwrap();
+        let a = doc.find_tag("a").unwrap();
+        history.execute(&mut doc, Box::new(SetAttr::new(a, "class".into(), Some("d".into())))).unwrap();
+        let last = doc.to_saved_html();
+        assert_eq!(last.mode, SaveMode::Preserved);
+        assert!(last.html.contains("<h1>Adiós</h1>") && !last.html.contains("DateTime") && last.html.contains("class=\"d\""));
+        assert!(last.html.contains("href=\"<%= U %>\"") && last.html.contains("<title><%: T %></title>"));
+        for _ in 0..3 {
+            history.undo(&mut doc).unwrap();
+        }
+        assert_eq!(doc.to_saved_html().html, FULL_PAGE);
+        for _ in 0..3 {
+            history.redo(&mut doc).unwrap();
+        }
+        assert_eq!(doc.to_saved_html().html, last.html);
     }
 
     /// Sitio temporal con `blog/x.html`, `Templates/base.dwt` y otra carpeta fuera.
@@ -6804,6 +7323,7 @@ fn run() -> wry::Result<()> {
         dragging: false,
         doc_version: 0,
         locks: None,
+        lock_told: false,
         review: None,
         auto_review: true,
         span_index: None,

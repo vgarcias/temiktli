@@ -514,6 +514,16 @@
   },
 
   "status": {
+    "server_locked_design": "⚠ O design desta página está bloqueado porque o seu HTML não pode ser analisado com segurança. Edite-a na vista de código.",
+    "server_edit_refused": "⚠ Esta alteração não pode ser feita a partir do design sem alterar o resto da página. Faça-a na vista de código.",
+    "server_outside_region": "⚠ Nesta página todo o conteúdo vai dentro de uma região. Selecione primeiro um elemento do conteúdo.",
+    "server_text_has_code": "⚠ Este texto contém código de servidor: edite-o na vista de código.",
+    "server_attr_has_code": "⚠ O atributo {name} contém código de servidor: edite-o na vista de código.",
+    "server_code_in_value": "⚠ O código de servidor escreve-se na vista de código.",
+    "server_not_available": "⚠ Este comando não está disponível numa página de servidor.",
+    "server_no_head": "⚠ Esta página não tem <head> nem <body> próprios: isso faz-se na página que os tem.",
+    "server_deleted_with_code": "Eliminado. ⚠ Continha código de servidor, que não se vê no design; pode ser anulado.",
+    "server_copied_with_code": "⚠ A cópia contém código de servidor que não se vê no design e pode repetir identificadores: reveja-a na vista de código.",
     "duplicated": "Duplicado: {tag}",
     "duplicate_forbidden": "⚠ Não é possível duplicar <{tag}>",
     "history_jump": "Histórico: {name}",
