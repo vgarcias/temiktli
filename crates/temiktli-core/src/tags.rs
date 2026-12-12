@@ -195,6 +195,12 @@ pub(crate) fn can_wrap_in_div(parent: &str, tag: &str) -> bool {
     !matches!(tag, "html" | "head" | "body") && accepts_child(parent, "div").is_ok() && accepts_child("div", tag).is_ok()
 }
 
+/// ¿Se puede duplicar un `<tag>`? No lo que es único en la página: `html`, `head`, `body`, el
+/// `<title>`, la `<base>` y el `<meta charset>` (`charset`: lleva ese atributo).
+pub(crate) fn can_duplicate(tag: &str, charset: bool) -> bool {
+    !matches!(tag, "html" | "head" | "body" | "title" | "base") && !(tag == "meta" && charset)
+}
+
 /// ¿Es una etiqueta «en línea» (cuyo espacio alrededor se ve)?
 pub(crate) fn is_phrasing_tag(tag: &str) -> bool {
     PHRASING.contains(&tag)
@@ -248,6 +254,11 @@ impl Document {
         }
         accept_into(self, parent, &tag)?;
         Ok((parent, index))
+    }
+
+    /// ¿Se puede duplicar `id` (`can_duplicate`)?
+    pub fn duplicate_allowed(&self, id: NodeId) -> bool {
+        self.tag(id).is_some_and(|tag| can_duplicate(&tag, self.attr(id, "charset").is_some()))
     }
 
     /// ¿Se puede envolver `id` con un `<div>` sin romper el anidado (`can_wrap_in_div`)?

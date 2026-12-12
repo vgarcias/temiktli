@@ -828,6 +828,18 @@ fn delete_summary(rel: &str, is_dir: bool, im: &fileops::Impact, dirty_tabs: usi
     s
 }
 
+/// Los nombres del Historial que viajan en `PanelState`: solo si cambiaron desde lo último
+/// enviado (`sent`); si no, `None` y el panel conserva los que tiene. El historial no tiene
+/// límite: mandarlo entero en cada actualización no sale gratis.
+type SentNames = Option<(Vec<String>, Vec<String>)>;
+fn names_to_send(sent: &mut SentNames, undo: Vec<String>, redo: Vec<String>) -> (Option<Vec<String>>, Option<Vec<String>>) {
+    if matches!(sent, Some((u, r)) if *u == undo && *r == redo) {
+        return (None, None);
+    }
+    *sent = Some((undo.clone(), redo.clone()));
+    (Some(undo), Some(redo))
+}
+
 /// Respuesta al panel mientras se arrastra en el árbol DOM (`dropState`): si se puede soltar
 /// `place` de `target` y, si no, por qué. Repite la fila (`target`, `place`) a la que contesta.
 fn tree_drop_reply(check: Result<(NodeId, usize), String>, target: NodeId, place: &str) -> serde_json::Value {
@@ -871,12 +883,18 @@ fn unchecked_text(plan: &fileops::RenamePlan, not_checked: usize) -> String {
     t!("dialog.rename_only_unchecked", from = plan.from_rel, to = plan.to_rel, unchecked = tn("units.unchecked", not_checked))
 }
 
-/// Actualiza la ruta de las hojas en los pasos de deshacer/rehacer tras un renombrado.
+/// Actualiza la ruta de las hojas en los pasos de deshacer/rehacer tras un renombrado, y la
+/// que nombran (`file`) para el Historial.
 fn remap_steps(steps: &mut [Step], from: &str, to: &str, is_dir: bool) {
     for step in steps {
         if let Step::Text(edit) = step {
             if let Some(new_rel) = rename_open_path(&edit.rel, from, to, is_dir) {
                 edit.rel = new_rel;
+            }
+            for (_, value) in edit.name.args.iter_mut().filter(|(key, _)| key == "file") {
+                if let Some(new_value) = rename_open_path(value, from, to, is_dir) {
+                    *value = new_value;
+                }
             }
         }
     }
@@ -1015,6 +1033,8 @@ struct App {
     dom_open: bool,
     /// `doc_version` del último árbol enviado al panel (`None` = hay que enviarlo).
     outline_sent: Option<u32>,
+    /// Nombres del Historial (deshacer, rehacer) enviados la última vez (`None` = enviarlos).
+    names_sent: SentNames,
     canvas: WebView,
     panel: WebView,
 }
@@ -1223,10 +1243,15 @@ impl App {
             self.doc.outline()
         });
         let names = |list: Vec<StepName>| list.iter().map(StepName::text).collect();
+        let (undo_names, redo_names) = names_to_send(
+            &mut self.names_sent,
+            names(history_names(&self.undo_log, &self.history.undo_names())),
+            names(history_names(self.redo_log.iter().rev(), &self.history.redo_names())),
+        );
         PanelState {
             outline,
-            undo_names: names(history_names(&self.undo_log, &self.history.undo_names())),
-            redo_names: names(history_names(self.redo_log.iter().rev(), &self.history.redo_names())),
+            undo_names,
+            redo_names,
             selection: self.selection.and_then(|id| self.doc.selection_info(id)),
             can_undo: !self.undo_log.is_empty(),
             can_redo: !self.redo_log.is_empty(),
@@ -3141,7 +3166,8 @@ impl App {
         };
         match action {
             "duplicate" => {
-                if matches!(tag.as_str(), "html" | "head" | "body") {
+                // Ni `html`, `head`, `body`, ni lo único del `<head>` (título, base, juego de caracteres).
+                if !self.doc.duplicate_allowed(id) {
                     self.status = t!("status.duplicate_forbidden", tag = tag);
                     return;
                 }
@@ -3303,8 +3329,11 @@ impl App {
                 self.code_dirty = true;
                 self.code_force = true;
                 self.files_dirty = true;
-                // Un panel recargado con la sección DOM abierta vuelve a necesitar el árbol.
-                self.outline_sent = None;
+                // El árbol no se vuelve a mandar aquí: `Ready` no dice qué vista lo envía y el
+                // lienzo lo manda tras cada recarga. Un panel recargado manda `SetDomOpen` justo
+                // después, y eso basta para que reciba el árbol.
+                // Los nombres del Historial sí: son pocos datos y un panel recargado no los tiene.
+                self.names_sent = None;
                 self.send_snippets();
                 self.send_catalog();
             }
@@ -4769,6 +4798,50 @@ mod tests {
         let mut one = vec![css("a.css")];
         remap_steps(&mut one, "a.css", "b.css", false);
         assert_eq!(rel_of(&one[0]), "b.css");
+    }
+
+    #[test]
+    fn undo_step_names_follow_a_renamed_sheet() {
+        // El Historial nombra la hoja del paso («Cambiar color en css/a.css»): tras renombrarla,
+        // el nombre dice la ruta nueva; los demás argumentos y las otras hojas no cambian.
+        let named = |rel: &str| {
+            let name = StepName::new("step.set_decl").arg("prop", "color").arg("file", rel);
+            Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into(), name })
+        };
+        let args_of = |s: &Step| match s {
+            Step::Text(e) => e.name.args.clone(),
+            Step::Doc => Vec::new(),
+        };
+        let mut steps = vec![named("css/a.css"), named("otra/b.css")];
+        remap_steps(&mut steps, "css", "estilos", true);
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(args_of(&steps[0]), vec![pair("prop", "color"), pair("file", "estilos/a.css")]);
+        assert_eq!(args_of(&steps[1]), vec![pair("prop", "color"), pair("file", "otra/b.css")]);
+    }
+
+    #[test]
+    fn history_names_travel_only_when_they_change() {
+        let v = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let mut sent = None;
+        // La primera vez van; si no cambian, no (el panel conserva lo último).
+        assert_eq!(names_to_send(&mut sent, v(&["A"]), v(&[])), (Some(v(&["A"])), Some(v(&[]))));
+        assert_eq!(names_to_send(&mut sent, v(&["A"]), v(&[])), (None, None));
+        // Deshacer pasa un nombre al rehacer: van los dos.
+        assert_eq!(names_to_send(&mut sent, v(&[]), v(&["A"])), (Some(v(&[])), Some(v(&["A"]))));
+        // Olvidar lo enviado (una vista recargada) los vuelve a mandar.
+        sent = None;
+        assert_eq!(names_to_send(&mut sent, v(&[]), v(&["A"])), (Some(v(&[])), Some(v(&["A"]))));
+        // El panel guarda el último historial si llega `null`.
+        assert!(PANEL_HTML_SRC.contains("if (s.undo_names == null) return;"));
+    }
+
+    #[test]
+    fn a_reloaded_panel_asks_for_the_dom_tree_right_after_ready() {
+        // `Ready` no vuelve a mandar el árbol (lo manda también el lienzo tras cada recarga): es
+        // el `SetDomOpen` que sigue al `Ready` del panel el que lo pide.
+        let ready = PANEL_HTML_SRC.rfind("send({ type: 'Ready' });").unwrap();
+        let rest = &PANEL_HTML_SRC[ready..];
+        assert!(rest.trim_start_matches("send({ type: 'Ready' });").trim_start().starts_with("sendDomOpen();"));
     }
 
     fn sheet_step(rel: &str, key: &str) -> Step {
@@ -6595,6 +6668,7 @@ fn run() -> wry::Result<()> {
         redo_log: Vec::new(),
         dom_open: false,
         outline_sent: None,
+        names_sent: None,
         code,
         code_open: true,
         arrangement: Arrangement::Below,

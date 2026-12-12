@@ -628,6 +628,7 @@ fn outline_element(
         can_delete,
         can_unwrap: can_delete && !is_void(&tag) && !raw,
         can_wrap: parent.is_some_and(|p| crate::tags::can_wrap_in_div(p, &tag)),
+        can_duplicate: crate::tags::can_duplicate(&tag, attr("charset").is_some()),
     });
     if raw {
         return;
@@ -662,6 +663,7 @@ fn outline_element(
                     can_delete: false,
                     can_unwrap: false,
                     can_wrap: false,
+                    can_duplicate: false,
                 });
             }
             _ => {}

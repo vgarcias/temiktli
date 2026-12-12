@@ -946,7 +946,7 @@
     ctx.querySelectorAll('[data-menu="dom"]').forEach((b) => {
       const action = b.dataset.action;
       b.disabled = action === 'unwrap' ? !it.can_unwrap : action === 'wrap' ? !it.can_wrap
-        : action !== 'select' && !it.can_delete;
+        : action === 'duplicate' ? !it.can_duplicate : action !== 'select' && !it.can_delete;
     });
     place();
   }
@@ -1553,8 +1553,10 @@
   let histSig = null;
   const histRows = () => [...histBox.querySelectorAll('.h')];
 
+  // Rust solo manda los nombres cuando cambian: `null` = se conservan los que hay.
   function renderHistory(s) {
-    const undo = s.undo_names || [], redo = s.redo_names || [];
+    if (s.undo_names == null) return;
+    const undo = s.undo_names, redo = s.redo_names || [];
     const sig = JSON.stringify([undo, redo]);
     if (sig === histSig) return;
     histSig = sig;

@@ -279,7 +279,7 @@
   "panel": {
     "history": {
       "title": "Verlauf",
-      "hint": "Klicke auf einen Schritt, um dorthin zurückzukehren",
+      "hint": "Klicken Sie auf einen Schritt, um dorthin zurückzukehren",
       "start": "● Dokument geöffnet"
     },
     "dom": {

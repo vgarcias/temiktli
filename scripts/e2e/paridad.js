@@ -1880,6 +1880,9 @@ async function scenarioDomTree(root) {
     ok('body: Eliminar, Duplicar, Envolver y Quitar etiqueta desactivados; Seleccionar no', body === 'select:sí duplicate:no wrap:no unwrap:no delete:no', body);
     const h1 = await states('h1');
     ok('…en h1 están todas activas', h1 === 'select:sí duplicate:sí wrap:sí unwrap:sí delete:sí', h1);
+    // El título es único y solo va en el <head>: ni se duplica ni se envuelve con un <div>.
+    const title = await states('title');
+    ok('…en title, Duplicar, Envolver y Quitar etiqueta desactivados; Eliminar no', title === 'select:sí duplicate:no wrap:no unwrap:no delete:sí', title);
 
     // Con el teclado: Mayús+F10 abre el menú con el foco en la primera orden; Esc lo cierra y vuelve a la fila.
     await domRow(s, 'h1').focus();

@@ -704,6 +704,23 @@ mod tests {
     }
 
     #[test]
+    fn unique_head_elements_cannot_be_duplicated() {
+        let d = Document::parse(
+            "<html><head><meta charset=\"utf-8\"><base href=\"/\"><title>T</title><meta name=\"x\" content=\"y\"></head><body><p>a</p></body></html>",
+        );
+        let item = |label: &str, nth: usize| d.outline().into_iter().filter(|i| i.label == label).nth(nth).unwrap();
+        // Solo puede haber un título, una base y una declaración de juego de caracteres.
+        for (label, nth) in [("title", 0), ("base", 0), ("meta", 0), ("html", 0), ("head", 0), ("body", 0)] {
+            let it = item(label, nth);
+            assert!(!it.can_duplicate && !d.duplicate_allowed(it.id), "{label}");
+        }
+        for (label, nth) in [("meta", 1), ("p", 0)] {
+            let it = item(label, nth);
+            assert!(it.can_duplicate && d.duplicate_allowed(it.id), "{label} {nth}");
+        }
+    }
+
+    #[test]
     fn outline_marks_what_can_be_wrapped_in_a_div() {
         let d = Document::parse(NEST_PAGE);
         let can_wrap = |tag: &str| d.outline().into_iter().find(|i| i.label == tag).unwrap().can_wrap;

@@ -6,8 +6,8 @@ const D = require('./domtree.js');
 
 // Un resumen como el que manda Rust (`outline`): elementos con su clave estructural y líneas de
 // texto (id 0, clave vacía) con la profundidad de sus hermanos.
-const el = (id, depth, label, key, kids) => ({ id, depth, label, text: false, key, kids, can_delete: depth > 1, can_unwrap: depth > 1, can_wrap: depth > 1 });
-const txt = (depth, label) => ({ id: 0, depth, label, text: true, key: [], kids: false, can_delete: false, can_unwrap: false, can_wrap: false });
+const el = (id, depth, label, key, kids) => ({ id, depth, label, text: false, key, kids, can_delete: depth > 1, can_unwrap: depth > 1, can_wrap: depth > 1, can_duplicate: depth > 1 });
+const txt = (depth, label) => ({ id: 0, depth, label, text: true, key: [], kids: false, can_delete: false, can_unwrap: false, can_wrap: false, can_duplicate: false });
 const OUTLINE = [
   el(1, 0, 'html', [0], true),
   el(2, 1, 'body', [0, 0], true),

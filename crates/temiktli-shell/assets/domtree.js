@@ -2,8 +2,9 @@
 // resumen del documento que manda Rust (`outline`); el dibujo, el menú y el arrastre están en
 // panel.html.
 //
-// Un elemento del resumen es { id, depth, label, text, key, kids, can_delete, can_unwrap, can_wrap }; las
-// líneas de texto llevan `text: true`, id 0 y `key` vacía. Lo abierto o cerrado a mano (`manual`)
+// Un elemento del resumen es { id, depth, label, text, key, kids, can_delete, can_unwrap, can_wrap,
+// can_duplicate }; las líneas de texto llevan `text: true`, id 0 y `key` vacía. Lo abierto o
+// cerrado a mano (`manual`)
 // es un Map de clave estructural ("0/1/2") a bool: sobrevive a una recarga, que cambia los ids.
 'use strict';
 (function (root) {

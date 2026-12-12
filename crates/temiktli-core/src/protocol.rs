@@ -307,6 +307,9 @@ pub struct OutlineItem {
     /// Se puede envolver con un `<div>` sin romper el anidado (ni `html`, `head`, `body`, ni lo
     /// que solo va en el `<head>` o dentro de una lista, tabla…).
     pub can_wrap: bool,
+    /// Se puede duplicar: ni `html`, `head`, `body`, ni lo que es único en el `<head>`
+    /// (`<title>`, `<base>`, `<meta charset>`).
+    pub can_duplicate: bool,
 }
 
 /// Rust → panel: elemento seleccionado.
@@ -413,7 +416,10 @@ pub struct PanelState {
     /// si el documento cambió desde el último envío (`None` = el panel conserva el que tiene).
     pub outline: Option<Vec<OutlineItem>>,
     /// Nombres (traducidos) de los pasos que se pueden deshacer, del más antiguo al último.
-    pub undo_names: Vec<String>,
-    /// Nombres de los pasos que se pueden rehacer, el próximo a rehacer primero.
-    pub redo_names: Vec<String>,
+    /// `None` si no cambiaron desde el último envío (el panel conserva los que tiene); viaja
+    /// siempre junto con `redo_names`.
+    pub undo_names: Option<Vec<String>>,
+    /// Nombres de los pasos que se pueden rehacer, el próximo a rehacer primero (`None` como
+    /// `undo_names`).
+    pub redo_names: Option<Vec<String>>,
 }
