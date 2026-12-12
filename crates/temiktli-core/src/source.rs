@@ -243,6 +243,12 @@ impl SourceMap {
         Some(SourceMap { text: src.to_string(), elems })
     }
 
+    /// ¿Tiene el elemento etiqueta propia en el texto? (`false` en los implícitos: `html`,
+    /// `head`, `body`, `tbody`… que el parser crea sin que estén escritos.)
+    pub(crate) fn has_own_tag(&self, id: NodeId) -> bool {
+        self.elems.get(&id).is_some_and(|e| e.start.is_some())
+    }
+
     /// El valor del atributo `name` de `id` tal como está escrito en el texto, si en el árbol
     /// sigue valiendo `raw` (lo que valía al leer el texto).
     pub(crate) fn written_attr(&self, id: NodeId, name: &str, raw: &str) -> Option<String> {

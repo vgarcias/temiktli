@@ -124,22 +124,34 @@ struct El {
     id: NodeId,
     tag: String,
     parent: Option<NodeId>,
+    /// Atributos con valor conocido. En una página de servidor no entran los que llevan código
+    /// (están en `coded`): su valor no se sabe, así que ninguna regla lo juzga.
     attrs: Vec<(String, String)>,
+    /// Nombres de los atributos cuyo valor lleva código de servidor (siempre vacío en HTML).
+    coded: Vec<String>,
     /// Texto accesible del contenido (incluye el `alt` de imágenes y los `aria-label`).
     name: String,
 }
 
 impl El {
+    /// El valor del atributo; `None` si no está o si su valor lleva código (desconocido).
     fn attr(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
 
-    fn has(&self, name: &str) -> bool {
-        self.attr(name).is_some()
+    /// ¿El valor del atributo lleva código de servidor?
+    fn coded(&self, name: &str) -> bool {
+        self.coded.iter().any(|k| k == name)
     }
 
+    /// ¿Está el atributo (con valor conocido o con código)?
+    fn has(&self, name: &str) -> bool {
+        self.attr(name).is_some() || self.coded(name)
+    }
+
+    /// ¿Tiene el atributo un valor no vacío? Un valor con código cuenta como no vacío.
     fn non_empty(&self, name: &str) -> bool {
-        self.attr(name).is_some_and(|v| !v.trim().is_empty())
+        self.coded(name) || self.attr(name).is_some_and(|v| !v.trim().is_empty())
     }
 
     /// ¿Tiene nombre accesible (aria-label, aria-labelledby, title o contenido)?
@@ -152,9 +164,14 @@ impl El {
 }
 
 /// Texto que un lector de pantalla leería para este contenido.
-fn content_name(h: &Handle, out: &mut String) {
+/// En una página de servidor (`server`), el código de dentro de un elemento (un comentario
+/// con relleno) cuenta como contenido: no se sabe qué escribirá, pero algo escribirá.
+fn content_name(h: &Handle, out: &mut String, server: bool) {
     match &h.data {
         NodeData::Text { contents } => out.push_str(&contents.borrow()),
+        NodeData::Comment { contents } if server && crate::server::has_fill(contents) => {
+            out.push(crate::server::FILL);
+        }
         NodeData::Element { name, attrs, .. } => {
             let tag = &*name.local;
             if matches!(tag, "script" | "style" | "template") {
@@ -174,7 +191,7 @@ fn content_name(h: &Handle, out: &mut String) {
                 return;
             }
             for c in h.children.borrow().iter() {
-                content_name(c, out);
+                content_name(c, out, server);
             }
         }
         _ => {}
@@ -185,14 +202,30 @@ impl Document {
     /// Revisa el documento y devuelve los avisos, los más graves primero y, dentro de cada
     /// gravedad, en el orden del documento.
     pub fn lint(&self) -> Vec<Issue> {
+        let server = self.is_server();
         let els: Vec<El> = self
             .element_tree()
             .into_iter()
             .filter_map(|(id, parent)| {
                 let node = self.nodes.get(&id)?;
                 let mut name = String::new();
-                content_name(node, &mut name);
-                Some(El { id, tag: self.tag(id)?, parent, attrs: self.attrs(id), name })
+                content_name(node, &mut name, server);
+                // Único punto por el que las reglas leen atributos: en una página de servidor, los
+                // que llevan código (en el valor) salen de `attrs` y van a `coded`; los que lo
+                // llevan en el nombre no se ven.
+                let (mut attrs, mut coded) = (Vec::new(), Vec::new());
+                for (k, v) in self.raw_attrs(id) {
+                    if !server {
+                        attrs.push((k, v));
+                    } else if crate::server::has_fill(&k) {
+                        continue;
+                    } else if crate::server::has_fill(&v) {
+                        coded.push(k);
+                    } else {
+                        attrs.push((k, v));
+                    }
+                }
+                Some(El { id, tag: self.tag(id)?, parent, attrs, coded, name })
             })
             .collect();
         let index: HashMap<NodeId, usize> = els.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
@@ -208,6 +241,13 @@ impl Document {
         let by_tag = |t: &str| els.iter().find(|e| e.tag == t);
         let body_has_content = by_tag("body").is_some_and(|b| !b.name.trim().is_empty());
 
+        // Un fragmento de servidor (un control `.ascx`, una página de contenido) no escribe
+        // `<html>`: lo del documento entero (doctype, idioma, título, `<head>`, encabezado
+        // principal, `<main>`) lo pone otro archivo y aquí no se juzga. Tampoco se ofrecen sus
+        // arreglos, que escribirían en un `<head>` que no está en el archivo.
+        let whole_page = !server
+            || by_tag("html").is_some_and(|h| self.source.as_ref().is_some_and(|s| s.has_own_tag(h.id)));
+
         // ----- Documento -----
         let has_doctype = self
             .dom
@@ -216,7 +256,7 @@ impl Document {
             .borrow()
             .iter()
             .any(|c| matches!(c.data, NodeData::Doctype { .. }));
-        if !has_doctype {
+        if whole_page && !has_doctype {
             push(
                 by_tag("html").map(|e| e.id),
                 W,
@@ -225,7 +265,8 @@ impl Document {
                 t("lint.doctype"),
             );
         }
-        if let Some(html) = by_tag("html")
+        if whole_page
+            && let Some(html) = by_tag("html")
             && !html.non_empty("lang")
         {
             push(
@@ -238,21 +279,26 @@ impl Document {
         }
         let head = by_tag("head").map(|e| e.id);
         match els.iter().find(|e| e.tag == "title" && parent_el(e).is_some_and(|p| p.tag == "head")) {
-            None => push(head, W, V, "title", t("lint.title_missing")),
-            Some(title) if title.name.trim().is_empty() => {
+            None if whole_page => push(head, W, V, "title", t("lint.title_missing")),
+            Some(title) if whole_page && title.name.trim().is_empty() => {
                 push(Some(title.id), W, V, "title", t("lint.title_empty"));
             }
-            Some(_) => {}
+            _ => {}
         }
+        // Un `<meta>` cuyo nombre o `http-equiv` lleva código podría ser el que se busca.
         let has_charset = els.iter().any(|e| {
             e.tag == "meta"
                 && (e.has("charset")
+                    || e.coded("http-equiv")
                     || e.attr("http-equiv").is_some_and(|v| v.eq_ignore_ascii_case("content-type")))
         });
-        if !has_charset {
+        if whole_page && !has_charset {
             push(head, W, V, "charset", t("lint.charset"));
         }
-        if !els.iter().any(|e| e.tag == "meta" && e.attr("name").is_some_and(|n| n.eq_ignore_ascii_case("viewport"))) {
+        let has_viewport = els.iter().any(|e| {
+            e.tag == "meta" && (e.coded("name") || e.attr("name").is_some_and(|n| n.eq_ignore_ascii_case("viewport")))
+        });
+        if whole_page && !has_viewport {
             push(head, I, V, "viewport", t("lint.viewport"));
         }
 
@@ -275,7 +321,7 @@ impl Document {
             })
             .collect();
         let h1s: Vec<&El> = headings.iter().filter(|(_, l)| *l == 1).map(|(e, _)| *e).collect();
-        if h1s.is_empty() && body_has_content {
+        if whole_page && h1s.is_empty() && body_has_content {
             push(by_tag("body").map(|e| e.id), I, A, "h1-missing", t("lint.h1_missing"));
         }
         for e in h1s.iter().skip(1) {
@@ -291,13 +337,15 @@ impl Document {
             }
             prev = *level;
         }
-        if by_tag("main").is_none() && body_has_content {
+        if whole_page && by_tag("main").is_none() && body_has_content {
             push(by_tag("body").map(|e| e.id), I, A, "main-missing", t("lint.main_missing"));
         }
 
         // ----- Etiquetas de formulario -----
         let labelled_ids: HashSet<&str> =
             els.iter().filter(|e| e.tag == "label").filter_map(|e| e.attr("for")).collect();
+        // Un `for` con código puede apuntar a cualquier campo: no se juzga ninguno por esto.
+        let label_for_unknown = els.iter().any(|e| e.tag == "label" && e.coded("for"));
         let has_ancestor = |e: &El, tag: &str| {
             let mut cur = parent_el(e);
             while let Some(p) = cur {
@@ -354,6 +402,7 @@ impl Document {
 
             match tag {
                 "img" => match e.attr("alt") {
+                    None if e.coded("alt") => {}
                     None => push(Some(e.id), E, A, "img-alt", t("lint.img_alt")),
                     Some(alt) => {
                         let low = alt.trim().to_lowercase();
@@ -377,7 +426,11 @@ impl Document {
                             push(Some(e.id), W, A, "link-vague", t!("lint.link_vague", text = e.name.trim()));
                         }
                     }
-                    if e.attr("target") == Some("_blank") && !e.attr("rel").is_some_and(|r| r.contains("noopener") || r.contains("noreferrer")) {
+                    // Con el `rel` en código no se sabe si ya trae noopener: no se avisa.
+                    if e.attr("target") == Some("_blank")
+                        && !e.coded("rel")
+                        && !e.attr("rel").is_some_and(|r| r.contains("noopener") || r.contains("noreferrer"))
+                    {
                         push(Some(e.id), I, V, "target-blank", t("lint.target_blank"));
                     }
                     if e.attr("href").is_some_and(|h| h.trim() == "#" || h.trim().is_empty()) {
@@ -389,8 +442,12 @@ impl Document {
                 }
                 "input" | "select" | "textarea" => {
                     let ty = e.attr("type").unwrap_or("text").to_ascii_lowercase();
-                    let needs_label = tag != "input" || !matches!(ty.as_str(), "hidden" | "submit" | "button" | "reset" | "image");
-                    let labelled = e.non_empty("aria-label")
+                    // Con el `type` en código podría ser un campo oculto o un botón.
+                    let needs_label = !e.coded("type")
+                        && (tag != "input" || !matches!(ty.as_str(), "hidden" | "submit" | "button" | "reset" | "image"));
+                    let labelled = label_for_unknown
+                        || e.coded("id")
+                        || e.non_empty("aria-label")
                         || e.non_empty("aria-labelledby")
                         || e.non_empty("title")
                         || e.attr("id").is_some_and(|i| labelled_ids.contains(i))
@@ -461,6 +518,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::server::Dialect;
 
     fn rules(html: &str) -> Vec<String> {
         Document::parse(html).lint().into_iter().map(|i| i.rule).collect()
@@ -645,6 +703,90 @@ mod tests {
         assert_eq!(ReviewCounts { errors: 1, warnings: 0, infos: 3 }.describe(), "1 error, 3 suggestions");
         assert_eq!(ReviewCounts { errors: 2, warnings: 1, infos: 0 }.describe(), "2 errors, 1 warning");
         assert_eq!(ReviewCounts::default().describe(), "no problems");
+    }
+
+    const S: Dialect = Dialect::Server;
+
+    fn server_rules(html: &str) -> Vec<String> {
+        Document::parse_in(html, S).lint().into_iter().map(|i| i.rule).collect()
+    }
+
+    #[test]
+    fn server_fragments_get_no_document_issues() {
+        let r = server_rules("<%@ Control %><h2>x</h2><img src=a.png>");
+        for rule in ["doctype", "lang", "title", "charset", "viewport", "h1-missing", "main-missing"] {
+            assert!(!r.contains(&rule.to_string()), "sobra {rule}: {r:?}");
+        }
+        assert!(r.contains(&"img-alt".to_string()), "{r:?}");
+    }
+
+    #[test]
+    fn a_full_server_page_is_reviewed_like_html() {
+        let r = server_rules("<%@ Page Language=\"C#\" %><!DOCTYPE html><html lang=\"es\"><head></head><body><p>x</p></body></html>");
+        assert!(r.contains(&"title".to_string()), "{r:?}");
+        assert!(r.contains(&"charset".to_string()), "{r:?}");
+        assert!(!r.contains(&"lang".to_string()), "{r:?}");
+    }
+
+    #[test]
+    fn code_counts_as_content() {
+        for html in ["<h1><%: T %></h1>", "<a href=\"x\"><%= N %></a>", "<button><%= B %></button>", "<h1><% Show(); %></h1>"] {
+            let r = server_rules(html);
+            for rule in ["heading-empty", "link-name", "button-name"] {
+                assert!(!r.contains(&rule.to_string()), "{html}: sobra {rule}: {r:?}");
+            }
+        }
+        let r = server_rules("<!DOCTYPE html><html lang=\"es\"><head><title><%: T %></title></head><body></body></html>");
+        assert!(!r.contains(&"title".to_string()), "{r:?}");
+        // Sin código, un enlace vacío sigue avisando.
+        assert!(server_rules("<a href=\"x\"></a>").contains(&"link-name".to_string()));
+    }
+
+    #[test]
+    fn html_review_is_unchanged() {
+        assert!(Document::parse("<h2>x</h2>").lint().iter().any(|i| i.rule == "doctype"));
+    }
+
+    #[test]
+    fn attributes_with_code_are_not_judged() {
+        let a = "<a href=\"x\" target=\"_blank\" rel=\"<%= R %>\">t</a>";
+        let img = "<img src=\"a.png\" alt=\"<%= Alt %>\">";
+        let page = "<!DOCTYPE html><html lang=\"<%= L %>\"><head></head><body><p>x</p></body></html>";
+        let r = server_rules(a);
+        assert!(!r.contains(&"target-blank".to_string()), "{r:?}");
+        let issues = Document::parse_in(a, S).lint();
+        assert!(issues.iter().all(|i| i.fix.is_none() || i.rule != "target-blank"));
+        let r = server_rules(img);
+        assert!(!r.contains(&"img-alt".to_string()) && !r.contains(&"img-alt-poor".to_string()), "{r:?}");
+        let r = server_rules(page);
+        assert!(!r.contains(&"lang".to_string()), "{r:?}");
+        // En HTML, lo mismo que antes: el valor se lee tal cual.
+        assert!(rules(a).contains(&"target-blank".to_string()));
+        assert!(!rules(img).contains(&"img-alt".to_string()));
+        assert!(!rules(page).contains(&"lang".to_string()));
+        // Y sin código en el atributo, en servidor sí avisa.
+        assert!(server_rules("<a href=\"x\" target=\"_blank\">t</a>").contains(&"target-blank".to_string()));
+    }
+
+    #[test]
+    fn fixes_offered_in_server_pages_can_be_applied() {
+        let frag = "<%@ Control %><img src=\"a.png\"><div tabindex=\"2\">x</div>";
+        let page = "<%@ Page %><html><body><p>x</p></body></html>";
+        for src in [frag, page] {
+            let d = Document::parse_in(src, S);
+            for issue in d.lint() {
+                match issue.fix.map(|f| f.action) {
+                    Some(FixAction::InsertInHead { html }) => {
+                        assert!(d.with_head_prepended(src, &html).is_ok(), "{src}: {}", issue.rule);
+                    }
+                    Some(FixAction::AddDoctype) => assert!(d.with_doctype(src).is_ok(), "{src}"),
+                    _ => {}
+                }
+            }
+        }
+        // En un fragmento no se ofrece nada que escriba en el `<head>` ni en el doctype.
+        let fixes: Vec<_> = Document::parse_in(frag, S).lint().into_iter().filter_map(|i| i.fix).collect();
+        assert!(fixes.iter().all(|f| matches!(f.action, FixAction::SetAttr { .. })), "{fixes:?}");
     }
 
     #[test]
