@@ -1565,12 +1565,15 @@ impl App {
     /// Manda al menú el título de la página, su fuente y colores (los de la hoja en la que se
     /// escribirán) y el nombre de esa hoja.
     fn send_page_props(&mut self) {
-        // En una página de servidor, el título tal como está escrito (con su código, si lo
-        // lleva): `text` no lo daría.
+        // Un título con código de servidor (`text` da `None`) se enseña tal como está escrito;
+        // al aceptar, si no se cambió no llega, y si se cambió se rechaza (`set_page_props`).
         let title = self
             .doc
             .find_tag("title")
-            .and_then(|id| if self.doc.is_server() { self.doc.inner_source(&self.doc.to_saved_html().html, id) } else { self.doc.text(id) })
+            .and_then(|id| match self.doc.text(id) {
+                None if self.doc.has_server_code(id) => self.doc.inner_source(&self.doc.to_saved_html().html, id),
+                text => text,
+            })
             .unwrap_or_default();
         let sources = self.style_sources();
         let (css, target) = match page_style_target(&sources) {
