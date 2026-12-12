@@ -55,7 +55,7 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `externalizar`, `vista`, `insertar`,
-`arbol-dom`, `arbol-arrastre` e `historial` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
+`arbol-dom`, `arbol-arrastre`, `historial` y `servidor` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
 `.txt`, uno que no está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
@@ -89,6 +89,15 @@ el ratón (a otra lista, y a un `p`, que se prohíbe). `historial` nombra tres p
 de una hoja externa), salta entre ellos con un elemento seleccionado, se para si la hoja se editó a
 mano y mide cuánto tarda en verse en el árbol cada envío desde el código en una página de ~2000
 elementos (lo imprime en la línea «medida»).
+`servidor` escribe en el sitio un `Default.aspx` (con BOM y fines de línea de Windows, con una
+directiva, un bloque `<%= … %>`, un control `asp:Label` y una imagen `~/img/a.png`), un
+`Noticias.aspx` (página de contenido con dos regiones) y un `App_Code/Util.cs`. Comprueba que el
+lienzo no dibuja el código, que editar el `<h1>` y guardar deja el archivo igual salvo ese texto
+(bytes completos), que el párrafo con código no se edita, que borrarlo avisa y se deshace, que
+Buscar en el sitio entra en el `.aspx`, que Limpiar HTML no está disponible y que un `<%` sin
+cerrar escrito en el código bloquea el diseño (se ve, no se edita) hasta que se quita. En la página
+de contenido, insertar sin selección avisa y con el `<h1>` de la región seleccionado inserta dentro
+de ella; el `.cs` se abre en pestaña con color y Ctrl+/ le pone `//`.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 

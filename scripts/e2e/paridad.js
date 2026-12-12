@@ -2164,11 +2164,178 @@ async function scenarioHistory(root) {
   } finally { await close(s); }
 }
 
+// Fase 15: páginas de servidor (.aspx) y código de servidor (.cs). El código de servidor no se
+// dibuja ni se ejecuta, y al guardar la página no se reescribe: solo cambia el texto editado.
+async function scenarioServer(root) {
+  console.log('\n● Páginas de servidor (Default.aspx, Noticias.aspx, App_Code/Util.cs)');
+  const w = (rel, data) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
+  // Con BOM y fines de línea de Windows: tienen que sobrevivir a guardar.
+  const crlf = (text) => text.replace(/\n/g, '\r\n');
+  const DEFAULT = crlf('<%@ Page Language="C#" AutoEventWireup="true" CodeFile="Default.aspx.cs" Inherits="_Default" %>\n'
+    + '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Inicio</title>\n</head>\n<body>\n'
+    + '<h1>Bienvenida</h1>\n<p>Hoy es <%= DateTime.Now.ToShortDateString() %></p>\n'
+    + '<asp:Label ID="Mensaje" runat="server" Text="Hola desde el servidor" />\n'
+    + '<img src="~/img/a.png" alt="logo">\n</body>\n</html>\n');
+  const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+  fs.writeFileSync(path.join(root, 'Default.aspx'), Buffer.concat([BOM, Buffer.from(DEFAULT, 'utf8')]));
+  w('Noticias.aspx', '<%@ Page Language="C#" MasterPageFile="~/Site.master" %>\n'
+    + '<asp:Content ID="Cabecera" ContentPlaceHolderID="head" runat="server">\n<h2>Aviso breve</h2>\n</asp:Content>\n'
+    + '<asp:Content ID="Principal" ContentPlaceHolderID="main" runat="server">\n<h1>Titular del día</h1>\n<p>Primera noticia sin código</p>\n</asp:Content>\n');
+  const UTIL = 'using System;\n\n// Utilidades del sitio\npublic static class Util\n{\n    public static string Saludo() { return "hola"; }\n}\n';
+  w('App_Code/Util.cs', UTIL);
+
+  const post = (s, msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const activeTab = (s) => s.code.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
+  const statusOf = (s) => s.toolbar.textContent('#status');
+  // Espera a que la barra de estado contenga `part` (los avisos a veces se suman a otro con « · »).
+  const said = (s, part, ms = 4000) => until(async () => (await statusOf(s)).includes(part), ms);
+  const rowBtn = (rel) => '#files .f[data-path="' + rel + '"] .name';
+
+  // --- Default.aspx ---
+  let s = await launch(APP, path.join(root, 'Default.aspx'), root);
+  try {
+    await until(() => s.canvas.$('h1'), 10000);
+    await until(async () => (await codeText(s)).includes('<h1>Bienvenida</h1>'), 5000);
+    // 1. Archivos, y qué se dibuja.
+    await until(() => s.panel.$(rowBtn('Default.aspx')), 5000);
+    const row = await s.panel.$eval(rowBtn('Default.aspx'), (b) => [b.disabled, b.classList.contains('cur')]).catch(() => []);
+    ok('Archivos: Default.aspx tiene la fila activa y es el documento actual', row[0] === false && row[1] === true, JSON.stringify(row));
+    const shown = await s.canvas.evaluate(() => document.body.innerText);
+    ok('El lienzo dibuja el marcado y ni una directiva, ni un bloque, ni un control de servidor',
+      shown.includes('Bienvenida') && shown.includes('Hoy es') && !shown.includes('<%') && !shown.includes('Page Language') && !shown.includes('asp:')
+      && !shown.includes('Hola desde el servidor'), JSON.stringify(shown));
+    const loaded = await until(() => s.canvas.$eval('img', (i) => i.complete && i.naturalWidth > 0), 5000);
+    ok('La imagen ~/img/a.png carga en el lienzo', !!loaded);
+
+    // 2. Editar el <h1> y guardar: solo cambia ese texto, con su BOM y sus CRLF.
+    await s.canvas.dblclick('h1');
+    await until(() => s.canvas.$eval('h1', (h) => h.isContentEditable), 3000);
+    await s.canvas.keyboard.type('Hola mundo');
+    await s.canvas.keyboard.press('Enter');
+    await until(async () => (await codeText(s)).includes('<h1>Hola mundo</h1>'), 4000);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    const WANT = Buffer.concat([BOM, Buffer.from(DEFAULT.replace('<h1>Bienvenida</h1>', '<h1>Hola mundo</h1>'), 'utf8')]);
+    const saved = await until(() => fs.readFileSync(path.join(root, 'Default.aspx')).equals(WANT), 5000);
+    const disk = fs.readFileSync(path.join(root, 'Default.aspx'));
+    ok('Editar el <h1> y guardar: el archivo es el original con solo ese texto cambiado (BOM y CRLF incluidos)', !!saved,
+      JSON.stringify([disk.length, WANT.length, disk.slice(0, 3).toString('hex'), disk.toString('utf8').slice(0, 200)]));
+
+    // 3. El párrafo con código no entra en edición.
+    await s.canvas.dblclick('p');
+    await sleep(400);
+    ok('Doble clic en el párrafo con <%= … %> no lo pone en edición', !(await s.canvas.$eval('p', (p) => p.isContentEditable)));
+    await s.canvas.keyboard.press('Escape');
+
+    // 4. Borrar el párrafo con código avisa, y deshacer lo repone exactamente.
+    const before = await codeText(s);
+    await s.canvas.click('p');
+    await until(async () => (await currentCrumb(s)) === 'p', 3000);
+    await s.canvas.keyboard.press('Delete');
+    const gone = await until(async () => (await said(s, 'Llevaba código de servidor', 500)) && !(await s.canvas.$('p')), 4000);
+    ok('Borrar el párrafo con código lo quita y avisa de que llevaba código de servidor', !!gone, await statusOf(s));
+    ok('…y el código ya no lo contiene', !(await codeText(s)).includes('<%= DateTime'));
+    await s.canvas.keyboard.press('Control+Z');
+    const back = await until(async () => (await codeText(s)) === before, 4000);
+    ok('Deshacer repone el párrafo y el texto del código vuelve a ser el de antes', !!back && !!(await s.canvas.$('p')),
+      JSON.stringify((await codeText(s)).slice(0, 300)));
+
+    // 7. «Buscar en el sitio» entra en las páginas de servidor.
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])');
+    await s.popup.fill('#sq', 'Primera noticia');
+    const hits = await until(async () => {
+      const f = await s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.textContent));
+      return f.some((x) => x.includes('Noticias.aspx')) && f;
+    }, 5000);
+    ok('Buscar en el sitio encuentra un texto de Noticias.aspx', !!hits, JSON.stringify(hits));
+    await s.popup.keyboard.press('Escape');
+
+    // 8. Limpiar HTML no está disponible aquí.
+    await post(s, { type: 'CleanHtml' });
+    const refused = await said(s, 'no está disponible en una página de servidor');
+    ok('Limpiar HTML sobre Default.aspx avisa de que no está disponible', !!refused && (await codeText(s)) === before, await statusOf(s));
+
+    // 9. Un «<%» sin cerrar bloquea el diseño; al quitarlo, vuelve.
+    const typeAt = (needle, text) => s.code.evaluate(([n, t]) => {
+      const ta = document.getElementById('src');
+      ta.focus();
+      const at = ta.value.indexOf(n);
+      ta.setSelectionRange(at, at);
+      document.execCommand('insertText', false, t);
+      ta.blur();   // envía lo escrito ya
+    }, [needle, text]);
+    await typeAt('</body>', '<% ');
+    const locked = await said(s, 'bloqueado porque su HTML', 6000);
+    const marked = await until(() => s.canvas.$('h1[data-tk-locked]'), 8000);
+    // Seleccionar se puede (como con lo que fija una plantilla: se ve), pero no se edita.
+    await s.canvas.click('h1');
+    await until(async () => (await currentCrumb(s)) === 'h1', 3000);
+    await s.canvas.dblclick('h1');
+    await sleep(400);
+    const editable = await s.canvas.$eval('h1', (h) => h.isContentEditable);
+    const stuck = await codeText(s);
+    await post(s, { type: 'Insert', tag: 'p' });
+    await said(s, 'bloqueado porque su HTML', 3000);
+    await sleep(400);
+    ok('Un «<%» sin cerrar deja el diseño bloqueado: avisa, el <h1> no se edita y una orden del diseño no cambia nada',
+      !!locked && !!marked && !editable && (await codeText(s)) === stuck && (await statusOf(s)).includes('bloqueado porque su HTML'),
+      JSON.stringify([await statusOf(s), editable, !!marked, await until(() => s.canvas.$('h1[data-tk-locked]').then(Boolean), 3000)]));
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      ta.focus();
+      const at = ta.value.indexOf('<% ');
+      ta.setSelectionRange(at, at + 3);
+      document.execCommand('insertText', false, '');
+      ta.blur();
+    });
+    const freed = await until(async () => !(await s.canvas.$('h1[data-tk-locked]')), 6000);
+    await s.canvas.dblclick('h1');
+    const editsAgain = await until(() => s.canvas.$eval('h1', (h) => h.isContentEditable), 3000);
+    await s.canvas.keyboard.press('Escape');
+    ok('Al quitarlo desde la vista de código, el <h1> vuelve a poder editarse y el texto es el de antes', !!freed && !!editsAgain && (await codeText(s)) === before,
+      JSON.stringify([!!freed, !!editsAgain, (await codeText(s)).slice(-40)]));
+  } finally { await close(s); }
+
+  // --- Noticias.aspx: página de contenido ---
+  s = await launch(APP, path.join(root, 'Noticias.aspx'), root);
+  try {
+    await until(() => s.canvas.$('h1'), 10000);
+    const text0 = await until(async () => { const t = await codeText(s); return t.includes('Titular del día') && t; }, 5000);
+    // 5. Sin selección no se inserta nada; con el <h1> de la región seleccionado, se inserta dentro de ella.
+    await post(s, { type: 'Insert', tag: 'p' });
+    const outside = await said(s, 'todo el contenido va dentro de una región');
+    ok('Noticias.aspx: insertar un <p> sin selección avisa de la región y no cambia el documento', !!outside && (await codeText(s)) === text0, await statusOf(s));
+    await s.canvas.click('h1');
+    await until(async () => (await currentCrumb(s)) === 'h1', 4000);
+    await post(s, { type: 'Insert', tag: 'p' });
+    const inserted = await until(async () => count(await codeText(s), '<p') === 2, 4000);
+    const t1 = await codeText(s);
+    const open = t1.indexOf('ID="Principal"'), close_ = t1.lastIndexOf('</asp:Content>');
+    const fresh = t1.indexOf('<p></p>') >= 0 ? t1.indexOf('<p></p>') : t1.indexOf('<p', t1.indexOf('</h1>'));
+    ok('…y con el <h1> de la región seleccionado, el <p> se inserta dentro de esa región', !!inserted && fresh > t1.indexOf('</h1>') && fresh > open && fresh < close_
+      && t1.slice(0, open) === text0.slice(0, open) && t1.slice(close_) === text0.slice(text0.lastIndexOf('</asp:Content>')), JSON.stringify(t1));
+
+    // 6. Un .cs se abre en pestaña, con color, y Ctrl+/ comenta con «//».
+    await post(s, { type: 'OpenCss', path: 'App_Code/Util.cs' });
+    const tab = await until(async () => (await activeTab(s)).includes('Util.cs'), 4000);
+    await until(async () => (await codeText(s)).startsWith('using System'), 4000);
+    await until(() => s.code.$eval('#hlc', (c) => c.textContent.startsWith('using System')), 3000);
+    const html = await s.code.$eval('#hlc', (c) => c.innerHTML);
+    ok('Util.cs se abre en una pestaña y se colorea (palabra clave y comentario)', !!tab && html.includes('class="c-kw"') && html.includes('class="c-comment"'), html.slice(0, 240));
+    await s.code.focus('#src');
+    await codeCaret(s, 'public static string', 3);
+    await s.code.keyboard.press('Control+/');
+    const commented = await until(async () => /^\s*\/\/ ?public static string Saludo/m.test(await codeText(s)), 3000);
+    ok('Ctrl+/ en un .cs antepone «//» a la línea', !!commented, JSON.stringify(await codeText(s)));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
