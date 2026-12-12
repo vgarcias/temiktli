@@ -14,6 +14,7 @@ pub mod markers;
 mod pretty;
 mod protocol;
 mod reformat;
+pub mod server;
 mod source;
 mod spanparse;
 mod tags;
@@ -28,6 +29,7 @@ pub use i18n::{t, tn, tnr, tr};
 pub use tags::{CATEGORIES as TAG_CATEGORIES, Category as TagCategory, is_insertable, menu_json as tag_menu_json};
 pub use lint::{Category, Fix, FixAction, Issue, ReviewCounts, Severity};
 pub use reformat::{indent_html, minify_html};
+pub use server::Dialect;
 pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineItem, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
 pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements};
 
