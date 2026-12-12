@@ -50,6 +50,7 @@
   --c-tag: #0968c6; --c-attr: #8f4a06; --c-str: #1f6b3a; --c-comment: #566b5c;
   --c-doctype: #7a2e9e; --c-ent: #7a2e9e; --c-punct: #6b6557; --c-prop: #0b6577;
   --c-sel: #a3261a; --c-num: #a8400a; --c-at: #7a2e9e; --c-fn: #075f8f; --c-kw: #7a2e9e;
+  --c-server: #a8266a;   /* bloques de servidor <% … %> */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -82,6 +83,7 @@
     --c-tag: #7fb8f7; --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
     --c-doctype: #c9a5f2; --c-ent: #c9a5f2; --c-punct: #9aa7bd; --c-prop: #7fd0e6;
     --c-sel: #ff9a8c; --c-num: #f7a66b; --c-at: #c9a5f2; --c-fn: #7fd6c2; --c-kw: #c9a5f2;
+    --c-server: #ff9ccf;
   }
 }
 

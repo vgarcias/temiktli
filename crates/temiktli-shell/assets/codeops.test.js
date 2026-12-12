@@ -72,6 +72,31 @@ assert.equal(C.languageAt(D, D.indexOf('let'), 'html'), 'js');
 assert.equal(C.languageAt(D, D.indexOf('<p>b'), 'html'), 'html');
 assert.equal(C.languageAt(D, D.indexOf('<style>'), 'html'), 'html', 'la etiqueta <style> es HTML');
 assert.equal(C.languageAt('a { }', 2, 'css'), 'css');
+// C# y VB son enteros de su lenguaje: sin etiquetas, ni un style o script dentro.
+assert.equal(C.languageAt('<style>x</style>', 8, 'cs'), 'cs');
+assert.equal(C.languageAt('<script>x</script>', 9, 'vb'), 'vb');
+
+// C# y VB: comentar con «//» y con «'» por línea, y equilibrar llaves.
+{
+  const apply = (t, e) => t.slice(0, e.start) + e.text + t.slice(e.end);
+  const cs = 'int a;\nint b;';
+  const csOn = apply(cs, C.toggleComment(cs, 0, 13, 'cs'));
+  assert.equal(csOn, '// int a;\n// int b;');
+  assert.equal(apply(csOn, C.toggleComment(csOn, 0, csOn.length, 'cs')), cs);
+  const vb = '  Dim a\n  Dim b';
+  const vbOn = apply(vb, C.toggleComment(vb, 0, 15, 'vb'));
+  assert.equal(vbOn, "  ' Dim a\n  ' Dim b");
+  assert.equal(apply(vbOn, C.toggleComment(vbOn, 0, vbOn.length, 'vb')), vb);
+  const src = 'class A { void F() { x(); } }';
+  const inner = src.indexOf('x()');
+  assert.deepEqual(C.balance(src, inner, inner, 'cs'), { selStart: src.indexOf('{ x') + 1, selEnd: src.indexOf('}', inner) });
+  // Una llave en una cadena o en un comentario no cuenta: en C# («@"» sin escapes) y en VB («'»).
+  const csq = 'a { b = @"}\\"; }';
+  assert.deepEqual(C.balance(csq, 5, 5, 'cs'), { selStart: 3, selEnd: csq.length - 1 });
+  const vbq = "( ' )\nx )";
+  assert.deepEqual(C.balance(vbq, 1, 1, 'vb'), { selStart: 1, selEnd: 8 });
+  assert.deepEqual(C.balance('f(a, "x)")', 3, 3, 'vb'), { selStart: 2, selEnd: 9 });
+}
 
 // --- Comentar y descomentar ---
 {

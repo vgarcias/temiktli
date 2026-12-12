@@ -139,8 +139,9 @@
   // Los lenguajes de una pestaña (`base`): 'html' y 'xml' tienen etiquetas y, dentro de ellas,
   // tramos de CSS y de JS; 'css', 'js' y 'json' son enteros de su lenguaje, y 'text' no es de
   // ninguno. Uno que no se conoce se trata como texto, nunca como HTML.
+  // 'cs' y 'vb' (C# y Visual Basic) son código entero, sin etiquetas.
   const TAGGED = new Set(['html', 'xml']);
-  const KNOWN = new Set(['html', 'xml', 'css', 'js', 'json', 'text']);
+  const KNOWN = new Set(['html', 'xml', 'css', 'js', 'json', 'cs', 'vb', 'text']);
   const baseOf = (base) => (KNOWN.has(base) ? base : 'text');
 
   // El lenguaje del carácter que está en `pos`: el de la pestaña o, donde hay etiquetas, 'css' o
@@ -230,21 +231,28 @@
 
   // Recorre el CSS o el JS de [from, to) sin entrar en las cadenas ni en los comentarios: avisa de
   // cada comentario «/* */» con onComment(start, end, closed) y de cada carácter de código con
-  // onChar(i, c). En JS también son cadenas las plantillas y comentarios los de «//».
-  function walkCode(text, from, to, js, onComment, onChar) {
+  // onChar(i, c). `kind` es 'css', 'js', 'cs' o 'vb'. En JS también son cadenas las plantillas y
+  // comentarios los de «//» (y en C#, los de «//»). En VB no hay «/* */»: un «'» comenta la línea
+  // y la barra invertida no protege nada; en un «@"…"» de C# tampoco.
+  function walkCode(text, from, to, kind, onComment, onChar) {
+    const js = kind === 'js', slashes = js || kind === 'cs';
     let i = from;
     while (i < to) {
       const c = text[i];
-      if (c === '"' || c === "'" || (js && c === '`')) {
-        for (i++; i < to && text[i] !== c && (c === '`' || text[i] !== '\n'); i++) if (text[i] === '\\') i++;
+      if (kind === 'vb' && c === "'") {
+        const k = text.indexOf('\n', i);
+        i = k < 0 || k > to ? to : k;
+      } else if (c === '"' || c === "'" || (js && c === '`')) {
+        const raw = kind === 'vb' || (kind === 'cs' && c === '"' && text[i - 1] === '@');
+        for (i++; i < to && text[i] !== c && (c === '`' || text[i] !== '\n'); i++) if (!raw && text[i] === '\\') i++;
         i++;
-      } else if (c === '/' && text[i + 1] === '*') {
+      } else if (kind !== 'vb' && c === '/' && text[i + 1] === '*') {
         const k = text.indexOf('*/', i + 2);
         const closed = k >= 0 && k + 2 <= to;
         const end = closed ? k + 2 : to;
         onComment(i, end, closed);
         i = end;
-      } else if (js && c === '/' && text[i + 1] === '/') {
+      } else if (slashes && c === '/' && text[i + 1] === '/') {
         const k = text.indexOf('\n', i);
         i = k < 0 || k > to ? to : k;
       } else {
@@ -257,27 +265,29 @@
   // Los comentarios «/* */» del CSS de [from, to).
   function cssComments(text, from, to) {
     const out = [];
-    walkCode(text, from, to, false, (start, end, closed) => out.push({ start, end, closed }), () => {});
+    walkCode(text, from, to, 'css', (start, end, closed) => out.push({ start, end, closed }), () => {});
     return out;
   }
 
-  // JS: «//» en cada línea no vacía, alineado a la sangría menor; si todas lo llevan ya, se quita.
-  function toggleSlashes(text, a, b, lr) {
+  // JS y C# («//»), VB («'»): la marca en cada línea no vacía, alineada a la sangría menor; si
+  // todas la llevan ya, se quita.
+  function toggleLines(text, a, b, lr, mark) {
     const lines = text.slice(lr.start, lr.end).split('\n');
     const indent = (l) => l.length - l.trimStart().length;
     const full = lines.filter((l) => l.trim() !== '');
     const col = a - lr.start;
+    const len = mark.length;
     let next, caret;
-    if (full.every((l) => l.startsWith('//', indent(l)))) {
+    if (full.every((l) => l.startsWith(mark, indent(l)))) {
       // El cursor solo importa sin selección, y entonces hay una sola línea.
-      const cut = (l) => (l[indent(l) + 2] === ' ' ? 3 : 2);
+      const cut = (l) => (l[indent(l) + len] === ' ' ? len + 1 : len);
       next = lines.map((l) => (l.trim() === '' ? l : l.slice(0, indent(l)) + l.slice(indent(l) + cut(l))));
       const at = indent(lines[0]), n = cut(lines[0]);
       caret = col <= at ? col : Math.max(at, col - n);
     } else {
       const min = Math.min(...full.map(indent));
-      next = lines.map((l) => (l.trim() === '' ? l : l.slice(0, min) + '// ' + l.slice(min)));
-      caret = col >= min ? col + 3 : col;
+      next = lines.map((l) => (l.trim() === '' ? l : l.slice(0, min) + mark + ' ' + l.slice(min)));
+      caret = col >= min ? col + len + 1 : col;
     }
     const out = next.join('\n');
     return a === b
@@ -287,7 +297,7 @@
 
   // Comenta las líneas de la selección o, si ya son un comentario, lo quita. En HTML y en CSS es
   // un solo comentario, del primer carácter de la primera línea al último de la última; en JS,
-  // «//» por línea. Sin selección y con el cursor en un comentario, quita ese comentario entero.
+  // «//» por línea (también en C#; en VB, «'»). Sin selección y con el cursor en un comentario, quita ese comentario entero.
   // Un comentario no puede llevar otro dentro: en ese caso devuelve { error: 'nested' }. Y si las
   // líneas mezclan HTML con parte de un bloque de CSS o de JS, { error: 'mixed' }. En un lenguaje
   // sin comentarios (JSON, texto plano) no se toca nada: { error: 'unsupported' }.
@@ -301,7 +311,8 @@
     const blank = s === e;
     if (blank && a !== b) return null;
     const probe = blank ? a : s;
-    if (base === 'js') return blank ? null : toggleSlashes(text, a, b, lr);
+    if (base === 'js' || base === 'cs') return blank ? null : toggleLines(text, a, b, lr, '//');
+    if (base === 'vb') return blank ? null : toggleLines(text, a, b, lr, "'");
 
     let lang = base, spans, open = '/*', close = '*/';
     if (base === 'css') spans = cssComments(text, 0, text.length);
@@ -313,7 +324,7 @@
       if (!blank && !parts.blocks.every(clean)) return { error: 'mixed' };
       const block = parts.blocks.find((x) => x.start <= probe && probe < x.end);
       lang = block ? block.lang : 'html';
-      if (lang === 'js') return blank ? null : toggleSlashes(text, a, b, lr);
+      if (lang === 'js') return blank ? null : toggleLines(text, a, b, lr, '//');
       if (lang === 'css') spans = cssComments(text, block.start, block.end);
       else { spans = parts.comments; open = H_OPEN; close = H_CLOSE; }
     }
@@ -377,8 +388,9 @@
     };
     // En CSS, JS y JSON los signos de dentro de una cadena o de un comentario no cuentan (JSON se
     // lee como JS). Entre etiquetas y en el texto plano no hay nada que saltar: cuentan todos.
-    if (lang === 'css') walkCode(text, from, to, false, () => {}, onChar);
-    else if (lang === 'js' || lang === 'json') walkCode(text, from, to, true, () => {}, onChar);
+    if (lang === 'css') walkCode(text, from, to, 'css', () => {}, onChar);
+    else if (lang === 'js' || lang === 'json') walkCode(text, from, to, 'js', () => {}, onChar);
+    else if (lang === 'cs' || lang === 'vb') walkCode(text, from, to, lang, () => {}, onChar);
     else for (let i = from; i < to; i++) onChar(i, text[i]);
 
     pairs.sort((p, q) => (p[1] - p[0]) - (q[1] - q[0]));

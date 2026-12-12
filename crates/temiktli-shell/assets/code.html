@@ -116,6 +116,7 @@
   .c-ent { color: var(--c-ent); } .c-punct { color: var(--c-punct); } .c-prop { color: var(--c-prop); }
   .c-sel { color: var(--c-sel); } .c-num { color: var(--c-num); } .c-at { color: var(--c-at); }
   .c-fn { color: var(--c-fn); } .c-kw { color: var(--c-kw); }
+  .c-server { color: var(--c-server); background: color-mix(in srgb, var(--c-server) 14%, transparent); }
 
   /* Lista de autocompletado */
   #ac {
@@ -216,7 +217,8 @@
   let timer = null;
   let applied = ''; // último texto que coincide con el documento de Rust
   let suppress = false; // true mientras el propio editor inserta texto (no reabrir sugerencias)
-  let mode = 'html';    // lenguaje de la pestaña activa: 'html', 'css', 'js', 'json', 'xml' o 'text'
+  let mode = 'html';    // lenguaje de la pestaña activa: 'html', 'css', 'js', 'json', 'xml', 'cs', 'vb' o 'text'
+  let server = false;   // con mode 'html': una página de servidor (.aspx…), con bloques <% … %>
   let activePath = null; // ruta del archivo de la pestaña activa; null = el documento
   let lastTabs = '';
   const complOpts = () => ({ css: mode === 'css' });
@@ -315,9 +317,12 @@
   // El texto con los colores de su lenguaje. XML y SVG se leen como HTML (etiquetas, atributos
   // y comentarios son los mismos); lo que no tiene lector propio va sin colores.
   function colorize(text) {
-    if (mode === 'html' || mode === 'xml') return window.highlightHtml(text);
+    if (mode === 'html') return window.highlightHtml(text, server ? { server: true } : undefined);
+    if (mode === 'xml') return window.highlightHtml(text);
     if (mode === 'css') return window.highlightCss(text);
     if (mode === 'js' || mode === 'json') return window.highlightJs(text);
+    if (mode === 'cs') return window.highlightCs(text);
+    if (mode === 'vb') return window.highlightVb(text);
     return window.highlightPlain(text);
   }
 
@@ -973,10 +978,16 @@
     selectedText() { send({ type: 'DraftText', text: ta.value.slice(ta.selectionStart, ta.selectionEnd) }); },
     // Un comando de código pedido desde el menú: actúa sobre la selección del cuadro de texto.
     command(name) { ta.focus(); runCommand(name); },
-    set(text, force, kind) {
+    // `kind` es el lenguaje del búfer activo ('html', 'css', 'js', 'json', 'xml', 'cs', 'vb' o
+    // 'text') y `srv` (opcional) dice que ese HTML es una página de servidor: set(text, force,
+    // 'html', true). Sin `srv` es un HTML corriente; solo vale con 'html'.
+    set(text, force, kind, srv) {
       const typing = document.hasFocus() && document.activeElement === ta;
       if (typing && !force) return;
-      if (kind && kind !== mode) { mode = kind; lastLines = 0; }
+      if (kind) {
+        if (kind !== mode) { mode = kind; lastLines = 0; }
+        server = kind === 'html' && srv === true;
+      }
       if (ta.value === text) { paint(); refindIfOpen(); applied = text; setState(t('code.state_synced'), false); return; }
       const top = ta.scrollTop, left = ta.scrollLeft;
       extMark = null;

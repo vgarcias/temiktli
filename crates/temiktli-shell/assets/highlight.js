@@ -1,5 +1,6 @@
 // Coloreado de sintaxis para la vista de código: HTML (con CSS dentro de <style> y JavaScript
-// dentro de <script>), y hojas de estilo, JavaScript o JSON sueltos. Convierte texto en HTML
+// dentro de <script>, y con bloques de servidor <% … %> si se pide), y hojas de estilo,
+// JavaScript, JSON, C# o Visual Basic sueltos. Convierte texto en HTML
 // escapado con <span class="c-…">.
 // Invariante: el texto visible del resultado es exactamente el texto de entrada.
 'use strict';
@@ -137,12 +138,176 @@
     }
   }
 
+  // ---------- C# ----------
+  const CS_KEYWORDS = new Set(('abstract as base bool break byte case catch char checked class const continue ' +
+    'decimal default delegate do double else enum event explicit extern false finally fixed float for foreach ' +
+    'goto if implicit in int interface internal is lock long namespace new null object operator out override ' +
+    'params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string ' +
+    'struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile ' +
+    'while var async await get set value nameof when partial yield').split(' '));
+  const CS_NUM = /0x[0-9a-f_]+[ul]*|0b[01_]+[ul]*|(\d[\d_]*(\.\d[\d_]*)?|\.\d[\d_]*)(e[+-]?\d+)?[fdmul]*/iy;
+  const CS_PREFIX = /[$@]{1,2}(?=")/y;
+  const WORD = /[\p{L}_][\p{L}\p{N}_]*/uy;
+
+  // ¿Está `i` en la primera columna con contenido de su línea (solo espacios antes)?
+  function startsLine(src, i) {
+    return /^[ \t]*$/.test(src.slice(src.lastIndexOf('\n', i - 1) + 1, i));
+  }
+
+  // Fin (exclusivo) de la línea que contiene a `i`, sin su salto.
+  function lineEnd(src, i) {
+    const e = src.indexOf('\n', i);
+    return e < 0 ? src.length : e;
+  }
+
+  // Fin de una cadena que abre `src[i]` (= `q`). Con `doubled`, la comilla doble `""` sigue dentro
+  // de la cadena; con `escapes`, la barra invertida protege el carácter siguiente. Si no es
+  // verbatim (`multiline` falso), una cadena sin cerrar acaba en el salto de línea.
+  function stringEnd(src, i, q, escapes, doubled, multiline) {
+    const n = src.length;
+    let j = i + 1;
+    while (j < n) {
+      const d = src[j];
+      if (d === q) {
+        if (doubled && src[j + 1] === q) { j += 2; continue; }
+        return j + 1;
+      }
+      if (d === '\n' && !multiline) return j;
+      j += escapes && d === '\\' ? 2 : 1;
+    }
+    return n;
+  }
+
+  function cs(src, sink) {
+    const n = src.length;
+    let i = 0, m;
+    while (i < n) {
+      const c = src[i];
+      if (c === '/' && src[i + 1] === '/') {
+        const e = lineEnd(src, i);
+        sink.put('c-comment', src.slice(i, e)); i = e; continue;
+      }
+      if (c === '/' && src[i + 1] === '*') {
+        const e = src.indexOf('*/', i + 2); const end = e < 0 ? n : e + 2;
+        sink.put('c-comment', src.slice(i, end)); i = end; continue;
+      }
+      if (c === '#' && startsLine(src, i)) {
+        const e = lineEnd(src, i);
+        sink.put('c-doctype', src.slice(i, e)); i = e; continue;
+      }
+      // Cadenas: «@"…"» (verbatim, con «""»), «$"…"» (interpolada, entera) y «$@"…"».
+      if ((c === '$' || c === '@') && (m = at(CS_PREFIX, src, i))) {
+        const verbatim = m[0].includes('@');
+        const end = stringEnd(src, i + m[0].length, '"', !verbatim, verbatim, verbatim);
+        sink.put('c-str', src.slice(i, end)); i = end; continue;
+      }
+      if (c === '"' || c === "'") {
+        const end = stringEnd(src, i, c, true, false, false);
+        sink.put('c-str', src.slice(i, end)); i = end; continue;
+      }
+      if ((m = at(CS_NUM, src, i))) { sink.put('c-num', m[0]); i += m[0].length; continue; }
+      if ((m = at(WORD, src, i))) {
+        sink.put(CS_KEYWORDS.has(m[0]) ? 'c-kw' : '', m[0]); i += m[0].length; continue;
+      }
+      sink.put('', c); i++;
+    }
+  }
+
+  // ---------- Visual Basic ----------
+  const VB_KEYWORDS = new Set(('addhandler addressof alias and andalso as async await boolean byref byte byval call ' +
+    'case catch cbool cbyte cchar cdate cdbl cdec char cint class clng cobj const continue csbyte cshort csng ' +
+    'cstr ctype cuint culong cushort date decimal declare default delegate dim directcast do double each else ' +
+    'elseif end endif enum erase error event exit false finally for friend function get gettype global gosub ' +
+    'goto handles if implements imports in inherits integer interface is isnot let lib like long loop me mod ' +
+    'module mustinherit mustoverride mybase myclass namespace narrowing new next not nothing notinheritable ' +
+    'notoverridable object of on operator option optional or orelse overloads overridable overrides paramarray ' +
+    'partial private property protected public raiseevent readonly redim removehandler resume return sbyte ' +
+    'select set shadows shared short single static step stop string structure sub synclock then throw to true ' +
+    'try trycast typeof uinteger ulong ushort using variant wend when while widening with withevents ' +
+    'writeonly xor yield').split(' '));
+  const VB_NUM = /(&h[0-9a-f_]+|&o[0-7_]+|(\d[\d_]*(\.\d[\d_]*)?|\.\d[\d_]*)(e[+-]?\d+)?)(us|ui|ul|[silfdr%&@!#])?/iy;
+
+  function vb(src, sink) {
+    const n = src.length;
+    let i = 0, m;
+    while (i < n) {
+      const c = src[i];
+      if (c === "'") {
+        const e = lineEnd(src, i);
+        sink.put('c-comment', src.slice(i, e)); i = e; continue;
+      }
+      if (c === '#' && startsLine(src, i)) {
+        const e = lineEnd(src, i);
+        sink.put('c-doctype', src.slice(i, e)); i = e; continue;
+      }
+      if (c === '"') {
+        const end = stringEnd(src, i, '"', false, true, false);
+        sink.put('c-str', src.slice(i, end)); i = end; continue;
+      }
+      if ((m = at(VB_NUM, src, i))) { sink.put('c-num', m[0]); i += m[0].length; continue; }
+      if ((m = at(WORD, src, i))) {
+        const word = m[0].toLowerCase();
+        // «REM» comenta la línea cuando es lo primero que hay en ella.
+        if (word === 'rem' && startsLine(src, i)) {
+          const e = lineEnd(src, i);
+          sink.put('c-comment', src.slice(i, e)); i = e; continue;
+        }
+        sink.put(VB_KEYWORDS.has(word) ? 'c-kw' : '', m[0]); i += m[0].length; continue;
+      }
+      sink.put('', c); i++;
+    }
+  }
+
+  // ---------- Bloques de servidor (<% … %>) ----------
+  // Un bloque llega hasta el primer «%>» (aunque esté dentro de una cadena, como lo lee ASP.NET) o,
+  // si no se cierra, hasta el final. `<%-- … --%>` es un comentario de servidor.
+  const isServerAt = (src, i) => src.charCodeAt(i) === 60 && src.charCodeAt(i + 1) === 37; // «<%»
+  function serverEnd(src, i) {
+    const comment = src.startsWith('<%--', i);
+    const e = src.indexOf(comment ? '--%>' : '%>', i + 2);
+    return e < 0 ? src.length : e + (comment ? 4 : 2);
+  }
+  function putServer(src, i, sink) {
+    const end = serverEnd(src, i);
+    sink.put(src.startsWith('<%--', i) ? 'c-comment' : 'c-server', src.slice(i, end));
+    return end;
+  }
+
+  // El contenido de un style o un script con bloques de servidor: cada tramo, con su lenguaje.
+  function withServer(body, sink, read) {
+    let from = 0, i = body.indexOf('<%');
+    while (i >= 0) {
+      read(body.slice(from, i), sink);
+      from = putServer(body, i, sink);
+      i = body.indexOf('<%', from);
+    }
+    read(body.slice(from), sink);
+  }
+
+  // Un valor entre comillas que puede llevar bloques de servidor dentro (con sus propias comillas).
+  function serverQuoted(src, i, sink) {
+    const n = src.length, q = src[i];
+    let j = i + 1, from = i;
+    while (j < n && src[j] !== q) {
+      if (isServerAt(src, j)) {
+        sink.put('c-str', src.slice(from, j));
+        j = from = putServer(src, j, sink);
+      } else {
+        j += src[j] === '\\' ? 2 : 1;
+      }
+    }
+    j = Math.min(j + 1, n);
+    if (from < j) sink.put('c-str', src.slice(from, j));
+    return j;
+  }
+
   // ---------- HTML ----------
-  function html(src, sink) {
+  function html(src, sink, server) {
     const n = src.length;
     let lower = null, i = 0, m;
     while (i < n) {
       const c = src[i];
+      if (server && isServerAt(src, i)) { i = putServer(src, i, sink); continue; }
       if (src.startsWith('<!--', i)) {
         const e = src.indexOf('-->', i + 4); const end = e < 0 ? n : e + 3;
         sink.put('c-comment', src.slice(i, end)); i = end; continue;
@@ -162,6 +327,7 @@
         const tag = m[0].toLowerCase();
         let selfClosed = false;
         while (j < n) {
+          if (server && isServerAt(src, j)) { j = putServer(src, j, sink); continue; }
           if ((m = at(RE.ws, src, j))) { sink.put('', m[0]); j += m[0].length; continue; }
           const ch = src[j];
           if (ch === '>') { sink.put('c-punct', '>'); j++; break; }
@@ -180,8 +346,11 @@
           while (k < n && /\s/.test(src[k])) k++;
           sink.put('', src.slice(ws0, k));
           if (src[k] === '"' || src[k] === "'") {
+            if (server) { j = serverQuoted(src, k, sink); continue; }
             const end = quoted(src, k);
             sink.put('c-str', src.slice(k, end)); j = end;
+          } else if (server && isServerAt(src, k)) {
+            j = k;   // un valor que es todo un bloque: lo pinta la vuelta siguiente
           } else if ((m = at(RE.unquoted, src, k))) {
             sink.put('c-str', m[0]); j = k + m[0].length;
           } else {
@@ -194,7 +363,8 @@
           const idx = lower.indexOf('</' + tag, i);
           const end = idx < 0 ? n : idx;
           const body = src.slice(i, end);
-          if (tag === 'style') css(body, sink); else js(body, sink);
+          const read = tag === 'style' ? css : js;
+          if (server) withServer(body, sink, read); else read(body, sink);
           i = end;
         }
         continue;
@@ -209,9 +379,25 @@
     }
   }
 
-  function highlight(src) {
+  // `opts.server`: una página de servidor (.aspx…), con bloques «<% … %>» que se pintan enteros
+  // en `c-server` (y «<%-- … --%>» como comentario), también dentro de un valor entre comillas.
+  function highlight(src, opts) {
     const sink = makeSink();
-    html(src, sink);
+    html(src, sink, !!(opts && opts.server));
+    return sink.done();
+  }
+
+  // C# suelto (un archivo .cs).
+  function highlightCs(src) {
+    const sink = makeSink();
+    cs(src, sink);
+    return sink.done();
+  }
+
+  // Visual Basic suelto (un archivo .vb).
+  function highlightVb(src) {
+    const sink = makeSink();
+    vb(src, sink);
     return sink.done();
   }
 
@@ -239,5 +425,7 @@
   root.highlightCss = highlightCss;
   root.highlightJs = highlightJs;
   root.highlightPlain = highlightPlain;
-  if (typeof module !== 'undefined') module.exports = { highlight, highlightCss, highlightJs, highlightPlain };
+  root.highlightCs = highlightCs;
+  root.highlightVb = highlightVb;
+  if (typeof module !== 'undefined') module.exports = { highlight, highlightCss, highlightJs, highlightPlain, highlightCs, highlightVb };
 })(typeof window !== 'undefined' ? window : globalThis);

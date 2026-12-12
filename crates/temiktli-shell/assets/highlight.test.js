@@ -112,4 +112,91 @@ assert.match(highlightJs('{"a": [1, "}"]}'), /<span class="c-str">"}"<\/span>/);
 assert.equal(highlightPlain('<b> & "x"'), '&lt;b&gt; &amp; "x"');
 assert.equal(highlightPlain(''), '');
 
+// 7. Sin `opts` el resultado es el de siempre: `<%` es texto, y en un valor entre comillas la
+// comilla interior lo descoloca. La cadena se fijó con el coloreador anterior a los bloques de servidor.
+assert.equal(
+  highlight('<p>a <% x %> b</p><a href="<%= U("x") %>" id=y>t</a>'),
+  '<span class="c-punct">&lt;</span><span class="c-tag">p</span><span class="c-punct">&gt;</span>a &lt;% x %&gt; b<span class="c-punct">&lt;/</span><span class="c-tag">p</span><span class="c-punct">&gt;&lt;</span><span class="c-tag">a</span> <span class="c-attr">href</span><span class="c-punct">=</span><span class="c-str">"&lt;%= U("</span><span class="c-attr">x")</span> <span class="c-attr">%</span><span class="c-punct">&gt;</span>" id=y&gt;t<span class="c-punct">&lt;/</span><span class="c-tag">a</span><span class="c-punct">&gt;</span>',
+);
+assert.equal(highlight('<%= a %>', {}), highlight('<%= a %>'));
+assert.equal(highlight('<%= a %>', { server: false }), highlight('<%= a %>'));
+
+// 8. C#.
+const { highlightCs, highlightVb } = require('./highlight.js');
+const cls = (h, c, text) => assert.ok(h.includes('<span class="' + c + '">' + text + '</span>'), c + ' ' + text + ' en ' + h);
+let cs = highlightCs('// a\n/* b */ x');
+cls(cs, 'c-comment', '// a'); cls(cs, 'c-comment', '/* b */');
+cs = highlightCs('s = "x\\"y"; t = @"a""b"; u = $"{n}"; v = \'c\';');
+cls(cs, 'c-str', '"x\\"y"'); cls(cs, 'c-str', '@"a""b"'); cls(cs, 'c-str', '$"{n}"'); cls(cs, 'c-str', "'c'");
+cs = highlightCs('class A { void F() { var x = 1; return; } }');
+for (const k of ['class', 'void', 'return', 'var']) cls(cs, 'c-kw', k);
+assert.ok(!/c-kw">A</.test(cs));
+cls(highlightCs('#region X\nint a;'), 'c-doctype', '#region X');
+cls(highlightCs('  #if DEBUG'), 'c-doctype', '#if DEBUG');
+cls(highlightCs('x = 12.5f;'), 'c-num', '12.5f');
+// Un literal verbatim se acaba en su comilla, no en la barra; un «//» dentro de una cadena no comenta.
+cs = highlightCs('p = @"C:\\"; q = "a//b";');
+cls(cs, 'c-str', '@"C:\\"'); cls(cs, 'c-str', '"a//b"');
+assert.ok(!cs.includes('c-comment'));
+
+// 9. VB.
+let vb = highlightVb("' nota\nREM otra\nx = 1");
+cls(vb, 'c-comment', "' nota"); cls(vb, 'c-comment', 'REM otra');
+vb = highlightVb('s = "di ""hola"""');
+cls(vb, 'c-str', '"di ""hola"""');
+vb = highlightVb('Dim a\nEND SUB\nIf x Then');
+for (const k of ['Dim', 'END', 'SUB', 'If', 'Then']) cls(vb, 'c-kw', k);
+vb = highlightVb('s = "it\'s" \' c');
+cls(vb, 'c-str', '"it\'s"'); cls(vb, 'c-comment', "' c");
+assert.equal((vb.match(/c-comment/g) || []).length, 1, 'un apóstrofo dentro de una cadena no abre comentario');
+cls(highlightVb('#Region "X"'), 'c-doctype', '#Region "X"');
+cls(highlightVb('n = 12.5'), 'c-num', '12.5');
+
+// 10. HTML de servidor.
+const srv = (s) => highlight(s, { server: true });
+let sv = srv('<a href="<%= U("x") %>">t</a>');
+assert.equal((sv.match(/c-server/g) || []).length, 1, sv);
+cls(sv, 'c-server', '&lt;%= U("x") %&gt;');
+assert.ok(sv.endsWith('<span class="c-punct">&gt;</span>t<span class="c-punct">&lt;/</span><span class="c-tag">a</span><span class="c-punct">&gt;</span>'), sv);
+cls(srv('<%-- <b> --%>'), 'c-comment', '&lt;%-- &lt;b&gt; --%&gt;');
+cls(srv('<p>a <% x %> b</p>'), 'c-server', '&lt;% x %&gt;');
+// Entre atributos, y en un valor sin comillas.
+sv = srv('<input <%= Extra %> id=<%= Id %> class="a <%= C %> b">');
+assert.equal((sv.match(/c-server/g) || []).length, 3, sv);
+cls(sv, 'c-str', '"a '); cls(sv, 'c-str', ' b"');
+// Dentro de un script o un style.
+sv = srv('<script>var a = <%= V %>;</script><style>a { b: <%= W %> }</style>');
+cls(sv, 'c-server', '&lt;%= V %&gt;'); cls(sv, 'c-server', '&lt;%= W %&gt;');
+// Sin cerrar: el bloque llega hasta el final; un «%>» dentro de una cadena lo cierra (como en ASP.NET).
+cls(srv('<p><% x = 1'), 'c-server', '&lt;% x = 1');
+cls(srv('<% a("%>") %>'), 'c-server', '&lt;% a("%&gt;');
+cls(srv('<%-- sin cerrar'), 'c-comment', '&lt;%-- sin cerrar');
+// El texto visible no cambia, ni con basura; y termina siempre.
+const serverSamples = ['<%', '<%-', '<%--', '<%%>', '<a <%', '<a b="<%', "<a b='<%= x'>", '<a b=<%', '<script><%', '<style>a{<%',
+  '<%= "%>" %>', '<a href="<%= U("x") %>" <%= A %>>t</a>'];
+for (const s of serverSamples.concat(samples)) assert.equal(textOf(srv(s)), s, JSON.stringify(s));
+const alphabetS = alphabet.concat(['<%', '%>', '<%=', '<%--', '--%>', '%']);
+for (let n = 0; n < 500; n++) {
+  let s = '';
+  for (let k = 0, len = Math.floor(rnd() * 60); k < len; k++) s += alphabetS[Math.floor(rnd() * alphabetS.length)];
+  assert.equal(textOf(srv(s)), s, JSON.stringify(s));
+}
+
+// 11. Los lectores de C# y de VB conservan el texto y terminan con cualquier entrada.
+const codeSamples = ['', '"', "'", '@"', '$"', '$@"{', '/*', '//', '#', '"\\', "'\\", '@', '`', 'REM', 'rem x', '"a""', '12.', '1e', '0x', '.5', '&H', '&HFF'];
+const alphabetC = alphabet.concat(['@"', '$"', '""', '\\', '#', 'REM ', 'Dim ', 'class ', '1.5', '\r\n']);
+for (const s of codeSamples) {
+  assert.equal(textOf(highlightCs(s)), s, JSON.stringify(s));
+  assert.equal(textOf(highlightVb(s)), s, JSON.stringify(s));
+}
+for (let n = 0; n < 500; n++) {
+  let s = '';
+  for (let k = 0, len = Math.floor(rnd() * 60); k < len; k++) s += alphabetC[Math.floor(rnd() * alphabetC.length)];
+  assert.equal(textOf(highlightCs(s)), s, JSON.stringify(s));
+  assert.equal(textOf(highlightVb(s)), s, JSON.stringify(s));
+}
+// Lo que parece HTML en C# o VB no se lee como etiquetas, y se escapa.
+assert.ok(!/c-tag|c-attr/.test(highlightCs('var s = "<b>";')));
+cls(highlightVb('s = "<b>"'), 'c-str', '"&lt;b&gt;"');
+
 console.log('highlight: ok');
