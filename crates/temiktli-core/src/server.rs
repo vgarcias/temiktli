@@ -367,10 +367,10 @@ impl<'a> Scanner<'a> {
             // Desapila hasta su apertura; un cierre sin apertura no toca la pila.
             if let Some(at) = self.stack.iter().rposition(|s| *s == name) {
                 self.stack.truncate(at);
-                if at == 0 {
-                    if let Some(start) = self.region_start.take() {
-                        self.regions.push(start..end);
-                    }
+                if at == 0
+                    && let Some(start) = self.region_start.take()
+                {
+                    self.regions.push(start..end);
                 }
             }
             self.pieces.push(Piece { range: r, kind: PieceKind::Tag { name, role: Role::Close } });

@@ -346,10 +346,10 @@ impl SourceMap {
                 attr_edits(&self.text, el, &cur_attrs, &mut edits)?;
             }
             // Si ya no es "solo texto" es porque ganó hijos: eso lo cubre `insert_edits`.
-            if let (Some(old), Some(new)) = (&el.text, doc.raw_text(id)) {
-                if new != *old {
-                    edits.push(text_edit(el, &new)?);
-                }
+            if let (Some(old), Some(new)) = (&el.text, doc.raw_text(id))
+                && new != *old
+            {
+                edits.push(text_edit(el, &new)?);
             }
         }
 
@@ -457,6 +457,7 @@ impl SourceMap {
 /// o, si no hay, la del padre (`parent_indent`) más un nivel del archivo, sin dejar líneas
 /// vacías. Con `reformat`, sus hijos se reparten en líneas (`format_fragment`); sin él, `html`
 /// va tal cual. `None` = va pegado en `at`, como estaba escrito el texto.
+#[allow(clippy::too_many_arguments)]
 fn own_line(
     src: &str,
     at: usize,
@@ -506,18 +507,18 @@ pub(crate) enum Slot {
 /// 5. en otro caso (entre dos nodos que no son elementos, como dos bloques de código), en
 ///    ninguna parte: `None`. También si el elemento que sirve de referencia no está escrito.
 pub(crate) fn landing(kids: &[Slot], index: usize, inner: Option<Range<usize>>, end_of_text: Option<usize>) -> Option<usize> {
-    if index > 0 {
-        if let Some(Slot::Elem(r)) = kids.get(index - 1) {
-            return r.as_ref().map(|r| r.end);
-        }
+    if index > 0
+        && let Some(Slot::Elem(r)) = kids.get(index - 1)
+    {
+        return r.as_ref().map(|r| r.end);
     }
     if let Some(Slot::Elem(r)) = kids.get(index) {
         return r.as_ref().map(|r| r.start);
     }
-    if index == 0 {
-        if let Some(r) = &inner {
-            return Some(r.start);
-        }
+    if index == 0
+        && let Some(r) = &inner
+    {
+        return Some(r.start);
     }
     if index >= kids.len() {
         return inner.map(|r| r.end).or(end_of_text);
