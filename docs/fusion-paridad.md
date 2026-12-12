@@ -37,7 +37,8 @@ reescriben.
 | Copia del original antes de la primera sobrescritura | Sí, fuera del sitio: en `backups`, dentro de la carpeta de datos, con la ruta completa del archivo (`backups.rs`). **Archivo** abre esa carpeta y muda allí las `.bak` que quedaron junto a los archivos | No | ✅ Temiktli (fuera del sitio desde la Fase 9; antes, una `.bak` junto al archivo) |
 | Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli |
 | Varios documentos abiertos en pestañas | No: un HTML + sus CSS en pestañas de código | Sí (`ui_main.rs:776-834`) | ❓ Sin fase |
-| Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT) | Sí, en pestañas de la vista de código: `.js .mjs .json .xml .svg .less .scss .php .txt .md`, además de `.css` y las páginas (`filekind.rs`) | Sí, 12 tipos (`data.rs:282`) | ✅ Hecho en la Fase 8. Solo archivos del sitio, en UTF-8 y de hasta 1 MB (las hojas y las páginas, sin tope). Color aproximado: JS y JSON con su lector, XML y SVG como marcado, LESS y SCSS como CSS, PHP, TXT y MD sin color. Solo las hojas `.css` llegan al lienzo desde su pestaña; un `.svg` abierto se sigue sirviendo del disco, como imagen |
+| Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT, C#, VB) | Sí, en pestañas de la vista de código: `.js .mjs .json .xml .svg .less .scss .php .txt .md .cs .vb`, además de `.css` y las páginas (`filekind.rs`) | Sí, 12 tipos (`data.rs:282`) | ✅ Hecho en la Fase 8 (`.cs` y `.vb` se añadieron en la Fase 15). Solo archivos del sitio, en UTF-8 y de hasta 1 MB (las hojas y las páginas, sin tope). Color aproximado: JS y JSON con su lector, XML y SVG como marcado, LESS y SCSS como CSS, C# y VB con su lector, PHP, TXT y MD sin color. Solo las hojas `.css` llegan al lienzo desde su pestaña; un `.svg` abierto se sigue sirviendo del disco, como imagen |
+| Páginas de servidor (.aspx, .ascx, .master) | Sí: se abren como páginas, con lienzo y vista de código, desde Archivos, Abrir, Recientes y Buscar en el sitio. El código de servidor (bloques `<% … %>` y etiquetas con prefijo, como `asp:`) no se dibuja y se conserva letra por letra al guardar, con su BOM y sus fines de línea; desde el diseño no se puede cambiar, solo desde la vista de código. Una página de contenido solo se edita dentro de sus regiones (`server.rs`, `source.rs`) | No (petición externa, incidencia n.º 1) | ✅ Hecha en la Fase 15, fuera de la paridad. Límites: los controles no se dibujan ni salen en el árbol; una página de contenido se ve sin su página maestra; solo UTF-8; Limpiar, Indentar, Reducir, plantillas y vista previa en el navegador no se ofrecen; sin color ni sugerencias para el C# o el VB de dentro de un bloque; no se crean desde Archivos |
 | Diálogo Nuevo con maquetas iniciales (5) | No: página en blanco | Sí (`data.rs:314-334`) | ✅ Hecho en la Fase 6: **Archivo → Nuevo** y la pantalla de inicio ofrecen cuatro maquetas (en blanco, básica, dos columnas y portada), con el texto de ejemplo siempre en inglés y `lang="en"` en las cuatro, también la página en blanco (`starters.rs`). La que dependía de un framework CSS externo no se portó |
 | Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ✅ Hecho en la Fase 6: al arrancar sin archivo se reabre el último documento; si no hay o ya no existe, aparece la pantalla de inicio (recientes, Nuevo y Abrir), que se cierra con Esc |
 | Archivos recientes | No | Sí, 12 (`settings.rs:237`) | ✅ Hecho en la Fase 6: 12, en **Archivo → Recientes** (con «Vaciar lista») y en la pantalla de inicio. Cada uno guarda la raíz de su sitio y la restaura al reabrirlo (`recent.rs`, en `config.json`) |
@@ -90,7 +91,7 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; PHP, TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lectores propios de PHP, LESS y SCSS, aplazados) |
+| Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; C# y VB (archivos `.cs` y `.vb`); los bloques `<% … %>` de una página de servidor, en un color propio; PHP, TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lectores propios de PHP, LESS y SCSS, aplazados; C#, VB y los bloques de servidor, en la Fase 15) |
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
 | Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
 | **Emmet con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
@@ -323,6 +324,11 @@ La Fase 14 («Paneles») trae los dos paneles de Zahualli que faltaban: el árbo
 contextual, arrastrar para mover y teclado, y el Historial, para volver a cualquier paso de
 deshacer o rehacer, también en las hojas CSS externas.
 
+La Fase 15 («Páginas de servidor») no viene de Zahualli ni de la paridad: nace de una petición
+externa (la incidencia n.º 1 del repositorio) y se adelantó a Preferencias por decisión del
+usuario. Abre `.aspx`, `.ascx` y `.master` como páginas, conservando su código de servidor al
+guardar, y `.cs` y `.vb` como pestañas de código con color. El grupo Preferencias sigue pendiente.
+
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
 búsqueda de Temiktli usa el motor de regex de JavaScript en la WebView. Portar
@@ -408,6 +414,8 @@ Detectados al leer el código; la migración los evita:
 | 14 | Panel Historial: pasos hechos y por rehacer, salto a cualquier paso | Hecho: el lienzo se refresca una sola vez, incluye las hojas CSS externas y cada paso tiene nombre concreto |
 | 14 | Textos nuevos en 7 idiomas | Hecho |
 | 14 | Rendimiento con ~2000 elementos y la sección DOM abierta | Medido: cada envío desde el código tarda menos de 0,7 s (depuración) |
+| 15 | Páginas de servidor `.aspx`, `.ascx`, `.master`: lienzo y código, código de servidor oculto y conservado al guardar, páginas de contenido por regiones | Hecho (petición externa; escenario e2e `servidor`) |
+| 15 | `.cs` y `.vb` en pestañas con color de C# y VB; bloques `<% … %>` con color propio | Hecho |
 
 ---
 
