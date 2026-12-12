@@ -14,6 +14,9 @@ pub enum Lang {
     Js,
     Json,
     Xml,
+    /// Código de servidor: C# y Visual Basic.
+    Cs,
+    Vb,
     Text,
 }
 
@@ -26,6 +29,8 @@ impl Lang {
             Lang::Js => "js",
             Lang::Json => "json",
             Lang::Xml => "xml",
+            Lang::Cs => "cs",
+            Lang::Vb => "vb",
             Lang::Text => "text",
         }
     }
@@ -54,13 +59,25 @@ pub const MAX_TAB_BYTES: u64 = 1_000_000;
 /// La tabla. El orden es el de la lista de tipos que se enseña al usuario (`creatable_list`).
 const TABLE: &[(&[&str], Lang, Class)] = &[
     (&["html", "htm", TEMPLATE_EXT], Lang::Html, Class::Page),
+    // Páginas de servidor: se abren como documento, con su dialecto (`Dialect::of_path`).
+    (&["aspx", "ascx", "master"], Lang::Html, Class::Page),
     (&["css"], Lang::Css, Class::Sheet),
     (&["less", "scss"], Lang::Css, Class::Text),
     (&["js", "mjs"], Lang::Js, Class::Text),
     (&["json"], Lang::Json, Class::Text),
     (&["xml", "svg"], Lang::Xml, Class::Text),
+    (&["cs"], Lang::Cs, Class::Text),
+    (&["vb"], Lang::Vb, Class::Text),
     (&["php", "txt", "md"], Lang::Text, Class::Text),
 ];
+
+/// Los tipos que conservan la marca de orden de bytes (BOM) que tenía el archivo al guardarlo:
+/// las páginas de servidor y su código. El resto de lo que ya se abría se escribe sin ella.
+const KEEPS_BOM: &[&str] = &["aspx", "ascx", "master", "cs", "vb"];
+
+/// Los tipos que no se crean desde Archivos: la plantilla nace con «Guardar como plantilla»;
+/// una página o un código de servidor, no se estrena con el esqueleto de una página HTML.
+const NOT_CREATABLE: &[&str] = &[TEMPLATE_EXT, "aspx", "ascx", "master", "cs", "vb"];
 
 /// La extensión del nombre del archivo, en minúsculas. Un nombre sin ella, o que empieza por
 /// punto (`.htaccess`), no la tiene; la de una carpeta del camino no cuenta.
@@ -97,10 +114,15 @@ pub fn searchable(rel: &str) -> bool {
     of(rel).is_some()
 }
 
-/// ¿Se puede crear desde Archivos? Todo lo de la tabla menos una plantilla, que nace con
-/// «Guardar como plantilla».
+/// ¿Se puede crear desde Archivos? Todo lo de la tabla menos lo de `NOT_CREATABLE`.
 pub fn creatable(rel: &str) -> bool {
-    of(rel).is_some() && ext_of(rel).as_deref() != Some(TEMPLATE_EXT)
+    of(rel).is_some() && !ext_of(rel).is_some_and(|e| NOT_CREATABLE.contains(&e.as_str()))
+}
+
+/// ¿Se vuelve a escribir con la marca de orden de bytes (BOM) que tenía? Solo los cinco tipos de
+/// servidor; un `.html` con BOM se sigue escribiendo sin ella.
+pub fn keeps_bom(rel: &str) -> bool {
+    ext_of(rel).is_some_and(|e| KEEPS_BOM.contains(&e.as_str()))
 }
 
 /// ¿Tiene límite de tamaño para abrirse en una pestaña (`MAX_TAB_BYTES`)? Las hojas y las
@@ -111,7 +133,7 @@ pub fn size_capped(rel: &str) -> bool {
 
 /// Las extensiones que se pueden crear, para decírselas al usuario: `.html, .htm, .css, …`.
 pub fn creatable_list() -> String {
-    let exts = TABLE.iter().flat_map(|(exts, _, _)| exts.iter()).filter(|e| **e != TEMPLATE_EXT);
+    let exts = TABLE.iter().flat_map(|(exts, _, _)| exts.iter()).filter(|e| !NOT_CREATABLE.contains(e));
     exts.map(|e| format!(".{e}")).collect::<Vec<_>>().join(", ")
 }
 
@@ -125,6 +147,9 @@ mod tests {
         ("html", Lang::Html, Class::Page),
         ("htm", Lang::Html, Class::Page),
         ("dwt", Lang::Html, Class::Page),
+        ("aspx", Lang::Html, Class::Page),
+        ("ascx", Lang::Html, Class::Page),
+        ("master", Lang::Html, Class::Page),
         ("css", Lang::Css, Class::Sheet),
         ("less", Lang::Css, Class::Text),
         ("scss", Lang::Css, Class::Text),
@@ -133,6 +158,8 @@ mod tests {
         ("json", Lang::Json, Class::Text),
         ("xml", Lang::Xml, Class::Text),
         ("svg", Lang::Xml, Class::Text),
+        ("cs", Lang::Cs, Class::Text),
+        ("vb", Lang::Vb, Class::Text),
         ("php", Lang::Text, Class::Text),
         ("txt", Lang::Text, Class::Text),
         ("md", Lang::Text, Class::Text),
@@ -146,8 +173,11 @@ mod tests {
         assert_eq!(of("img/logo.svg"), Some(FileKind { lang: Lang::Xml, class: Class::Text }));
         assert_eq!(of("Templates/base.dwt"), Some(FileKind { lang: Lang::Html, class: Class::Page }));
         let codes: Vec<&str> =
-            [Lang::Html, Lang::Css, Lang::Js, Lang::Json, Lang::Xml, Lang::Text].iter().map(|l| l.code()).collect();
-        assert_eq!(codes, ["html", "css", "js", "json", "xml", "text"]);
+            [Lang::Html, Lang::Css, Lang::Js, Lang::Json, Lang::Xml, Lang::Cs, Lang::Vb, Lang::Text]
+                .iter()
+                .map(|l| l.code())
+                .collect();
+        assert_eq!(codes, ["html", "css", "js", "json", "xml", "cs", "vb", "text"]);
     }
 
     #[test]
@@ -166,7 +196,7 @@ mod tests {
         for &(ext, _, class) in EXPECTED {
             let rel = format!("carpeta/x.{ext}");
             assert!(searchable(&rel), "{ext} debe entrar en Buscar");
-            assert_eq!(creatable(&rel), ext != "dwt", "crear {ext}");
+            assert_eq!(creatable(&rel), !["dwt", "aspx", "ascx", "master", "cs", "vb"].contains(&ext), "crear {ext}");
             assert_eq!(opens_in_tab(&rel), class != Class::Page, "pestaña {ext}");
             assert_eq!(is_sheet(&rel), ext == "css", "hoja {ext}");
             assert_eq!(size_capped(&rel), class == Class::Text, "límite {ext}");
@@ -190,5 +220,28 @@ mod tests {
     #[test]
     fn the_creatable_list_follows_the_table() {
         assert_eq!(creatable_list(), ".html, .htm, .css, .less, .scss, .js, .mjs, .json, .xml, .svg, .php, .txt, .md");
+    }
+
+    #[test]
+    fn only_the_five_new_types_keep_their_bom() {
+        for rel in ["a/B.ASPX", "x.cs", "u.ascx", "m/Site.Master", "y.vb"] {
+            assert!(keeps_bom(rel), "{rel}");
+        }
+        // Lo que ya existía sigue escribiéndose sin la marca, como hasta ahora.
+        for rel in ["a.html", "a.htm", "t.dwt", "a.css", "a.js", "a.txt", "foto.png", "README"] {
+            assert!(!keeps_bom(rel), "{rel}");
+        }
+    }
+
+    #[test]
+    fn server_code_files_are_capped_but_server_pages_are_not() {
+        assert!(size_capped("x.cs") && size_capped("x.vb"));
+        assert!(!size_capped("a.aspx") && !size_capped("a.ascx") && !size_capped("a.master"));
+        for rel in ["a.aspx", "a.ascx", "a.master", "x.cs", "x.vb"] {
+            assert!(searchable(rel), "{rel}");
+        }
+        assert_eq!(tab_lang("Util.cs"), Lang::Cs);
+        assert_eq!(tab_lang("Util.VB"), Lang::Vb);
+        assert_eq!(tab_lang("Default.aspx"), Lang::Html);
     }
 }

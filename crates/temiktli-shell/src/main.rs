@@ -682,6 +682,9 @@ fn relink_copy_failed(error: String) -> String {
     t!("status.relink_backup_failed", error = error)
 }
 
+/// Las extensiones que ofrecen los diálogos Abrir y Guardar como: las páginas (`site::is_page`).
+const PAGE_FILTER: [&str; 6] = ["html", "htm", template::TEMPLATE_EXT, "aspx", "ascx", "master"];
+
 /// Hasta dónde se cuentan las copias de antes al abrir el menú Archivo.
 const BACKUPS_COUNT_ENTRIES: usize = 5_000;
 const BACKUPS_COUNT_TIME: std::time::Duration = std::time::Duration::from_millis(200);
@@ -692,12 +695,37 @@ fn backup_store() -> Option<PathBuf> {
     config::data_dir().map(|dir| dir.join("backups"))
 }
 
-/// El texto de una página en disco: UTF-8, sin la marca de orden de bytes (BOM). Si no se
-/// puede leer o no es UTF-8, el aviso que lo explica.
-fn read_page(path: &Path) -> Result<String, String> {
+/// El texto de una página en disco: UTF-8, sin la marca de orden de bytes (BOM), y si la tenía.
+/// Si no se puede leer o no es UTF-8, el aviso que lo explica.
+fn read_page(path: &Path) -> Result<(String, bool), String> {
     let bytes = std::fs::read(path).map_err(|e| t!("status.read_failed", error = e))?;
     let text = String::from_utf8(bytes).map_err(|_| t("status.file_not_utf8"))?;
-    Ok(text.trim_start_matches('\u{feff}').to_string())
+    Ok(split_bom(text))
+}
+
+/// `text` sin la marca de orden de bytes y si la tenía.
+fn split_bom(text: String) -> (String, bool) {
+    match text.strip_prefix('\u{feff}') {
+        Some(rest) => (rest.to_string(), true),
+        None => (text, false),
+    }
+}
+
+/// `text` como se escribe en el archivo `name`: con la marca de orden de bytes solo si la tenía
+/// (`bom`) y el tipo la conserva (`filekind::keeps_bom`). Un `.html` con ella se escribe sin ella.
+fn with_bom(name: &str, text: &str, bom: bool) -> String {
+    if bom && filekind::keeps_bom(name) { format!("\u{feff}{text}") } else { text.to_string() }
+}
+
+/// Escribe el documento `html` en `path` (ver `with_bom`).
+fn write_page(path: &Path, html: &str, bom: bool) -> std::io::Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    std::fs::write(path, with_bom(&name, html, bom))
+}
+
+/// El texto de la pestaña `tab` como se escribe en su archivo: su fin de línea y su BOM.
+fn tab_on_disk(tab: &TextBuf) -> String {
+    with_bom(&tab.rel, &to_disk(&tab.text, tab.eol), tab.bom)
 }
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
@@ -1014,6 +1042,9 @@ struct App {
     /// El último fin de línea que tuvo `code_text`: el que recibe lo que vuelve de la vista
     /// mientras el documento no tiene ningún salto de línea (vaciado en el código, por ejemplo).
     doc_eol: eol::Eol,
+    /// El archivo del documento empezaba con la marca de orden de bytes (BOM). Se repone al guardar
+    /// solo si el tipo del archivo la conserva (`filekind::keeps_bom`).
+    doc_bom: bool,
     /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
     /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
     text_files: Vec<TextBuf>,
@@ -1050,6 +1081,9 @@ struct TextBuf {
     saved: String,
     /// El fin de línea del archivo, para reponerlo al guardar.
     eol: Eol,
+    /// El archivo empezaba con la marca de orden de bytes. Solo se repone al guardar en los tipos
+    /// que la conservan (`filekind::keeps_bom`).
+    bom: bool,
 }
 
 /// Un paso del deshacer unificado: un comando del documento (que guarda `History`) o un
@@ -1104,8 +1138,8 @@ impl TextBuf {
 /// que tenía como guardado y su fin de línea) o, si aún no existe, vacía en disco (sucia desde el
 /// principio) y con el fin de línea `eol`.
 fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<&str>, text: &str, eol: Eol) -> TextBuf {
-    let (saved, eol) = on_disk.map_or((String::new(), eol), from_disk);
-    TextBuf { rel: rel.to_string(), abs, text: lf(text), saved, eol }
+    let (saved, eol, bom) = on_disk.map_or((String::new(), eol, false), eol::from_disk_keeping_bom);
+    TextBuf { rel: rel.to_string(), abs, text: lf(text), saved, eol, bom }
 }
 
 /// ¿Se puede externalizar `id`? Un `<script>` de JavaScript sin `src` y con texto (mirado en el
@@ -1283,6 +1317,7 @@ impl App {
                 .collect(),
             active_file: self.active_file.clone(),
             active_lang: active_lang(self.active_file.as_deref()).to_string(),
+            server_page: self.doc.is_server(),
             recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
             insert_where: insert_where(self.arrangement, self.last_focus).to_string(),
         }
@@ -1370,8 +1405,8 @@ impl App {
         };
         match std::fs::read(&abs).map(String::from_utf8) {
             Ok(Ok(raw)) => {
-                let (text, eol) = from_disk(&raw);
-                self.text_files.push(TextBuf { rel: rel.to_string(), abs, saved: text.clone(), text, eol });
+                let (text, eol, bom) = eol::from_disk_keeping_bom(&raw);
+                self.text_files.push(TextBuf { rel: rel.to_string(), abs, saved: text.clone(), text, eol, bom });
                 self.sync_overrides();
                 Some(self.text_files.len() - 1)
             }
@@ -3074,20 +3109,22 @@ impl App {
             return;
         }
         // Lo que se muestra es la pestaña activa (en el lenguaje de su tipo) o el documento.
-        let (text, kind) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
-            Some(buf) => (buf.text.clone(), active_lang(Some(&buf.rel))),
+        let (text, kind, server) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
+            // Una pestaña con la extensión de una página de servidor (la que deja «Reemplazar en el
+            // sitio») también pinta sus bloques de servidor.
+            Some(buf) => (buf.text.clone(), active_lang(Some(&buf.rel)), site::is_server_page(&buf.rel)),
             None => {
                 // `code_text` es el documento tal cual, con sus fines de línea; a la vista va su
                 // texto de vista, que es lo que el cuadro de texto tendrá y devolverá.
                 self.code_text = self.doc.to_saved_html().html;
                 self.doc_eol = eol::eol_or(&self.code_text, self.doc_eol);
-                (eol::view_text(&self.code_text).into_owned(), "html")
+                (eol::view_text(&self.code_text).into_owned(), "html", self.doc.is_server())
             }
         };
         let json = serde_json::to_string(&text).expect("json");
         eval(
             &self.code,
-            &format!("window.__code && window.__code.set({json}, {}, '{kind}')", self.code_force),
+            &format!("window.__code && window.__code.set({json}, {}, '{kind}', {server})", self.code_force),
         );
         self.code_dirty = false;
         self.code_force = false;
@@ -4194,7 +4231,7 @@ impl App {
         if !self.confirm_discard() {
             return;
         }
-        let mut dialog = FileDialog::new().add_filter("HTML", &["html", "htm", template::TEMPLATE_EXT]);
+        let mut dialog = FileDialog::new().add_filter("HTML", &PAGE_FILTER);
         if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
@@ -4206,8 +4243,9 @@ impl App {
     }
 
     fn load_file(&mut self, path: &Path) -> Result<(), String> {
-        let text = read_page(path)?;
-        self.install_document(Document::parse(&text), Some(path.to_path_buf()));
+        let (text, bom) = read_page(path)?;
+        let doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
+        self.install_document(doc, Some(path.to_path_buf()), bom);
         Ok(())
     }
 
@@ -4223,14 +4261,23 @@ impl App {
         if self.dirty && !confirm(&t("dialog.revert_title"), t!("dialog.revert_text", name = self.file_name())) {
             return;
         }
-        let text = match read_page(&path) {
-            Ok(text) => text,
+        let (text, bom) = match read_page(&path) {
+            Ok(read) => read,
             Err(e) => {
                 self.status = format!("⚠ {e}");
                 return;
             }
         };
-        self.doc = Document::parse(&text);
+        self.doc_bom = bom;
+        self.reparse_document(&text, Dialect::of_path(&path.to_string_lossy()));
+        self.status = t!("status.reverted", path = path.display());
+    }
+
+    /// Rehace el documento desde `text` con el `dialect` dado, ya como lo tiene el disco: sin
+    /// cambios, sin historial ni selección. Lo hacen Revertir y «Guardar como» con otra extensión
+    /// (que cambia cómo se lee el archivo). Las pestañas y sus pasos de deshacer siguen valiendo.
+    fn reparse_document(&mut self, text: &str, dialect: Dialect) {
+        self.doc = Document::parse_in(text, dialect);
         self.doc_version += 1;
         self.history = History::default();
         // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
@@ -4243,10 +4290,9 @@ impl App {
         self.code_dirty = true;
         self.code_force = true;
         // El fin de línea vuelve a ser el del disco, no el que se recordaba de lo descartado.
-        self.doc_eol = eol::eol_of(&text);
+        self.doc_eol = eol::eol_of(text);
         self.sync_shared();
         self.reload_canvas_fresh();
-        self.status = t!("status.reverted", path = path.display());
     }
 
     /// Archivo → Nuevo: pregunta por lo pendiente y deja la maqueta `layout` como documento
@@ -4260,7 +4306,7 @@ impl App {
             return;
         }
         let html = starters::starter_html(layout).unwrap_or_else(blank_html);
-        self.install_document(Document::parse(&html), None);
+        self.install_document(Document::parse(&html), None, false);
         self.status = t!("status.new_document", name = t(name));
     }
 
@@ -4334,13 +4380,14 @@ impl App {
             return;
         }
         let name = self.file_name();
-        self.install_document(Document::parse(&blank_html()), None);
+        self.install_document(Document::parse(&blank_html()), None, false);
         self.status = t!("status.closed", name = name);
     }
 
     /// Sustituye el documento actual por otro, con historial, selección y pestañas abiertas a cero.
-    fn install_document(&mut self, doc: Document, path: Option<PathBuf>) {
+    fn install_document(&mut self, doc: Document, path: Option<PathBuf>, bom: bool) {
         self.doc = doc;
+        self.doc_bom = bom;
         self.doc_version += 1;
         self.history = History::default();
         self.undo_log.clear();
@@ -4387,7 +4434,7 @@ impl App {
             (Some(p), false) => p.clone(),
             _ => {
                 let mut dialog = FileDialog::new()
-                    .add_filter("HTML", &["html", "htm", template::TEMPLATE_EXT])
+                    .add_filter("HTML", &PAGE_FILTER)
                     .set_file_name(self.file_name());
                 if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
                     dialog = dialog.set_directory(dir);
@@ -4414,7 +4461,7 @@ impl App {
             }
         };
         let saved = self.doc.to_saved_html();
-        match std::fs::write(&target, &saved.html) {
+        match write_page(&target, &saved.html, self.doc_bom) {
             Ok(()) => {
                 // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
                 // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
@@ -4425,7 +4472,14 @@ impl App {
                 self.remember_current();
                 self.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
-                self.doc.rebase_source(&saved.html);
+                let dialect = Dialect::of_path(&target.to_string_lossy());
+                if dialect == self.doc.dialect() {
+                    self.doc.rebase_source(&saved.html);
+                } else {
+                    // Guardado con otra extensión (de `.html` a `.aspx`, o al revés): el archivo se
+                    // lee de otra manera, así que el documento se rehace desde lo guardado.
+                    self.reparse_document(&saved.html, dialect);
+                }
                 self.status = save_status(&target, kept.as_ref(), &saved.mode);
                 let css_ok = self.save_tabs();
                 if moved {
@@ -4467,7 +4521,7 @@ impl App {
         let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
             let result = backups::keep_original(store.as_deref(), &tab.abs).and_then(|k| {
-                std::fs::write(&tab.abs, to_disk(&tab.text, tab.eol)).map_err(|e| e.to_string())?;
+                std::fs::write(&tab.abs, tab_on_disk(tab)).map_err(|e| e.to_string())?;
                 Ok(k)
             });
             match result {
@@ -4639,11 +4693,64 @@ mod tests {
     }
 
     #[test]
-    fn read_page_strips_the_bom() {
+    fn read_page_strips_the_bom_and_says_there_was_one() {
         let (root, _) = layout_fixture("bom");
         std::fs::write(root.join("bom.html"), "\u{feff}<p>ñ</p>").unwrap();
-        assert_eq!(super::read_page(&root.join("bom.html")).as_deref(), Ok("<p>ñ</p>"));
-        assert_eq!(super::read_page(&root.join("index.html")).as_deref(), Ok("<p>x</p>"));
+        assert_eq!(super::read_page(&root.join("bom.html")), Ok(("<p>ñ</p>".to_string(), true)));
+        assert_eq!(super::read_page(&root.join("index.html")), Ok(("<p>x</p>".to_string(), false)));
+    }
+
+    /// Lee `name` con `read_page`, cambia el `<h1>` a `Mañana` si `edit`, y lo escribe con
+    /// `write_page` en el mismo archivo. Devuelve los bytes que quedan en disco.
+    fn round_trip(root: &Path, name: &str, original: &str, edit: bool) -> String {
+        let path = root.join(name);
+        std::fs::write(&path, original).unwrap();
+        let (text, bom) = super::read_page(&path).unwrap();
+        let mut doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
+        if edit {
+            let h1 = doc.find_tag("h1").expect("h1");
+            History::default().execute(&mut doc, Box::new(SetText::new(h1, "Mañana".into()))).unwrap();
+        }
+        super::write_page(&path, &doc.to_saved_html().html, bom).unwrap();
+        String::from_utf8(std::fs::read(&path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn server_page_keeps_bom_and_eol() {
+        let (root, _) = layout_fixture("serverbom");
+        let with_bom = "\u{feff}<%@ Page %>\r\n<h1>Año</h1>\r\n";
+        let without = "<%@ Page %>\r\n<h1>Año</h1>\r\n";
+        for name in ["a.aspx", "b.ascx", "c.master"] {
+            // Abrir y guardar sin editar: los mismos bytes.
+            assert_eq!(round_trip(&root, name, with_bom, false), with_bom, "{name}");
+            assert_eq!(round_trip(&root, name, without, false), without, "{name}");
+            // Editado: el original con solo ese texto cambiado, con su BOM y sus «\r\n».
+            assert_eq!(round_trip(&root, name, with_bom, true), with_bom.replace("Año", "Mañana"), "{name}");
+            assert_eq!(round_trip(&root, name, without, true), without.replace("Año", "Mañana"), "{name}");
+        }
+        // Un `.html` con BOM se escribe sin él, como siempre.
+        let html = "\u{feff}<h1>Año</h1>\r\n";
+        assert_eq!(round_trip(&root, "d.html", html, false), html.trim_start_matches('\u{feff}'));
+        assert_eq!(round_trip(&root, "e.html", html, true), "<h1>Mañana</h1>\r\n");
+    }
+
+    #[test]
+    fn a_tab_of_server_code_keeps_its_bom_on_disk() {
+        let (root, _) = layout_fixture("tabbom");
+        let write = |name: &str, raw: &str, edit: &str| {
+            let abs = root.join(name);
+            std::fs::write(&abs, raw).unwrap();
+            let (text, eol, bom) = eol::from_disk_keeping_bom(raw);
+            let tab = TextBuf { rel: name.into(), abs: abs.clone(), saved: text.clone(), text: text.replace("uno", edit), eol, bom };
+            std::fs::write(&abs, tab_on_disk(&tab)).unwrap();
+            std::fs::read_to_string(&abs).unwrap()
+        };
+        assert_eq!(write("U.cs", "\u{feff}// uno\r\n", "dos"), "\u{feff}// dos\r\n");
+        assert_eq!(write("V.vb", "' uno\r\n", "dos"), "' dos\r\n");
+        assert_eq!(write("Default.aspx", "\u{feff}<p>uno</p>\n", "dos"), "\u{feff}<p>dos</p>\n");
+        // Las pestañas de siempre no ganan un BOM que se les quitaba al abrir.
+        assert_eq!(write("a.js", "\u{feff}// uno\n", "dos"), "// dos\n");
+        assert_eq!(write("a.css", "\u{feff}/* uno */\n", "dos"), "/* dos */\n");
     }
 
     #[test]
@@ -4961,6 +5068,9 @@ mod tests {
         assert_eq!(active_lang(Some("datos.json")), "json");
         assert_eq!(active_lang(Some("img/logo.svg")), "xml");
         assert_eq!(active_lang(Some("notas.txt")), "text");
+        assert_eq!(active_lang(Some("Util.cs")), "cs");
+        assert_eq!(active_lang(Some("Util.vb")), "vb");
+        assert_eq!(active_lang(Some("Default.aspx")), "html");
         assert_eq!(active_lang(Some("renombrado.bin")), "text");
     }
 
@@ -4982,7 +5092,7 @@ mod tests {
 
     #[test]
     fn the_site_search_reads_pages_and_sheets_first() {
-        let entry = |path: &str, is_dir: bool| FileEntry { path: path.into(), is_dir, tab: false };
+        let entry = |path: &str, is_dir: bool| FileEntry { path: path.into(), is_dir, tab: false, page: false };
         let files = [
             entry("a.js", false),
             entry("css", true),
@@ -5915,7 +6025,7 @@ mod tests {
     }
 
     fn tab(rel: &str, text: &str) -> TextBuf {
-        TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into(), eol: Eol::Lf }
+        TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into(), eol: Eol::Lf, bom: false }
     }
 
     #[test]
@@ -6546,12 +6656,15 @@ fn run() -> wry::Result<()> {
         Startup::Start => (None, None),
     };
     let mut doc = Document::parse(&blank_html());
+    let mut doc_bom = false;
     let mut path = None;
     let mut status = String::new();
     if let Some(p) = wanted {
         match std::fs::read(&p).map(String::from_utf8) {
             Ok(Ok(text)) => {
-                doc = Document::parse(text.trim_start_matches('\u{feff}'));
+                let (text, bom) = split_bom(text);
+                doc = Document::parse_in(&text, Dialect::of_path(&p.to_string_lossy()));
+                doc_bom = bom;
                 path = Some(p);
             }
             Ok(Err(_)) => status = t!("status.startup_not_utf8", path = p.display()),
@@ -6698,6 +6811,7 @@ fn run() -> wry::Result<()> {
         code_force: true,
         code_text: String::new(),
         doc_eol: eol::Eol::Lf,
+        doc_bom,
         canvas,
         panel,
     };

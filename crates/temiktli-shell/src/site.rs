@@ -46,7 +46,8 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<FileEntry>) {
         }
         let rel = format!("{prefix}{name}");
         let tab = !is_dir && filekind::opens_in_tab(&rel);
-        out.push(FileEntry { path: rel.clone(), is_dir, tab });
+        let page = !is_dir && is_page(&rel);
+        out.push(FileEntry { path: rel.clone(), is_dir, tab, page });
         if is_dir {
             walk(&dir.join(&name), &format!("{rel}/"), depth + 1, out);
         }
@@ -71,9 +72,15 @@ fn ext_of(rel: &str) -> String {
     rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
-/// ¿Es una página que se abre como documento? `.html`, `.htm` o una plantilla `.dwt`.
+/// ¿Es una página que se abre como documento? `.html`, `.htm`, una plantilla `.dwt` o una página
+/// de servidor.
 pub fn is_page(rel: &str) -> bool {
-    matches!(ext_of(rel).as_str(), "html" | "htm" | temiktli_core::template::TEMPLATE_EXT)
+    matches!(ext_of(rel).as_str(), "html" | "htm" | temiktli_core::template::TEMPLATE_EXT) || is_server_page(rel)
+}
+
+/// ¿Es una página de servidor (`.aspx`, `.ascx`, `.master`)?
+pub fn is_server_page(rel: &str) -> bool {
+    temiktli_core::server::SERVER_PAGE_EXTS.contains(&ext_of(rel).as_str())
 }
 
 pub fn is_image(rel: &str) -> bool {
@@ -332,6 +339,32 @@ mod tests {
         // Un listado sin el dato (de antes de que existiera) se lee como «no».
         let old: FileEntry = serde_json::from_str(r#"{"path":"a.js","is_dir":false}"#).unwrap();
         assert!(!old.tab);
+    }
+
+    #[test]
+    fn server_pages_are_pages_and_their_code_behind_is_not() {
+        assert!(is_page("Default.aspx") && is_page("c/Menu.ASCX") && is_page("m/Site.Master"));
+        assert!(is_server_page("m/Site.Master") && is_server_page("Default.aspx"));
+        assert!(!is_server_page("a.html") && !is_server_page("t.dwt"));
+        assert!(!is_page("Default.aspx.cs") && !is_page("Default.aspx.vb"));
+        assert!(is_page("a.html") && is_page("t.dwt"));
+    }
+
+    #[test]
+    fn the_listing_says_which_files_are_pages() {
+        let root = site("page");
+        fs::write(root.join("Default.aspx"), "").unwrap();
+        fs::write(root.join("Util.cs"), "").unwrap();
+        fs::write(root.join("x.png"), "").unwrap();
+        let listing = list_site(&root);
+        let by = |f: fn(&FileEntry) -> bool| -> Vec<String> {
+            listing.iter().filter(|e| f(e)).map(|e| e.path.clone()).collect()
+        };
+        assert_eq!(by(|e| e.page), ["Default.aspx", "index.html", "Zeta.html"]);
+        assert_eq!(by(|e| e.tab), ["css/main.css", "Util.cs"]);
+        // Un listado de antes de que existiera el dato se lee como «no es página».
+        let old: FileEntry = serde_json::from_str(r#"{"path":"a.html","is_dir":false}"#).unwrap();
+        assert!(!old.page);
     }
 
     #[test]

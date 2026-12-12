@@ -341,6 +341,10 @@ pub struct FileEntry {
     /// un `.svg`…): lo decide quien hace el listado, para que el panel no repita la lista de tipos.
     #[serde(default)]
     pub tab: bool,
+    /// Se abre como documento, con lienzo (`.html`, `.dwt`, una página de servidor…): lo decide
+    /// quien hace el listado, como `tab`.
+    #[serde(default)]
+    pub page: bool,
 }
 
 /// Una hoja de estilo de la página para el panel: un `<style>` (`style`) o un `.css` del
@@ -404,9 +408,11 @@ pub struct PanelState {
     pub css_open: Vec<OpenCss>,
     /// Pestaña activa de la vista de código (`None` = el documento HTML).
     pub active_file: Option<String>,
-    /// Lenguaje de la pestaña activa (`html`, `css`, `js`, `json`, `xml` o `text`; el documento es
+    /// Lenguaje de la pestaña activa (`html`, `css`, `js`, `json`, `xml`, `cs`, `vb` o `text`; el documento es
     /// `html`): las vistas no lo adivinan mirando cómo acaba el nombre del archivo.
     pub active_lang: String,
+    /// El documento es una página de servidor (`.aspx`, `.ascx`, `.master`).
+    pub server_page: bool,
     /// Archivos recientes (ruta completa), el último abierto el primero. `OpenRecent` los
     /// nombra por su posición aquí.
     pub recent: Vec<String>,

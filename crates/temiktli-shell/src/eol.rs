@@ -103,6 +103,13 @@ pub fn from_disk(raw: &str) -> (String, Eol) {
     (lf(raw), eol_of(raw))
 }
 
+/// Como `from_disk`, y si el texto empezaba con la marca de orden de bytes.
+pub fn from_disk_keeping_bom(raw: &str) -> (String, Eol, bool) {
+    let bom = raw.starts_with('\u{feff}');
+    let (text, eol) = from_disk(raw);
+    (text, eol, bom)
+}
+
 /// El texto de una pestaña como se escribe en el disco: con el fin de línea de su archivo.
 pub fn to_disk(text: &str, eol: Eol) -> String {
     match eol {
@@ -143,6 +150,15 @@ mod tests {
         assert_eq!(lf("a\r\nb\rc\n"), "a\nb\nc\n");
         // …y un «\r\n» que se hubiera colado no se duplica al guardar.
         assert_eq!(to_disk("a\r\nb\n", Eol::CrLf), "a\r\nb\r\n");
+    }
+
+    #[test]
+    fn from_disk_keeping_bom_says_whether_there_was_one() {
+        assert_eq!(from_disk_keeping_bom("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf, true));
+        assert_eq!(from_disk_keeping_bom("a\r\nb"), ("a\nb".to_string(), Eol::CrLf, false));
+        assert_eq!(from_disk_keeping_bom(""), (String::new(), Eol::Lf, false));
+        // `from_disk` sigue siendo lo mismo sin el dato.
+        assert_eq!(from_disk("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf));
     }
 
     #[test]

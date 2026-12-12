@@ -609,7 +609,7 @@
         row.addEventListener('click', () => toggleDir(f.path));
       } else {
         const kind = ext(f.path);
-        const isHtml = kind === 'html' || kind === 'htm' || kind === 'dwt';   // .dwt: plantilla
+        const isHtml = !!f.page;   // lo dice el listado: .html, .dwt (plantilla), páginas de servidor
         const isImage = IMAGE_EXTS.includes(kind);
         // `f.tab`: el archivo se abre como texto en una pestaña de la vista de código (lo dice el
         // listado). Una imagen que además es texto (.svg) se inserta con el clic y se abre en su

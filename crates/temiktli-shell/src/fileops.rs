@@ -443,7 +443,7 @@ pub fn site_assets(root: &Path, open: &[(String, String)]) -> SiteAssets {
     out
 }
 
-/// Páginas del sitio hechas desde la plantilla `template_rel` (ruta del sitio, p. ej.
+/// Páginas del sitio (no las de servidor, que no se hacen con plantilla) hechas desde la plantilla `template_rel` (ruta del sitio, p. ej.
 /// `Templates/base.dwt`), con su texto. Las de `open` (ruta y texto) se leen de ahí, con sus
 /// cambios sin guardar; las que no se pueden leer se omiten.
 pub fn template_pages(root: &Path, template_rel: &str, open: &[(String, String)]) -> Vec<(String, String)> {
@@ -452,7 +452,7 @@ pub fn template_pages(root: &Path, template_rel: &str, open: &[(String, String)]
     let wanted = format!("/{template_rel}");
     entries
         .into_iter()
-        .filter(|(rel, is_dir)| !is_dir && site::is_page(rel) && !rel.eq_ignore_ascii_case(template_rel))
+        .filter(|(rel, is_dir)| !is_dir && site::is_page(rel) && !site::is_server_page(rel) && !rel.eq_ignore_ascii_case(template_rel))
         .filter_map(|(rel, _)| {
             let text = match open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(&rel)) {
                 Some((_, t)) => t.clone(),
@@ -618,6 +618,19 @@ mod tests {
         let pages = template_pages(&root, "Templates/base.dwt", &open);
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].0, "blog/p.html");
+    }
+
+    #[test]
+    fn template_pages_leaves_out_server_pages() {
+        let root = site("tplserver");
+        fs::create_dir_all(root.join("Templates")).unwrap();
+        let mark = "<html><!-- InstanceBegin template=\"/Templates/base.dwt\" codeOutsideHTMLIsLocked=\"false\" --><body></body><!-- InstanceEnd --></html>";
+        fs::write(root.join("Templates/base.dwt"), "<html><body></body></html>").unwrap();
+        fs::write(root.join("x.aspx"), mark).unwrap();
+        fs::write(root.join("m.master"), mark).unwrap();
+        fs::write(root.join("index.html"), mark).unwrap();
+        let names: Vec<String> = template_pages(&root, "Templates/base.dwt", &[]).into_iter().map(|(r, _)| r).collect();
+        assert_eq!(names, ["index.html"]);
     }
 
     #[test]
