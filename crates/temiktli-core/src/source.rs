@@ -1180,16 +1180,16 @@ impl Document {
     }
 
     /// Dónde acaba el cuerpo de `parent` cuando no está escrito: si es el `body` y ni él ni
-    /// `html` están escritos (un control de servidor, un fragmento), al final del texto. No en
-    /// una página de contenido: fuera de sus regiones no puede ir nada.
+    /// `html` están escritos (un control de servidor, una página de contenido, un fragmento), al
+    /// final del texto. Que eso quede fuera de las regiones de una página de contenido no se
+    /// mira aquí: lo comprueba quien aplica la orden, para todas por igual.
     fn end_of_text(&self, html: &str, source: &SourceIndex, parent: NodeId) -> Option<usize> {
         if self.tag(parent).as_deref() != Some("body") {
             return None;
         }
         let root = self.find_tag("html")?;
         let written = source.tag_range(parent).is_some() || source.tag_range(root).is_some();
-        let content_page = self.is_server() && server::outside_regions(html).is_some();
-        (!written && !content_page).then_some(html.len())
+        (!written).then_some(html.len())
     }
 
     /// Sangrías para `own_line` de un hijo nuevo de `parent` en `html`: la del primer hermano

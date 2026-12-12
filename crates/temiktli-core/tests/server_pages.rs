@@ -362,14 +362,16 @@ fn appending_to_a_control_goes_to_the_end() {
 }
 
 #[test]
-fn nothing_goes_outside_the_regions_of_a_content_page() {
-    // En una página de contenido, el final del texto queda fuera de toda región: no es sitio.
+fn appending_to_a_content_page_lands_outside_the_regions_for_the_shell_to_refuse() {
+    // El core no aplica la regla de las regiones: coloca al final del texto, como en un
+    // control, y es el shell quien ve que lo de fuera de las regiones ha cambiado.
     let src = load("contenido.aspx");
     let d = Document::parse_in(src, S);
     let body = d.find_tag("body").unwrap();
-    let end = d.child_count(body);
-    assert_eq!(d.with_inserted(src, body, end, "<p>n</p>", 1), Err(t("source.cannot_place_here")));
-    assert_eq!(d.with_moved(src, d.find_tag("h1").unwrap(), body, end), Err(t("source.cannot_place_here")));
+    let (new, _) = d.with_inserted(src, body, d.child_count(body), "<p>n</p>", 1).unwrap();
+    let last_close = new.rfind("</asp:Content>").unwrap();
+    assert!(new.find("<p>n</p>").unwrap() > last_close, "{new}");
+    assert_ne!(temiktli_core::server::outside_regions(&new), temiktli_core::server::outside_regions(src));
 }
 
 #[test]
