@@ -3228,7 +3228,7 @@ impl App {
     /// Soltó `id` en `place` de `target`. Si las reglas de anidación no lo permiten, no se toca
     /// nada: el elemento sigue donde estaba y la barra de estado dice por qué.
     fn move_element(&mut self, id: NodeId, target: NodeId, place: &str) {
-        match self.doc.resolve_drop(id, target, place) {
+        match self.drop_check(id, target, place) {
             Ok((parent, index)) => {
                 let same_place =
                     self.doc.parent_and_index(id).is_some_and(|(p, i)| p == parent && (index == i || index == i + 1));
