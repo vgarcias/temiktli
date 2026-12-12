@@ -336,7 +336,8 @@ pub fn check_links(
         let Some(kind) = relink::kind_of(rel).filter(|_| !is_dir) else { continue };
         // Una plantilla no se visita: que nadie la enlace no la hace huérfana.
         let is_template = rel.to_ascii_lowercase().ends_with(&format!(".{}", temiktli_core::template::TEMPLATE_EXT));
-        if kind == relink::Kind::Html && !is_template {
+        // Una página de servidor tampoco: se llega a ella desde código, no desde un enlace.
+        if kind == relink::Kind::Html && !is_template && !site::is_server_page(rel) {
             pages.push(rel.clone());
         }
         let Some(text) = read(rel) else {
@@ -577,6 +578,54 @@ mod tests {
         // `about.html` tiene quien la enlace; la que se enlaza a sí misma y la ilegible no.
         assert_eq!(r.orphans, ["orphan.html", "roto.html", "solo.html"]);
         assert_eq!((r.checked, r.not_checked), (6, 1));
+    }
+
+    #[test]
+    fn server_pages_are_never_orphans_but_their_links_are_checked() {
+        let all = entries(&[
+            ("Default.aspx", false),
+            ("Suelta.aspx", false),
+            ("img", true),
+            ("img/a.png", false),
+            ("index.html", false),
+            ("otra.html", false),
+            ("Site.master", false),
+        ]);
+        let mut read = |rel: &str| -> Option<String> {
+            match rel {
+                "index.html" => Some(r#"<a href="Default.aspx">d</a>"#.into()),
+                "Default.aspx" => Some(r#"<img src="~/img/no.png"><img src="~/img/a.png"><a href="<%= U %>">u</a>"#.into()),
+                "Suelta.aspx" => Some("<p>sin enlaces</p>".into()),
+                "Site.master" => Some("<p><%= 1 %></p>".into()),
+                "otra.html" => Some("<p>nadie</p>".into()),
+                _ => None,
+            }
+        };
+        let r = check_links(&all, &mut read, &|_| false);
+        assert_eq!(r.orphans, ["otra.html"]);
+        assert_eq!(r.broken.len(), 1, "{:?}", r.broken);
+        assert_eq!((r.broken[0].file.as_str(), r.broken[0].value.as_str()), ("Default.aspx", "~/img/no.png"));
+        assert_eq!((r.broken[0].line, r.broken[0].col, r.broken[0].len), (0, 10, 12));
+        assert_eq!(r.checked, 5);
+    }
+
+    #[test]
+    fn renaming_a_file_updates_the_tilde_links_of_server_pages() {
+        let root = site("relinktilde");
+        fs::create_dir_all(root.join("blog")).unwrap();
+        let page = "\u{feff}<% var s = \"x>\"; %><img src=\"~/img/a.png?v=1\"><img src=\"<%= P %>/img/a.png\">";
+        fs::write(root.join("blog/p.aspx"), page).unwrap();
+        let t = FakeTrash::new(&root, false);
+        let plan = plan_rename(&root, "img/a.png", "b.png").unwrap();
+        let im = impact(&root, "img/a.png", false, false);
+        assert_eq!(im.referrers, [Referrer { rel: "blog/p.aspx".into(), links: 1 }]);
+        apply_rename(&plan, false, &t).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |_| Ok(None));
+        assert_eq!(report.updated, ["blog/p.aspx"]);
+        assert_eq!(
+            fs::read_to_string(root.join("blog/p.aspx")).unwrap(),
+            "\u{feff}<% var s = \"x>\"; %><img src=\"~/img/b.png?v=1\"><img src=\"<%= P %>/img/a.png\">"
+        );
     }
 
     #[test]

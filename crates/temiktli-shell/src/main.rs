@@ -191,7 +191,7 @@ fn serve(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u
             .expect("respuesta");
     }
 
-    if let Some(css) = shared.overrides.get(&site::rel_key(path.trim_start_matches('/'))) {
+    if let Some(css) = shared.overrides.get(&site::rel_key(from_site_root(&path))) {
         return Response::builder()
             .status(200)
             .header(CONTENT_TYPE, "text/css; charset=utf-8")
@@ -211,9 +211,19 @@ fn serve(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u
     }
 }
 
+/// Ruta del sitio de una ruta pedida al lienzo. Un `~/` (raíz del sitio en las páginas de
+/// servidor) llega como el segmento `/~/` de la ruta relativa de la página: vale lo que sigue a
+/// su última aparición. El resultado pasa luego por la misma comprobación que cualquier ruta.
+fn from_site_root(url_path: &str) -> &str {
+    match url_path.rfind("/~/") {
+        Some(p) => &url_path[p + 3..],
+        None => url_path.trim_start_matches('/'),
+    }
+}
+
 /// Lee un archivo del sitio. Rechaza cualquier ruta que, ya resuelta, salga de la raíz.
 fn read_site_file(root: Option<&Path>, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
-    let full = site::resolve_in_root(root?, url_path.trim_start_matches('/'))?;
+    let full = site::resolve_in_root(root?, from_site_root(url_path))?;
     let bytes = std::fs::read(&full).ok()?;
     Some((bytes, mime_for(&full)))
 }
@@ -6535,6 +6545,27 @@ mod tests {
         for evil in ["/../secreto.txt", "/..%2Fsecreto.txt", "/..%5Csecreto.txt", "/sub/../../secreto.txt"] {
             assert!(read_site_file(Some(&site), &percent_decode(evil)).is_none(), "{evil}");
         }
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn tilde_in_the_url_is_the_site_root() {
+        let (base, site) = fixture("tilde");
+        fs::create_dir_all(site.join("img")).unwrap();
+        fs::write(site.join("img/a.png"), "png").unwrap();
+        fs::write(site.join("x.txt"), "x").unwrap();
+        let read = |p: &str| read_site_file(Some(&site), &percent_decode(p)).map(|(b, _)| b);
+        assert_eq!(read("/blog/~/img/a.png").as_deref(), Some(&b"png"[..]));
+        assert_eq!(read("/~/img/a.png").as_deref(), Some(&b"png"[..]));
+        // La última aparición manda.
+        assert_eq!(read("/a/~/b/~/x.txt").as_deref(), Some(&b"x"[..]));
+        // Nunca sale de la raíz, ni escrito con `%2e`, ni con `\`.
+        for evil in ["/~/../secreto.txt", "/~/..%2Fsecreto.txt", "/~/%2e%2e/secreto.txt", "/~/..%5Csecreto.txt", "/~/sub/../../secreto.txt", "/~/", "/blog/~/"] {
+            assert!(read(evil).is_none(), "{evil}");
+        }
+        assert!(read_site_file(None, "/~/img/a.png").is_none());
+        // Un `~` que no es un segmento entero no cuenta.
+        assert!(read("/blog~/img/a.png").is_none());
         let _ = fs::remove_dir_all(base);
     }
 

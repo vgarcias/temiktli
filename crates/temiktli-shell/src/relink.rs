@@ -41,6 +41,23 @@ fn push_ref(out: &mut Vec<LinkRef>, text: &str, start: usize, end: usize) {
     }
 }
 
+/// Si en `i` empieza un bloque de código de servidor (`<% … %>`, también `<%-- … --%>`), el
+/// índice justo después de él (el final del texto si no se cierra). Se cierra en el primer `%>`,
+/// aunque esté dentro de una cadena del código: la misma regla que el núcleo.
+fn block_end(text: &str, i: usize) -> Option<usize> {
+    let b = text.as_bytes();
+    if b.get(i) != Some(&b'<') || b.get(i + 1) != Some(&b'%') {
+        return None;
+    }
+    Some(text[i + 2..].find("%>").map_or(b.len(), |e| i + 2 + e + 2))
+}
+
+/// Avanza una posición, saltando entero un bloque de código si empieza ahí: lo de dentro nunca
+/// se lee como marcado.
+fn step(text: &str, i: usize) -> usize {
+    block_end(text, i).unwrap_or(i + 1)
+}
+
 fn scan_html(text: &str) -> Vec<LinkRef> {
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -50,23 +67,32 @@ fn scan_html(text: &str) -> Vec<LinkRef> {
             i += 1;
             continue;
         }
+        if let Some(end) = block_end(text, i) {
+            i = end;
+            continue;
+        }
         if text[i..].starts_with("<!--") {
-            i = text[i + 4..].find("-->").map_or(b.len(), |e| i + 4 + e + 3);
+            // Un `-->` dentro de un bloque de código no cierra el comentario.
+            let mut j = i + 4;
+            while j < b.len() && !b[j..].starts_with(b"-->") {
+                j = step(text, j);
+            }
+            i = (j + 3).min(b.len());
             continue;
         }
         i += 1;
         // Nombre de la etiqueta (o `!doctype`, `/p`…): no lleva atributos que nos importen.
         while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
-            i += 1;
+            i = step(text, i);
         }
-        // Atributos hasta el `>` que cierra la etiqueta (fuera de comillas).
+        // Atributos hasta el `>` que cierra la etiqueta (fuera de comillas y de bloques).
         while i < b.len() && b[i] != b'>' {
             while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'/') {
                 i += 1;
             }
             let name_start = i;
             while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/') {
-                i += 1;
+                i = step(text, i);
             }
             let name = text[name_start..i].to_ascii_lowercase();
             while i < b.len() && b[i].is_ascii_whitespace() {
@@ -82,19 +108,23 @@ fn scan_html(text: &str) -> Vec<LinkRef> {
             let (start, end) = match b.get(i) {
                 Some(&q @ (b'"' | b'\'')) => {
                     let start = i + 1;
-                    let end = text[start..].find(q as char).map_or(b.len(), |e| start + e);
+                    let mut end = start;
+                    while end < b.len() && b[end] != q {
+                        end = step(text, end);
+                    }
                     i = (end + 1).min(b.len());
-                    (start, end)
+                    (start, end.min(b.len()))
                 }
                 _ => {
                     let start = i;
                     while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
-                        i += 1;
+                        i = step(text, i);
                     }
                     (start, i)
                 }
             };
-            if name == "href" || name == "src" {
+            // Un valor con código de servidor no se sabe a dónde apunta: ni se lee ni se reescribe.
+            if (name == "href" || name == "src") && !text[start..end].contains("<%") {
                 push_ref(&mut out, text, start, end);
             }
         }
@@ -149,7 +179,7 @@ fn scan_css(text: &str) -> Vec<LinkRef> {
 }
 
 /// Ruta del sitio a la que apunta `value` visto desde el archivo `from_rel`: relativa a su
-/// carpeta, o a la raíz si empieza por `/`. Sin `?consulta` ni `#ancla`, con `%XX`
+/// carpeta, o a la raíz si empieza por `/` o `~/`. Sin `?consulta` ni `#ancla`, con `%XX`
 /// decodificado. `None` si no es un archivo del sitio: URL con esquema, `//host`, solo un
 /// ancla, vacío o una ruta que sube por encima de la raíz.
 pub fn resolve(from_rel: &str, value: &str) -> Option<String> {
@@ -160,7 +190,11 @@ pub fn resolve(from_rel: &str, value: &str) -> Option<String> {
     if v.split('/').next().is_some_and(|first| first.contains(':')) {
         return None; // https:, mailto:, data:, javascript:, C:…
     }
-    let decoded = percent_decode(v)?;
+    let mut decoded = percent_decode(v)?;
+    // `~/` es la raíz del sitio (páginas de servidor), como una `/` inicial.
+    if v.starts_with("~/") {
+        decoded.replace_range(..1, "");
+    }
     let mut parts: Vec<&str> = Vec::new();
     if !decoded.starts_with('/') {
         let mut dirs: Vec<&str> = from_rel.split('/').collect();
@@ -250,7 +284,9 @@ fn rewrite(
         let Some(target) = target(&resolved) else { continue };
         let suffix = &r.value[r.value.find(['?', '#']).unwrap_or(r.value.len())..];
         let lead = r.value.trim_start();
-        let path = if lead.starts_with('/') {
+        let path = if lead.starts_with("~/") {
+            format!("~/{}", encode_path(&target))
+        } else if lead.starts_with('/') {
             format!("/{}", encode_path(&target))
         } else {
             let rel = relative_from(from_new, &target);
@@ -307,6 +343,113 @@ fn encode_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PLAIN_HTML: &str = concat!(
+        "<!DOCTYPE html><html><head><link href=\"css/a.css?v=1\" rel=stylesheet>",
+        "<style>@import 'x.css'; body { background: url(img/bg.png) } p::after { content: \"<b>\" }</style>",
+        "<script src='js/app.js'></script><script>var s = \"<a href='no.html'>\"; if (a < b) { x = '>'; }</script>",
+        "</head><body><!-- <a href=\"viejo.html\"> -->\n",
+        "<a href = 'b.html#x'>b</a> <a data-href=\"no.html\" href=c.html>c</a> <img src=\"img/a b.png\" srcset=\"img/a.png 1x, img/b.png 2x\">",
+        "<a href=\"\">v</a><a href>w</a><p title=\"1 > 0\"><img SRC=\"IMG/Z.png\" alt=ñandú></p><br/><a href=\"https://x.example/\">e</a>",
+        "<a href=\"unterminated.html"
+    );
+
+    /// Un HTML sin `<%` ni `~/` da lo mismo que antes de leer páginas de servidor: el resultado
+    /// esperado se tomó del código anterior a ese cambio.
+    #[test]
+    fn plain_html_gives_the_same_results_as_before_server_pages() {
+        let refs = scan(PLAIN_HTML, Kind::Html);
+        let found: Vec<(usize, usize, &str)> = refs.iter().map(|r| (r.start, r.end, r.value.as_str())).collect();
+        assert_eq!(
+            found,
+            [
+                (39, 52, "css/a.css?v=1"),
+                (178, 187, "js/app.js"),
+                (224, 231, "no.html"),
+                (323, 331, "b.html#x"),
+                (367, 373, "c.html"),
+                (390, 401, "img/a b.png"),
+                (495, 504, "IMG/Z.png"),
+                (536, 554, "https://x.example/"),
+                (570, 587, "unterminated.html"),
+            ]
+        );
+        let (out, n) = retarget(PLAIN_HTML, Kind::Html, "blog/p.html", "p.html", "blog/img/a b.png", "blog/img/n.png", false);
+        assert_eq!(n, 1);
+        assert_eq!(out, PLAIN_HTML.replace("src=\"img/a b.png\"", "src=\"blog/img/n.png\""));
+        let (out, n) = rebase(PLAIN_HTML, Kind::Html, "blog/p.html", "x/y/p.html");
+        assert_eq!(n, 8);
+        let expected = concat!(
+            "<!DOCTYPE html><html><head><link href=\"../../blog/css/a.css?v=1\" rel=stylesheet>",
+            "<style>@import 'x.css'; body { background: url(img/bg.png) } p::after { content: \"<b>\" }</style>",
+            "<script src='../../blog/js/app.js'></script><script>var s = \"<a href='../../blog/no.html'>\"; if (a < b) { x = '>'; }</script>",
+            "</head><body><!-- <a href=\"viejo.html\"> -->\n",
+            "<a href = '../../blog/b.html#x'>b</a> <a data-href=\"no.html\" href=../../blog/c.html>c</a> <img src=\"../../blog/img/a%20b.png\" srcset=\"img/a.png 1x, img/b.png 2x\">",
+            "<a href=\"\">v</a><a href>w</a><p title=\"1 > 0\"><img SRC=\"../../blog/IMG/Z.png\" alt=ñandú></p><br/><a href=\"https://x.example/\">e</a>",
+            "<a href=\"../../blog/unterminated.html"
+        );
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn tilde_slash_is_the_site_root() {
+        assert_eq!(resolve("blog/p.aspx", "~/img/a.png").as_deref(), Some("img/a.png"));
+        assert_eq!(resolve("blog/p.aspx", "~/img/a%20b.png?v=1#x").as_deref(), Some("img/a b.png"));
+        assert_eq!(resolve("blog/p.aspx", "  ~/Img/A.PNG").as_deref(), Some("Img/A.PNG"));
+        // Sin nada tras la raíz, subiendo por encima de ella o con `\`: no es un archivo del sitio.
+        assert_eq!(resolve("blog/p.aspx", "~/"), None);
+        assert_eq!(resolve("blog/p.aspx", "~/../fuera"), None);
+        assert_eq!(resolve("blog/p.aspx", "~\\a.png"), None);
+        // `~` sin barra es un nombre de archivo corriente, relativo como cualquier otro.
+        assert_eq!(resolve("blog/p.aspx", "~").as_deref(), Some("blog/~"));
+        assert_eq!(resolve("blog/p.aspx", "~a/b.png").as_deref(), Some("blog/~a/b.png"));
+    }
+
+    #[test]
+    fn scan_skips_server_blocks_and_links_that_carry_code() {
+        let text = r#"<a href="<%= U("~/x") %>">a</a><img src="~/img/a.png"><a href='b.aspx'>b</a>"#;
+        assert_eq!(values(text, Kind::Html), ["~/img/a.png", "b.aspx"]);
+        // El código dentro del valor, en cualquier parte, lo anula entero.
+        assert_eq!(values(r#"<a href="pagina.aspx?id=<%= Id %>">a</a><a href=x<%= y %>.html>b</a><img src=ok.png>"#, Kind::Html), ["ok.png"]);
+        // Un enlace escrito dentro de un bloque no es un enlace.
+        assert_eq!(values(r#"<% Response.Write("<a href='no.html'>"); %><a href="si.html">"#, Kind::Html), ["si.html"]);
+        assert_eq!(values(r#"<%-- <a href="no.html"> --%><a href="si.html">"#, Kind::Html), ["si.html"]);
+        // Un `>` o unas comillas dentro de un bloque no descolocan lo que viene después.
+        assert_eq!(values(r#"<% var s = "x>"; %><a href="c.html">"#, Kind::Html), ["c.html"]);
+        assert_eq!(values(r#"<% var s = '"'; %><a href="c.html">"#, Kind::Html), ["c.html"]);
+        // Bloques dentro de una etiqueta, entre atributos y en el nombre.
+        assert_eq!(values(r#"<a <% if (x) { %>class="a>b"<% } %> href="d.html">"#, Kind::Html), ["d.html"]);
+        assert_eq!(values(r#"<a<%= x %> href="d.html">"#, Kind::Html), ["d.html"]);
+        // Dentro de un comentario HTML o de un script, el bloque también es un bloque.
+        assert_eq!(values(r#"<!-- <% x = "-->"; %> --><a href="e.html">"#, Kind::Html), ["e.html"]);
+        assert_eq!(values(r#"<script>var a = <%= J %>; if (a > 1) {}</script><a href="e.html">"#, Kind::Html), ["e.html"]);
+        // Un bloque sin cerrar se come lo que queda y no inventa enlaces.
+        assert!(values(r#"<a href="a.html"><% x = 1; <a href="no.html">"#, Kind::Html) == ["a.html"]);
+        assert!(values(r#"<a href="a.html<% x"#, Kind::Html).is_empty());
+        // Las hojas de estilo no cambian.
+        assert_eq!(values("a { background: url(<%= x %>) }", Kind::Css), ["<%= x %>"]);
+    }
+
+    #[test]
+    fn retarget_keeps_the_tilde_form_and_every_byte_of_the_blocks() {
+        let (out, n) = retarget(r#"<img src="~/img/a.png">"#, Kind::Html, "blog/p.aspx", "blog/p.aspx", "img/a.png", "img/b.png", false);
+        assert_eq!((out.as_str(), n), (r#"<img src="~/img/b.png">"#, 1));
+        // Conserva la consulta y el ancla, y codifica como los demás.
+        let (out, _) = retarget("<img src='~/img/a.png?v=1#x'>", Kind::Html, "p.aspx", "p.aspx", "img/a.png", "img/mi foto.png", false);
+        assert_eq!(out, "<img src='~/img/mi%20foto.png?v=1#x'>");
+        // Una carpeta: lo de dentro sigue desde `~/`.
+        let (out, _) = retarget("<img src=~/img/x/a.png>", Kind::Html, "blog/p.aspx", "blog/p.aspx", "img", "pics", true);
+        assert_eq!(out, "<img src=~/pics/x/a.png>");
+        // Un bloque con comillas antes de un enlace no lo oculta, y el bloque queda intacto.
+        let text = r#"<% var s = "x>"; %><a href="c.html"><%= "href='c.html'" %><a href="~/c.html">"#;
+        let (out, n) = retarget(text, Kind::Html, "p.aspx", "p.aspx", "c.html", "d.html", false);
+        assert_eq!(out, r#"<% var s = "x>"; %><a href="d.html"><%= "href='c.html'" %><a href="~/d.html">"#);
+        assert_eq!(n, 2);
+        // Mover la página no cambia un `~/`; lo relativo sí.
+        let (out, n) = rebase(r#"<img src="~/img/a.png"><img src="b.png"><a href="<%= U %>">"#, Kind::Html, "p.aspx", "blog/p.aspx");
+        assert_eq!(out, r#"<img src="~/img/a.png"><img src="../b.png"><a href="<%= U %>">"#);
+        assert_eq!(n, 1);
+    }
 
     #[test]
     fn href_from_writes_the_link_from_the_document_folder() {
