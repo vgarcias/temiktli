@@ -2,7 +2,9 @@
 //! lleva un `NodeId` estable, también visible en el lienzo como `data-tk-id`.
 
 use crate::protocol::{Crumb, NodeId, OutlineItem, SelectionInfo};
+use crate::server::{self, Dialect};
 use crate::source::SourceMap;
+use std::borrow::Cow;
 use html5ever::serialize::{SerializeOpts, TraversalScope};
 use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::{Attribute, LocalName, ParseOpts, QualName, ns, parse_document, serialize};
@@ -53,25 +55,95 @@ pub struct Document {
     next: NodeId,
     /// Texto original con la posición de cada etiqueta, para guardar sin reformatear.
     pub(crate) source: Option<SourceMap>,
+    dialect: Dialect,
+    /// Solo en `Dialect::Server`: el texto del que nació el documento (o el último guardado)
+    /// y la huella de su árbol en ese momento. Es lo que se guarda si no se puede parchear.
+    pub(crate) baseline: String,
+    pub(crate) born: String,
+    /// ¿Se puede editar en diseño? (en `Server`, si el guardado por parches reproduce el
+    /// texto recibido; en `Html`, siempre).
+    editable: bool,
 }
 
 impl Document {
     /// Parsea HTML y marca cada elemento con `data-tk-id`.
     pub fn parse(html: &str) -> Self {
-        let mut doc = Self::parse_plain(html);
+        Self::parse_in(html, Dialect::Html)
+    }
+
+    /// Como `parse`, en el dialecto dado. En `Server` se analiza el texto con el código de
+    /// servidor tapado (`server::cover`), pero el documento conserva siempre el original.
+    pub fn parse_in(html: &str, dialect: Dialect) -> Self {
+        let mut doc = Self::parse_plain_in(html, dialect);
         doc.source = SourceMap::build(html, &doc);
+        if dialect == Dialect::Server {
+            doc.baseline = html.to_string();
+            doc.born = doc.fingerprint();
+            doc.editable = doc.source.is_some() && doc.patched_html().is_ok_and(|h| h == html);
+        }
         doc
     }
 
     /// Como `parse`, sin localizar etiquetas (más barato; para comparar resultados).
     pub(crate) fn parse_plain(html: &str) -> Self {
+        Self::parse_plain_in(html, Dialect::Html)
+    }
+
+    /// Como `parse_in`, sin localizar etiquetas. En `Server`, si el código no se puede tapar,
+    /// se analiza el texto tal cual.
+    pub(crate) fn parse_plain_in(html: &str, dialect: Dialect) -> Self {
+        let covered = match dialect {
+            Dialect::Server => server::cover(html).map(|c| c.text),
+            Dialect::Html => None,
+        };
+        let text = covered.as_deref().unwrap_or(html);
         let dom = parse_document(RcDom::default(), ParseOpts::default())
             .from_utf8()
-            .one(html.as_bytes());
-        let mut doc = Document { dom, nodes: HashMap::new(), next: 0, source: None };
+            .one(text.as_bytes());
+        let mut doc = Document {
+            dom,
+            nodes: HashMap::new(),
+            next: 0,
+            source: None,
+            dialect,
+            baseline: String::new(),
+            born: String::new(),
+            editable: true,
+        };
         let root = doc.dom.document.clone();
         doc.annotate(&root);
         doc
+    }
+
+    pub fn dialect(&self) -> Dialect {
+        self.dialect
+    }
+
+    pub fn is_server(&self) -> bool {
+        self.dialect == Dialect::Server
+    }
+
+    /// ¿Se puede editar en diseño sin arriesgar el texto? Siempre en HTML; en una página de
+    /// servidor, solo si se localizaron sus etiquetas y guardarla sin cambios da el mismo
+    /// texto. Se calcula al analizar.
+    pub fn design_editable(&self) -> bool {
+        self.editable
+    }
+
+    /// ¿Hay código de servidor en el elemento o dentro de él (textos, comentarios o
+    /// atributos)? Siempre `false` en HTML.
+    pub fn has_server_code(&self, id: NodeId) -> bool {
+        self.is_server() && self.nodes.get(&id).is_some_and(server::subtree_has_fill)
+    }
+
+    /// ¿Hay código de servidor en el valor del atributo `name`? Siempre `false` en HTML.
+    pub fn attr_has_server_code(&self, id: NodeId, name: &str) -> bool {
+        self.is_server() && self.raw_attrs(id).iter().any(|(k, v)| k == name && server::has_fill(v))
+    }
+
+    /// En una página de servidor, `s` sin los caracteres de relleno; en HTML, tal cual.
+    fn shown<'a>(&self, s: &'a str) -> Cow<'a, str> {
+        if self.is_server() && server::has_fill(s) { Cow::Owned(server::strip_fill(s)) } else { Cow::Borrowed(s) }
     }
 
     fn annotate(&mut self, node: &Handle) {
@@ -129,7 +201,7 @@ impl Document {
                     .borrow()
                     .iter()
                     .find(|a| &*a.name.local == "class")
-                    .and_then(|a| a.value.split_whitespace().next().map(str::to_string));
+                    .and_then(|a| first_class(&a.value, self.is_server()));
                 let label = match class {
                     Some(c) => format!("{}.{c}", name.local),
                     None => name.local.to_string(),
@@ -155,14 +227,40 @@ impl Document {
         let mut siblings = 0;
         for child in self.dom.document.children.borrow().iter() {
             if let Some(&id) = ptrs.get(&(Rc::as_ptr(child) as usize)) {
-                outline_element(child, id, None, 0, vec![siblings], &ptrs, &mut out);
+                outline_element(child, id, None, 0, vec![siblings], &ptrs, self.is_server(), &mut out);
                 siblings += 1;
             }
         }
         out
     }
 
+    /// Los atributos del elemento. En una página de servidor, un valor con código se da tal
+    /// como está escrito en el texto (o, si no se sabe, sin el relleno), y el atributo cuyo
+    /// nombre es código no se da.
     pub fn attrs(&self, id: NodeId) -> Vec<(String, String)> {
+        let raw = self.raw_attrs(id);
+        if !self.is_server() {
+            return raw;
+        }
+        raw.into_iter()
+            .filter(|(k, _)| !server::has_fill(k))
+            .map(|(k, v)| {
+                if !server::has_fill(&v) {
+                    return (k, v);
+                }
+                let written = self.source.as_ref().and_then(|s| s.written_attr(id, &k, &v));
+                let shown = server::strip_fill(&written.unwrap_or(v));
+                (k, shown)
+            })
+            .collect()
+    }
+
+    pub fn attr(&self, id: NodeId, name: &str) -> Option<String> {
+        self.attrs(id).into_iter().find(|(k, _)| k == name).map(|(_, v)| v)
+    }
+
+    /// Los atributos tal como están en el árbol (con el relleno de lo tapado).
+    pub(crate) fn raw_attrs(&self, id: NodeId) -> Vec<(String, String)> {
         match self.nodes.get(&id).map(|n| &n.data) {
             Some(NodeData::Element { attrs, .. }) => attrs
                 .borrow()
@@ -174,13 +272,15 @@ impl Document {
         }
     }
 
-    pub fn attr(&self, id: NodeId, name: &str) -> Option<String> {
-        self.attrs(id).into_iter().find(|(k, _)| k == name).map(|(_, v)| v)
+    /// Texto del elemento si todos sus hijos son texto; `None` si tiene elementos
+    /// hijos, comentarios, o es un elemento vacío por definición (`<img>`). En una página de
+    /// servidor, también `None` si el texto lleva código.
+    pub fn text(&self, id: NodeId) -> Option<String> {
+        self.raw_text(id).filter(|t| !(self.is_server() && server::has_fill(t)))
     }
 
-    /// Texto del elemento si todos sus hijos son texto; `None` si tiene elementos
-    /// hijos, comentarios, o es un elemento vacío por definición (`<img>`).
-    pub fn text(&self, id: NodeId) -> Option<String> {
+    /// Como `text`, con el relleno de lo tapado.
+    pub(crate) fn raw_text(&self, id: NodeId) -> Option<String> {
         let node = self.nodes.get(&id)?;
         let NodeData::Element { name, .. } = &node.data else { return None };
         if is_void(&name.local) {
@@ -222,7 +322,7 @@ impl Document {
         if let Some(node) = self.nodes.get(&id) {
             gather(node, &mut out);
         }
-        out.split_whitespace().collect::<Vec<_>>().join(" ")
+        self.shown(&out).split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
     /// El propio elemento o su antepasado más cercano con la etiqueta `tag`.
@@ -313,11 +413,23 @@ impl Document {
         if is_void(&self.tag(id)?) {
             return None;
         }
-        let handle: SerializableHandle = node.clone().into();
+        let html = self.serialize_node(node, TraversalScope::ChildrenOnly(None), self.is_server().then_some(false))?;
+        Some(strip_ids(&html))
+    }
+
+    /// Serializa `node`: tal cual con `shown = None`, o sin relleno (`server::Shown`, con
+    /// `Some(canvas)`).
+    fn serialize_node(&self, node: &Handle, scope: TraversalScope, shown: Option<bool>) -> Option<String> {
         let mut out = Vec::new();
-        let opts = SerializeOpts { traversal_scope: TraversalScope::ChildrenOnly(None), ..Default::default() };
-        serialize(&mut out, &handle, opts).ok()?;
-        Some(strip_ids(&String::from_utf8(out).ok()?))
+        let opts = SerializeOpts { traversal_scope: scope, ..Default::default() };
+        match shown {
+            None => {
+                let handle: SerializableHandle = node.clone().into();
+                serialize(&mut out, &handle, opts).ok()?;
+            }
+            Some(canvas) => serialize(&mut out, &server::Shown { handle: node.clone(), canvas }, opts).ok()?,
+        }
+        String::from_utf8(out).ok()
     }
 
     pub fn selection_info(&self, id: NodeId) -> Option<SelectionInfo> {
@@ -558,30 +670,33 @@ impl Document {
 
     // ---------- Salida ----------
 
-    /// HTML de un subárbol, con `data-tk-id` (para parchear el lienzo).
+    /// HTML de un subárbol, con `data-tk-id` (para parchear el lienzo). En una página de
+    /// servidor, como el lienzo: sin relleno ni direcciones con código.
     pub fn subtree_html(&self, id: NodeId) -> Option<String> {
-        let handle: SerializableHandle = self.nodes.get(&id)?.clone().into();
-        let mut out = Vec::new();
-        let opts = SerializeOpts { traversal_scope: TraversalScope::IncludeNode, ..Default::default() };
-        serialize(&mut out, &handle, opts).ok()?;
-        String::from_utf8(out).ok()
+        self.serialize_node(self.nodes.get(&id)?, TraversalScope::IncludeNode, self.is_server().then_some(true))
     }
 
-    /// HTML para el lienzo (con `data-tk-id`).
+    /// `subtree_html` con el relleno de lo tapado (para los parches del guardado).
+    pub(crate) fn raw_subtree_html(&self, id: NodeId) -> Option<String> {
+        self.serialize_node(self.nodes.get(&id)?, TraversalScope::IncludeNode, None)
+    }
+
+    /// HTML para el lienzo (con `data-tk-id`). En una página de servidor, sin relleno: se
+    /// omiten los atributos que lo llevan en el nombre y los de dirección que lo llevan en
+    /// el valor.
     pub fn to_canvas_html(&self) -> String {
         self.serialize_all(false)
     }
 
-    /// HTML limpio para guardar (sin rastros del editor).
+    /// HTML limpio (sin rastros del editor). En una página de servidor, sin relleno; pero un
+    /// documento de servidor nunca se guarda con esto (`to_saved_html`).
     pub fn to_clean_html(&self) -> String {
         self.serialize_all(true)
     }
 
     fn serialize_all(&self, strip: bool) -> String {
-        let mut out = Vec::new();
-        let handle: SerializableHandle = self.dom.document.clone().into();
-        serialize(&mut out, &handle, Default::default()).expect("serialize");
-        let s = String::from_utf8(out).expect("utf8");
+        let shown = self.is_server().then_some(!strip);
+        let s = self.serialize_node(&self.dom.document, TraversalScope::ChildrenOnly(None), shown).expect("serialize");
         if strip { strip_ids(&s) } else { s }
     }
 }
@@ -599,6 +714,7 @@ fn outline_element(
     depth: usize,
     key: Vec<usize>,
     ptrs: &HashMap<usize, NodeId>,
+    server: bool,
     out: &mut Vec<OutlineItem>,
 ) {
     let NodeData::Element { name, attrs, .. } = &node.data else { return };
@@ -607,11 +723,11 @@ fn outline_element(
         attrs.borrow().iter().find(|a| &*a.name.local == wanted).map(|a| a.value.to_string())
     };
     let mut label = tag.clone();
-    if let Some(elem_id) = attr("id").filter(|v| !v.is_empty()) {
+    if let Some(elem_id) = attr("id").filter(|v| !v.is_empty() && !(server && server::has_fill(v))) {
         label.push('#');
         label.push_str(&elem_id);
     }
-    if let Some(class) = attr("class").and_then(|v| v.split_whitespace().next().map(str::to_string)) {
+    if let Some(class) = attr("class").and_then(|v| first_class(&v, server)) {
         label.push('.');
         label.push_str(&class);
     }
@@ -641,11 +757,13 @@ fn outline_element(
                     let mut child_key = key.clone();
                     child_key.push(siblings);
                     siblings += 1;
-                    outline_element(child, cid, Some(tag.as_str()), depth + 1, child_key, ptrs, out);
+                    outline_element(child, cid, Some(tag.as_str()), depth + 1, child_key, ptrs, server, out);
                 }
             }
             NodeData::Text { contents } => {
-                let text = contents.borrow().split_whitespace().collect::<Vec<_>>().join(" ");
+                let contents = contents.borrow();
+                let shown = if server { Cow::Owned(server::strip_fill(&contents)) } else { Cow::Borrowed(&**contents) };
+                let text = shown.split_whitespace().collect::<Vec<_>>().join(" ");
                 if text.is_empty() {
                     continue;
                 }
@@ -670,6 +788,11 @@ fn outline_element(
         }
     }
     out[at].kids = out.len() > at + 1;
+}
+
+/// La primera clase de un valor de `class`; en una página de servidor, la primera sin código.
+fn first_class(value: &str, server: bool) -> Option<String> {
+    value.split_whitespace().find(|c| !(server && server::has_fill(c))).map(str::to_string)
 }
 
 pub(crate) fn parent_of(node: &Handle) -> Option<Handle> {
@@ -717,4 +840,46 @@ pub(crate) fn strip_ids(s: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::Dialect;
+
+    fn nth(d: &Document, tag: &str, n: usize) -> NodeId {
+        let mut ids: Vec<NodeId> = d.nodes.keys().copied().filter(|&i| d.tag(i).as_deref() == Some(tag)).collect();
+        ids.sort_unstable();
+        ids[n]
+    }
+
+    #[test]
+    fn shown_attrs_carry_the_original_code() {
+        let d = Document::parse_in(r#"<a id="<%= Id %>" class="b <%= C %>" href="x" <%= Extra %>>t</a>"#, Dialect::Server);
+        let a = nth(&d, "a", 0);
+        let expected: Vec<(String, String)> =
+            [("id", "<%= Id %>"), ("class", "b <%= C %>"), ("href", "x")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(d.attrs(a), expected);
+        assert_eq!(d.selection_info(a).unwrap().attrs, expected);
+        let plain = Document::parse(r#"<a class="b" href="x">t</a>"#);
+        assert_eq!(d.crumbs(a), plain.crumbs(nth(&plain, "a", 0)));
+    }
+
+    #[test]
+    fn server_code_is_found_in_the_subtree() {
+        let d = Document::parse_in(
+            r#"<div><p>a</p><p>b <%= x %></p><img src="<%= u %>"><title><%: T %></title></div>"#,
+            Dialect::Server,
+        );
+        let div = nth(&d, "div", 0);
+        for id in [div, nth(&d, "p", 1), nth(&d, "img", 0), nth(&d, "title", 0)] {
+            assert!(d.has_server_code(id), "{:?}", d.tag(id));
+        }
+        assert!(!d.has_server_code(nth(&d, "p", 0)));
+        assert!(d.attr_has_server_code(nth(&d, "img", 0), "src"));
+        assert!(!d.attr_has_server_code(nth(&d, "img", 0), "alt"));
+        // En HTML no hay código de servidor.
+        let html = Document::parse(r#"<p>b <%= x %></p>"#);
+        assert!(!html.has_server_code(nth(&html, "p", 0)));
+    }
 }

@@ -183,6 +183,10 @@ impl Command for SetAttr {
     fn revert(&mut self, doc: &mut Document) -> Vec<Patch> {
         let old = self.old.clone().flatten();
         doc.set_attr(self.id, &self.name, old.clone());
+        // Un valor con código de servidor tapado no va al lienzo: se vuelve a pintar entero.
+        if doc.is_server() && old.as_deref().is_some_and(crate::server::has_fill) {
+            return vec![Patch::Reload];
+        }
         self.patch(old)
     }
 }

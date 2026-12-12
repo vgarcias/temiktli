@@ -411,6 +411,10 @@ impl Document {
 
         for issue in &mut out {
             issue.fix = self.fix_for(issue);
+            // Los textos de la página que cita un aviso no llevan el relleno de lo tapado.
+            if self.is_server() {
+                issue.message = crate::server::strip_fill(&issue.message);
+            }
         }
         out.sort_by_key(|i| (i.severity, i.id.unwrap_or(0)));
         out.truncate(MAX_ISSUES);

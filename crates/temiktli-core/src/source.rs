@@ -14,6 +14,7 @@ use crate::pretty::{
     whole_lines,
 };
 use crate::protocol::NodeId;
+use crate::server::{self, Dialect, FILL};
 use crate::tags::is_phrasing_tag;
 use crate::spanparse::{ParsedElem, TagScan, parse_spans};
 use markup5ever_rcdom::{Handle, NodeData};
@@ -143,9 +144,20 @@ pub(crate) enum ChildKind {
 }
 
 impl SourceMap {
-    /// `None` si no se pueden localizar las etiquetas con seguridad.
+    /// `None` si no se pueden localizar las etiquetas con seguridad. En una página de
+    /// servidor, las etiquetas se localizan en `src` con el código tapado (mide lo mismo, así
+    /// que los rangos valen tal cual) y el mapa guarda `src`, el original.
     pub(crate) fn build(src: &str, doc: &Document) -> Option<SourceMap> {
-        let spans = parse_spans(src)?;
+        match doc.dialect() {
+            Dialect::Html => Self::build_located(src, src, doc),
+            Dialect::Server => Self::build_located(&server::cover(src)?.text, src, doc),
+        }
+    }
+
+    /// Localiza las etiquetas en `located` y guarda `src` (del mismo largo) como texto.
+    fn build_located(located: &str, src: &str, doc: &Document) -> Option<SourceMap> {
+        debug_assert_eq!(located.len(), src.len());
+        let spans = parse_spans(located)?;
         let tree = doc.element_tree();
         if tree.len() != spans.elems.len() {
             return None;
@@ -159,7 +171,7 @@ impl SourceMap {
         let n = spans.elems.len();
         let mut start: Vec<Option<usize>> = vec![None; n];
         let mut end_tag: Vec<Option<Range<usize>>> = vec![None; n];
-        let mut extent_end = vec![src.len(); n];
+        let mut extent_end = vec![located.len(); n];
         let mut stack: Vec<usize> = Vec::new();
 
         for (ti, t) in spans.tags.iter().enumerate() {
@@ -198,8 +210,8 @@ impl SourceMap {
             elems.insert(
                 *id,
                 ElemSrc {
-                    attrs: doc.attrs(*id),
-                    text: doc.text(*id),
+                    attrs: doc.raw_attrs(*id),
+                    text: doc.raw_text(*id),
                     parent: *parent,
                     tag: spans.elems[k].name.clone(),
                     start: start[k].map(|ti| spans.tags[ti].scan.clone()),
@@ -209,6 +221,15 @@ impl SourceMap {
             );
         }
         Some(SourceMap { text: src.to_string(), elems })
+    }
+
+    /// El valor del atributo `name` de `id` tal como está escrito en el texto, si en el árbol
+    /// sigue valiendo `raw` (lo que valía al leer el texto).
+    pub(crate) fn written_attr(&self, id: NodeId, name: &str, raw: &str) -> Option<String> {
+        let el = self.elems.get(&id)?;
+        el.attrs.iter().find(|(n, _)| n == name).filter(|(_, v)| v == raw)?;
+        let range = el.start.as_ref()?.attrs.iter().find(|(n, _)| n == name)?.1.clone();
+        server::written_attr_value(self.text.get(range)?).map(str::to_string)
     }
 
     /// Por cada elemento con etiqueta propia: su etiqueta, su interior y dónde termina.
@@ -294,12 +315,12 @@ impl SourceMap {
                 moved.insert(id);
                 continue;
             }
-            let cur_attrs = doc.attrs(id);
+            let cur_attrs = doc.raw_attrs(id);
             if !same_attrs(&cur_attrs, &el.attrs) {
                 attr_edits(&self.text, el, &cur_attrs, &mut edits)?;
             }
             // Si ya no es "solo texto" es porque ganó hijos: eso lo cubre `insert_edits`.
-            if let (Some(old), Some(new)) = (&el.text, doc.text(id)) {
+            if let (Some(old), Some(new)) = (&el.text, doc.raw_text(id)) {
                 if new != *old {
                     edits.push(text_edit(el, &new)?);
                 }
@@ -406,7 +427,7 @@ impl SourceMap {
                     } else {
                         anchor?
                     };
-                    let html = strip_ids(&doc.subtree_html(*c)?);
+                    let html = strip_ids(&doc.raw_subtree_html(*c)?);
                     match self.placed(doc, parent, &kinds, moved, *c, at, &html) {
                         Some(edit) => {
                             *formatted = true;
@@ -595,23 +616,45 @@ impl Document {
 
     /// Texto para guardar: el original con solo lo editado cambiado, o, si eso no se
     /// puede garantizar, el documento completo con el formato normalizado.
+    ///
+    /// Una página de servidor nunca se reescribe desde el árbol (se perdería su código): si no
+    /// ha cambiado se da su texto; si no, el parcheado, solo si se verifica; y si tampoco, su
+    /// texto de partida (`baseline`) con `Normalized` y el motivo, para que quien guarda no
+    /// confunda eso con un guardado bueno.
     pub fn to_saved_html(&self) -> SavedHtml {
-        let normalized = |why: String| SavedHtml { html: self.to_clean_html(), mode: SaveMode::Normalized(why) };
-        let Some(source) = &self.source else {
-            return normalized(t("status.normalized_unlocated"));
-        };
-        let Some((html, formatted)) = source.render(self) else {
-            return normalized(t("status.normalized_untranslatable"));
-        };
-        let again = Document::parse_plain(&html);
+        if self.is_server() {
+            if self.fingerprint() == self.born {
+                return SavedHtml { html: self.baseline.clone(), mode: SaveMode::Preserved };
+            }
+            return match self.patched_html() {
+                Ok(html) => SavedHtml { html, mode: SaveMode::Preserved },
+                Err(why) => SavedHtml { html: self.baseline.clone(), mode: SaveMode::Normalized(why) },
+            };
+        }
+        match self.patched_html() {
+            Ok(html) => SavedHtml { html, mode: SaveMode::Preserved },
+            Err(why) => SavedHtml { html: self.to_clean_html(), mode: SaveMode::Normalized(why) },
+        }
+    }
+
+    /// El texto original con solo lo editado cambiado, verificado reanalizándolo en el
+    /// dialecto del documento. `Err` con el motivo si no se puede garantizar.
+    pub(crate) fn patched_html(&self) -> Result<String, String> {
+        let source = self.source.as_ref().ok_or_else(|| t("status.normalized_unlocated"))?;
+        let (html, formatted) = source.render(self).ok_or_else(|| t("status.normalized_untranslatable"))?;
+        // El relleno es solo de lo tapado: si ha llegado al texto, algo se trasladó mal.
+        if self.is_server() && html.contains(FILL) {
+            return Err(t("status.normalized_untranslatable"));
+        }
+        let again = Document::parse_plain_in(&html, self.dialect());
         // Un elemento puesto en su propia línea añade espacio que el árbol no tiene: en ese
         // caso se compara sin contar el espacio en blanco entre elementos.
         let same = again.fingerprint() == self.fingerprint()
             || (formatted && again.fingerprint_loose() == self.fingerprint_loose());
         if !same {
-            return normalized(t("status.normalized_mismatch"));
+            return Err(t("status.normalized_mismatch"));
         }
-        SavedHtml { html, mode: SaveMode::Preserved }
+        Ok(html)
     }
 
     /// Posición estructural de un elemento: el índice de cada ancestro (y el suyo) entre
@@ -959,8 +1002,21 @@ impl Document {
     }
 
     /// Tras guardar, el texto guardado pasa a ser el "original" de las próximas ediciones.
+    /// En una página de servidor, `saved` pasa a ser también el texto de partida y el árbol
+    /// de ahora, el de partida. Salvo si `saved` no es el árbol de ahora (se guardó el texto
+    /// de partida porque lo editado no se pudo trasladar): entonces la huella de partida es
+    /// la de `saved`, y lo editado sigue contando como no guardado.
     pub fn rebase_source(&mut self, saved: &str) {
         self.source = SourceMap::build(saved, self);
+        if self.is_server() {
+            let again = Document::parse_plain_in(saved, self.dialect());
+            self.born = if again.fingerprint_loose() == self.fingerprint_loose() {
+                self.fingerprint()
+            } else {
+                again.fingerprint()
+            };
+            self.baseline = saved.to_string();
+        }
     }
 
     /// Representación canónica del árbol, para comparar documentos sin que importe el

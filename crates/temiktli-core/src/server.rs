@@ -4,9 +4,11 @@
 //! empieza y acaba en un carácter ASCII, así que los rangos caen siempre en frontera de
 //! carácter y lo tapado sigue siendo UTF-8 válido.
 
-// Lo consume el análisis del documento (Tarea 2); hasta entonces solo lo usan las pruebas.
-#![allow(dead_code)]
-
+use html5ever::serialize::{Serialize, Serializer, TraversalScope};
+use html5ever::QualName;
+use markup5ever_rcdom::{Handle, NodeData};
+use std::collections::VecDeque;
+use std::io;
 use std::ops::Range;
 
 /// Extensiones (en minúsculas) de las páginas de servidor.
@@ -461,9 +463,134 @@ pub fn outside_regions(src: &str) -> Option<String> {
     Some(out)
 }
 
+// ---------- Lo que sale del núcleo, sin relleno ----------
+
+/// Atributos cuyo valor es una dirección: con código dentro, el lienzo no la puede resolver.
+const ADDRESS_ATTRS: &[&str] = &["src", "href", "srcset", "poster", "data", "action", "formaction", "background"];
+
+pub(crate) fn has_fill(s: &str) -> bool {
+    s.contains(FILL)
+}
+
+/// El texto sin los caracteres de relleno.
+pub(crate) fn strip_fill(s: &str) -> String {
+    s.replace(FILL, "")
+}
+
+/// ¿Hay relleno en algún texto, comentario o atributo (nombre o valor) del subárbol de `h`?
+pub(crate) fn subtree_has_fill(h: &Handle) -> bool {
+    let here = match &h.data {
+        NodeData::Text { contents } => has_fill(&contents.borrow()),
+        NodeData::Comment { contents } => has_fill(contents),
+        NodeData::Element { attrs, .. } => {
+            attrs.borrow().iter().any(|a| has_fill(&a.name.local) || has_fill(&a.value))
+        }
+        _ => false,
+    };
+    here || h.children.borrow().iter().any(subtree_has_fill)
+}
+
+/// El valor tal como está escrito en el texto de un atributo (`name="valor"`, `name=valor`
+/// o `name`): sin el nombre ni las comillas. `None` si el texto no tiene esa forma.
+pub(crate) fn written_attr_value(raw: &str) -> Option<&str> {
+    let b = raw.as_bytes();
+    let mut i = 1.min(b.len()); // el primer carácter siempre es del nombre
+    while i < b.len() && !is_blank(b[i]) && !matches!(b[i], b'/' | b'>' | b'=') {
+        i += 1;
+    }
+    while i < b.len() && is_blank(b[i]) {
+        i += 1;
+    }
+    if i >= b.len() {
+        return Some("");
+    }
+    if b[i] != b'=' {
+        return None;
+    }
+    i += 1;
+    while i < b.len() && is_blank(b[i]) {
+        i += 1;
+    }
+    let rest = raw.get(i..)?;
+    match rest.as_bytes().first() {
+        Some(&q @ (b'"' | b'\'')) if rest.len() >= 2 && rest.as_bytes()[rest.len() - 1] == q => rest.get(1..rest.len() - 1),
+        _ => Some(rest),
+    }
+}
+
+/// Un subárbol que se serializa sin relleno: se omiten los atributos cuyo nombre lo lleva y,
+/// con `canvas`, los de dirección cuyo valor lo lleva; en lo demás se quitan sus caracteres.
+pub(crate) struct Shown {
+    pub handle: Handle,
+    pub canvas: bool,
+}
+
+enum Op {
+    Open(Handle),
+    Close(QualName),
+}
+
+impl Shown {
+    fn attrs(&self, attrs: &[html5ever::Attribute]) -> Vec<(QualName, String)> {
+        attrs
+            .iter()
+            .filter(|a| !has_fill(&a.name.local))
+            .filter(|a| !(self.canvas && has_fill(&a.value) && ADDRESS_ATTRS.contains(&&*a.name.local)))
+            .map(|a| (a.name.clone(), strip_fill(&a.value)))
+            .collect()
+    }
+}
+
+impl Serialize for Shown {
+    // El mismo recorrido que el de `markup5ever_rcdom`, sin recursión.
+    fn serialize<S: Serializer>(&self, serializer: &mut S, scope: TraversalScope) -> io::Result<()> {
+        let mut ops = VecDeque::new();
+        match scope {
+            TraversalScope::IncludeNode => ops.push_back(Op::Open(self.handle.clone())),
+            TraversalScope::ChildrenOnly(_) => {
+                ops.extend(self.handle.children.borrow().iter().map(|h| Op::Open(h.clone())))
+            }
+        }
+        while let Some(op) = ops.pop_front() {
+            match op {
+                Op::Open(h) => match &h.data {
+                    NodeData::Element { name, attrs, .. } => {
+                        let shown = self.attrs(&attrs.borrow());
+                        serializer.start_elem(name.clone(), shown.iter().map(|(n, v)| (n, v.as_str())))?;
+                        ops.push_front(Op::Close(name.clone()));
+                        for child in h.children.borrow().iter().rev() {
+                            ops.push_front(Op::Open(child.clone()));
+                        }
+                    }
+                    NodeData::Doctype { name, .. } => serializer.write_doctype(&strip_fill(name))?,
+                    NodeData::Text { contents } => serializer.write_text(&strip_fill(&contents.borrow()))?,
+                    NodeData::Comment { contents } => serializer.write_comment(&strip_fill(contents))?,
+                    NodeData::ProcessingInstruction { target, contents } => {
+                        serializer.write_processing_instruction(&strip_fill(target), &strip_fill(contents))?
+                    }
+                    NodeData::Document => {}
+                },
+                Op::Close(name) => serializer.end_elem(name)?,
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn written_values_lose_their_name_and_quotes() {
+        assert_eq!(written_attr_value(r#"href="<%= U("x") %>""#), Some(r#"<%= U("x") %>"#));
+        assert_eq!(written_attr_value("src='a'"), Some("a"));
+        assert_eq!(written_attr_value("a = b"), Some("b"));
+        assert_eq!(written_attr_value("hidden"), Some(""));
+        assert_eq!(written_attr_value(r#"a=""#), Some("\""));
+        assert_eq!(written_attr_value(""), Some(""));
+        assert_eq!(written_attr_value("a b"), None);
+    }
 
     fn cov(s: &str) -> Covered {
         cover(s).unwrap()
