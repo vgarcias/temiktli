@@ -2011,10 +2011,15 @@ async function scenarioDomDrag(root) {
 
     const before = await codeText(s);
     const bad = await dragInside(domRow(s, 'li', 0), domRow(s, 'p#c'));
-    // Al soltar (`dragend`) se quitan las marcas; con la respuesta negativa no sale `MoveElement`.
+    // Al soltar (`dragend`) se quitan las marcas; se pide el movimiento igual y Rust lo rechaza
+    // con el motivo en la barra de estado.
     const cleared = await until(async () => !(await s.panel.$('#dom .n.drop-no, #dom .n.drop-inside')), 3000);
+    const why = await until(async () => { const st = await s.toolbar.textContent('#status'); return /<li>/.test(st) && /vuelve a su sitio/.test(st) && st; }, 3000);
+    await sleep(300);
     ok('Arrastrar un li dentro de un p: cursor prohibido (drop-no, con el motivo) y nada cambia',
       bad.answered && bad.inside && bad.no && /<li>/.test(bad.title) && (await codeText(s)) === before, JSON.stringify(bad));
+    ok('…al soltar, la barra de estado explica el rechazo y el documento sigue igual', !!why && (await codeText(s)) === before,
+      JSON.stringify([await s.toolbar.textContent('#status'), await codeText(s)]));
     ok('…al soltar, la fila no conserva la marca', !!cleared);
   } finally { await close(s); }
 }

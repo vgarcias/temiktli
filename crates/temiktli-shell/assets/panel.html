@@ -975,11 +975,16 @@
     if (drag.row.isConnected) drag.row.title = itemOf(drag.row).label;
     drag.row = null;
   }
+  function placeAt(row, y) {
+    const r = row.getBoundingClientRect();
+    const f = (y - r.top) / r.height;
+    return f < 1 / 3 ? 'before' : f > 2 / 3 ? 'after' : 'inside';
+  }
   domTree.addEventListener('dragstart', (e) => {
     const row = domRowOf(e.target);
     if (!row || !row.draggable) return;
     const it = itemOf(row);
-    drag = { id: it.id, target: null, place: null, ok: null, row: null };
+    drag = { id: it.id, target: null, place: null, ok: null, row: null, sent: false, refused: null };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', it.label);
   });
@@ -988,9 +993,7 @@
     const row = domRowOf(e.target);
     if (!row) return;
     e.preventDefault();
-    const r = row.getBoundingClientRect();
-    const f = (e.clientY - r.top) / r.height;
-    const place = f < 1 / 3 ? 'before' : f > 2 / 3 ? 'after' : 'inside';
+    const place = placeAt(row, e.clientY);
     const target = itemOf(row).id;
     if (target !== drag.target || place !== drag.place) {
       clearDropMark();
@@ -1002,16 +1005,35 @@
   });
   domTree.addEventListener('dragleave', (e) => {
     if (!drag || domTree.contains(e.relatedTarget)) return;
+    // Soltar sobre una fila prohibida también llega aquí (el navegador manda `dragleave` y no
+    // `drop`): se recuerda la fila para que `dragend` lo distinga de salir del árbol.
+    drag.refused = drag.ok === false ? { target: drag.target, place: drag.place } : null;
     clearDropMark();
     Object.assign(drag, { target: null, place: null, ok: null });
   });
+  // Al soltar sobre una fila se pide siempre el movimiento: Rust lo vuelve a comprobar y, si no
+  // se puede (o la respuesta aún no había llegado), no toca nada y dice por qué en la barra de
+  // estado.
+  function requestMove() {
+    drag.sent = true;
+    send({ type: 'MoveElement', id: drag.id, target: drag.target, place: drag.place });
+  }
   domTree.addEventListener('drop', (e) => {
     if (!drag) return;
     e.preventDefault();
-    if (drag.ok === true) send({ type: 'MoveElement', id: drag.id, target: drag.target, place: drag.place });
+    if (drag.target != null) requestMove();
   });
-  domTree.addEventListener('dragend', () => {
+  domTree.addEventListener('dragend', (e) => {
     if (!drag) return;
+    // Sobre una fila prohibida el cursor es «no se puede» y el navegador no manda `drop`: si se
+    // soltó encima de esa fila, se pide igual, para que Rust explique el rechazo.
+    const no = drag.ok === false ? { target: drag.target, place: drag.place } : drag.refused;
+    const at = no && document.elementFromPoint(e.clientX, e.clientY);
+    const row = at && domTree.contains(at) && domRowOf(at);
+    if (!drag.sent && row && itemOf(row).id === no.target && placeAt(row, e.clientY) === no.place) {
+      Object.assign(drag, no);
+      requestMove();
+    }
     clearDropMark();
     drag = null;
     send({ type: 'DragEnd' });
@@ -1019,8 +1041,10 @@
   });
 
   // Lo que dice Rust de la caída: si no se puede, cursor prohibido y el motivo en el título.
+  // Una respuesta de una fila por la que ya se pasó (llega tarde) no cuenta.
   function dropState(reply) {
     if (!drag || !drag.row) return;
+    if (reply.target !== drag.target || reply.place !== drag.place) return;
     drag.ok = reply.ok;
     drag.row.classList.toggle('drop-no', !reply.ok);
     drag.row.title = reply.ok ? itemOf(drag.row).label : reply.why || '';

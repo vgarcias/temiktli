@@ -828,6 +828,16 @@ fn delete_summary(rel: &str, is_dir: bool, im: &fileops::Impact, dirty_tabs: usi
     s
 }
 
+/// Respuesta al panel mientras se arrastra en el árbol DOM (`dropState`): si se puede soltar
+/// `place` de `target` y, si no, por qué. Repite la fila (`target`, `place`) a la que contesta.
+fn tree_drop_reply(check: Result<(NodeId, usize), String>, target: NodeId, place: &str) -> serde_json::Value {
+    let (ok, why) = match check {
+        Ok(_) => (true, None),
+        Err(why) => (false, Some(why)),
+    };
+    serde_json::json!({ "ok": ok, "why": why, "target": target, "place": place })
+}
+
 /// Nueva ruta de un archivo abierto (`open`) cuando se renombra `old` a `new`: él mismo o una
 /// carpeta que lo contiene. `None` si el renombrado no le afecta.
 fn rename_open_path(open: &str, old: &str, new: &str, is_dir: bool) -> Option<String> {
@@ -3113,12 +3123,10 @@ impl App {
     }
 
     /// Arrastrando en el árbol DOM: la misma regla que `drag_over`, pero la respuesta va al
-    /// panel (que pinta dónde caería) y el lienzo no se toca.
+    /// panel (que pinta dónde caería) y el lienzo no se toca. La respuesta repite `target` y
+    /// `place` para que el panel descarte la de una fila por la que ya pasó.
     fn tree_drag_over(&self, id: NodeId, target: NodeId, place: &str) {
-        let reply = match self.drop_check(id, target, place) {
-            Ok(_) => serde_json::json!({ "ok": true, "why": null }),
-            Err(why) => serde_json::json!({ "ok": false, "why": why }),
-        };
+        let reply = tree_drop_reply(self.drop_check(id, target, place), target, place);
         eval(&self.panel, &format!("window.__panel && window.__panel.dropState({reply})"));
     }
 
@@ -4954,6 +4962,18 @@ mod tests {
         }
         let ok = serde_json::to_string(&Patch::DropState { ok: false, why: Some("no".into()) }).unwrap();
         assert_eq!(ok, r#"{"type":"DropState","ok":false,"why":"no"}"#);
+    }
+
+    #[test]
+    fn the_tree_drop_reply_names_the_row_it_answers() {
+        // El panel descarta la respuesta de una fila por la que ya pasó: tiene que decir cuál es.
+        let yes = tree_drop_reply(Ok((3, 0)), 9, "inside");
+        assert_eq!(yes, serde_json::json!({ "ok": true, "why": null, "target": 9, "place": "inside" }));
+        let no = tree_drop_reply(Err("no cabe".into()), 5, "after");
+        assert_eq!(no, serde_json::json!({ "ok": false, "why": "no cabe", "target": 5, "place": "after" }));
+        // Y el panel la compara con la fila marcada; al soltar siempre pide el movimiento.
+        let panel = include_str!("../assets/panel.html");
+        assert!(panel.contains("reply.target !== drag.target || reply.place !== drag.place"));
     }
 
     #[test]
