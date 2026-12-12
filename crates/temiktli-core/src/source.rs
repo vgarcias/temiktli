@@ -957,11 +957,16 @@ impl Document {
             let slots = self.slots(parent, &source, None);
             let at = landing(&slots, index, source.inner_range(parent), self.end_of_text(html, &source, parent))
                 .ok_or_else(|| t("source.cannot_place_here"))?;
-            let child_tag = readable(fragment, self.dialect())
-                .and_then(|f| parse_spans(&f)?.tags.into_iter().find(|tg| !tg.scan.is_end).map(|tg| tg.name));
+            let covered = readable(fragment, self.dialect());
+            // Solo se reparte en líneas lo que no lleva código de servidor (tapado, es igual):
+            // el formateador no lo conoce y metería espacio dentro de un control. Lo que lo lleva
+            // se escribe letra por letra, como un elemento movido.
+            let reformat = covered.as_deref() == Some(fragment);
+            let child_tag =
+                covered.and_then(|f| parse_spans(&f)?.tags.into_iter().find(|tg| !tg.scan.is_end).map(|tg| tg.name));
             let (sibling_indent, parent_indent) = self.indents(html, &source, parent, None);
             let edit = child_tag
-                .and_then(|c| own_line(html, at, &tag, &c, sibling_indent, parent_indent, fragment, true))
+                .and_then(|c| own_line(html, at, &tag, &c, sibling_indent, parent_indent, fragment, reformat))
                 .unwrap_or(Edit { start: at, end: at, text: fragment.to_string() });
             apply(html, vec![edit]).ok_or_else(|| t("source.cannot_place_here"))?
         } else {

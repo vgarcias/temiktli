@@ -588,3 +588,25 @@ fn text_with_accents_moves_and_removes_cleanly() {
         assert_eq!(Document::parse_in(&moved, dialect).to_saved_html(), preserved(&moved));
     }
 }
+
+#[test]
+fn inserted_code_keeps_its_bytes_and_plain_html_is_formatted() {
+    let src = "<div>\n  <p>x</p>\n</div>\n";
+    let d = Document::parse_in(src, S);
+    let div = nth(&d, "div", 0);
+    let end = d.child_count(div);
+    for frag in [
+        r#"<div><asp:HyperLink runat="server"><asp:Image runat="server" /></asp:HyperLink></div>"#,
+        "<ul><li><%= x %></li></ul>",
+    ] {
+        let (new, _) = d.with_inserted(src, div, end, frag, fragment_elements(frag, S)).unwrap();
+        // En su propia línea, pero con el fragmento letra por letra.
+        assert_eq!(new, format!("<div>\n  <p>x</p>\n  {frag}\n</div>\n"));
+        assert!(Document::parse_in(&new, S).design_editable(), "{new}");
+        assert_eq!(Document::parse_in(&new, S).to_saved_html(), preserved(&new));
+    }
+    // Sin código, se reparte en líneas como un elemento nuevo.
+    let frag = "<ul><li>a</li><li>b</li></ul>";
+    let (new, _) = d.with_inserted(src, div, end, frag, 3).unwrap();
+    assert_eq!(new, "<div>\n  <p>x</p>\n  <ul>\n    <li>a</li>\n    <li>b</li>\n  </ul>\n</div>\n");
+}
