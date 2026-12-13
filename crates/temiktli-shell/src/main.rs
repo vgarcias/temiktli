@@ -32,6 +32,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{CursorIcon, Window, WindowBuilder};
 use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::markers;
+use temiktli_core::prefs::Prefs;
 use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Dialect, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
@@ -1146,6 +1147,12 @@ struct App {
     review: Option<(u32, Vec<Issue>)>,
     /// Revisar el documento automáticamente después de guardar.
     auto_review: bool,
+    /// Las preferencias del usuario, tal como están en `config.json`.
+    prefs: Prefs,
+    /// El webview de la ventana Preferencias, si está abierta.
+    prefs_view: Option<WebView>,
+    /// Alguien pidió abrir la ventana Preferencias: lo lee y lo limpia el bucle de eventos.
+    want_prefs_window: bool,
     /// Dónde está cada elemento en `code_text` (versión del documento, largo del texto, mapa).
     /// Construirlo recorre todo el HTML, así que se reutiliza mientras nada cambie.
     span_index: Option<(u32, usize, Option<SourceIndex>)>,
@@ -1446,7 +1453,44 @@ impl App {
             server_page: self.doc.is_server(),
             recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
             insert_where: insert_where(self.arrangement, self.last_focus).to_string(),
+            prefs: self.prefs.clone(),
         }
+    }
+
+    /// Manda las preferencias a la vista de código y a la ventana Preferencias (si está abierta).
+    fn push_prefs(&self) {
+        let json = serde_json::to_string(&self.prefs).expect("json");
+        eval(&self.code, &format!("window.__code && window.__code.prefs && window.__code.prefs({json})"));
+        if let Some(view) = &self.prefs_view {
+            eval(view, &format!("window.__prefs && window.__prefs.update({json})"));
+        }
+        // Aquí irá el JS del tema y del acento de cada vista (Tarea 4).
+    }
+
+    /// Guarda `self.prefs` en `config.json` (sin pisar el resto de la configuración).
+    fn save_prefs(&mut self) {
+        let Some(path) = &self.config_path else {
+            self.status = t("status.prefs_no_storage");
+            return;
+        };
+        if let Err(e) = store_prefs(path, &self.prefs) {
+            self.status = t!("status.prefs_save_failed", error = e);
+        }
+    }
+
+    /// Sanea y aplica unas preferencias nuevas, las guarda y las reparte a las vistas.
+    fn set_prefs(&mut self, next: Prefs) {
+        let (prefs, arrangement, fractions) = apply_prefs(&self.prefs, next);
+        self.prefs = prefs;
+        self.auto_review = self.prefs.review_on_save();
+        if let Some(a) = arrangement {
+            self.set_arrangement(a);
+        }
+        if let Some(f) = fractions {
+            self.fractions = f;
+        }
+        self.save_prefs();
+        self.push_prefs();
     }
 
     /// Lo que Propiedades muestra de `id`. En una página de servidor, el interior que se ofrece
@@ -3877,7 +3921,11 @@ impl App {
                 }
             }
             FromWebview::SetLayout { layout } => match Arrangement::parse(&layout) {
-                Some(a) => self.set_arrangement(a),
+                Some(a) => {
+                    self.set_arrangement(a);
+                    self.prefs.layout = a.name().to_string();
+                    self.save_prefs();
+                }
                 None => self.status = t!("status.layout_unsupported", layout = layout),
             },
             FromWebview::Select { id } => {
@@ -3956,6 +4004,24 @@ impl App {
                 self.set_language(lang);
             }
             FromWebview::SetAutoReview { on } => self.auto_review = on,
+            FromWebview::SetPrefs { prefs } => self.set_prefs(Prefs::from_value(&prefs)),
+            FromWebview::ResetPrefs => {
+                // `wrap` y `review_on_save` quedan fijados: así no se vuelven a migrar.
+                let fixed = Prefs { wrap: Some(false), review_on_save: Some(true), ..Prefs::default() };
+                self.set_prefs(fixed);
+            }
+            FromWebview::OpenPreferences => {
+                self.close_menu();
+                self.want_prefs_window = true;
+            }
+            FromWebview::ClosePreferences => self.prefs_view = None,
+            FromWebview::LegacyPrefs { wrap, auto_review } => {
+                if merge_legacy(&mut self.prefs, wrap, auto_review) {
+                    self.auto_review = self.prefs.review_on_save();
+                    self.save_prefs();
+                    self.push_prefs();
+                }
+            }
             FromWebview::SaveSnippet { name } => {
                 self.close_menu();
                 self.save_snippet(&name);
@@ -4215,6 +4281,10 @@ impl App {
         } else if !pressed && self.dragging {
             self.dragging = false;
             capture_mouse(window, false);
+            // El divisor queda donde se soltó: se recuerda para la próxima vez.
+            self.prefs.split_below = self.fractions.below;
+            self.prefs.split_side = self.fractions.side;
+            self.save_prefs();
         }
     }
 
@@ -6550,6 +6620,46 @@ mod tests {
     }
 
     #[test]
+    fn set_prefs_sanitizes_saves_and_moves_the_layout() {
+        let path = std::env::temp_dir().join(format!("temiktli-prefs-{}", std::process::id())).join("config.json");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        // El idioma ya guardado no se pierde al guardar las preferencias.
+        config::save(&path, &config::Config { language: Some("es".into()), ..Default::default() }).unwrap();
+        let sent = serde_json::json!({ "layout": "side", "split_side": 0.6, "tab_size": 0 });
+        let (prefs, arrangement, fractions) = apply_prefs(&Prefs::default(), Prefs::from_value(&sent));
+        assert_eq!(arrangement, Some(Arrangement::Side));
+        assert_eq!(fractions.map(|f| f.side), Some(0.6));
+        assert_eq!(fractions.map(|f| f.below), Some(0.38));
+        assert_eq!(prefs.tab_size, 2);
+        store_prefs(&path, &prefs).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"side\"") && text.contains("0.6"), "{text}");
+        let cfg = config::load(&path);
+        assert_eq!(cfg.prefs, prefs);
+        assert_eq!(cfg.language.as_deref(), Some("es"));
+        // Sin cambios de disposición ni de divisores, no se mueve nada.
+        let (_, a, f) = apply_prefs(&prefs, Prefs { tab_size: 4, ..prefs.clone() });
+        assert!(a.is_none() && f.is_none());
+        // Un conjunto que no pasó por `from_value` también se sanea.
+        let (p, _, _) = apply_prefs(&Prefs::default(), Prefs { tab_size: 0, layout: "x".into(), ..Prefs::default() });
+        assert_eq!((p.tab_size, p.layout.as_str()), (2, "below"));
+    }
+
+    #[test]
+    fn legacy_prefs_only_fill_what_is_missing() {
+        let mut p = Prefs { wrap: Some(false), ..Prefs::default() };
+        assert!(merge_legacy(&mut p, Some(true), Some(false)));
+        assert_eq!(p.wrap, Some(false), "lo ya guardado no se pisa");
+        assert_eq!(p.review_on_save, Some(false), "lo que faltaba se rellena");
+        assert!(!merge_legacy(&mut p, Some(true), Some(true)));
+        assert_eq!(p.review_on_save, Some(false));
+        // Si no llega nada, se queda sin migrar.
+        let mut q = Prefs::default();
+        assert!(!merge_legacy(&mut q, None, None));
+        assert_eq!((q.wrap, q.review_on_save), (None, None));
+    }
+
+    #[test]
     fn auto_review_has_its_switch_and_its_indicator() {
         // La casilla del menú Revisión y el indicador del botón de la barra existen.
         assert!(POPUP_HTML_SRC.contains("id=\"autorev\""));
@@ -7148,6 +7258,43 @@ impl Default for Fractions {
     }
 }
 
+impl Fractions {
+    fn of(p: &Prefs) -> Self {
+        Self { below: p.split_below, side: p.split_side }
+    }
+}
+
+/// Sanea `next` (por si no pasó por `Prefs::from_value`) y dice qué hay que mover en la ventana:
+/// la disposición si `layout` cambió y los divisores si cambió alguno.
+fn apply_prefs(prev: &Prefs, next: Prefs) -> (Prefs, Option<Arrangement>, Option<Fractions>) {
+    let next = Prefs::from_value(&serde_json::to_value(&next).expect("json"));
+    let arrangement = (next.layout != prev.layout).then(|| Arrangement::parse(&next.layout)).flatten();
+    let fractions = (Fractions::of(&next) != Fractions::of(prev)).then(|| Fractions::of(&next));
+    (next, arrangement, fractions)
+}
+
+/// Guarda `prefs` en `config.json` leyéndolo antes, para no pisar el resto de la configuración.
+fn store_prefs(path: &Path, prefs: &Prefs) -> Result<(), String> {
+    let mut cfg = config::load(path);
+    cfg.prefs = prefs.clone();
+    config::save(path, &cfg)
+}
+
+/// Lo que la vista guardaba antes en `localStorage` solo rellena lo que `Prefs` aún no tiene.
+/// Devuelve si cambió algo.
+fn merge_legacy(prefs: &mut Prefs, wrap: Option<bool>, auto_review: Option<bool>) -> bool {
+    let mut changed = false;
+    if prefs.wrap.is_none() && wrap.is_some() {
+        prefs.wrap = wrap;
+        changed = true;
+    }
+    if prefs.review_on_save.is_none() && auto_review.is_some() {
+        prefs.review_on_save = auto_review;
+        changed = true;
+    }
+    changed
+}
+
 /// Ni el lienzo ni el código pueden quedar más pequeños que esto al arrastrar el divisor.
 const MIN_FRACTION: f64 = 0.15;
 const MAX_FRACTION: f64 = 0.75;
@@ -7452,7 +7599,9 @@ fn run() -> wry::Result<()> {
         .build(&event_loop)
         .expect("ventana");
     fit_window_to_screen(&window);
-    let lay = layout(&window, None, Arrangement::Below, Fractions::default());
+    let arrangement = Arrangement::parse(&cfg.prefs.layout).unwrap_or(Arrangement::Below);
+    let fractions = Fractions::of(&cfg.prefs);
+    let lay = layout(&window, None, arrangement, fractions);
 
     let (canvas_proxy, panel_proxy, code_proxy, toolbar_proxy, popup_proxy) = (
         event_loop.create_proxy(),
@@ -7541,8 +7690,8 @@ fn run() -> wry::Result<()> {
         outline_sent: None,
         names_sent: None,
         code,
-        code_open: true,
-        arrangement: Arrangement::Below,
+        code_open: arrangement.code_visible(),
+        arrangement,
         last_focus: "canvas",
         // Un id que ya no existe (de otra versión) se olvida al leer.
         favorites: clean_favorites(cfg.favorites),
@@ -7557,7 +7706,7 @@ fn run() -> wry::Result<()> {
         snippets_path,
         toolbar,
         popup,
-        fractions: Fractions::default(),
+        fractions,
         over_divider: false,
         dragging: false,
         doc_version: 0,
@@ -7565,7 +7714,10 @@ fn run() -> wry::Result<()> {
         locks: None,
         lock_told: false,
         review: None,
-        auto_review: true,
+        auto_review: cfg.prefs.review_on_save(),
+        prefs: cfg.prefs,
+        prefs_view: None,
+        want_prefs_window: false,
         span_index: None,
         code_dirty: true,
         code_force: true,

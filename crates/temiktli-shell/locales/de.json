@@ -512,6 +512,8 @@
   },
 
   "status": {
+    "prefs_no_storage": "⚠ Kein Speicherort für die Einstellungen: gelten nur für diese Sitzung",
+    "prefs_save_failed": "⚠ Die Einstellungen konnten nicht gespeichert werden: {error}",
     "piece_region_panel": "⚠ Bearbeitbare Bereiche werden im Bereich Einfügen angelegt, dort vergibt man ihren Namen",
     "insert_prefs_no_storage": "⚠ Kein Speicherort für die Favoriten: sie gelten nur für diese Sitzung",
     "server_save_refused": "⚠ Nicht gespeichert: Was in der Entwurfsansicht bearbeitet wurde, lässt sich nicht in den Text dieser Seite übernehmen, ohne ihn zu verändern ({why}). Machen Sie es rückgängig oder nehmen Sie die Änderung in der Codeansicht vor.",

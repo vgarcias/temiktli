@@ -512,6 +512,8 @@
   },
 
   "status": {
+    "prefs_no_storage": "⚠ No hay dónde guardar las preferencias: solo se aplican en esta sesión",
+    "prefs_save_failed": "⚠ No se pudieron guardar las preferencias: {error}",
     "piece_region_panel": "⚠ Las regiones editables se crean desde el panel Insertar, donde se les da nombre",
     "insert_prefs_no_storage": "⚠ No hay dónde guardar los favoritos: solo duran esta sesión",
     "server_save_refused": "⚠ No se ha guardado: lo editado en el diseño no se puede llevar al texto de esta página sin alterarlo ({why}). Deshazlo o haz el cambio en la vista de código.",

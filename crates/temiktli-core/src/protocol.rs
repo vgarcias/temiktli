@@ -186,6 +186,23 @@ pub enum FromWebview {
     MinifyHtml,
     /// Activa o desactiva la revisión automática al guardar.
     SetAutoReview { on: bool },
+    /// Desde la ventana Preferencias: el conjunto entero de preferencias. Rust lo pasa por
+    /// `Prefs::from_value`, así que un valor malo vuelve a su valor por defecto.
+    SetPrefs { prefs: serde_json::Value },
+    /// Vuelve las preferencias a sus valores por defecto.
+    ResetPrefs,
+    /// Abre la ventana Preferencias.
+    OpenPreferences,
+    /// La ventana Preferencias se cerró.
+    ClosePreferences,
+    /// Lo que la vista de código guardaba antes en `localStorage`; solo se usa si `Prefs` aún
+    /// no lo tiene.
+    LegacyPrefs {
+        #[serde(default)]
+        wrap: Option<bool>,
+        #[serde(default)]
+        auto_review: Option<bool>,
+    },
     /// Aplica el arreglo de un clic del aviso número `index` de la última revisión.
     FixIssue { index: usize },
     /// Respuesta del lienzo a la comprobación de contraste: los textos que no llegan al
@@ -433,4 +450,6 @@ pub struct PanelState {
     /// Nombres de los pasos que se pueden rehacer, el próximo a rehacer primero (`None` como
     /// `undo_names`).
     pub redo_names: Option<Vec<String>>,
+    /// Las preferencias del usuario (ventana Preferencias).
+    pub prefs: crate::prefs::Prefs,
 }

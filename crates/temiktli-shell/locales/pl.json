@@ -512,6 +512,8 @@
   },
 
   "status": {
+    "prefs_no_storage": "⚠ Brak miejsca na zapis ustawień: obowiązują tylko w tej sesji",
+    "prefs_save_failed": "⚠ Nie udało się zapisać ustawień: {error}",
     "piece_region_panel": "⚠ Regiony edytowalne tworzy się w panelu Wstaw, gdzie nadaje się im nazwę",
     "insert_prefs_no_storage": "⚠ Brak miejsca na zapis ulubionych: obowiązują tylko w tej sesji",
     "server_save_refused": "⚠ Nie zapisano: tego, co zmieniono w widoku projektu, nie da się przenieść do tekstu tej strony bez jego naruszenia ({why}). Cofnij to albo wprowadź zmianę w widoku kodu.",

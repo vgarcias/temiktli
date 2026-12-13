@@ -512,6 +512,8 @@
   },
 
   "status": {
+    "prefs_no_storage": "⚠ Nessun posto dove salvare le preferenze: valgono solo per questa sessione",
+    "prefs_save_failed": "⚠ Impossibile salvare le preferenze: {error}",
     "piece_region_panel": "⚠ Le regioni modificabili si creano dal pannello Inserisci, dove si dà loro un nome",
     "insert_prefs_no_storage": "⚠ Nessun posto dove salvare i preferiti: durano solo per questa sessione",
     "server_save_refused": "⚠ Non salvato: ciò che è stato modificato nella vista di progettazione non si può riportare nel testo di questa pagina senza alterarlo ({why}). Annullalo o fai la modifica nella vista del codice.",

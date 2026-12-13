@@ -868,6 +868,16 @@ mod tests {
         assert!(matches!(m, FromWebview::DeleteSnippet { index: 7 }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SetAutoReview","on":false}"#).unwrap();
         assert!(matches!(m, FromWebview::SetAutoReview { on: false }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SetPrefs","prefs":{"tab_size":4}}"#).unwrap();
+        assert!(matches!(m, FromWebview::SetPrefs { ref prefs } if prefs["tab_size"] == 4));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"LegacyPrefs","wrap":true}"#).unwrap();
+        assert!(matches!(m, FromWebview::LegacyPrefs { wrap: Some(true), auto_review: None }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"OpenPreferences"}"#).unwrap();
+        assert!(matches!(m, FromWebview::OpenPreferences));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"ResetPrefs"}"#).unwrap();
+        assert!(matches!(m, FromWebview::ResetPrefs));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"ClosePreferences"}"#).unwrap();
+        assert!(matches!(m, FromWebview::ClosePreferences));
         let m: FromWebview = serde_json::from_str(r#"{"type":"FixIssue","index":4}"#).unwrap();
         assert!(matches!(m, FromWebview::FixIssue { index: 4 }));
         let m: FromWebview = serde_json::from_str(
