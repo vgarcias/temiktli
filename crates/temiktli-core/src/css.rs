@@ -212,7 +212,7 @@ fn valid_value(value: &str) -> bool {
 
 /// Cambia, añade (`Some`) o quita (`None`) una declaración de `rule`. Devuelve la hoja
 /// nueva; `None` si el nombre o el valor no son aceptables.
-pub fn set_decl(css: &str, rule: &CssRule, name: &str, value: Option<&str>) -> Option<String> {
+pub fn set_decl(css: &str, rule: &CssRule, name: &str, value: Option<&str>, style: &CssStyle) -> Option<String> {
     if !valid_prop_name(name) {
         return None;
     }
@@ -226,21 +226,21 @@ pub fn set_decl(css: &str, rule: &CssRule, name: &str, value: Option<&str>) -> O
     };
     match (existing, value) {
         (Some(d), Some(v)) if valid_value(v) => Some(splice(d.value_range.clone(), v.trim())),
-        (None, Some(v)) if valid_value(v) => Some(add_decl(css, rule, name, v.trim())),
+        (None, Some(v)) if valid_value(v) => Some(add_decl(css, rule, name, v.trim(), style)),
         (Some(d), None) => Some(remove_decl(css, d)),
         (None, None) => Some(css.to_string()),
         _ => None,
     }
 }
 
-fn add_decl(css: &str, rule: &CssRule, name: &str, value: &str) -> String {
+fn add_decl(css: &str, rule: &CssRule, name: &str, value: &str, style: &CssStyle) -> String {
     let (at, text) = match rule.decls.last() {
         // Regla vacía escrita en varias líneas (`a {⏎}`): la declaración va en su propia línea,
         // un nivel más adentro que la llave de cierre.
         None if css[rule.block.clone()].contains('\n') => {
             let close_lead = indent_before(css, rule.block.end).unwrap_or("");
             let eol = if css[rule.block.clone()].contains("\r\n") { "\r\n" } else { "\n" };
-            (rule.block.start, format!("{eol}{close_lead}  {name}: {value};"))
+            (rule.block.start, format!("{eol}{close_lead}{}{name}: {value};", style.unit))
         }
         None => (rule.block.start, format!(" {name}: {value}; ")),
         Some(last) => {
@@ -317,11 +317,26 @@ fn rule_end(css: &str, rule: &CssRule) -> usize {
     if css.as_bytes().get(rule.block.end) == Some(&b'}') { rule.block.end + 1 } else { rule.block.end }
 }
 
+/// Cómo escribe Temiktli el CSS nuevo: la sangría que usa cuando la hoja no le da ninguna (un
+/// tabulador o unos espacios) y si separa con una línea en blanco las reglas dentro de un bloque
+/// (las de nivel superior ya se separan siempre). Nunca reformatea lo que ya está escrito.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CssStyle {
+    pub unit: String,
+    pub blank_line: bool,
+}
+
+impl Default for CssStyle {
+    fn default() -> Self {
+        CssStyle { unit: "  ".into(), blank_line: false }
+    }
+}
+
 /// Añade la regla vacía `selector` al final de la hoja o, con `context` (p. ej.
 /// `@media (max-width: 600px)`), tras la última regla de ese bloque; si no hay ninguno, lo crea
 /// al final. Sigue la sangría y los saltos de línea de la hoja. `None` si el selector o el
 /// contexto no se pueden escribir tal cual.
-pub fn add_rule(css: &str, selector: &str, context: Option<&str>) -> Option<String> {
+pub fn add_rule(css: &str, selector: &str, context: Option<&str>, style: &CssStyle) -> Option<String> {
     if !valid_selector(selector) {
         return None;
     }
@@ -336,8 +351,10 @@ pub fn add_rule(css: &str, selector: &str, context: Option<&str>) -> Option<Stri
     if let Some(ctx) = context
         && let Some(last) = rules.iter().rfind(|r| r.context.as_deref() == Some(ctx))
     {
-        let indent = indent_before(css, last.selector_range.start).unwrap_or("  ");
-        return Some(splice(rule_end(css, last), &format!("{eol}{indent}{selector} {{{eol}{indent}}}")));
+        let indent = indent_before(css, last.selector_range.start).unwrap_or(&style.unit);
+        // Dentro de un bloque no había línea en blanco entre reglas; con la opción, una.
+        let gap = if style.blank_line { eol } else { "" };
+        return Some(splice(rule_end(css, last), &format!("{eol}{gap}{indent}{selector} {{{eol}{indent}}}")));
     }
     // Al final, antes de los espacios finales (en un `<style>`, la sangría de `</style>`).
     let at = css.trim_end().len();
@@ -349,7 +366,8 @@ pub fn add_rule(css: &str, selector: &str, context: Option<&str>) -> Option<Stri
     let sep = if at == 0 { String::new() } else { format!("{eol}{eol}") };
     let text = match context {
         Some(ctx) => format!(
-            "{sep}{indent}{ctx} {{{eol}{indent}  {selector} {{{eol}{indent}  }}{eol}{indent}}}"
+            "{sep}{indent}{ctx} {{{eol}{indent}{unit}{selector} {{{eol}{indent}{unit}}}{eol}{indent}}}",
+            unit = style.unit
         ),
         None => format!("{sep}{indent}{selector} {{{eol}{indent}}}"),
     };
@@ -456,10 +474,10 @@ impl Document {
     }
 
     /// CSS nuevo de la hoja `style` tras cambiar una declaración de la regla `index`.
-    pub fn css_with_decl(&self, style: NodeId, index: usize, name: &str, value: Option<&str>) -> Option<String> {
+    pub fn css_with_decl(&self, style: NodeId, index: usize, name: &str, value: Option<&str>, css_style: &CssStyle) -> Option<String> {
         let css = self.style_css(style)?;
         let rules = parse_rules(&css);
-        set_decl(&css, rules.get(index)?, name, value)
+        set_decl(&css, rules.get(index)?, name, value, css_style)
     }
 }
 
@@ -495,7 +513,7 @@ fn page_rule(css: &str, selector: &str) -> Option<CssRule> {
 
 /// La hoja con los cambios de `change` (solo los `Some`). Crea la regla `body` o `a` al final si
 /// hace falta para poner un valor; para quitarlo, no. `None` si un valor no se puede escribir.
-pub fn with_page_style(css: &str, change: &PageStyle) -> Option<String> {
+pub fn with_page_style(css: &str, change: &PageStyle, style: &CssStyle) -> Option<String> {
     let fields = [
         ("body", "font-family", &change.font),
         ("body", "background-color", &change.background),
@@ -509,11 +527,11 @@ pub fn with_page_style(css: &str, change: &PageStyle) -> Option<String> {
             Some(rule) => rule,
             None if value.is_empty() => continue,
             None => {
-                out = add_rule(&out, selector, None)?;
+                out = add_rule(&out, selector, None, style)?;
                 page_rule(&out, selector)?
             }
         };
-        out = set_decl(&out, &rule, prop, (!value.is_empty()).then_some(value))?;
+        out = set_decl(&out, &rule, prop, (!value.is_empty()).then_some(value), style)?;
     }
     Some(out)
 }
@@ -535,24 +553,24 @@ mod tests {
     #[test]
     fn with_page_style_changes_only_what_is_given() {
         let css = "body {\n  color: #333;\n}\n";
-        let out = with_page_style(css, &PageStyle { background: Some("#fff".into()), ..Default::default() }).unwrap();
+        let out = with_page_style(css, &PageStyle { background: Some("#fff".into()), ..Default::default() }, &CssStyle::default()).unwrap();
         assert!(out.contains("background-color: #fff"), "{out}");
         assert!(out.contains("color: #333"), "{out}");
         assert_eq!(parse_rules(&out).len(), 1, "{out}");
-        assert_eq!(with_page_style(css, &PageStyle::default()).as_deref(), Some(css));
+        assert_eq!(with_page_style(css, &PageStyle::default(), &CssStyle::default()).as_deref(), Some(css));
     }
 
     #[test]
     fn with_page_style_adds_missing_rules_and_removes_empty_values() {
-        let out = with_page_style("", &PageStyle { link: Some("#c00".into()), ..Default::default() }).unwrap();
+        let out = with_page_style("", &PageStyle { link: Some("#c00".into()), ..Default::default() }, &CssStyle::default()).unwrap();
         assert_eq!(page_style(&out).link.as_deref(), Some("#c00"), "{out}");
-        let out = with_page_style("body{color:#333}", &PageStyle { text: Some(String::new()), ..Default::default() }).unwrap();
+        let out = with_page_style("body{color:#333}", &PageStyle { text: Some(String::new()), ..Default::default() }, &CssStyle::default()).unwrap();
         assert_eq!(page_style(&out).text, None, "{out}");
         assert_eq!(parse_rules(&out).len(), 1, "{out}");
         // Quitar algo que no está no crea la regla.
-        assert_eq!(with_page_style("p{}", &PageStyle { font: Some(String::new()), ..Default::default() }).as_deref(), Some("p{}"));
+        assert_eq!(with_page_style("p{}", &PageStyle { font: Some(String::new()), ..Default::default() }, &CssStyle::default()).as_deref(), Some("p{}"));
         // Un valor que rompería la hoja se rechaza.
-        assert_eq!(with_page_style("", &PageStyle { text: Some("red; }".into()), ..Default::default() }), None);
+        assert_eq!(with_page_style("", &PageStyle { text: Some("red; }".into()), ..Default::default() }, &CssStyle::default()), None);
     }
 
     const SHEET: &str = "/* base */\nbody { margin: 0 }\n\n.hero,\n.big {\n  color: #fff;\n  background: url(\"a;b.png\") no-repeat !important;\n  --x: calc(1px + 2px);\n}\n@media (max-width: 600px) {\n  .hero { color: red; }\n}\n@font-face { font-family: X; src: url(x.woff); }\n@import url(other.css);\np::before { content: \"a;b}\" }\n";
@@ -592,9 +610,9 @@ mod tests {
     #[test]
     fn changing_a_value_touches_only_that_value() {
         let r = rules();
-        let out = set_decl(SHEET, &r[0], "margin", Some("8px")).unwrap();
+        let out = set_decl(SHEET, &r[0], "margin", Some("8px"), &CssStyle::default()).unwrap();
         assert_eq!(out, SHEET.replace("margin: 0 }", "margin: 8px }"));
-        let out = set_decl(SHEET, &r[1], "BACKGROUND", Some("none")).unwrap();
+        let out = set_decl(SHEET, &r[1], "BACKGROUND", Some("none"), &CssStyle::default()).unwrap();
         assert!(out.contains("background: none !important;"));
     }
 
@@ -602,10 +620,10 @@ mod tests {
     fn adding_follows_the_local_style() {
         let r = rules();
         // Regla de una sola línea: sin `;` final.
-        let out = set_decl(SHEET, &r[0], "padding", Some("4px")).unwrap();
+        let out = set_decl(SHEET, &r[0], "padding", Some("4px"), &CssStyle::default()).unwrap();
         assert!(out.contains("body { margin: 0; padding: 4px }"), "{out}");
         // Regla multilínea: misma sangría, tras el último `;`.
-        let out = set_decl(SHEET, &r[1], "margin", Some("1em")).unwrap();
+        let out = set_decl(SHEET, &r[1], "margin", Some("1em"), &CssStyle::default()).unwrap();
         assert!(out.contains("  --x: calc(1px + 2px);\n  margin: 1em;\n}"), "{out}");
     }
 
@@ -613,24 +631,24 @@ mod tests {
     fn adding_to_an_empty_rule() {
         let css = "a {}";
         let r = parse_rules(css);
-        assert_eq!(set_decl(css, &r[0], "color", Some("red")).unwrap(), "a { color: red; }");
+        assert_eq!(set_decl(css, &r[0], "color", Some("red"), &CssStyle::default()).unwrap(), "a { color: red; }");
     }
 
     #[test]
     fn removing_drops_the_whole_line_or_just_the_declaration() {
         let r = rules();
-        let out = set_decl(SHEET, &r[1], "color", None).unwrap();
+        let out = set_decl(SHEET, &r[1], "color", None, &CssStyle::default()).unwrap();
         assert!(out.contains(".big {\n  background:"), "{out}");
-        let out = set_decl(SHEET, &r[0], "margin", None).unwrap();
+        let out = set_decl(SHEET, &r[0], "margin", None, &CssStyle::default()).unwrap();
         assert!(out.contains("body { }") || out.contains("body {}"), "{out}");
         // Quitar algo que no existe no cambia nada.
-        assert_eq!(set_decl(SHEET, &r[0], "color", None).unwrap(), SHEET);
+        assert_eq!(set_decl(SHEET, &r[0], "color", None, &CssStyle::default()).unwrap(), SHEET);
     }
 
     #[test]
     fn edited_sheets_parse_back_with_the_expected_values() {
         let r = rules();
-        let out = set_decl(SHEET, &r[1], "margin", Some("1em")).unwrap();
+        let out = set_decl(SHEET, &r[1], "margin", Some("1em"), &CssStyle::default()).unwrap();
         let again = parse_rules(&out);
         assert_eq!(again.len(), r.len());
         assert!(again[1].decls.iter().any(|d| d.name == "margin" && d.value == "1em"));
@@ -641,10 +659,10 @@ mod tests {
     fn rejects_values_that_could_break_out_of_the_rule() {
         let r = rules();
         for bad in ["red; } body { display:none", "a}b", "</style><script>", "  "] {
-            assert!(set_decl(SHEET, &r[0], "color", Some(bad)).is_none(), "{bad}");
+            assert!(set_decl(SHEET, &r[0], "color", Some(bad), &CssStyle::default()).is_none(), "{bad}");
         }
-        assert!(set_decl(SHEET, &r[0], "bad name", Some("x")).is_none());
-        assert!(set_decl(SHEET, &r[0], "1x", Some("x")).is_none());
+        assert!(set_decl(SHEET, &r[0], "bad name", Some("x"), &CssStyle::default()).is_none());
+        assert!(set_decl(SHEET, &r[0], "1x", Some("x"), &CssStyle::default()).is_none());
     }
 
     #[test]
@@ -662,8 +680,8 @@ mod tests {
             "é { ü: ñ }",
         ] {
             for rule in parse_rules(css) {
-                let _ = set_decl(css, &rule, "color", Some("red"));
-                let _ = set_decl(css, &rule, "color", None);
+                let _ = set_decl(css, &rule, "color", Some("red"), &CssStyle::default());
+                let _ = set_decl(css, &rule, "color", None, &CssStyle::default());
             }
         }
         let r = parse_rules("a { b: c; &:hover { d: e } f: g }");
@@ -678,7 +696,7 @@ mod tests {
         let src = "<style>\n  h1   { color: red; }\n  /* nota */\n</style>\n<h1 id=a>x</h1>";
         let mut doc = Document::parse(src);
         let views = doc.rule_views();
-        let css = doc.css_with_decl(views[0].style, 0, "color", Some("blue")).unwrap();
+        let css = doc.css_with_decl(views[0].style, 0, "color", Some("blue"), &CssStyle::default()).unwrap();
         History::default().execute(&mut doc, Box::new(SetText::new(views[0].style, css))).unwrap();
         let saved = doc.to_saved_html();
         assert_eq!(saved.mode, SaveMode::Preserved);
@@ -718,9 +736,9 @@ mod tests {
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].selector, "h1");
         assert_eq!(views[0].decls[0].value, "red");
-        let css = doc.css_with_decl(views[0].style, 0, "color", Some("blue")).unwrap();
+        let css = doc.css_with_decl(views[0].style, 0, "color", Some("blue"), &CssStyle::default()).unwrap();
         assert_eq!(css, "h1 { color: blue }");
-        assert!(doc.css_with_decl(doc.find_tag("h1").unwrap(), 0, "color", Some("x")).is_none());
+        assert!(doc.css_with_decl(doc.find_tag("h1").unwrap(), 0, "color", Some("x"), &CssStyle::default()).is_none());
     }
 
     #[test]
@@ -734,34 +752,34 @@ mod tests {
     #[test]
     fn adds_rules_at_the_end_or_inside_their_media_block() {
         let css = "body { margin: 0 }\n\n@media (max-width: 600px) {\n  .a { color: red; }\n}\n";
-        let top = add_rule(css, " .nueva ", None).unwrap();
+        let top = add_rule(css, " .nueva ", None, &CssStyle::default()).unwrap();
         assert_eq!(top, format!("{}\n\n.nueva {{\n}}\n", css.trim_end()));
-        let inside = add_rule(css, ".b", Some("@media (max-width: 600px)")).unwrap();
+        let inside = add_rule(css, ".b", Some("@media (max-width: 600px)"), &CssStyle::default()).unwrap();
         assert_eq!(inside, "body { margin: 0 }\n\n@media (max-width: 600px) {\n  .a { color: red; }\n  .b {\n  }\n}\n");
-        let new_block = add_rule(css, ".c", Some("@media print")).unwrap();
+        let new_block = add_rule(css, ".c", Some("@media print"), &CssStyle::default()).unwrap();
         assert!(new_block.ends_with("}\n\n@media print {\n  .c {\n  }\n}\n"), "{new_block}");
         // Cada regla nueva se lee bien y en su contexto.
         let r = parse_rules(&new_block);
         assert_eq!((r.last().unwrap().selector.as_str(), r.last().unwrap().context.as_deref()), (".c", Some("@media print")));
         // Vacía la hoja, y con la sangría de un <style> y CRLF.
-        assert_eq!(add_rule("", "p", None).unwrap(), "p {\n}\n");
+        assert_eq!(add_rule("", "p", None, &CssStyle::default()).unwrap(), "p {\n}\n");
         let style = "\r\n    h1 { color: red }\r\n  ";
-        assert_eq!(add_rule(style, "p", None).unwrap(), "\r\n    h1 { color: red }\r\n\r\n    p {\r\n    }\r\n  ");
+        assert_eq!(add_rule(style, "p", None, &CssStyle::default()).unwrap(), "\r\n    h1 { color: red }\r\n\r\n    p {\r\n    }\r\n  ");
         // Selectores o contextos que romperían la hoja: no.
         for bad in ["", "a { b", "a;b", "a</style>", "a /* x"] {
-            assert_eq!(add_rule(css, bad, None), None, "{bad:?}");
+            assert_eq!(add_rule(css, bad, None, &CssStyle::default()), None, "{bad:?}");
         }
-        assert_eq!(add_rule(css, "a", Some("screen")), None);
+        assert_eq!(add_rule(css, "a", Some("screen"), &CssStyle::default()), None);
     }
 
     #[test]
     fn a_new_empty_rule_gets_its_declarations_on_their_own_lines() {
-        let css = add_rule("@media print {\n  .a { color: red; }\n}\n", ".b", Some("@media print")).unwrap();
+        let css = add_rule("@media print {\n  .a { color: red; }\n}\n", ".b", Some("@media print"), &CssStyle::default()).unwrap();
         let rule = parse_rules(&css).into_iter().find(|r| r.selector == ".b").unwrap();
-        let css = set_decl(&css, &rule, "color", Some("blue")).unwrap();
+        let css = set_decl(&css, &rule, "color", Some("blue"), &CssStyle::default()).unwrap();
         assert!(css.contains("  .b {\n    color: blue;\n  }"), "{css}");
         let rule = parse_rules(&css).into_iter().find(|r| r.selector == ".b").unwrap();
-        let css = set_decl(&css, &rule, "margin", Some("0")).unwrap();
+        let css = set_decl(&css, &rule, "margin", Some("0"), &CssStyle::default()).unwrap();
         assert!(css.contains("  .b {\n    color: blue;\n    margin: 0;\n  }"), "{css}");
     }
 
@@ -788,5 +806,72 @@ mod tests {
         assert!(out.contains("\nhtml, body { margin: 0 }\n"));
         assert_eq!(set_selector(SHEET, &r[0], "a{"), None);
         assert_eq!(parse_rules(&out)[0].selector, "html, body");
+    }
+
+    fn tabs() -> CssStyle {
+        CssStyle { unit: "\t".into(), ..CssStyle::default() }
+    }
+
+    #[test]
+    fn a_new_rule_uses_the_chosen_unit() {
+        // En una hoja vacía, lo que escribe Temiktli lleva la unidad elegida.
+        let css = add_rule("", "p", None, &tabs()).unwrap();
+        let rule = parse_rules(&css).remove(0);
+        assert_eq!(set_decl(&css, &rule, "color", Some("red"), &tabs()).unwrap(), "p {\n\tcolor: red;\n}\n");
+        // Un bloque `@media` nuevo: la regla de dentro va un nivel más adentro.
+        let css = add_rule("p { color: red }\n", ".c", Some("@media print"), &tabs()).unwrap();
+        assert!(css.ends_with("}\n\n@media print {\n\t.c {\n\t}\n}\n"), "{css:?}");
+        // Con 4 espacios.
+        let four = CssStyle { unit: "    ".into(), ..CssStyle::default() };
+        let css = add_rule("", "p", None, &four).unwrap();
+        let rule = parse_rules(&css).remove(0);
+        assert_eq!(set_decl(&css, &rule, "color", Some("red"), &four).unwrap(), "p {\n    color: red;\n}\n");
+        // Una regla de una sola línea dentro de `@media` (sin sangría propia): la unidad elegida.
+        let css = "@media print { .a { color: red } }";
+        let out = add_rule(css, ".b", Some("@media print"), &tabs()).unwrap();
+        assert_eq!(out, "@media print { .a { color: red }\n\t.b {\n\t} }");
+    }
+
+    #[test]
+    fn a_file_with_its_own_indent_keeps_it() {
+        let css = "a {\n    color: red;\n}\n";
+        let rule = parse_rules(css).remove(0);
+        let out = set_decl(css, &rule, "margin", Some("0"), &tabs()).unwrap();
+        assert_eq!(out, "a {\n    color: red;\n    margin: 0;\n}\n");
+        // Una regla ya sangrada con tabulaciones también se respeta con otra unidad.
+        let css = "@media print {\n\t.a { color: red; }\n}\n";
+        let out = add_rule(css, ".b", Some("@media print"), &CssStyle::default()).unwrap();
+        assert_eq!(out, "@media print {\n\t.a { color: red; }\n\t.b {\n\t}\n}\n");
+    }
+
+    #[test]
+    fn blank_line_separates_top_level_rules() {
+        let css = "a { color: red }\n";
+        let blank = CssStyle { blank_line: true, ..CssStyle::default() };
+        // Arriba del todo ya hay una línea en blanco hoy: con o sin la opción, una sola.
+        for style in [CssStyle::default(), blank.clone()] {
+            let out = add_rule(css, "b", None, &style).unwrap();
+            assert_eq!(out, "a { color: red }\n\nb {\n}\n");
+        }
+        // Dentro de un `@media` hoy no hay ninguna; con la opción, exactamente una.
+        let media = "@media print {\n  .a { color: red; }\n}\n";
+        let out = add_rule(media, ".b", Some("@media print"), &CssStyle::default()).unwrap();
+        assert_eq!(out, "@media print {\n  .a { color: red; }\n  .b {\n  }\n}\n");
+        let out = add_rule(media, ".b", Some("@media print"), &blank).unwrap();
+        assert_eq!(out, "@media print {\n  .a { color: red; }\n\n  .b {\n  }\n}\n");
+        // Con CRLF.
+        let out = add_rule("@media print {\r\n  .a { color: red; }\r\n}\r\n", ".b", Some("@media print"), &blank).unwrap();
+        assert_eq!(out, "@media print {\r\n  .a { color: red; }\r\n\r\n  .b {\r\n  }\r\n}\r\n");
+    }
+
+    #[test]
+    fn default_style_is_todays_output() {
+        assert_eq!(CssStyle::default(), CssStyle { unit: "  ".into(), blank_line: false });
+        let d = CssStyle::default();
+        assert_eq!(add_rule("", "p", None, &d).unwrap(), "p {\n}\n");
+        let css = add_rule("@media print {\n  .a { color: red; }\n}\n", ".b", Some("@media print"), &d).unwrap();
+        let rule = parse_rules(&css).into_iter().find(|r| r.selector == ".b").unwrap();
+        let css = set_decl(&css, &rule, "color", Some("blue"), &d).unwrap();
+        assert!(css.contains("  .b {\n    color: blue;\n  }"), "{css}");
     }
 }

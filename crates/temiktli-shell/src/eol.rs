@@ -7,11 +7,26 @@
 
 use std::borrow::Cow;
 
+use temiktli_core::prefs::Prefs;
+
 /// Fin de línea de un archivo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Eol {
     Lf,
     CrLf,
+    /// Solo lo elige Preferencias para los archivos nuevos; ningún archivo leído lo tiene.
+    Cr,
+}
+
+/// El fin de línea de lo que Temiktli crea: el de Preferencias o, sin elegir, el de la plataforma.
+pub fn default_eol(prefs: &Prefs) -> Eol {
+    match prefs.new_file_eol.as_deref() {
+        Some("crlf") => Eol::CrLf,
+        Some("cr") => Eol::Cr,
+        Some("lf") => Eol::Lf,
+        _ if cfg!(windows) => Eol::CrLf,
+        _ => Eol::Lf,
+    }
 }
 
 /// `text` con `\n` en cada línea.
@@ -146,6 +161,7 @@ pub fn to_disk(text: &str, eol: Eol) -> String {
         Eol::Lf => text.to_string(),
         // Pasando antes por `lf`, un `\r\n` que se hubiera colado no se duplica.
         Eol::CrLf => lf(text).replace('\n', "\r\n"),
+        Eol::Cr => lf(text).replace('\n', "\r"),
     }
 }
 
@@ -161,6 +177,18 @@ pub fn tab_to_disk(raw: &str, saved: &str, text: &str, eol: Eol) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_files_take_the_preferred_eol() {
+        let with = |v: Option<&str>| Prefs { new_file_eol: v.map(str::to_string), ..Prefs::default() };
+        assert_eq!(default_eol(&with(Some("lf"))), Eol::Lf);
+        assert_eq!(default_eol(&with(Some("crlf"))), Eol::CrLf);
+        assert_eq!(default_eol(&with(Some("cr"))), Eol::Cr);
+        let platform = if cfg!(windows) { Eol::CrLf } else { Eol::Lf };
+        assert_eq!(default_eol(&with(None)), platform);
+        assert_eq!(to_disk("a\nb\n", Eol::Cr), "a\rb\r");
+        assert_eq!(to_disk("a\r\nb\n", Eol::Cr), "a\rb\r");
+    }
 
     #[test]
     fn a_tab_leaves_the_untouched_lines_byte_for_byte() {

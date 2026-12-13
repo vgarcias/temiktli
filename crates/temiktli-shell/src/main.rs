@@ -38,7 +38,7 @@ use temiktli_core::template;
 use temiktli_core::{
     Command, DeleteNode, Dialect, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SavedHtml, SelectionInfo, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
-    add_rule, remove_rule, set_selector, PageStyle, page_style, with_page_style,
+    add_rule, CssStyle, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
     expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr, MAX_INNER_HTML,
 };
@@ -1778,7 +1778,7 @@ impl App {
             return;
         }
         let target = if style != PageStyle::default() {
-            if with_page_style("", &style).is_none() {
+            if with_page_style("", &style, &self.css_style()).is_none() {
                 self.status = t("status.invalid_declaration");
                 return;
             }
@@ -1814,12 +1814,13 @@ impl App {
         if let Some(target) = target {
             // Un aviso anterior no cuenta como el rechazo de este paso (ver más abajo).
             self.status.clear();
+            let css_style = self.css_style();
             let done = match target {
                 Some(target) => self.edit_sheet(target.style, target.file.as_deref(), "step.page_props", |css| {
-                    with_page_style(css, &style).filter(|new| new != css)
+                    with_page_style(css, &style, &css_style).filter(|new| new != css)
                 }),
                 None => {
-                    let css = with_page_style("", &style).unwrap_or_default();
+                    let css = with_page_style("", &style, &css_style).unwrap_or_default();
                     let html = self.doc.to_saved_html().html;
                     match site::insert_in_head(&html, &format!("<style>\n{css}</style>")) {
                         Some(out) => self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.page_props")))).is_some(),
@@ -1907,8 +1908,14 @@ impl App {
         parse_rules(&css).into_iter().nth(index)
     }
 
+    /// Cómo escribe el CSS nuevo: la sangría y la línea en blanco de Preferencias.
+    fn css_style(&self) -> CssStyle {
+        CssStyle { unit: self.prefs.css_unit(), blank_line: self.prefs.css_blank_line }
+    }
+
     fn add_css_rule(&mut self, style: NodeId, file: Option<&str>, selector: &str, context: Option<&str>) {
-        if self.edit_sheet(style, file, "step.add_rule", |css| add_rule(css, selector, context)) {
+        let css_style = self.css_style();
+        if self.edit_sheet(style, file, "step.add_rule", |css| add_rule(css, selector, context, &css_style)) {
             self.status = t!("status.rule_added", selector = selector.trim());
         } else if !self.status.starts_with('⚠') {
             self.status = t("status.invalid_selector");
@@ -1950,8 +1957,9 @@ impl App {
     /// abierta (y con cambios sin guardar) como si se hubiera editado en su pestaña.
     fn set_file_decl(&mut self, rel: &str, rule: usize, name: &str, value: Option<&str>) {
         let Some(i) = self.load_buffer(rel) else { return };
+        let css_style = self.css_style();
         let text = &self.text_files[i].text;
-        let edited = parse_rules(text).get(rule).and_then(|r| set_decl(text, r, name, value));
+        let edited = parse_rules(text).get(rule).and_then(|r| set_decl(text, r, name, value, &css_style));
         let Some(new) = edited else {
             self.status = t("status.invalid_declaration");
             return;
@@ -2444,7 +2452,7 @@ impl App {
             }
         };
         let written = backups::keep_original(backup_store().as_deref(), &page).and_then(|k| {
-            std::fs::write(&page, &html).map_err(|e| e.to_string())?;
+            std::fs::write(&page, eol::to_disk(&html, eol::default_eol(&self.prefs))).map_err(|e| e.to_string())?;
             Ok(k)
         });
         let kept = match written {
@@ -2969,7 +2977,7 @@ impl App {
         } else {
             None
         };
-        let buf = new_text_buf(rel, abs, on_disk.as_deref(), text, self.doc_eol);
+        let buf = new_text_buf(rel, abs, on_disk.as_deref(), text, eol::default_eol(&self.prefs));
         self.undo_log.push(Step::Text(TextEdit { rel: buf.rel.clone(), before: buf.saved.clone(), after: buf.text.clone(), name }));
         self.redo_log.clear();
         self.text_files.push(buf);
@@ -4241,7 +4249,7 @@ impl App {
             FromWebview::SetDecl { style, rule, name, value } => {
                 // Un `<style>` con código de servidor no se toca desde Estilos.
                 if !self.server_refuses(Some(ServerCheck::Text(style))) {
-                    match self.doc.css_with_decl(style, rule, &name, value.as_deref()) {
+                    match self.doc.css_with_decl(style, rule, &name, value.as_deref(), &self.css_style()) {
                         Some(css) => {
                             self.run(Box::new(SetText::new(style, css)));
                         }
@@ -4491,12 +4499,13 @@ impl App {
                 return;
             }
         };
+        let new_eol = eol::default_eol(&self.prefs);
         // `create_new` falla si el archivo apareció entretanto: nunca se sobrescribe.
         let created = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&target)
-            .and_then(|mut f| std::io::Write::write_all(&mut f, site::new_file_template(rel).as_bytes()));
+            .and_then(|mut f| std::io::Write::write_all(&mut f, eol::to_disk(&site::new_file_template(rel), new_eol).as_bytes()));
         if let Err(e) = created {
             self.status = t!("status.file_create_failed", path = rel, error = e);
             return;
@@ -4930,8 +4939,10 @@ impl App {
         if !self.confirm_discard() {
             return;
         }
-        let html = starters::starter_html(layout).unwrap_or_else(blank_html);
+        let new_eol = eol::default_eol(&self.prefs);
+        let html = eol::to_disk(&starters::starter_html(layout).unwrap_or_else(blank_html), new_eol);
         self.install_document(Document::parse(&html), None, false);
+        self.doc_eol = new_eol;
         self.status = t!("status.new_document", name = t(name));
     }
 
