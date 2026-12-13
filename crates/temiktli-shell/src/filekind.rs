@@ -217,6 +217,33 @@ mod tests {
         assert_eq!(tab_lang("otra.html"), Lang::Html);
     }
 
+    /// Las listas de extensiones que viven fuera de la tabla (los diálogos Abrir/Guardar como, los
+    /// enlaces entre archivos) dicen lo mismo que ella.
+    #[test]
+    fn the_lists_outside_the_table_follow_it() {
+        use crate::relink::{self, Kind};
+        let page_exts: Vec<&str> =
+            TABLE.iter().filter(|(_, _, c)| *c == Class::Page).flat_map(|(exts, _, _)| exts.iter().copied()).collect();
+        let mut filter: Vec<&str> = crate::PAGE_FILTER.to_vec();
+        let mut table = page_exts.clone();
+        filter.sort_unstable();
+        table.sort_unstable();
+        assert_eq!(filter, table, "PAGE_FILTER = las páginas de la tabla");
+        for &(exts, _, class) in TABLE {
+            for ext in exts {
+                let expected = match class {
+                    Class::Page => Some(Kind::Html),
+                    Class::Sheet => Some(Kind::Css),
+                    Class::Text => None,
+                };
+                assert_eq!(relink::kind_of(&format!("a/x.{ext}")), expected, "enlaces de {ext}");
+            }
+        }
+        for ext in KEEPS_BOM.iter().chain(NOT_CREATABLE) {
+            assert!(of(&format!("x.{ext}")).is_some(), "{ext} está en la tabla");
+        }
+    }
+
     #[test]
     fn the_creatable_list_follows_the_table() {
         assert_eq!(creatable_list(), ".html, .htm, .css, .less, .scss, .js, .mjs, .json, .xml, .svg, .php, .txt, .md");

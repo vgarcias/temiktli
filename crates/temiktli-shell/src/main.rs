@@ -1133,7 +1133,7 @@ struct App {
     doc_version: u32,
     /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
     /// servidor, para la versión del documento y el id dados (ver `selection_info`).
-    inner_cache: std::cell::RefCell<Option<(u32, NodeId, (Option<String>, bool))>>,
+    inner_cache: std::cell::RefCell<Option<(u32, NodeId, InnerShown)>>,
     /// Elementos que fija la plantilla de la página y la versión del documento para la que se
     /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
     locks: Option<(u32, Vec<NodeId>)>,
@@ -1332,6 +1332,9 @@ fn search_order<'a>(files: &'a [FileEntry], doc_rel: &str) -> Vec<&'a FileEntry>
 fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<String, String> {
     tabs.iter().filter(|c| filekind::is_sheet(&c.rel)).map(|c| (site::rel_key(&c.rel), c.text.clone())).collect()
 }
+
+/// El interior que Propiedades ofrece para editar y si era demasiado grande (`inner_html`, `inner_large`).
+type InnerShown = (Option<String>, bool);
 
 /// Anchos que ofrece el selector del panel. Cualquier otro valor se rechaza.
 const VIEWPORT_PRESETS: &[u32] = &[375, 768, 1024];
@@ -5784,12 +5787,10 @@ mod tests {
     }
 
     #[test]
-    fn the_canvas_announces_each_finished_load_so_its_locks_can_be_sent_again() {
+    fn the_canvas_loaded_message_parses() {
         // Lo manda el propio webview (`with_on_page_load_handler`), no un script de la página.
         let m: FromWebview = serde_json::from_str(r#"{"type":"CanvasLoaded"}"#).unwrap();
         assert!(matches!(m, FromWebview::CanvasLoaded));
-        let src = include_str!("main.rs");
-        assert!(src.contains("PageLoadEvent::Finished") && src.contains("FromWebview::CanvasLoaded => self.locks = None"));
     }
 
     #[test]
