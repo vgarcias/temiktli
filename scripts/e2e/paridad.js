@@ -110,12 +110,15 @@ function makeSite(root) {
 
 // `file = null` arranca sin argumento (se reabre el último documento, o la pantalla de inicio).
 async function launch(exe, file, cwd) {
-  const app = spawn(exe, file ? [file] : [], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: ['ignore', 'ignore', process.env.E2E_STDERR ? fs.openSync(process.env.E2E_STDERR, 'a') : 'ignore'] });
+  // E2E_STDERR: archivo donde se vuelca el stderr de la app; su descriptor se cierra con la app.
+  const errFd = process.env.E2E_STDERR ? fs.openSync(process.env.E2E_STDERR, 'a') : null;
+  const closeErr = () => { if (errFd !== null) { try { fs.closeSync(errFd); } catch (_) { /* ya cerrado */ } } };
+  const app = spawn(exe, file ? [file] : [], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: ['ignore', 'ignore', errFd !== null ? errFd : 'ignore'] });
   let browser;
   for (let i = 0; i < 60 && !browser; i++) {
     try { browser = await chromium.connectOverCDP('http://127.0.0.1:' + PORT); } catch (_) { await sleep(500); }
   }
-  if (!browser) { app.kill(); throw new Error('sin conexión CDP'); }
+  if (!browser) { app.kill(); closeErr(); throw new Error('sin conexión CDP'); }
   // Las cinco WebView: se reconocen por su contenido.
   const views = await until(async () => {
     const out = {};
@@ -127,14 +130,15 @@ async function launch(exe, file, cwd) {
     }
     return Object.keys(out).length === 5 ? out : null;
   }, 15000);
-  if (!views) { app.kill(); throw new Error('no aparecieron las cinco WebView'); }
+  if (!views) { app.kill(); closeErr(); throw new Error('no aparecieron las cinco WebView'); }
   await sleep(600);
-  return { app, browser, ...views };
+  return { app, browser, closeErr, ...views };
 }
 
 async function close(s) {
   try { await s.browser.close(); } catch (_) { /* ya cerrado */ }
   s.app.kill();
+  s.closeErr();
   await sleep(1200);
 }
 
@@ -2266,9 +2270,12 @@ async function scenarioServer(root) {
       JSON.stringify([disk.length, WANT.length, disk.slice(0, 3).toString('hex'), disk.toString('utf8').slice(0, 200)]));
 
     // 3. El párrafo con código no entra en edición.
+    // Sin una pausa que adivine: el doble clic en el <h1> (que sí se edita) llega después del del
+    // párrafo, así que cuando el <h1> ya es editable el del párrafo ya se procesó.
     await s.canvas.dblclick('p');
-    await sleep(400);
-    ok('Doble clic en el párrafo con <%= … %> no lo pone en edición', !(await s.canvas.$eval('p', (p) => p.isContentEditable)));
+    await s.canvas.dblclick('h1');
+    const h1Edits = await until(() => s.canvas.$eval('h1', (h) => h.isContentEditable), 3000);
+    ok('Doble clic en el párrafo con <%= … %> no lo pone en edición', !!h1Edits && !(await s.canvas.$eval('p', (p) => p.isContentEditable)));
     await s.canvas.keyboard.press('Escape');
 
     // 4. Borrar el párrafo con código avisa, y deshacer lo repone exactamente.
@@ -2325,9 +2332,12 @@ async function scenarioServer(root) {
     await sleep(400);
     const editable = await s.canvas.$eval('h1', (h) => h.isContentEditable);
     const stuck = await codeText(s);
+    // El aviso de bloqueo ya está en la barra desde antes: se cambia por otro (Limpiar HTML no está
+    // disponible) para que volver a leer «bloqueado» solo pueda venir de esta orden Insert.
+    await post(s, { type: 'CleanHtml' });
+    await said(s, 'no está disponible en una página de servidor');
     await post(s, { type: 'Insert', tag: 'p' });
     await said(s, 'bloqueado porque su HTML', 3000);
-    await sleep(400);
     ok('Un «<%» sin cerrar deja el diseño bloqueado: avisa, el <h1> no se edita y una orden del diseño no cambia nada',
       !!locked && !!marked && !editable && (await codeText(s)) === stuck && (await statusOf(s)).includes('bloqueado porque su HTML'),
       JSON.stringify([await statusOf(s), editable, !!marked, await until(() => s.canvas.$('h1[data-tk-locked]').then(Boolean), 3000)]));
@@ -2362,7 +2372,10 @@ async function scenarioServer(root) {
     const inserted = await until(async () => count(await codeText(s), '<p') === 2, 4000);
     const t1 = await codeText(s);
     const open = t1.indexOf('ID="Principal"'), close_ = t1.lastIndexOf('</asp:Content>');
-    const fresh = t1.indexOf('<p></p>') >= 0 ? t1.indexOf('<p></p>') : t1.indexOf('<p', t1.indexOf('</h1>'));
+    // El <p> nuevo es el que no es el que ya estaba (`<p>Primera noticia…`).
+    const old = t1.indexOf('<p>Primera noticia');
+    let fresh = -1;
+    for (let i = t1.indexOf('<p'); i >= 0 && fresh < 0; i = t1.indexOf('<p', i + 1)) if (i !== old) fresh = i;
     ok('…y con el <h1> de la región seleccionado, el <p> se inserta dentro de esa región', !!inserted && fresh > t1.indexOf('</h1>') && fresh > open && fresh < close_
       && t1.slice(0, open) === text0.slice(0, open) && t1.slice(close_) === text0.slice(text0.lastIndexOf('</asp:Content>')), JSON.stringify(t1));
 
