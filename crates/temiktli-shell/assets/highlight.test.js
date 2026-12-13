@@ -199,4 +199,37 @@ for (let n = 0; n < 500; n++) {
 assert.ok(!/c-tag|c-attr/.test(highlightCs('var s = "<b>";')));
 cls(highlightVb('s = "<b>"'), 'c-str', '"&lt;b&gt;"');
 
+// 12. Una línea enorme con muchos «#» o «REM» no es cuadrática (startsLine mira hacia atrás sin copiar).
+for (const [name, fn, unit] of [['cs', highlightCs, '# '], ['vb', highlightVb, 'rem # ']]) {
+  const long = 'x = 1; ' + unit.repeat(100000);
+  const t0 = Date.now();
+  const out = fn(long);
+  assert.equal(textOf(out), long);
+  assert.ok(Date.now() - t0 < 2000, name + ' tarda ' + (Date.now() - t0) + ' ms en una línea larga');
+}
+// Con sangría o a principio de línea sigue siendo una directiva.
+cls(highlightCs('\t \n  #if X'), 'c-doctype', '#if X');
+cls(highlightVb('a = 1\r\n  #Const X = 1'), 'c-doctype', '#Const X = 1');
+assert.ok(!highlightCs('a # b').includes('c-doctype'));
+assert.ok(!highlightVb('a = 1 REM no').includes('c-comment'));
+
+// 13. VB: un literal de fecha es un valor, no una directiva ni un montón de símbolos.
+cls(highlightVb('d = #1/1/2020#'), 'c-num', '#1/1/2020#');
+cls(highlightVb('d = #1/1/2020 3:04:05 PM# + x'), 'c-num', '#1/1/2020 3:04:05 PM#');
+cls(highlightVb('#1/1/2020#'), 'c-num', '#1/1/2020#');
+cls(highlightVb('#Region "X"'), 'c-doctype', '#Region "X"');
+assert.ok(!highlightVb('d = #1/1/2020\nx = 2#').includes('c-num">#1/1/2020'), 'el literal no cruza la línea');
+
+// 14. C#: una cadena interpolada no acaba en una comilla de dentro de sus llaves.
+cls(highlightCs('s = $"a {f("b")} c"; t = 1;'), 'c-str', '$"a {f("b")} c"');
+cls(highlightCs('s = $"{(x ? "a" : "b")}!"; t = 1;'), 'c-str', '$"{(x ? "a" : "b")}!"');
+cls(highlightCs('s = $@"{f("a")} ""q"" "; t'), 'c-str', '$@"{f("a")} ""q"" "');
+cls(highlightCs('s = $"{{ no }} {n}"; t'), 'c-str', '$"{{ no }} {n}"');
+cls(highlightCs('s = $"{f(\'"\')}"; t'), 'c-str', '$"{f(\'"\')}"');
+// Límite: sin cerrar, llega al final de la línea (una cadena normal) o del texto (con llaves abiertas).
+cls(highlightCs('s = $"abc\nt'), 'c-str', '$"abc');
+assert.equal(textOf(highlightCs('s = $"{f("a"')), 's = $"{f("a"');
+// Lo que no es interpolado no cambia: «{» no abre nada.
+cls(highlightCs('s = "{f(" + x'), 'c-str', '"{f("');
+
 console.log('highlight: ok');

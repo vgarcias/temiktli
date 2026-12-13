@@ -150,8 +150,12 @@
   const WORD = /[\p{L}_][\p{L}\p{N}_]*/uy;
 
   // ¿Está `i` en la primera columna con contenido de su línea (solo espacios antes)?
+  // Recorre hacia atrás solo los espacios y tabuladores que hay justo antes, sin copiar nada:
+  // en una línea enorme con muchos «#» no es cuadrático.
   function startsLine(src, i) {
-    return /^[ \t]*$/.test(src.slice(src.lastIndexOf('\n', i - 1) + 1, i));
+    let j = i - 1;
+    while (j >= 0 && (src[j] === ' ' || src[j] === '\t')) j--;
+    return j < 0 || src[j] === '\n';
   }
 
   // Fin (exclusivo) de la línea que contiene a `i`, sin su salto.
@@ -178,6 +182,43 @@
     return n;
   }
 
+  // Fin de una cadena interpolada que abre `src[i]` (la comilla, tras el `$`): las comillas de
+  // dentro de las llaves (`$"{f("a")}"`) no la cierran, y «{{» es una llave literal. Sin cerrar,
+  // llega al final del texto con llaves abiertas, o de la línea sin ellas (salvo verbatim).
+  function interpolatedEnd(src, i, verbatim) {
+    const n = src.length;
+    let j = i + 1;
+    while (j < n) {
+      const d = src[j];
+      if (d === '"') {
+        if (verbatim && src[j + 1] === '"') { j += 2; continue; }
+        return j + 1;
+      }
+      if (d === '\n' && !verbatim) return j;
+      if (d === '{') {
+        if (src[j + 1] === '{') { j += 2; continue; }
+        j = holeEnd(src, j + 1);
+        continue;
+      }
+      j += !verbatim && d === '\\' ? 2 : 1;
+    }
+    return n;
+  }
+
+  // Fin (exclusivo, tras la «}») del hueco de una interpolación cuyo contenido empieza en `j`.
+  function holeEnd(src, j) {
+    const n = src.length;
+    let depth = 1;
+    while (j < n) {
+      const d = src[j];
+      if (d === '"' || d === "'") { j = stringEnd(src, j, d, true, false, false); continue; }
+      if (d === '{') depth++;
+      else if (d === '}' && --depth === 0) return j + 1;
+      j++;
+    }
+    return n;
+  }
+
   function cs(src, sink) {
     const n = src.length;
     let i = 0, m;
@@ -198,7 +239,8 @@
       // Cadenas: «@"…"» (verbatim, con «""»), «$"…"» (interpolada, entera) y «$@"…"».
       if ((c === '$' || c === '@') && (m = at(CS_PREFIX, src, i))) {
         const verbatim = m[0].includes('@');
-        const end = stringEnd(src, i + m[0].length, '"', !verbatim, verbatim, verbatim);
+        const q = i + m[0].length;
+        const end = m[0].includes('$') ? interpolatedEnd(src, q, verbatim) : stringEnd(src, q, '"', !verbatim, verbatim, verbatim);
         sink.put('c-str', src.slice(i, end)); i = end; continue;
       }
       if (c === '"' || c === "'") {
@@ -227,6 +269,9 @@
     'writeonly xor yield').split(' '));
   const VB_NUM = /(&h[0-9a-f_]+|&o[0-7_]+|(\d[\d_]*(\.\d[\d_]*)?|\.\d[\d_]*)(e[+-]?\d+)?)(us|ui|ul|[silfdr%&@!#])?/iy;
 
+  // Literal de fecha: «#1/1/2020#», «#1/1/2020 3:04:05 PM#» (en una sola línea).
+  const VB_DATE = /#[ \t]*\d[\d\/:.\- \t]*(?:[ap]m)?[ \t]*#/iy;
+
   function vb(src, sink) {
     const n = src.length;
     let i = 0, m;
@@ -236,6 +281,7 @@
         const e = lineEnd(src, i);
         sink.put('c-comment', src.slice(i, e)); i = e; continue;
       }
+      if (c === '#' && (m = at(VB_DATE, src, i))) { sink.put('c-num', m[0]); i += m[0].length; continue; }
       if (c === '#' && startsLine(src, i)) {
         const e = lineEnd(src, i);
         sink.put('c-doctype', src.slice(i, e)); i = e; continue;
