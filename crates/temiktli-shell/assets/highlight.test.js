@@ -219,6 +219,13 @@ cls(highlightVb('d = #1/1/2020 3:04:05 PM# + x'), 'c-num', '#1/1/2020 3:04:05 PM
 cls(highlightVb('#1/1/2020#'), 'c-num', '#1/1/2020#');
 cls(highlightVb('#Region "X"'), 'c-doctype', '#Region "X"');
 assert.ok(!highlightVb('d = #1/1/2020\nx = 2#').includes('c-num">#1/1/2020'), 'el literal no cruza la línea');
+// Un «#1» seguido de muchos blancos sin «#» de cierre tampoco es cuadrático.
+{
+  const long = 'd = #1' + ' '.repeat(40000) + 'x';
+  const t0 = Date.now();
+  assert.equal(textOf(highlightVb(long)), long);
+  assert.ok(Date.now() - t0 < 200, 'vb tarda ' + (Date.now() - t0) + ' ms con un «#1» sin cerrar');
+}
 
 // 14. C#: una cadena interpolada no acaba en una comilla de dentro de sus llaves.
 cls(highlightCs('s = $"a {f("b")} c"; t = 1;'), 'c-str', '$"a {f("b")} c"');

@@ -269,8 +269,9 @@
     'writeonly xor yield').split(' '));
   const VB_NUM = /(&h[0-9a-f_]+|&o[0-7_]+|(\d[\d_]*(\.\d[\d_]*)?|\.\d[\d_]*)(e[+-]?\d+)?)(us|ui|ul|[silfdr%&@!#])?/iy;
 
-  // Literal de fecha: «#1/1/2020#», «#1/1/2020 3:04:05 PM#» (en una sola línea).
-  const VB_DATE = /#[ \t]*\d[\d\/:.\- \t]*(?:[ap]m)?[ \t]*#/iy;
+  // Literal de fecha: «#1/1/2020#», «#1/1/2020 3:04:05 PM#» (en una sola línea). Los tramos van
+  // acotados: un «#1» seguido de miles de blancos sin cierre no hace retroceder sin fin.
+  const VB_DATE = /#[ \t]{0,8}\d[\d\/:.\- \t]{0,40}(?:[ap]m)?[ \t]{0,8}#/iy;
 
   function vb(src, sink) {
     const n = src.length;
