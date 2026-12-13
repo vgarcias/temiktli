@@ -630,13 +630,15 @@
     if (msg) { e.preventDefault(); send({ type: msg }); }
   }, true);
 
-  // Cualquier cambio de maquetación (imágenes que cargan, redimensionar) recoloca el recuadro.
-  new ResizeObserver(highlight).observe(document.documentElement);
   window.addEventListener('resize', highlight);
 
+  // El script corre al crearse el documento, antes de que exista <html>: lo que necesita la
+  // página espera a que esté. No se manda `Ready`: Rust ya sabe de cada recarga por
+  // `CanvasLoaded`, y `Ready` repondría el texto de la vista de código mientras se escribe.
   function ready() {
     ensureCanvasBackground();
-    send({ type: 'Ready' });
+    // Cualquier cambio de maquetación (imágenes que cargan, redimensionar) recoloca el recuadro.
+    new ResizeObserver(highlight).observe(document.documentElement);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
   else ready();
