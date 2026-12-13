@@ -28,7 +28,7 @@ use recent::Recent;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{CursorIcon, Window, WindowBuilder};
 use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::markers;
@@ -59,6 +59,7 @@ const PANEL_HTML_SRC: &str = include_str!("../assets/panel.html");
 const TOOLBAR_HTML: &str = include_str!("../assets/toolbar.html");
 const POPUP_HTML_SRC: &str = include_str!("../assets/popup.html");
 const CODE_HTML: &str = include_str!("../assets/code.html");
+const PREFS_HTML_SRC: &str = include_str!("../assets/prefs.html");
 const HIGHLIGHT_JS: &str = include_str!("../assets/highlight.js");
 const COMPLETE_JS: &str = include_str!("../assets/complete.js");
 const FIND_JS: &str = include_str!("../assets/find.js");
@@ -124,6 +125,17 @@ fn popup_page() -> String {
         // Los marcadores llevan su valor vacío (`[]`): se sustituyen juntos.
         .replacen("/*TAGS_JSON*/[]", &categories, 1)
         .replacen("/*STARTERS_JSON*/[]", &starters, 1)
+}
+
+/// La ventana Preferencias.
+fn prefs_page() -> String {
+    with_i18n(PREFS_HTML_SRC)
+}
+
+/// Lo que recibe la ventana Preferencias (`__prefs.update`): las preferencias, si hay dónde
+/// guardarlas y el idioma elegido (que vive fuera de `Prefs`).
+fn prefs_window_json(prefs: &Prefs, storage: bool, language: &str) -> String {
+    serde_json::json!({ "prefs": prefs, "storage": storage, "language": language }).to_string()
 }
 
 /// Los textos del idioma activo (con el inglés debajo) incrustados en `i18n.js`.
@@ -1458,11 +1470,13 @@ impl App {
     }
 
     /// Manda las preferencias a la vista de código y a la ventana Preferencias (si está abierta).
+    /// La ventana recibe además si hay dónde guardarlas y el idioma (`prefs_window_json`).
     fn push_prefs(&self) {
         let json = serde_json::to_string(&self.prefs).expect("json");
         eval(&self.code, &format!("window.__code && window.__code.prefs && window.__code.prefs({json})"));
         if let Some(view) = &self.prefs_view {
-            eval(view, &format!("window.__prefs && window.__prefs.update({json})"));
+            let data = prefs_window_json(&self.prefs, self.config_path.is_some(), &self.language);
+            eval(view, &format!("window.__prefs && window.__prefs.update({data})"));
         }
         // Aquí irá el JS del tema y del acento de cada vista (Tarea 4).
     }
@@ -4004,6 +4018,9 @@ impl App {
             FromWebview::SetLanguage { lang } => {
                 self.close_menu();
                 self.set_language(lang);
+                // La ventana Preferencias vuelve a mostrar el idioma guardado (si no se pudo
+                // guardar, el de antes).
+                self.push_prefs();
             }
             FromWebview::SetAutoReview { on } => self.auto_review = on,
             FromWebview::SetPrefs { prefs } => self.set_prefs(Prefs::from_value(&prefs)),
@@ -4315,7 +4332,7 @@ impl App {
             return;
         }
         let name = if lang == "system" {
-            t("menu.view.language_system")
+            t("prefs.language_system")
         } else {
             i18n::language_names().into_iter().find(|(c, _)| *c == lang).map(|(_, n)| n).unwrap_or_default()
         };
@@ -4333,7 +4350,7 @@ impl App {
                 // un diálogo deja claro que hay que hacerlo.
                 MessageDialog::new()
                     .set_level(MessageLevel::Info)
-                    .set_title(t("menu.view.language"))
+                    .set_title(t("prefs.language"))
                     .set_description(self.status.clone())
                     .set_buttons(MessageButtons::Ok)
                     .show();
@@ -5945,19 +5962,20 @@ mod tests {
             let json = format!(r#"{{"type":"SetLanguage","lang":"{value}"}}"#);
             assert!(matches!(serde_json::from_str::<FromWebview>(&json), Ok(FromWebview::SetLanguage { lang }) if lang == value));
         }
-        assert!(POPUP_HTML_SRC.contains("type: 'SetLanguage'") && POPUP_HTML_SRC.contains("data-sub=\"language\""));
-        assert!(POPUP_HTML_SRC.contains("state.language"));
+        // El idioma se elige en la ventana Preferencias, que lo recibe con las preferencias.
+        assert!(PREFS_HTML_SRC.contains("type: 'SetLanguage'") && PREFS_HTML_SRC.contains("data-lang"));
+        assert!(PREFS_HTML_SRC.contains("data.language"));
         // Cada página lleva su diccionario incrustado: ni marcador ni claves sin resolver.
-        for page in [code_page(), panel_page(), popup_page(), toolbar_page(), inject_js()] {
+        for page in [code_page(), panel_page(), popup_page(), toolbar_page(), prefs_page(), inject_js()] {
             assert!(!page.contains("/*I18N_JS*/") && !page.contains("/*I18N_JSON*/"), "marcador sin sustituir");
             assert!(page.contains("\"menu.file.open\":\"Open…\"") || page.contains("\"canvas.no_box\""), "sin diccionario");
         }
         // Las cuatro vistas comparten los colores: ninguna trae su propia paleta ni deja el marcador.
-        for page in [code_page(), panel_page(), popup_page(), toolbar_page()] {
+        for page in [code_page(), panel_page(), popup_page(), toolbar_page(), prefs_page()] {
             assert!(!page.contains("/*THEME_CSS*/"), "marcador de colores sin sustituir");
             assert!(page.contains("--accent:") && page.contains("--line-ctl:"), "sin colores compartidos");
         }
-        for src in [CODE_HTML, PANEL_HTML_SRC, POPUP_HTML_SRC, TOOLBAR_HTML] {
+        for src in [CODE_HTML, PANEL_HTML_SRC, POPUP_HTML_SRC, TOOLBAR_HTML, PREFS_HTML_SRC] {
             assert!(!src.contains(":root"), "una vista define colores propios en vez de usar theme.css");
         }
     }
@@ -6669,6 +6687,67 @@ mod tests {
     }
 
     #[test]
+    fn the_preferences_window_has_its_sections_and_controls() {
+        // Forma A: la lista de secciones (un tablist vertical) y un tabpanel por sección.
+        assert!(PREFS_HTML_SRC.contains(r#"<nav id="prefs-sections" role="tablist" aria-orientation="vertical">"#));
+        for section in ["general", "code", "css", "view", "panels"] {
+            assert!(PREFS_HTML_SRC.contains(&format!(r#"data-section="{section}""#)), "{section}");
+        }
+        assert_eq!(PREFS_HTML_SRC.matches(r#"role="tab""#).count(), 5);
+        assert_eq!(PREFS_HTML_SRC.matches(r#"role="tabpanel""#).count(), 5);
+        // Un control por cada preferencia; la disposición y las secciones ocultas van aparte.
+        let fields = serde_json::to_value(Prefs::default()).unwrap();
+        for field in fields.as_object().unwrap().keys() {
+            if field == "layout" || field == "hidden_sections" {
+                continue;
+            }
+            assert!(PREFS_HTML_SRC.contains(&format!(r#"data-pref="{field}""#)), "falta el control de {field}");
+        }
+        for value in ["below", "side"] {
+            assert!(PREFS_HTML_SRC.contains(&format!(r#"data-value="{value}""#)), "{value}");
+        }
+        for section in temiktli_core::prefs::SECTIONS {
+            assert!(PREFS_HTML_SRC.contains(&format!(r#"data-section-toggle="{section}""#)), "{section}");
+        }
+        for msg in ["SetPrefs", "ResetPrefs", "ClosePreferences"] {
+            assert!(PREFS_HTML_SRC.contains(&format!("type: '{msg}'")), "{msg}");
+        }
+        // Restablecer pide confirmación en la propia página, no con un diálogo del navegador.
+        assert!(PREFS_HTML_SRC.contains(r#"id="prefs-reset""#) && !PREFS_HTML_SRC.contains("confirm("));
+        assert!(PREFS_HTML_SRC.contains("window.__prefs") && PREFS_HTML_SRC.contains("update(data)"));
+        // Lo que recibe: las preferencias, si hay dónde guardarlas y el idioma.
+        let json: serde_json::Value = serde_json::from_str(&prefs_window_json(&Prefs::default(), false, "es")).unwrap();
+        assert_eq!(json["prefs"]["tab_size"], 2);
+        assert_eq!(json["storage"], false);
+        assert_eq!(json["language"], "es");
+        assert!(PREFS_HTML_SRC.contains("data.storage") && PREFS_HTML_SRC.contains("prefs.no_storage"));
+        // Archivo → Preferencias… abre la ventana.
+        assert!(POPUP_HTML_SRC.contains(r#"data-msg="OpenPreferences""#));
+    }
+
+    #[test]
+    fn every_view_opens_preferences_with_ctrl_comma() {
+        for (name, src) in [
+            ("editor-inject.js", INJECT_JS),
+            ("panel.html", PANEL_HTML_SRC),
+            ("toolbar.html", TOOLBAR_HTML),
+            ("popup.html", POPUP_HTML_SRC),
+            ("code.html", CODE_HTML),
+        ] {
+            let at = src.find("e.key === ','").unwrap_or_else(|| panic!("{name}: sin Ctrl+,"));
+            let near = &src[at..(at + 160).min(src.len())];
+            assert!(near.contains("type: 'OpenPreferences'"), "{name}: Ctrl+, no abre Preferencias");
+        }
+    }
+
+    #[test]
+    fn the_language_moved_to_preferences() {
+        assert!(!POPUP_HTML_SRC.contains("data-sub=\"language\"") && !POPUP_HTML_SRC.contains("sub-language"));
+        assert!(PREFS_HTML_SRC.contains("type: 'SetLanguage'"));
+        assert!(PREFS_HTML_SRC.contains("$languages"));
+    }
+
+    #[test]
     fn auto_review_has_its_switch_and_its_indicator() {
         // La casilla del menú Revisión y el indicador del botón de la barra existen.
         assert!(POPUP_HTML_SRC.contains("id=\"autorev\""));
@@ -7232,7 +7311,8 @@ const START_MENU: &str = "start";
 fn popup_px(size: (u32, u32), scale: f64, name: &str, x_css: f64, measured: Option<(f64, f64)>) -> Px {
     let (w_css, h_css) = measured.unwrap_or(match name {
         START_MENU => (420.0, 300.0),
-        "file" => (240.0, 120.0),
+        // Una entrada más (Preferencias…) que antes: el propio menú da luego su tamaño exacto.
+        "file" => (240.0, 150.0),
         "edit" => (260.0, 150.0),
         "tags" => (260.0, 520.0),
         "snippets" => (300.0, 260.0),
@@ -7519,6 +7599,71 @@ fn startup_failure_text(error: &str) -> String {
     t!("status.startup_failed", error = error)
 }
 
+/// Abre la ventana Preferencias o, si ya está abierta, la trae al frente: solo hay una. Es una
+/// ventana propia, propiedad de la principal en Windows (siempre por encima de ella, se oculta
+/// al minimizarla y desaparece con ella), pero no modal.
+fn show_prefs_window(
+    app: &mut App,
+    slot: &mut Option<Window>,
+    main: &Window,
+    target: &EventLoopWindowTarget<FromWebview>,
+    proxy: &EventLoopProxy<FromWebview>,
+) {
+    if let Some(w) = slot.as_ref() {
+        w.set_minimized(false);
+        w.set_focus();
+        if let Some(view) = &app.prefs_view {
+            let _ = view.focus();
+        }
+        return;
+    }
+    let size = LogicalSize::new(720.0, 520.0);
+    // Centrada sobre la principal.
+    let scale = main.scale_factor();
+    let (outer, at) = (main.outer_size(), main.outer_position().unwrap_or_default());
+    let physical: PhysicalSize<u32> = size.to_physical(scale);
+    let x = at.x + (outer.width as i32 - physical.width as i32) / 2;
+    let y = at.y + (outer.height as i32 - physical.height as i32) / 2;
+    let builder = WindowBuilder::new()
+        .with_title(t("prefs.title"))
+        .with_window_icon(window_icon())
+        .with_inner_size(size)
+        .with_min_inner_size(LogicalSize::new(560.0, 400.0))
+        .with_position(tao::dpi::PhysicalPosition::new(x.max(0), y.max(0)));
+    #[cfg(windows)]
+    let builder = {
+        use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
+        builder.with_owner_window(main.hwnd())
+    };
+    // Esto ocurre tras `handle`, que ya repartió el estado: un fallo se anuncia aquí mismo.
+    let failed = |app: &mut App, e: String| {
+        app.status = t!("status.prefs_window_failed", error = e);
+        app.status_seq += 1;
+        app.push_state();
+    };
+    let w = match builder.build(target) {
+        Ok(w) => w,
+        Err(e) => return failed(app, e.to_string()),
+    };
+    let data = prefs_window_json(&app.prefs, app.config_path.is_some(), &app.language);
+    let proxy = proxy.clone();
+    let built = webview_builder()
+        .with_html(prefs_page())
+        // Lo que se manda antes de que la página termine de cargar se perdería: el estado inicial
+        // va ya en el documento.
+        .with_initialization_script(format!("window.__prefsInitial = {data};"))
+        .with_ipc_handler(move |req| forward(&proxy, req.body()))
+        .build(&w);
+    match built {
+        Ok(view) => {
+            app.prefs_view = Some(view);
+            *slot = Some(w);
+            app.push_prefs();
+        }
+        Err(e) => failed(app, e.to_string()),
+    }
+}
+
 fn main() {
     if let Err(e) = run() {
         // Sin consola (subsistema gráfico) un error de arranque sería invisible.
@@ -7741,13 +7886,32 @@ fn run() -> wry::Result<()> {
     app.remember_current();
     window.set_title(&app.title());
 
-    event_loop.run(move |event, _, flow| {
+    let main_id = window.id();
+    let prefs_proxy = event_loop.create_proxy();
+    // La ventana Preferencias, si está abierta. Su webview vive en `app.prefs_view`: se suelta
+    // antes que ella.
+    let mut prefs_window: Option<Window> = None;
+
+    event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(msg) => {
                 app.handle(msg);
+                if app.prefs_view.is_none() {
+                    prefs_window = None;
+                }
+                if std::mem::take(&mut app.want_prefs_window) {
+                    show_prefs_window(&mut app, &mut prefs_window, &window, target, &prefs_proxy);
+                }
                 window.set_title(&app.title());
                 app.relayout(&window);
+            }
+            // La ✕ de la ventana Preferencias la cierra; nada más de ella toca la principal.
+            Event::WindowEvent { window_id, event, .. } if window_id != main_id => {
+                if matches!(event, WindowEvent::CloseRequested) {
+                    app.prefs_view = None;
+                    prefs_window = None;
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },

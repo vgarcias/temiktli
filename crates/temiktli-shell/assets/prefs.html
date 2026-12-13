@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>/*I18N_JS*/</script>
+<title data-i18n="prefs.title"></title>
+<style>/*THEME_CSS*/</style>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--panel); color: var(--fg); font: 13px/1.35 system-ui, "Segoe UI", sans-serif;
+    display: grid; grid-template-columns: 168px 1fr; grid-template-rows: 1fr auto; overflow: hidden;
+  }
+  button, select, input { font: inherit; color: var(--fg); }
+
+  /* Forma A: la lista de secciones a la izquierda, el contenido a la derecha. */
+  #prefs-sections { grid-row: 1 / 3; background: var(--bg); border-right: 1px solid var(--line);
+                    padding: 10px 0; display: flex; flex-direction: column; gap: 1px; }
+  #prefs-sections button { text-align: left; border: 0; background: none; padding: 7px 16px; cursor: pointer; }
+  #prefs-sections button:hover { background: var(--accent-soft); }
+  #prefs-sections button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+  #prefs-sections button:focus-visible { outline-offset: -2px; }
+
+  main { overflow: auto; padding: 14px 20px 18px; min-height: 0; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+       margin: 16px 0 4px; }
+  .note { color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+         min-height: 34px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row > label:first-child, .row > .label { flex: 1; min-width: 0; }
+  .ctl { display: flex; align-items: center; gap: 8px; flex: none; }
+  .hint { display: block; color: var(--muted); font-size: 12px; }
+
+  select, input[type="number"] { background: var(--field); border: 1px solid var(--line-ctl);
+                                 border-radius: var(--radius); height: 26px; padding: 0 6px; }
+  input[type="number"] { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+  input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+  input[type="color"] { width: 40px; height: 26px; padding: 1px 2px; border: 1px solid var(--line-ctl);
+                        border-radius: var(--radius); background: var(--field); cursor: pointer; }
+  .btn { background: var(--field); border: 1px solid var(--line-ctl); border-radius: var(--radius);
+         height: 26px; padding: 0 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--bg); }
+  .btn.danger { color: var(--danger); border-color: var(--danger); }
+
+  /* Elegir entre opciones a la vista: un grupo de botones. */
+  .seg { display: flex; border: 1px solid var(--line-ctl); border-radius: var(--radius); overflow: hidden; }
+  .seg button { border: 0; background: var(--field); height: 26px; padding: 0 12px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-checked="true"] { background: var(--accent); color: var(--on-accent); }
+  .seg button:focus-visible { outline-offset: -2px; }
+
+  .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 6px 0 2px; }
+  .checks label { display: flex; align-items: center; gap: 8px; }
+
+  #prefs-nostorage { margin: 0 0 10px; padding: 6px 10px; border-left: 3px solid var(--warn); background: var(--bg);
+                     color: var(--warn); font-weight: 600; }
+  #accent-adjusted { color: var(--muted); font-size: 12px; }
+
+  footer { grid-column: 2; display: flex; align-items: center; gap: 10px; padding: 10px 20px;
+           border-top: 1px solid var(--line); background: var(--panel); }
+  #prefs-confirm { display: flex; align-items: center; gap: 10px; flex: 1; }
+  #prefs-confirm[hidden] { display: none; }
+  #prefs-confirm span { flex: 1; font-weight: 600; }
+</style>
+</head>
+<body>
+<nav id="prefs-sections" role="tablist" aria-orientation="vertical">
+  <button type="button" role="tab" id="tab-general" data-section="general" aria-controls="sec-general" aria-selected="true" data-i18n="prefs.sections.general"></button>
+  <button type="button" role="tab" id="tab-code" data-section="code" aria-controls="sec-code" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.code"></button>
+  <button type="button" role="tab" id="tab-css" data-section="css" aria-controls="sec-css" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.css"></button>
+  <button type="button" role="tab" id="tab-view" data-section="view" aria-controls="sec-view" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.view"></button>
+  <button type="button" role="tab" id="tab-panels" data-section="panels" aria-controls="sec-panels" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.panels"></button>
+</nav>
+
+<main>
+  <p id="prefs-nostorage" role="status" data-i18n="prefs.no_storage" hidden></p>
+
+  <section role="tabpanel" id="sec-general" aria-labelledby="tab-general">
+    <h2 data-i18n="prefs.sections.general"></h2>
+    <div class="row">
+      <label for="p-lang"><span data-i18n="prefs.language"></span><span class="hint" data-i18n="prefs.language_title"></span></label>
+      <div class="ctl"><select id="p-lang" data-lang></select></div>
+    </div>
+    <div class="row">
+      <label for="p-ui_theme" data-i18n="prefs.ui_theme"></label>
+      <div class="ctl">
+        <select id="p-ui_theme" data-pref="ui_theme">
+          <option value="system" data-i18n="prefs.theme_system"></option>
+          <option value="light" data-i18n="prefs.theme_light"></option>
+          <option value="dark" data-i18n="prefs.theme_dark"></option>
+        </select>
+      </div>
+    </div>
+    <!-- Si el acento se corrige para que se lea, accent-adjusted lo dice con prefs.accent_adjusted y los dos colores. -->
+    <div class="row">
+      <label for="p-accent"><span data-i18n="prefs.accent"></span><span class="hint" id="accent-adjusted" hidden></span></label>
+      <div class="ctl">
+        <input type="color" id="p-accent" data-pref="accent">
+        <button type="button" class="btn" id="accent-reset" data-i18n="prefs.accent_reset"></button>
+      </div>
+    </div>
+    <div class="row">
+      <label for="p-new_file_eol"><span data-i18n="prefs.new_file_eol"></span><span class="hint" data-i18n="prefs.new_file_eol_title"></span></label>
+      <div class="ctl">
+        <select id="p-new_file_eol" data-pref="new_file_eol">
+          <option value="crlf" data-i18n="prefs.eol_crlf"></option>
+          <option value="lf" data-i18n="prefs.eol_lf"></option>
+          <option value="cr" data-i18n="prefs.eol_cr"></option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <label for="p-review_on_save" data-i18n="prefs.review_on_save"></label>
+      <div class="ctl"><input type="checkbox" id="p-review_on_save" data-pref="review_on_save"></div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="sec-code" aria-labelledby="tab-code" hidden>
+    <h2 data-i18n="prefs.sections.code"></h2>
+    <div class="row">
+      <label for="p-code_font_size" data-i18n="prefs.code_font_size"></label>
+      <div class="ctl"><input type="number" id="p-code_font_size" data-pref="code_font_size" min="9" max="24" step="1"> px</div>
+    </div>
+    <div class="row">
+      <label for="p-tab_size" data-i18n="prefs.tab_size"></label>
+      <div class="ctl"><input type="number" id="p-tab_size" data-pref="tab_size" min="1" max="8" step="1"></div>
+    </div>
+    <div class="row">
+      <label for="p-use_tabs" data-i18n="prefs.use_tabs"></label>
+      <div class="ctl"><input type="checkbox" id="p-use_tabs" data-pref="use_tabs"></div>
+    </div>
+    <div class="row">
+      <label for="p-wrap" data-i18n="prefs.wrap"></label>
+      <div class="ctl"><input type="checkbox" id="p-wrap" data-pref="wrap"></div>
+    </div>
+    <div class="row">
+      <label for="p-line_numbers" data-i18n="prefs.line_numbers"></label>
+      <div class="ctl"><input type="checkbox" id="p-line_numbers" data-pref="line_numbers"></div>
+    </div>
+    <div class="row">
+      <label for="p-coloring" data-i18n="prefs.coloring"></label>
+      <div class="ctl"><input type="checkbox" id="p-coloring" data-pref="coloring"></div>
+    </div>
+    <div class="row">
+      <label for="p-match_tags" data-i18n="prefs.match_tags"></label>
+      <div class="ctl"><input type="checkbox" id="p-match_tags" data-pref="match_tags"></div>
+    </div>
+    <div class="row">
+      <label for="p-close_tags" data-i18n="prefs.close_tags"></label>
+      <div class="ctl">
+        <select id="p-close_tags" data-pref="close_tags">
+          <option value="never" data-i18n="prefs.close_never"></option>
+          <option value="slash" data-i18n="prefs.close_slash"></option>
+          <option value="open" data-i18n="prefs.close_open"></option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <label for="p-auto_quotes" data-i18n="prefs.auto_quotes"></label>
+      <div class="ctl"><input type="checkbox" id="p-auto_quotes" data-pref="auto_quotes"></div>
+    </div>
+    <div class="row">
+      <label for="p-auto_braces" data-i18n="prefs.auto_braces"></label>
+      <div class="ctl"><input type="checkbox" id="p-auto_braces" data-pref="auto_braces"></div>
+    </div>
+    <div class="row">
+      <label for="p-hints" data-i18n="prefs.hints"></label>
+      <div class="ctl"><input type="checkbox" id="p-hints" data-pref="hints"></div>
+    </div>
+    <div class="row">
+      <label for="p-abbreviations" data-i18n="prefs.abbreviations"></label>
+      <div class="ctl"><input type="checkbox" id="p-abbreviations" data-pref="abbreviations"></div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="sec-css" aria-labelledby="tab-css" hidden>
+    <h2 data-i18n="prefs.sections.css"></h2>
+    <p class="note" data-i18n="prefs.css_note"></p>
+    <div class="row">
+      <label for="p-css_use_tabs" data-i18n="prefs.css_use_tabs"></label>
+      <div class="ctl"><input type="checkbox" id="p-css_use_tabs" data-pref="css_use_tabs"></div>
+    </div>
+    <div class="row">
+      <label for="p-css_indent" data-i18n="prefs.css_indent"></label>
+      <div class="ctl"><input type="number" id="p-css_indent" data-pref="css_indent" min="1" max="8" step="1"></div>
+    </div>
+    <div class="row">
+      <label for="p-css_blank_line" data-i18n="prefs.css_blank_line"></label>
+      <div class="ctl"><input type="checkbox" id="p-css_blank_line" data-pref="css_blank_line"></div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="sec-view" aria-labelledby="tab-view" hidden>
+    <h2 data-i18n="prefs.sections.view"></h2>
+    <div class="row">
+      <span class="label" id="l-layout" data-i18n="prefs.layout"></span>
+      <div class="ctl">
+        <div class="seg" role="radiogroup" aria-labelledby="l-layout" id="p-layout">
+          <button type="button" role="radio" data-value="below" data-i18n="prefs.layout_below"></button>
+          <button type="button" role="radio" data-value="side" data-i18n="prefs.layout_side"></button>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <label for="p-split_below" data-i18n="prefs.split_below"></label>
+      <div class="ctl"><input type="number" id="p-split_below" data-pref="split_below" data-percent min="15" max="75" step="1"> %</div>
+    </div>
+    <div class="row">
+      <label for="p-split_side" data-i18n="prefs.split_side"></label>
+      <div class="ctl"><input type="number" id="p-split_side" data-pref="split_side" data-percent min="15" max="75" step="1"> %</div>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="sec-panels" aria-labelledby="tab-panels" hidden>
+    <h2 data-i18n="prefs.sections.panels"></h2>
+    <div class="row">
+      <label for="p-show_panel" data-i18n="prefs.show_panel"></label>
+      <div class="ctl"><input type="checkbox" id="p-show_panel" data-pref="show_panel"></div>
+    </div>
+    <h3 id="l-sections" data-i18n="prefs.hidden_sections"></h3>
+    <div class="checks" role="group" aria-labelledby="l-sections">
+      <label><input type="checkbox" data-section-toggle="props"><span data-i18n="panel.props.title"></span></label>
+      <label><input type="checkbox" data-section-toggle="dom"><span data-i18n="panel.dom.title"></span></label>
+      <label><input type="checkbox" data-section-toggle="styles"><span data-i18n="panel.styles.title"></span></label>
+      <label><input type="checkbox" data-section-toggle="insert"><span data-i18n="panel.insert.title"></span></label>
+      <label><input type="checkbox" data-section-toggle="assets"><span data-i18n="panel.assets.title"></span></label>
+      <label><input type="checkbox" data-section-toggle="files"><span data-i18n="panel.files.title"></span></label>
+      <label><input type="checkbox" data-section-toggle="history"><span data-i18n="panel.history.title"></span></label>
+    </div>
+    <div class="row">
+      <label for="p-show_snippets" data-i18n="prefs.show_snippets"></label>
+      <div class="ctl"><input type="checkbox" id="p-show_snippets" data-pref="show_snippets"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <button type="button" class="btn" id="prefs-reset" data-i18n="prefs.reset"></button>
+  <!-- Restablecer pide confirmación aquí mismo: sin diálogos del navegador. -->
+  <div id="prefs-confirm" role="group" aria-labelledby="prefs-confirm-text" hidden>
+    <span id="prefs-confirm-text" data-i18n="prefs.reset_confirm"></span>
+    <button type="button" class="btn danger" id="prefs-reset-yes" data-i18n="prefs.reset"></button>
+    <button type="button" class="btn" id="prefs-reset-no" data-i18n="prefs.cancel"></button>
+  </div>
+</footer>
+
+<script>
+(function () {
+  const { t } = window.__i18n;
+  window.__i18n.apply(document);
+  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const $ = (id) => document.getElementById(id);
+
+  // Las secciones del panel, en su orden (como `SECTIONS` en Rust).
+  const SECTIONS = ['props', 'dom', 'styles', 'insert', 'assets', 'files', 'history'];
+  // Lo que vale una preferencia sin migrar (`None` en Rust).
+  const UNSET = { review_on_save: true, wrap: false };
+
+  // El último estado que mandó Rust: cada cambio parte de él y lo manda entero.
+  let current = null;
+
+  // ---------- Secciones: un tablist vertical ----------
+  $('prefs-sections').setAttribute('aria-label', t('prefs.title'));
+  const tabs = Array.from(document.querySelectorAll('#prefs-sections button'));
+  function select(tab, focus) {
+    tabs.forEach((b) => {
+      const on = b === tab;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      $(b.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) tab.focus();
+  }
+  tabs.forEach((b) => b.addEventListener('click', () => select(b, true)));
+  $('prefs-sections').addEventListener('keydown', (e) => {
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let to = -1;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') to = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') to = (i + tabs.length - 1) % tabs.length;
+    else if (e.key === 'Home') to = 0;
+    else if (e.key === 'End') to = tabs.length - 1;
+    if (to < 0) return;
+    e.preventDefault();
+    select(tabs[to], true);
+  });
+
+  // ---------- Controles ----------
+  // Los fines de línea de un archivo nuevo, si no se eligieron: los del sistema.
+  const systemEol = () => (/Win/.test(navigator.platform || '') ? 'crlf' : 'lf');
+  // El acento de serie (el de theme.css para el tema que se ve).
+  const themeAccent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#0968c6';
+
+  function change(key, value) {
+    if (!current) return;
+    const next = Object.assign({}, current);
+    next[key] = value;
+    current = next;
+    send({ type: 'SetPrefs', prefs: next });
+  }
+
+  function valueOf(input) {
+    if (input.type === 'checkbox') return input.checked;
+    if (input.type === 'number') {
+      const n = Number(input.value);
+      const min = Number(input.min), max = Number(input.max);
+      if (!Number.isInteger(n) || n < min || n > max) return undefined;
+      return input.hasAttribute('data-percent') ? n / 100 : n;
+    }
+    return input.value;
+  }
+
+  document.querySelectorAll('[data-pref]').forEach((input) => {
+    input.addEventListener('change', () => {
+      const value = valueOf(input);
+      if (value === undefined) { render(); return; }   // fuera de rango: vuelve a lo que había
+      change(input.dataset.pref, value);
+    });
+  });
+  $('accent-reset').addEventListener('click', () => change('accent', null));
+
+  // Vista dividida: un grupo de opciones (radio), con flechas.
+  const layoutButtons = Array.from(document.querySelectorAll('#p-layout [role="radio"]'));
+  layoutButtons.forEach((b) => b.addEventListener('click', () => change('layout', b.dataset.value)));
+  $('p-layout').addEventListener('keydown', (e) => {
+    const i = layoutButtons.indexOf(document.activeElement);
+    if (i < 0 || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const to = layoutButtons[(i + 1) % layoutButtons.length];
+    to.focus();
+    to.click();
+  });
+
+  // Las secciones del panel: marcada = visible.
+  const sectionToggles = Array.from(document.querySelectorAll('[data-section-toggle]'));
+  sectionToggles.forEach((box) => box.addEventListener('change', () => {
+    const hidden = SECTIONS.filter((s) => {
+      const b = sectionToggles.find((x) => x.dataset.sectionToggle === s);
+      return b && !b.checked;
+    });
+    change('hidden_sections', hidden);
+  }));
+
+  // El idioma no es una preferencia de `Prefs`: se guarda aparte y se aplica al reiniciar.
+  const lang = document.querySelector('[data-lang]');
+  const option = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+  lang.append(option('system', t('prefs.language_system')));
+  (window.__i18n.dict['$languages'] || []).forEach((l) => lang.append(option(l.code, l.name)));
+  let language = 'system';
+  lang.addEventListener('change', () => send({ type: 'SetLanguage', lang: lang.value }));
+
+  function render() {
+    if (!current) return;
+    document.querySelectorAll('[data-pref]').forEach((input) => {
+      const key = input.dataset.pref;
+      let v = current[key];
+      if (v === null || v === undefined) v = UNSET[key];
+      if (input.type === 'checkbox') input.checked = !!v;
+      else if (input.type === 'number') input.value = input.hasAttribute('data-percent') ? Math.round(v * 100) : v;
+      else if (key === 'accent') input.value = v || themeAccent();
+      else if (key === 'new_file_eol') input.value = v || systemEol();
+      else input.value = v;
+    });
+    $('accent-reset').disabled = !current.accent;
+    layoutButtons.forEach((b) => {
+      const on = b.dataset.value === current.layout;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    // Con la vista en solo código o solo lienzo no se marca ninguna, pero se puede llegar con Tab.
+    if (!layoutButtons.some((b) => b.tabIndex === 0)) layoutButtons[0].tabIndex = 0;
+    const hidden = current.hidden_sections || [];
+    sectionToggles.forEach((b) => { b.checked = !hidden.includes(b.dataset.sectionToggle); });
+    lang.value = language;
+  }
+
+  // ---------- Restablecer ----------
+  function askReset(open) {
+    $('prefs-confirm').hidden = !open;
+    $('prefs-reset').hidden = open;
+    if (open) $('prefs-reset-no').focus();
+    else $('prefs-reset').focus();
+  }
+  $('prefs-reset').addEventListener('click', () => askReset(true));
+  $('prefs-reset-no').addEventListener('click', () => askReset(false));
+  $('prefs-reset-yes').addEventListener('click', () => { send({ type: 'ResetPrefs' }); askReset(false); });
+
+  // Esc cierra la ventana (o, si se estaba confirmando, solo la pregunta).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (!$('prefs-confirm').hidden) askReset(false);
+    else send({ type: 'ClosePreferences' });
+  });
+
+  // Rust manda { prefs, storage, language } al abrir la ventana y cada vez que cambian.
+  window.__prefs = {
+    update(data) {
+      if (!data) return;
+      if (data.prefs) current = data.prefs;
+      if (typeof data.language === 'string') language = data.language;
+      $('prefs-nostorage').hidden = data.storage !== false;
+      render();
+    },
+  };
+  if (window.__prefsInitial) window.__prefs.update(window.__prefsInitial);
+  tabs[0].focus();
+})();
+</script>
+</body>
+</html>

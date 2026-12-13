@@ -5,7 +5,7 @@
 // cualquier otro script. En node (`i18n.test.js`) se construye con `createI18n(dict)`.
 //
 // El diccionario trae además `$meta.language` (código), `$meta.name` y `$languages`
-// (lista de { code, name } con los idiomas disponibles, para el submenú Vista → Idioma).
+// (lista de { code, name } con los idiomas disponibles, para el idioma de la ventana Preferencias).
 (function () {
   'use strict';
 

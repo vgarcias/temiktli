@@ -187,6 +187,8 @@
     <button class="item" data-msg="NewFromTemplate" data-i18n-title="menu.file.new_from_template_title"><span class="grow" data-i18n="menu.file.new_from_template"></span></button>
     <button class="item" data-msg="SaveAsTemplate" data-i18n-title="menu.file.save_template_title"><span class="grow" data-i18n="menu.file.save_template"></span></button>
     <div class="rule"></div>
+    <button class="item" data-msg="OpenPreferences"><span class="grow" data-i18n="menu.file.preferences"></span><kbd>Ctrl+,</kbd></button>
+    <div class="rule"></div>
     <button class="item" data-msg="CloseDocument" data-i18n-title="menu.file.close_title"><span class="grow" data-i18n="menu.file.close"></span></button>
   </div>
   <!-- Archivos recientes: lo rellena el JS con la lista que manda Rust (ver `renderRecent`). -->
@@ -250,7 +252,6 @@
     <button class="item sub" data-sub="viewport"><span class="grow" data-i18n="menu.view.viewport"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="layout"><span class="grow" data-i18n="menu.view.layout"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="theme"><span class="grow" data-i18n="menu.view.theme"></span><span class="arrow"></span></button>
-    <button class="item sub" data-sub="language"><span class="grow" data-i18n="menu.view.language"></span><span class="arrow"></span></button>
   </div>
   <div class="sublist" id="sub-viewport" hidden data-i18n-title="menu.view.viewport_title">
     <button class="item" data-value=""><span class="grow" data-i18n="menu.view.viewport_full"></span></button>
@@ -269,8 +270,6 @@
     <button class="item" data-value="light"><span class="grow" data-i18n="menu.view.theme_light"></span></button>
     <button class="item" data-value="dark"><span class="grow" data-i18n="menu.view.theme_dark"></span></button>
   </div>
-  <!-- Idioma de la interfaz: la entrada "igual que el sistema" y los idiomas que trae el diccionario; lo rellena el JS. -->
-  <div class="sublist" id="sub-language" hidden data-i18n-title="menu.view.language_title"></div>
 </div>
 
 <div class="menu" id="m-search" hidden>
@@ -577,21 +576,7 @@
     viewport: (v) => send({ type: 'SetViewport', width: v ? Number(v) : null }),
     layout: (v) => send({ type: 'SetLayout', layout: v }),
     theme: (v) => send({ type: 'SetTheme', theme: v }),
-    language: (v) => send({ type: 'SetLanguage', lang: v }),
   };
-
-  // Vista → Idioma: la primera entrada sigue al sistema; el resto son los idiomas que trae el
-  // diccionario, cada uno escrito en su propia lengua. Se construye antes de cablear los submenús.
-  (function buildLanguageMenu() {
-    const sub = $('sub-language');
-    const option = (value, text) => {
-      const b = el('button', { className: 'item' }, el('span', { className: 'grow', textContent: text }));
-      b.dataset.value = value;
-      return b;
-    };
-    sub.append(option('system', t('menu.view.language_system')));
-    (window.__i18n.dict['$languages'] || []).forEach((l) => sub.append(option(l.code, l.name)));
-  })();
 
   // Abre (o cierra, con `null`) el submenú `name` del menú `menuId`, a la derecha de su opción.
   // Un submenú dentro de otro (`t4g0` cuelga de `t4`) abre toda la cadena: se muestran los dos.
@@ -688,7 +673,6 @@
       viewport: state.viewport === null ? '' : String(state.viewport),
       layout: state.layout,
       theme: state.theme,
-      language: state.language,
     };
     for (const [name, value] of Object.entries(now)) {
       $('sub-' + name).querySelectorAll('.item').forEach((b) => {
@@ -1388,6 +1372,8 @@
     const k = e.key.toLowerCase();
     if (mod && k === 's' && editing && editorSubmit && current === 'snippets') { e.preventDefault(); editorSubmit(); return; }
     const typing = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
+    // Ctrl+, abre la ventana Preferencias: primero se cierra el menú.
+    if (mod && e.key === ',') { e.preventDefault(); close(); send({ type: 'OpenPreferences' }); return; }
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';

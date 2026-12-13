@@ -416,6 +416,7 @@ mod tests {
         ("popup.html", include_str!("../../temiktli-shell/assets/popup.html")),
         ("panel.html", include_str!("../../temiktli-shell/assets/panel.html")),
         ("code.html", include_str!("../../temiktli-shell/assets/code.html")),
+        ("prefs.html", include_str!("../../temiktli-shell/assets/prefs.html")),
         ("editor-inject.js", include_str!("../../temiktli-shell/assets/editor-inject.js")),
     ];
 
@@ -435,7 +436,7 @@ mod tests {
             let src = without_tests(src);
             let mut rest = src;
             // Cualquier literal con forma de clave: letras minúsculas y puntos, empezando por un bloque conocido.
-            let blocks = ["app", "keys", "toolbar", "menu", "panel", "code", "canvas", "units", "dialog", "status", "snippets", "site", "command", "nesting", "source", "clean", "lint", "content"];
+            let blocks = ["app", "keys", "toolbar", "menu", "panel", "code", "canvas", "units", "dialog", "status", "snippets", "site", "command", "nesting", "source", "clean", "lint", "content", "prefs"];
             while let Some(i) = rest.find('"') {
                 rest = &rest[i + 1..];
                 let Some(j) = rest.find('"') else { break };
@@ -473,7 +474,7 @@ mod tests {
                     let shaped = lit.contains('.')
                         && !lit.contains(' ')
                         && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_' || b.is_ascii_digit())
-                        && ["keys.", "toolbar.", "menu.", "panel.", "code.", "canvas.", "units.", "status."].iter().any(|b| lit.starts_with(b));
+                        && ["keys.", "toolbar.", "menu.", "panel.", "code.", "canvas.", "units.", "status.", "prefs."].iter().any(|b| lit.starts_with(b));
                     if shaped && !lit.ends_with('.') && !known.contains(lit) && !known.contains(format!("{lit}_one").as_str()) {
                         missing.push(format!("{file}: {lit}"));
                     }

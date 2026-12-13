@@ -617,6 +617,8 @@
     }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
+    // Ctrl+, abre la ventana Preferencias, desde cualquier vista.
+    if (mod && e.key === ',') { e.preventDefault(); send({ type: 'OpenPreferences' }); return; }
     let msg = null;
     if (mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (mod && k === 'y') msg = 'Redo';
