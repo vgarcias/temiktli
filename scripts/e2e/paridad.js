@@ -2595,6 +2595,25 @@ async function scenarioPreferences(root) {
     ok('…Preferencias lo refleja', !!(await until(() => pw.evaluate(() => document.querySelector('[data-section-toggle="insert"]').checked), 4000)));
     ok('…y la barra de estado lo dice', !!(await until(() => s.toolbar.evaluate(() => /oculta/.test(document.getElementById('status').textContent)), 4000)), await s.toolbar.evaluate(() => document.getElementById('status').textContent));
     await sleep(600);
+    // Con el panel apagado, insertar desde un menú muestra la sección pero no enciende el panel.
+    const cfgPath = path.join(APP_DIR, 'data', 'config.json');
+    await pw.evaluate(() => { const b = document.getElementById('p-show_panel'); b.checked = false; b.dispatchEvent(new Event('change', { bubbles: true })); });
+    await until(async () => !(await panelShown()), 4000);
+    await hideSection('insert', true);
+    await sleep(600);
+    await openMenu(s, 'tags');
+    await s.popup.waitForSelector('#m-tags:not([hidden])');
+    await s.popup.click(`#m-tags .item.sub[data-sub="${cat}"]`);
+    await s.popup.click(`#sub-${cat} .item >> text="p"`);
+    const offCfg = await until(() => {
+      const c = JSON.parse(fs.readFileSync(cfgPath, 'utf8')).prefs;
+      return c && !c.hidden_sections.includes('insert') && c;
+    }, 4000);
+    ok('panel apagado: insertar muestra la sección…', !!offCfg);
+    ok('…pero show_panel sigue en false y el panel sigue apagado', !!offCfg && offCfg.show_panel === false && !(await panelShown()), JSON.stringify(offCfg && offCfg.show_panel));
+    await pw.evaluate(() => { const b = document.getElementById('p-show_panel'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); });
+    await until(panelShown, 4000);
+    await sleep(600);
     // 3. Tema oscuro: las vistas de la aplicación lo siguen; la página del usuario no.
     const canvasDark = () => s.canvas.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
     const canvasBefore = await canvasDark();
@@ -2639,6 +2658,25 @@ async function scenarioPreferences(root) {
     ok('restablecer: el tema vuelve a «Como el sistema»', !!(await until(() => s.toolbar.evaluate(() => document.documentElement.dataset.theme === undefined), 4000)));
     const back = JSON.parse(fs.readFileSync(config, 'utf8')).prefs;
     ok('restablecer: config.json queda con los valores por defecto', back.tab_size === 2 && back.ui_theme === 'system' && back.layout === 'below' && back.show_panel === true && back.hidden_sections.length === 0, JSON.stringify(back));
+    // 7. Idioma: cambiarlo con la ventana abierta no abre ningún diálogo (bloquearía la aplicación);
+    // el aviso de reinicio sale junto al selector.
+    await setPref(pw, 'lang', 'fr');
+    ok('idioma: el aviso de reinicio sale junto al selector, sin diálogo', !!(await until(() => pw.evaluate(() => !document.getElementById('lang-saved').hidden && document.getElementById('lang-saved').textContent.length > 0), 4000)));
+    ok('…y la aplicación sigue respondiendo', (await canvasW()) > 0);
+    // Esc con el foco en el desplegable cerrado cierra la ventana; un número sin confirmar se guarda antes.
+    await pw.click('#tab-code');
+    await pw.click('#p-tab_size');
+    await pw.keyboard.press('Control+A');
+    await pw.keyboard.type('6');
+    await pw.keyboard.press('Escape').catch(() => {});   // la ventana se cierra durante la pulsación
+    ok('Esc cierra la ventana', !!(await until(async () => !(await prefsPage().catch(() => null)), 12000)));
+    ok('…y el número tecleado sin confirmar se guardó', !!(await until(() => JSON.parse(fs.readFileSync(config, 'utf8')).prefs.tab_size === 6, 4000)));
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+,');
+    pw = await prefsPage();
+    await pw.focus('#p-lang');
+    await pw.keyboard.press('Escape').catch(() => {});   // la ventana se cierra durante la pulsación
+    ok('Esc con el foco en un desplegable cerrado cierra la ventana', !!(await until(async () => !(await prefsPage().catch(() => null)), 12000)));
   } finally { await close(s); }
 
   // 6. Sin preferencias, lo que la vista guardaba en localStorage se migra una vez.

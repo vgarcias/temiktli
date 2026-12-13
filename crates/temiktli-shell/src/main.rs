@@ -141,6 +141,11 @@ fn prefs_page(prefs: &Prefs) -> String {
 /// Lo que recibe la ventana Preferencias (`__prefs.update`): las preferencias, si hay dónde
 /// guardarlas, el idioma elegido (que vive fuera de `Prefs`) y, con un acento corregido para que
 /// se lea, los dos colores que se usan (`accent_colors`; si no, `null`).
+/// ¿Es esta la primera vez que se avisa? Marca la bandera: las siguientes veces, no.
+fn first_warning(warned: &mut bool) -> bool {
+    !std::mem::replace(warned, true)
+}
+
 fn prefs_window_json(prefs: &Prefs, storage: bool, language: &str) -> String {
     let accent_colors = prefs
         .accent
@@ -1182,6 +1187,9 @@ struct App {
     prefs_view: Option<WebView>,
     /// Alguien pidió abrir la ventana Preferencias: lo lee y lo limpia el bucle de eventos.
     want_prefs_window: bool,
+    /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
+    /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
+    prefs_save_warned: bool,
     /// Dónde está cada elemento en `code_text` (versión del documento, largo del texto, mapa).
     /// Construirlo recorre todo el HTML, así que se reutiliza mientras nada cambie.
     span_index: Option<(u32, usize, Option<SourceIndex>)>,
@@ -1513,13 +1521,13 @@ impl App {
     /// a las vistas. Siempre las dos cosas: si la ventana Preferencias se quedara con un valor
     /// viejo (la disposición elegida en la barra, el divisor), su siguiente `SetPrefs` lo desharía.
     fn save_prefs(&mut self) {
-        match &self.config_path {
-            None => self.status = t("status.prefs_no_storage"),
-            Some(path) => {
-                if let Err(e) = store_prefs(path, &self.prefs) {
-                    self.status = t!("status.prefs_save_failed", error = e);
-                }
-            }
+        let problem = match &self.config_path {
+            None => Some(t("status.prefs_no_storage")),
+            Some(path) => store_prefs(path, &self.prefs).err().map(|e| t!("status.prefs_save_failed", error = e)),
+        };
+        // El aviso sale una sola vez por sesión: un fallo después de un guardado bueno avisa su primera vez.
+        if let Some(message) = problem.filter(|_| first_warning(&mut self.prefs_save_warned)) {
+            self.status = message;
         }
         self.push_prefs();
     }
@@ -1535,16 +1543,13 @@ impl App {
     /// Una orden que lleva a una sección del panel la vuelve a mostrar si Preferencias la ocultó, y
     /// lo dice en la barra de estado.
     fn reveal_section(&mut self, section: &str) {
-        // Si el panel entero estaba apagado, también vuelve: se inserta para verlo.
-        let panel_off = !self.prefs.show_panel;
-        let was_hidden = unhide_section(&mut self.prefs, section);
-        if !was_hidden && !panel_off {
+        // Nunca enciende el panel: con él apagado, la sección queda visible para cuando se encienda.
+        if !unhide_section(&mut self.prefs, section) {
             return;
         }
-        self.prefs.show_panel = true;
         self.save_prefs();
         // Un error de la inserción (⚠) se queda: es lo que hay que ver.
-        if was_hidden && !self.status.starts_with('⚠') {
+        if !self.status.starts_with('⚠') {
             self.status = t!("status.section_shown", section = t(&format!("panel.{section}.title")));
         }
     }
@@ -3918,9 +3923,10 @@ impl App {
                 self.names_sent = None;
                 self.send_snippets();
                 self.send_catalog();
-                // La vista de código las trae de serie desde el arranque; aquí se repiten por si
-                // esta carga es una vista recargada (aplicarlas dos veces no cambia nada).
-                self.push_code_prefs();
+                // Las vistas traen las preferencias, el tema y el acento de serie desde el arranque;
+                // aquí se repiten por si esta carga es una vista recargada (aplicarlas dos veces no
+                // cambia nada). Panel, barra, menú y código mandan este mismo `Ready`.
+                self.push_prefs();
             }
             // `push_locks`, al final de `handle`, le manda las marcas a la página ya cargada.
             FromWebview::CanvasLoaded => {
@@ -4419,13 +4425,17 @@ impl App {
                 self.language = lang;
                 self.status = t!("status.language_saved", name = name);
                 // La barra de estado pasa desapercibida y el cambio no se ve hasta reiniciar:
-                // un diálogo deja claro que hay que hacerlo.
-                MessageDialog::new()
-                    .set_level(MessageLevel::Info)
-                    .set_title(t("prefs.language"))
-                    .set_description(self.status.clone())
-                    .set_buttons(MessageButtons::Ok)
-                    .show();
+                // un diálogo deja claro que hay que hacerlo. Con la ventana Preferencias abierta no:
+                // cada flecha sobre su desplegable cerrado cambia el idioma, y el aviso sale junto
+                // al selector.
+                if self.prefs_view.is_none() {
+                    MessageDialog::new()
+                        .set_level(MessageLevel::Info)
+                        .set_title(t("prefs.language"))
+                        .set_description(self.status.clone())
+                        .set_buttons(MessageButtons::Ok)
+                        .show();
+                }
             }
             Err(e) => self.status = t!("status.language_save_failed", error = e),
         }
@@ -6916,6 +6926,26 @@ mod tests {
     }
 
     #[test]
+    fn a_save_problem_is_warned_once_per_session() {
+        let mut warned = false;
+        assert!(first_warning(&mut warned));
+        assert!(!first_warning(&mut warned) && !first_warning(&mut warned));
+        // `save_prefs` solo marca la bandera al fallar: un guardado bueno no la toca.
+        let src = include_str!("main.rs");
+        let save = src.split("fn save_prefs(&mut self) {").nth(1).unwrap().split("\n    }").next().unwrap();
+        assert!(save.contains("first_warning(&mut self.prefs_save_warned)"));
+    }
+
+    #[test]
+    fn revealing_a_section_never_turns_the_panel_on() {
+        let src = include_str!("main.rs");
+        let reveal = src.split("fn reveal_section(&mut self, section: &str) {").nth(1).unwrap().split("\n    }").next().unwrap();
+        assert!(!reveal.contains("show_panel"), "reveal_section toca show_panel");
+        let lang = src.split("fn set_language(&mut self, lang: String) {").nth(1).unwrap().split("\n    }").next().unwrap();
+        assert!(lang.contains("self.prefs_view.is_none()"), "set_language abre el diálogo con Preferencias abierta");
+    }
+
+    #[test]
     fn every_view_opens_preferences_with_ctrl_comma() {
         for (name, src) in [
             ("editor-inject.js", INJECT_JS),
@@ -8114,6 +8144,7 @@ fn run() -> wry::Result<()> {
         prefs: cfg.prefs.clone(),
         prefs_view: None,
         want_prefs_window: false,
+        prefs_save_warned: false,
         span_index: None,
         code_dirty: true,
         code_force: true,
