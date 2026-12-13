@@ -120,7 +120,7 @@ reescriben.
 | **CSS Designer** (fuentes, @media, selectores, propiedades por grupos) | Parcial: no crea reglas ni selectores, ni lista @media | Sí (`ui_panels.rs:564-833`) | ✅ Migrado: panel Estilos → «Todas las reglas» (hoja, @media, filtro, añadir/renombrar/quitar reglas, grupos, color); API `add_rule`/`remove_rule`/`set_selector` en el core |
 | **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | ✅ Migrado: panel Recursos (+ fuentes y hojas; colores solo de valores CSS) |
 | Insertar | 8 + 16 etiquetas; menú de 17 categorías con anidado válido (`tags.rs`) | ~120 elementos en 7 categorías, favoritos | ✅ Hecho en la Fase 13: el panel Insertar tiene Comunes (las etiquetas de siempre), los 7 grupos del catálogo (127 piezas: HTML, Formulario, Plantillas, Rejilla, Widgets móviles, Widgets de interfaz y PHP) y Favoritos, con estrella por pieza; recuerda la categoría y los favoritos en `config.json`. Una pieza va al cursor de la vista de código o al árbol del lienzo según la última vista con el foco (o la única visible): si envuelve, rodea la selección; las de `<head>` van al `<head>`; las de PHP solo se insertan en el código (en el lienzo avisan) |
-| Fragmentos (snippets) | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ✅ Hecho en la Fase 13: 69 de serie en 10 carpetas (HTML, CSS, Efectos CSS, Animaciones y transiciones, JavaScript, PHP, Preprocesador, Diseño adaptable, Rejilla y Temiktli) y los del usuario con carpeta, descripción y envoltura (antes/después). El menú Fragmentos tiene carpetas como submenús, filtro y vista previa; Nuevo y Editar abren un formulario dentro del menú. Un `snippets.json` anterior se lee igual |
+| Fragmentos (snippets) | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ✅ Hecho en la Fase 13: 69 de serie en 10 carpetas (HTML, CSS, Efectos CSS, Animaciones y transiciones, JavaScript, PHP, Preprocesador, Diseño adaptable, Rejilla y Temiktli) y los del usuario con carpeta, descripción y envoltura (antes/después). El menú Snippets tiene carpetas como submenús, filtro y vista previa; Nuevo y Editar abren un formulario dentro del menú. Un `snippets.json` anterior se lee igual |
 | Árbol DOM | No (solo migas de pan) | Sí, con menú contextual (`ui_panels.rs:837-941`) | ✅ Hecho en la Fase 14: el panel DOM muestra el árbol del documento con `tag#id.clase` y líneas de texto recortadas; abre por defecto 3 niveles y siempre los antepasados de la selección. Clic o Intro selecciona el elemento. El menú contextual ofrece Seleccionar, Duplicar, Envolver con `<div>`, Quitar etiqueta (conserva el contenido) y Eliminar, con las que no aplican desactivadas. Un elemento se arrastra para moverlo antes, después o dentro de otro, con la misma regla de anidado válido que el lienzo. Se usa con teclado, y el árbol solo se envía con la sección abierta |
 | Historial de deshacer navegable | No (pila de comandos sin panel) | Sí (`ui_panels.rs:945-987`) | ✅ Hecho en la Fase 14: el panel Historial muestra «● Documento abierto», los pasos hechos con el actual marcado y los que se pueden rehacer atenuados. Un clic en un paso vuelve a él y el lienzo se refresca una sola vez. Incluye los pasos del documento y los de hojas CSS externas; cada paso tiene un nombre concreto, que también se ve en la barra de estado. Si un paso no se puede aplicar, el salto se detiene y lo explica, y ese paso no se pierde de la pila |
 | Panel de resultados | Revisión en menú emergente | Panel común (validación, enlaces, búsqueda) | Se resuelve con Fase 2 |
@@ -193,7 +193,7 @@ el plan; anotado como mejora posible).
 |---|---|---|
 | Fuente de verdad | El texto | El árbol `RcDom` + `SourceMap` del original |
 | Deshacer | Instantánea del texto completo por paso, 500 máx., agrupa "Typing"/"Properties" en <900 ms | `History` de `Command` reversibles + log combinado DOM/CSS en el shell |
-| Fin de línea | Normaliza a `\n` al abrir y escribe el elegido en Preferencias (por defecto CRLF en Windows) | Detecta y respeta el del archivo (`pretty::detect_eol`) |
+| Fin de línea | Normaliza a `\n` al abrir y escribe el elegido en Preferencias (por defecto CRLF en Windows) | Detecta y respeta el del archivo (`eol.rs`): lo que no se toca se guarda byte a byte como estaba, aunque los fines estén mezclados, tanto en el documento como en las pestañas de código; lo que se escribe nuevo lleva el de la mayoría de líneas del archivo (o el de por defecto, si aún no existe) |
 | Codificación | `from_utf8_lossy` (corrompe no-UTF-8) | Solo UTF-8; quita BOM; rechaza lo demás |
 | Varios documentos | Sí (`id`, `untitled_name`, `is_template`) | Uno |
 | Utilidades | `char_to_byte`, `byte_to_char`, `line_start_byte`, `cursor_line_col` | Equivalentes en JS (`find.js::lineCol`) |
@@ -206,8 +206,8 @@ el plan; anotado como mejora posible).
 **Importante: `data.rs` no contiene lógica de sitios ni de plantillas.** Es solo contenido
 estático:
 
-- `INSERT`: ~120 elementos para insertar en 7 categorías (HTML, Form, Templates, Bootstrap,
-  jQuery Mobile, jQuery UI, PHP), como texto con `|` para el cursor y `{sel}` para la selección.
+- `INSERT`: ~120 elementos para insertar en 7 categorías (HTML, formularios, plantillas, tres
+  de bibliotecas externas y PHP), como texto con `|` para el cursor y `{sel}` para la selección.
 - `SNIPPETS`: ~64 fragmentos de serie en 9 carpetas, con `before`/`after` (envolver).
 - `DOC_TYPES` y `blank_document`: 12 tipos de documento nuevo.
 - `STARTERS`, `starter` y `sample_page`: maquetas iniciales.
@@ -316,7 +316,7 @@ en el navegador (F12).
 La Fase 13 («Insertar») trae el catálogo de inserción de Zahualli, reescrito sin nombrar productos
 de terceros (127 piezas en 7 grupos y 69 fragmentos de serie en 10 carpetas, con los textos en los
 7 idiomas), y lo pone donde se trabaja: el panel Insertar con categorías y favoritos, y el menú
-Fragmentos con carpetas, filtro y vista previa. Una pieza se inserta en el cursor de la vista de
+Snippets con carpetas, filtro y vista previa. Una pieza se inserta en el cursor de la vista de
 código o en el árbol del lienzo, según dónde esté el foco; los fragmentos propios ganan carpeta,
 descripción y la opción de envolver la selección.
 
