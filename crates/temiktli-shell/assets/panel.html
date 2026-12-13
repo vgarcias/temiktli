@@ -16,6 +16,7 @@
      su título. El orden sigue la tarea: lo del elemento seleccionado arriba, lo del sitio abajo. */
   main { flex: 1; overflow-y: auto; background: var(--panel); }
   section { border-bottom: 1px solid var(--line); }
+  section[hidden] { display: none; }
   /* El título se queda arriba mientras se recorre una sección larga (muchas reglas o archivos). */
   .sec-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; min-height: 34px;
               background: var(--panel); }
@@ -364,6 +365,25 @@
       remember('tk-panel-closed', closedSecs);
     });
   });
+
+  // Las secciones que Preferencias oculta (`prefs.hidden_sections`). Si el foco estaba dentro de una
+  // que se oculta, pasa al botón de la siguiente sección visible (o de la anterior, si era la última).
+  function applyHiddenSections(hidden) {
+    const secs = [...document.querySelectorAll('section[data-sec]')];
+    const focused = document.activeElement;
+    let lost = null;
+    secs.forEach((sec) => {
+      const hide = hidden.includes(sec.dataset.sec);
+      if (hide && !sec.hidden && focused && sec.contains(focused)) lost = sec;
+      sec.hidden = hide;
+    });
+    if (lost) {
+      const after = secs.slice(secs.indexOf(lost) + 1).find((s) => !s.hidden);
+      const before = secs.slice(0, secs.indexOf(lost)).reverse().find((s) => !s.hidden);
+      const next = after || before;
+      if (next) next.querySelector('.sec-toggle').focus();
+    }
+  }
 
   // ---------- Insertar ----------
   // A la vista, las de uso diario; el resto se despliega (y está también en «Insertar etiquetas»).
@@ -1638,6 +1658,7 @@
       // Los avisos (también los errores) van en la franja de la barra de menús, a todo el ancho.
       lastState = s;
       insertState = s;
+      applyHiddenSections((s.prefs && s.prefs.hidden_sections) || []);
       renderInsert(false);
       // Sin carpeta (documento sin guardar) no hay dónde crear nada: el campo lo dice estando inactivo.
       $('newfile').disabled = $('create').disabled = !s.has_folder;

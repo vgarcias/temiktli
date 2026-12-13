@@ -48,7 +48,7 @@
   .item:focus-visible { outline-offset: -2px; }
   body:focus-visible { outline: none; }
   .item::before { content: ""; width: 12px; flex: none; }
-  .sublist .item.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
+  .sublist .item.on::before, #panel-toggle.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
                               border-width: 0 0 1.75px 1.75px; transform: rotate(-45deg); }
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
   /* Pantalla de inicio */
@@ -252,6 +252,8 @@
     <button class="item sub" data-sub="viewport"><span class="grow" data-i18n="menu.view.viewport"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="layout"><span class="grow" data-i18n="menu.view.layout"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="theme"><span class="grow" data-i18n="menu.view.theme"></span><span class="arrow"></span></button>
+    <div class="rule"></div>
+    <button class="item" id="panel-toggle" role="menuitemcheckbox" aria-checked="true"><span class="grow" data-i18n="menu.view.panel"></span></button>
   </div>
   <div class="sublist" id="sub-viewport" hidden data-i18n-title="menu.view.viewport_title">
     <button class="item" data-value=""><span class="grow" data-i18n="menu.view.viewport_full"></span></button>
@@ -341,7 +343,7 @@
     root.querySelectorAll('.list, .sublist').forEach((m) => { if (m.id !== 'help-list') m.setAttribute('role', 'menu'); });
     root.querySelectorAll('.item').forEach((b) => {
       const choice = b.dataset.value !== undefined;
-      b.setAttribute('role', choice ? 'menuitemradio' : 'menuitem');
+      if (b.id !== 'panel-toggle') b.setAttribute('role', choice ? 'menuitemradio' : 'menuitem');
       if (b.classList.contains('sub')) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', String(b.classList.contains('open'))); }
       if (b.classList.contains('disabled')) b.setAttribute('aria-disabled', 'true');
     });
@@ -667,8 +669,18 @@
       b.addEventListener('click', () => { onPick(b.dataset.value); close(); }));
   }
 
+  // Vista → Panel lateral: una casilla. Manda las preferencias enteras con `show_panel` al revés.
+  $('panel-toggle').addEventListener('click', () => {
+    if (!state || !state.prefs) return;
+    send({ type: 'SetPrefs', prefs: Object.assign({}, state.prefs, { show_panel: state.prefs.show_panel === false }) });
+    close();
+  });
+
   function markChoices() {
     if (!state) return;
+    const shown = !state.prefs || state.prefs.show_panel !== false;
+    $('panel-toggle').classList.toggle('on', shown);
+    $('panel-toggle').setAttribute('aria-checked', String(shown));
     const now = {
       viewport: state.viewport === null ? '' : String(state.viewport),
       layout: state.layout,
@@ -1114,14 +1126,10 @@
       list.append(row);
     });
   }
-  // Revisar al guardar: activada por defecto; se recuerda la elección si el entorno lo permite.
-  let autoReview = true;
-  try { autoReview = localStorage.getItem('tk-auto-review') !== '0'; } catch (_) { /* sin almacenamiento */ }
-  $('autorev').checked = autoReview;
+  // Revisar al guardar es una preferencia: Rust la guarda (`SetAutoReview`) y `update` la refleja.
+  // Ya no se escribe en `localStorage`; solo se lee una vez, al arrancar, para migrar lo antiguo.
   $('autorev').addEventListener('change', (e) => {
-    autoReview = e.target.checked;
-    try { localStorage.setItem('tk-auto-review', autoReview ? '1' : '0'); } catch (_) { /* sin almacenamiento */ }
-    send({ type: 'SetAutoReview', on: autoReview });
+    send({ type: 'SetAutoReview', on: e.target.checked });
   });
 
   let lastReview = null;

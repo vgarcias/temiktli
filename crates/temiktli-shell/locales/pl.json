@@ -137,6 +137,7 @@
       "redo": "Ponów"
     },
     "view": {
+      "panel": "Panel boczny",
       "viewport": "Szerokość testowa",
       "viewport_title": "Szerokość obszaru roboczego do testowania responsywności",
       "viewport_full": "Pełna",
@@ -568,6 +569,7 @@
   },
 
   "status": {
+    "section_shown": "Sekcja „{section}” była ukryta: pokazuję ją ponownie",
     "prefs_window_failed": "⚠ Nie udało się otworzyć okna Preferencje: {error}",
     "prefs_no_storage": "⚠ Brak miejsca na zapis ustawień: obowiązują tylko w tej sesji",
     "prefs_save_failed": "⚠ Nie udało się zapisać ustawień: {error}",

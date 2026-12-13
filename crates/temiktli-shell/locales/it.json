@@ -137,6 +137,7 @@
       "redo": "Ripeti"
     },
     "view": {
+      "panel": "Pannello laterale",
       "viewport": "Larghezza di prova",
       "viewport_title": "Larghezza dell'area di lavoro per provare il design responsive",
       "viewport_full": "Completa",
@@ -568,6 +569,7 @@
   },
 
   "status": {
+    "section_shown": "La sezione «{section}» era nascosta: viene mostrata di nuovo",
     "prefs_window_failed": "⚠ Impossibile aprire la finestra Preferenze: {error}",
     "prefs_no_storage": "⚠ Nessun posto dove salvare le preferenze: valgono solo per questa sessione",
     "prefs_save_failed": "⚠ Impossibile salvare le preferenze: {error}",

@@ -137,6 +137,7 @@
       "redo": "Wiederholen"
     },
     "view": {
+      "panel": "Seitenleiste",
       "viewport": "Testbreite",
       "viewport_title": "Breite der Arbeitsfläche zum Testen von responsivem Design",
       "viewport_full": "Vollständig",
@@ -568,6 +569,7 @@
   },
 
   "status": {
+    "section_shown": "Der Abschnitt „{section}“ war ausgeblendet: er wird wieder angezeigt",
     "prefs_window_failed": "⚠ Das Fenster „Einstellungen“ konnte nicht geöffnet werden: {error}",
     "prefs_no_storage": "⚠ Kein Speicherort für die Einstellungen: gelten nur für diese Sitzung",
     "prefs_save_failed": "⚠ Die Einstellungen konnten nicht gespeichert werden: {error}",

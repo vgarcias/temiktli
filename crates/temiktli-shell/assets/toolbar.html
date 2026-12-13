@@ -102,14 +102,16 @@
   const park = (b) => menus.forEach((m) => { m.tabIndex = m === b ? 0 : -1; });
   park(menus[0]);
   $('menus').addEventListener('keydown', (e) => {
-    const i = menus.indexOf(document.activeElement);
+    // Los menús que Preferencias oculta no son paradas.
+    const shown = menus.filter((b) => !b.hidden);
+    const i = shown.indexOf(document.activeElement);
     if (i < 0) return;
     let to = null;
-    if (e.key === 'ArrowRight') to = menus[(i + 1) % menus.length];
-    else if (e.key === 'ArrowLeft') to = menus[(i + menus.length - 1) % menus.length];
-    else if (e.key === 'Home') to = menus[0];
-    else if (e.key === 'End') to = menus[menus.length - 1];
-    else if (e.key === 'ArrowDown') { e.preventDefault(); openMenu(menus[i]); return; }
+    if (e.key === 'ArrowRight') to = shown[(i + 1) % shown.length];
+    else if (e.key === 'ArrowLeft') to = shown[(i + shown.length - 1) % shown.length];
+    else if (e.key === 'Home') to = shown[0];
+    else if (e.key === 'End') to = shown[shown.length - 1];
+    else if (e.key === 'ArrowDown') { e.preventDefault(); openMenu(shown[i]); return; }
     if (to) { e.preventDefault(); park(to); to.focus(); }
   });
   $('menus').addEventListener('focusin', (e) => { if (menus.includes(e.target)) park(e.target); });
@@ -206,6 +208,9 @@
   window.__toolbar = {
     update(s) {
       showReview(s.review);
+      // Preferencias → «Mostrar el menú Snippets».
+      const snippets = menus.find((b) => b.dataset.menu === 'snippets');
+      if (snippets && s.prefs) snippets.hidden = s.prefs.show_snippets === false;
       showStatus(s);
       showViewport(s.viewport);
     },

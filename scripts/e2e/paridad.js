@@ -2397,7 +2397,7 @@ async function scenarioServer(root) {
 // Fase 16: la ventana Preferencias y la vista de código que la obedece (sección «Código»).
 async function scenarioPreferences(root) {
   console.log('\n● Preferencias: la vista de código las obedece (normal.html)');
-  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  let s = await launch(APP, path.join(root, 'normal.html'), root);
   const codeErrors = [];
   s.code.on('pageerror', (e) => codeErrors.push(String(e && e.message || e)));
   // La ventana Preferencias es una página más del navegador: se reconoce por su lista de secciones.
@@ -2432,7 +2432,7 @@ async function scenarioPreferences(root) {
     // 1. Ctrl+, desde la vista de código abre la ventana.
     await s.code.focus('#src');
     await s.code.keyboard.press('Control+,');
-    const pw = await prefsPage();
+    let pw = await prefsPage();
     ok('Ctrl+, en la vista de código abre la ventana Preferencias', !!pw);
     if (!pw) return;
     await pw.click('#tab-code');
@@ -2519,6 +2519,121 @@ async function scenarioPreferences(root) {
     await s.code.keyboard.type(')');
     ok('llaves: sin pareja automática pendiente, «)» se inserta', (await codeText(s)) === 'f(g()))', JSON.stringify(await codeText(s)));
     ok('la vista de código no dio errores de JavaScript', codeErrors.length === 0, JSON.stringify(codeErrors));
+
+    // ---- Segunda mitad: paneles, tema, vista dividida, restablecer y migración ----
+    const hideSection = (name, hidden) => pw.evaluate(([n, h]) => {
+      const box = document.querySelector('[data-section-toggle="' + n + '"]');
+      box.checked = !h;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    }, [name, hidden]);
+    const SECTIONS = ['props', 'dom', 'styles', 'insert', 'assets', 'files', 'history'];
+    // El panel se ve si el lienzo mide lo que medía con él (sin panel, `boxes` le da 0 y el lienzo se lo queda).
+    // (el lienzo gana el ancho del panel cuando este no está).
+    const canvasW = () => s.canvas.evaluate(() => innerWidth);
+    const withPanelW = await canvasW();
+    const panelShown = async () => Math.abs((await canvasW()) - withPanelW) < 2;
+    const panelInfo = async () => `lienzo ${await canvasW()} con panel ${withPanelW}`;
+    const secHidden = (name) => s.panel.evaluate((n) => {
+      const sec = document.querySelector('section[data-sec="' + n + '"]');
+      return sec.hidden && sec.getBoundingClientRect().height === 0;
+    }, name);
+    // 1. Ocultar DOM.
+    await hideSection('dom', true);
+    ok('ocultar DOM: la sección desaparece del panel', !!(await until(() => secHidden('dom'), 4000)));
+    ok('…y las demás siguen a la vista', await s.panel.evaluate(() => document.querySelector('section[data-sec="props"]').getBoundingClientRect().height > 0));
+    await hideSection('dom', false);
+    ok('volver a marcar DOM la devuelve', !!(await until(() => s.panel.evaluate(() => document.querySelector('section[data-sec="dom"]').getBoundingClientRect().height > 0), 4000)));
+    // 2. Ocultar las siete: el panel entero se va, pero Vista → Panel lateral sigue marcada.
+    // Una a una, esperando a que la ventana reciba el cambio (cada casilla parte de lo último que recibió).
+    for (const n of SECTIONS) { await hideSection(n, true); await sleep(400); }
+    ok('ocultar las siete secciones oculta el panel', !!(await until(async () => !(await panelShown()), 4000)), await panelInfo());
+    await openMenu(s, 'view');
+    await s.popup.waitForSelector('#m-view:not([hidden])');
+    ok('…y Vista → Panel lateral sigue marcada', (await s.popup.getAttribute('#panel-toggle', 'aria-checked')) === 'true');
+    await s.popup.keyboard.press('Escape');
+    await sleep(600);
+    await hideSection('props', false);
+    ok('marcar de nuevo una sección devuelve el panel', !!(await until(panelShown, 4000)), await panelInfo());
+    for (const n of SECTIONS) { await hideSection(n, false); await sleep(400); }
+    // La casilla de Vista es la misma preferencia que la de la ventana.
+    await openMenu(s, 'view');
+    await s.popup.waitForSelector('#m-view:not([hidden])');
+    await s.popup.click('#panel-toggle');
+    ok('Vista → Panel lateral lo oculta', !!(await until(async () => !(await panelShown()), 4000)), await panelInfo());
+    ok('…y la ventana Preferencias lo refleja', !!(await until(() => pw.evaluate(() => !document.getElementById('p-show_panel').checked), 4000)));
+    await sleep(600); // el mismo menú no se reabre hasta 400 ms después de cerrarse
+    await openMenu(s, 'view');
+    await s.popup.waitForSelector('#m-view:not([hidden])');
+    ok('…con la casilla sin marcar', (await s.popup.getAttribute('#panel-toggle', 'aria-checked')) === 'false');
+    await s.popup.click('#panel-toggle');
+    ok('y otra vez lo muestra', !!(await until(panelShown, 4000)), await panelInfo());
+    // 3. Tema oscuro: las vistas de la aplicación lo siguen; la página del usuario no.
+    const canvasDark = () => s.canvas.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+    const canvasBefore = await canvasDark();
+    await setPref(pw, 'ui_theme', 'dark');
+    ok('tema Oscuro: la barra lo usa', !!(await until(() => s.toolbar.evaluate(() => getComputedStyle(document.documentElement).colorScheme.includes('dark')), 4000)));
+    ok('tema Oscuro: la página del lienzo no cambia', (await canvasDark()) === canvasBefore, String(canvasBefore));
+    // 4. Vista Al lado y divisor al 60 %: sobreviven a un reinicio.
+    await pw.evaluate(() => document.querySelector('#p-layout [data-value="side"]').click());
+    await setPref(pw, 'split_side', 60);
+    const config = path.join(APP_DIR, 'data', 'config.json');
+    const stored = await until(() => {
+      const c = JSON.parse(fs.readFileSync(config, 'utf8')).prefs;
+      return c && c.layout === 'side' && Math.abs(c.split_side - 0.6) < 1e-9 && c;
+    }, 4000);
+    ok('al lado y divisor 60 %: config.json los guarda', !!stored, JSON.stringify(stored && [stored.layout, stored.split_side]));
+    await close(s);
+    s = await launch(APP, path.join(root, 'normal.html'), root);
+    const dims = async () => ({
+      canvas: await s.canvas.evaluate(() => [innerWidth, innerHeight]),
+      code: await s.code.evaluate(() => [innerWidth, innerHeight]),
+    });
+    const d = await dims();
+    ok('tras reiniciar, la vista sigue al lado', Math.abs(d.canvas[1] - d.code[1]) <= 1 && d.canvas[0] !== d.code[0], JSON.stringify(d));
+    const share = d.code[0] / (d.canvas[0] + d.code[0]);
+    ok('…con el código al 60 % del ancho', Math.abs(share - 0.6) < 0.02, share.toFixed(3));
+    ok('…y config.json lleva split_side 0.6', JSON.parse(fs.readFileSync(config, 'utf8')).prefs.split_side === 0.6);
+    ok('tras reiniciar, el tema oscuro sigue', await s.toolbar.evaluate(() => document.documentElement.dataset.theme === 'dark'));
+    // 5. Restablecer.
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+,');
+    pw = await prefsPage();
+    ok('Ctrl+, abre otra vez la ventana', !!pw);
+    for (const n of ['dom', 'history']) { await hideSection(n, true); await sleep(400); }
+    await pw.evaluate(() => { const b = document.getElementById('p-show_panel'); b.checked = false; b.dispatchEvent(new Event('change', { bubbles: true })); });
+    await setPref(pw, 'tab_size', 4);
+    await until(async () => !(await panelShown()), 4000);
+    await pw.click('#prefs-reset');
+    await pw.click('#prefs-reset-yes');
+    ok('restablecer: el panel y las secciones vuelven', !!(await until(async () => (await panelShown())
+      && await s.panel.evaluate(() => [...document.querySelectorAll('section[data-sec]')].every((x) => !x.hidden && x.getBoundingClientRect().height > 0)), 5000)), await panelInfo());
+    ok('restablecer: la tabulación vuelve a 2', !!(await until(async () => (await style('tabSize')) === '2', 4000)), await style('tabSize'));
+    ok('restablecer: el tema vuelve a «Como el sistema»', !!(await until(() => s.toolbar.evaluate(() => document.documentElement.dataset.theme === undefined), 4000)));
+    const back = JSON.parse(fs.readFileSync(config, 'utf8')).prefs;
+    ok('restablecer: config.json queda con los valores por defecto', back.tab_size === 2 && back.ui_theme === 'system' && back.layout === 'below' && back.show_panel === true && back.hidden_sections.length === 0, JSON.stringify(back));
+  } finally { await close(s); }
+
+  // 6. Sin preferencias, lo que la vista guardaba en localStorage se migra una vez.
+  console.log('\n● Preferencias: migración de «revisar al guardar» (tk-auto-review)');
+  resetData();
+  s = await launch(APP, path.join(root, 'normal.html'), root);
+  try {
+    // El menú es una página `with_html` (origen opaco): su `localStorage` da SecurityError y no se puede
+    // sembrar. Lo que sí se puede probar es lo que el menú envía al arrancar si lo encuentra:
+    // `LegacyPrefs { auto_review: false }`, sin preferencia guardada.
+    ok('el menú no puede usar localStorage (origen opaco)', await s.popup.evaluate(() => { try { localStorage.getItem('x'); return false; } catch (_) { return true; } }));
+    await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'LegacyPrefs', auto_review: false })));
+
+    const config = path.join(APP_DIR, 'data', 'config.json');
+    const migrated = await until(() => {
+      const c = JSON.parse(fs.readFileSync(config, 'utf8')).prefs;
+      return c && c.review_on_save === false && c;
+    }, 6000);
+    ok('LegacyPrefs auto_review false sin preferencias: config.json lleva review_on_save false', !!migrated, JSON.stringify(migrated && migrated.review_on_save));
+    ok('…y la casilla de Revisión sale sin marcar', !!(await until(() => s.popup.evaluate(() => !document.getElementById('autorev').checked), 4000)));
+    // Marcarla guarda la preferencia (el menú ya no escribe en localStorage).
+    await s.popup.evaluate(() => { const b = document.getElementById('autorev'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); });
+    ok('marcarla guarda review_on_save true', !!(await until(() => JSON.parse(fs.readFileSync(config, 'utf8')).prefs.review_on_save === true, 4000)));
   } finally { await close(s); }
 }
 

@@ -1532,6 +1532,15 @@ impl App {
         }
     }
 
+    /// Una orden que lleva a una sección del panel la vuelve a mostrar si Preferencias la ocultó, y
+    /// lo dice en la barra de estado.
+    fn reveal_section(&mut self, section: &str) {
+        if unhide_section(&mut self.prefs, section) {
+            self.save_prefs();
+            self.status = t!("status.section_shown", section = t(&format!("panel.{section}.title")));
+        }
+    }
+
     /// Sanea y aplica unas preferencias nuevas, las guarda y las reparte a las vistas.
     fn set_prefs(&mut self, next: Prefs) {
         let (prefs, arrangement, fractions) = apply_prefs((self.arrangement, self.fractions), next);
@@ -4092,6 +4101,7 @@ impl App {
             }
             FromWebview::InsertPiece { id, today } => {
                 self.close_menu();
+                self.reveal_section("insert");
                 self.insert_piece(&id, &today);
             }
             // Ya filtrado al principio: solo llega si cambia la vista.
@@ -4132,7 +4142,10 @@ impl App {
                     self.run(Box::new(SetAttr::new(id, name, value)));
                 }
             }
-            FromWebview::Insert { tag } => self.insert(tag),
+            FromWebview::Insert { tag } => {
+                self.reveal_section("insert");
+                self.insert(tag);
+            }
             FromWebview::Delete => match self.selection {
                 Some(id) => self.delete_node(id),
                 None => self.status = t("status.delete_select"),
@@ -4285,6 +4298,7 @@ impl App {
             self.viewport,
             self.arrangement,
             self.fractions,
+            panel_logical(&self.prefs),
         );
         let vis = (self.arrangement.canvas_visible(), self.code_open);
         let popup = self
@@ -4305,6 +4319,7 @@ impl App {
         let _ = self.code.set_bounds(rect(z.code.0, z.code.1, z.code.2, z.code.3));
         let _ = self.code.set_visible(vis.1);
         let _ = self.panel.set_bounds(rect(z.panel.0, z.panel.1, z.panel.2, z.panel.3));
+        let _ = self.panel.set_visible(z.panel.2 > 0);
         // Lo que dejó libre un webview al encogerse no se borra solo.
         paint_window_background(window);
     }
@@ -4315,7 +4330,7 @@ impl App {
         let size = (window.inner_size().width, window.inner_size().height);
         let scale = window.scale_factor();
         if self.dragging {
-            if let Some(f) = fraction_at(size, scale, self.arrangement, pos) {
+            if let Some(f) = fraction_at(size, scale, self.arrangement, pos, panel_logical(&self.prefs)) {
                 match self.arrangement {
                     Arrangement::Below => self.fractions.below = f,
                     Arrangement::Side => self.fractions.side = f,
@@ -4325,7 +4340,7 @@ impl App {
             }
             return;
         }
-        let z = boxes(size, scale, self.viewport, self.arrangement, self.fractions);
+        let z = boxes(size, scale, self.viewport, self.arrangement, self.fractions, panel_logical(&self.prefs));
         let over = z.divider.is_some_and(|d| inside(d, pos));
         if over != self.over_divider {
             self.over_divider = over;
@@ -6153,7 +6168,7 @@ mod tests {
         let rest = h - bar; // lo que queda bajo la barra de herramientas
         let f = Fractions::default();
 
-        let z = boxes((w, h), scale, None, Arrangement::Below, f);
+        let z = boxes((w, h), scale, None, Arrangement::Below, f, PANEL_WIDTH_LOGICAL);
         // La barra ocupa todo el ancho, arriba; todo lo demás cuelga de ella.
         assert_eq!(z.toolbar, (0, 0, w, bar));
         assert_eq!(z.panel, (area as i32, bar as i32, panel_w, rest));
@@ -6163,19 +6178,60 @@ mod tests {
         assert_eq!((z.code.0, z.code.1 as u32, z.code.2), (0, bar + z.canvas.3 + gap, area));
         assert_eq!(z.canvas.3 + gap + z.code.3, rest);
 
-        let z = boxes((w, h), scale, None, Arrangement::Side, f);
+        let z = boxes((w, h), scale, None, Arrangement::Side, f, PANEL_WIDTH_LOGICAL);
         assert_eq!(z.divider, Some((z.canvas.2 as i32, bar as i32, gap, rest)));
         assert_eq!(z.code.0 as u32, z.canvas.2 + gap);
         assert_eq!(z.canvas.2 + gap + z.code.2, area);
         assert_eq!((z.canvas.3, z.code.3), (rest, rest));
 
-        let z = boxes((w, h), scale, None, Arrangement::CodeOnly, f);
+        let z = boxes((w, h), scale, None, Arrangement::CodeOnly, f, PANEL_WIDTH_LOGICAL);
         assert_eq!((z.canvas.2, z.canvas.3, z.divider), (0, 0, None));
         assert_eq!((z.code.2, z.code.3), (area, rest));
 
-        let z = boxes((w, h), scale, None, Arrangement::CanvasOnly, f);
+        let z = boxes((w, h), scale, None, Arrangement::CanvasOnly, f, PANEL_WIDTH_LOGICAL);
         assert_eq!((z.code.2, z.code.3, z.divider), (0, 0, None));
         assert_eq!((z.canvas.2, z.canvas.3), (area, rest));
+    }
+
+    #[test]
+    fn boxes_without_panel_give_its_width_away() {
+        let (w, h, scale) = (1600, 1000, 1.0);
+        let gap = divider_px(scale);
+        let bar = toolbar_px(scale);
+        let f = Fractions::default();
+        for a in [Arrangement::Below, Arrangement::Side, Arrangement::CodeOnly, Arrangement::CanvasOnly] {
+            let z = boxes((w, h), scale, None, a, f, 0.0);
+            assert_eq!(z.panel, (w as i32, bar as i32, 0, h - bar), "{a:?}");
+            let used = match a {
+                Arrangement::Side => z.canvas.2 + gap + z.code.2,
+                Arrangement::CodeOnly => z.code.2,
+                _ => z.canvas.2.max(z.code.2),
+            };
+            assert_eq!(used, w, "{a:?}");
+        }
+        // Arrastrar el divisor cuenta con el ancho entero.
+        let f = fraction_at((w, h), scale, Arrangement::Side, (800.0, 300.0), 0.0).unwrap();
+        let z = boxes((w, h), scale, None, Arrangement::Side, Fractions { below: 0.38, side: f }, 0.0);
+        assert!((f64::from(z.divider.unwrap().0) + f64::from(gap) / 2.0 - 800.0).abs() <= 1.0);
+    }
+
+    #[test]
+    fn showing_a_hidden_section_takes_it_out_of_the_hidden_list() {
+        let mut p = Prefs { hidden_sections: vec!["dom".into(), "insert".into()], ..Prefs::default() };
+        assert!(!unhide_section(&mut p, "files"));
+        assert!(unhide_section(&mut p, "insert"));
+        assert_eq!(p.hidden_sections, ["dom"]);
+        assert!(!unhide_section(&mut p, "insert"));
+    }
+
+    #[test]
+    fn the_panel_is_shown_unless_hidden_or_without_sections() {
+        assert_eq!(panel_logical(&Prefs::default()), PANEL_WIDTH_LOGICAL);
+        assert_eq!(panel_logical(&Prefs { show_panel: false, ..Prefs::default() }), 0.0);
+        let all = temiktli_core::prefs::SECTIONS.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(panel_logical(&Prefs { hidden_sections: all.clone(), ..Prefs::default() }), 0.0);
+        let some = Prefs { hidden_sections: all[1..].to_vec(), ..Prefs::default() };
+        assert_eq!(panel_logical(&some), PANEL_WIDTH_LOGICAL);
     }
 
     #[test]
@@ -6222,12 +6278,12 @@ mod tests {
     fn a_narrow_canvas_is_centered_in_the_space_it_gets() {
         let f = Fractions::default();
         let gap = divider_px(1.0);
-        let z = boxes((1600, 1000), 1.0, Some(375), Arrangement::Side, f);
+        let z = boxes((1600, 1000), 1.0, Some(375), Arrangement::Side, f, PANEL_WIDTH_LOGICAL);
         assert_eq!(z.canvas.2, 375);
         let left_w = z.code.0 as u32 - gap;
         assert_eq!(z.canvas.0 as u32, (left_w - 375) / 2);
         // Más ancho que el espacio disponible: se recorta, sin salirse.
-        let z = boxes((1600, 1000), 1.0, Some(1024), Arrangement::Side, f);
+        let z = boxes((1600, 1000), 1.0, Some(1024), Arrangement::Side, f, PANEL_WIDTH_LOGICAL);
         assert_eq!((z.canvas.0, z.canvas.2), (0, z.code.0 as u32 - gap));
     }
 
@@ -6236,26 +6292,26 @@ mod tests {
         let (w, h, scale) = (1600, 1000, 1.0);
         let gap = f64::from(divider_px(scale));
         // Abajo: el centro de la franja sigue al ratón.
-        let f = fraction_at((w, h), scale, Arrangement::Below, (300.0, 400.0)).unwrap();
-        let z = boxes((w, h), scale, None, Arrangement::Below, Fractions { below: f, side: 0.45 });
+        let f = fraction_at((w, h), scale, Arrangement::Below, (300.0, 400.0), PANEL_WIDTH_LOGICAL).unwrap();
+        let z = boxes((w, h), scale, None, Arrangement::Below, Fractions { below: f, side: 0.45 }, PANEL_WIDTH_LOGICAL);
         let centre = f64::from(z.divider.unwrap().1) + gap / 2.0;
         assert!((centre - 400.0).abs() <= 1.0, "centro {centre}");
         // Al lado, lo mismo en horizontal.
-        let f = fraction_at((w, h), scale, Arrangement::Side, (500.0, 300.0)).unwrap();
-        let z = boxes((w, h), scale, None, Arrangement::Side, Fractions { below: 0.38, side: f });
+        let f = fraction_at((w, h), scale, Arrangement::Side, (500.0, 300.0), PANEL_WIDTH_LOGICAL).unwrap();
+        let z = boxes((w, h), scale, None, Arrangement::Side, Fractions { below: 0.38, side: f }, PANEL_WIDTH_LOGICAL);
         let centre = f64::from(z.divider.unwrap().0) + gap / 2.0;
         assert!((centre - 500.0).abs() <= 1.0, "centro {centre}");
         // Ni el lienzo ni el código desaparecen por arrastrar hasta el borde.
-        assert_eq!(fraction_at((w, h), scale, Arrangement::Below, (0.0, 0.0)), Some(MAX_FRACTION));
-        assert_eq!(fraction_at((w, h), scale, Arrangement::Below, (0.0, 999.0)), Some(MIN_FRACTION));
+        assert_eq!(fraction_at((w, h), scale, Arrangement::Below, (0.0, 0.0), PANEL_WIDTH_LOGICAL), Some(MAX_FRACTION));
+        assert_eq!(fraction_at((w, h), scale, Arrangement::Below, (0.0, 999.0), PANEL_WIDTH_LOGICAL), Some(MIN_FRACTION));
         // Sin divisor no hay nada que arrastrar.
-        assert_eq!(fraction_at((w, h), scale, Arrangement::CodeOnly, (1.0, 1.0)), None);
-        assert_eq!(fraction_at((w, h), scale, Arrangement::CanvasOnly, (1.0, 1.0)), None);
+        assert_eq!(fraction_at((w, h), scale, Arrangement::CodeOnly, (1.0, 1.0), PANEL_WIDTH_LOGICAL), None);
+        assert_eq!(fraction_at((w, h), scale, Arrangement::CanvasOnly, (1.0, 1.0), PANEL_WIDTH_LOGICAL), None);
     }
 
     #[test]
     fn the_divider_is_only_where_the_window_is_not_covered_by_a_view() {
-        let z = boxes((1600, 1000), 1.25, None, Arrangement::Below, Fractions::default());
+        let z = boxes((1600, 1000), 1.25, None, Arrangement::Below, Fractions::default(), PANEL_WIDTH_LOGICAL);
         let d = z.divider.unwrap();
         let mid = (f64::from(d.0) + 10.0, f64::from(d.1) + f64::from(d.3) / 2.0);
         assert!(inside(d, mid));
@@ -6265,7 +6321,7 @@ mod tests {
         // Y con tamaños diminutos nada se sale de la ventana ni da un desbordamiento.
         for (w, h) in [(0, 0), (10, 10), (400, 30), (30, 400)] {
             for a in [Arrangement::Below, Arrangement::Side] {
-                let _ = boxes((w, h), 1.25, Some(375), a, Fractions::default());
+                let _ = boxes((w, h), 1.25, Some(375), a, Fractions::default(), PANEL_WIDTH_LOGICAL);
             }
         }
     }
@@ -6865,6 +6921,10 @@ mod tests {
         // La casilla del menú Revisión y el indicador del botón de la barra existen.
         assert!(POPUP_HTML_SRC.contains("id=\"autorev\""));
         assert!(POPUP_HTML_SRC.contains("type: 'SetAutoReview'"));
+        // Ya no se escribe en `localStorage` (solo se lee una vez, para migrar), y Vista tiene su casilla.
+        assert!(!POPUP_HTML_SRC.contains("setItem('tk-auto-review'"));
+        assert!(POPUP_HTML_SRC.contains("id=\"panel-toggle\"") && POPUP_HTML_SRC.contains("show_panel"));
+        assert!(TOOLBAR_HTML.contains("show_snippets"));
         assert!(TOOLBAR_HTML.contains("id=\"badge\"") && TOOLBAR_HTML.contains("s.review"));
         // El estado que reciben las vistas lleva el resultado de la revisión.
         let counts = ReviewCounts { errors: 2, warnings: 0, infos: 1 };
@@ -7386,9 +7446,9 @@ struct Layout {
     panel: Rect,
 }
 
-fn layout(window: &Window, viewport: Option<u32>, arrangement: Arrangement, frac: Fractions) -> Layout {
+fn layout(window: &Window, viewport: Option<u32>, arrangement: Arrangement, frac: Fractions, panel_logical: f64) -> Layout {
     let size = window.inner_size();
-    let z = boxes((size.width, size.height), window.scale_factor(), viewport, arrangement, frac);
+    let z = boxes((size.width, size.height), window.scale_factor(), viewport, arrangement, frac, panel_logical);
     Layout {
         toolbar: rect(z.toolbar.0, z.toolbar.1, z.toolbar.2, z.toolbar.3),
         canvas: rect(z.canvas.0, z.canvas.1, z.canvas.2, z.canvas.3),
@@ -7594,13 +7654,14 @@ fn boxes(
     viewport: Option<u32>,
     arrangement: Arrangement,
     frac: Fractions,
+    panel_logical: f64,
 ) -> Zones {
     let (width, full_height) = size;
     // Lo de debajo de la barra de herramientas se reparte en `height`, desde `top`.
     let bar = toolbar_px(scale).min(full_height);
     let top = bar as i32;
     let height = full_height - bar;
-    let panel_w = ((PANEL_WIDTH_LOGICAL * scale) as u32).min(width / 2);
+    let panel_w = ((panel_logical * scale) as u32).min(width / 2);
     let area_w = width - panel_w;
     let gap = divider_px(scale);
     let (canvas_area, code_area, divider): (Px, Px, Option<Px>) = match arrangement {
@@ -7641,12 +7702,28 @@ fn boxes(
 
 /// La fracción de código que corresponde a arrastrar el divisor hasta el punto `(x, y)`
 /// (el centro de la franja sigue al ratón), o `None` si la disposición no tiene divisor.
-fn fraction_at(size: (u32, u32), scale: f64, arrangement: Arrangement, (x, y): (f64, f64)) -> Option<f64> {
+/// Quita `section` de las secciones ocultas. Devuelve si estaba oculta.
+fn unhide_section(prefs: &mut Prefs, section: &str) -> bool {
+    let before = prefs.hidden_sections.len();
+    prefs.hidden_sections.retain(|s| s != section);
+    prefs.hidden_sections.len() != before
+}
+
+/// Ancho (lógico) del panel lateral: 0 si Preferencias lo oculta o no deja ninguna sección.
+fn panel_logical(prefs: &Prefs) -> f64 {
+    if prefs.show_panel && prefs.hidden_sections.len() < temiktli_core::prefs::SECTIONS.len() {
+        PANEL_WIDTH_LOGICAL
+    } else {
+        0.0
+    }
+}
+
+fn fraction_at(size: (u32, u32), scale: f64, arrangement: Arrangement, (x, y): (f64, f64), panel_logical: f64) -> Option<f64> {
     let (width, full_height) = size;
     let bar = toolbar_px(scale).min(full_height);
     let height = full_height - bar;
     let y = y - f64::from(bar);
-    let panel_w = ((PANEL_WIDTH_LOGICAL * scale) as u32).min(width / 2);
+    let panel_w = ((panel_logical * scale) as u32).min(width / 2);
     let area_w = f64::from(width - panel_w);
     let half = f64::from(divider_px(scale)) / 2.0;
     let f = match arrangement {
@@ -7894,7 +7971,7 @@ fn run() -> wry::Result<()> {
     fit_window_to_screen(&window);
     let arrangement = Arrangement::parse(&cfg.prefs.layout).unwrap_or(Arrangement::Below);
     let fractions = Fractions::of(&cfg.prefs);
-    let lay = layout(&window, None, arrangement, fractions);
+    let lay = layout(&window, None, arrangement, fractions, panel_logical(&cfg.prefs));
 
     let (canvas_proxy, panel_proxy, code_proxy, toolbar_proxy, popup_proxy) = (
         event_loop.create_proxy(),
