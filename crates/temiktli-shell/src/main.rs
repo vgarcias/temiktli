@@ -2452,7 +2452,7 @@ impl App {
             }
         };
         let written = backups::keep_original(backup_store().as_deref(), &page).and_then(|k| {
-            std::fs::write(&page, eol::to_disk(&html, eol::default_eol(&self.prefs))).map_err(|e| e.to_string())?;
+            std::fs::write(&page, eol::to_disk(&lf(&html), eol::default_eol(&self.prefs))).map_err(|e| e.to_string())?;
             Ok(k)
         });
         let kept = match written {
@@ -5016,7 +5016,9 @@ impl App {
             return;
         }
         let name = self.file_name();
-        self.install_document(Document::parse(&blank_html()), None, false);
+        let new_eol = eol::default_eol(&self.prefs);
+        self.install_document(Document::parse(&eol::to_disk(&blank_html(), new_eol)), None, false);
+        self.doc_eol = new_eol;
         self.status = t!("status.closed", name = name);
     }
 
@@ -7939,9 +7941,11 @@ fn run() -> wry::Result<()> {
         Startup::Last(last) => (Some(last.path), last.root),
         Startup::Start => (None, None),
     };
-    let mut doc = Document::parse(&blank_html());
+    let new_eol = eol::default_eol(&cfg.prefs);
+    let mut doc = Document::parse(&eol::to_disk(&blank_html(), new_eol));
     let mut doc_bom = false;
     let mut path = None;
+    let mut opened_file = false;
     let mut status = String::new();
     if let Some(p) = wanted {
         match std::fs::read(&p).map(String::from_utf8) {
@@ -7949,6 +7953,7 @@ fn run() -> wry::Result<()> {
                 let (text, bom) = split_bom(text);
                 doc = Document::parse_in(&text, Dialect::of_path(&p.to_string_lossy()));
                 doc_bom = bom;
+                opened_file = true;
                 path = Some(p);
             }
             Ok(Err(_)) => status = t!("status.startup_not_utf8", path = p.display()),
@@ -8106,14 +8111,16 @@ fn run() -> wry::Result<()> {
         lock_told: false,
         review: None,
         auto_review: cfg.prefs.review_on_save(),
-        prefs: cfg.prefs,
+        prefs: cfg.prefs.clone(),
         prefs_view: None,
         want_prefs_window: false,
         span_index: None,
         code_dirty: true,
         code_force: true,
         code_text: String::new(),
-        doc_eol: eol::Eol::Lf,
+        // Un archivo abierto trae el suyo (`push_code` lo toma de su texto); el documento en
+        // blanco, el de Preferencias.
+        doc_eol: if opened_file { eol::Eol::Lf } else { new_eol },
         doc_bom,
         canvas,
         panel,

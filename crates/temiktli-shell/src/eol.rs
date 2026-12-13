@@ -34,11 +34,19 @@ pub fn lf(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// El fin de línea de un texto: `\r\n` si es el de la mayoría de sus saltos de línea.
+/// El fin de línea de un texto: `\r\n` si es el de la mayoría de sus saltos de línea, `\r` si
+/// los `\r` sueltos son más que los demás; si no, `\n`.
 pub fn eol_of(raw: &str) -> Eol {
     let crlf = raw.matches("\r\n").count();
     let bare = raw.matches('\n').count() - crlf;
-    if crlf > bare { Eol::CrLf } else { Eol::Lf }
+    let cr = raw.matches('\r').count() - crlf;
+    if cr > crlf && cr > bare {
+        Eol::Cr
+    } else if crlf > bare {
+        Eol::CrLf
+    } else {
+        Eol::Lf
+    }
 }
 
 // ---------- El documento visto desde la vista de código ----------
@@ -89,7 +97,7 @@ fn splice(raw: &str, view: &str, edited: &str, eol: Eol) -> String {
 /// El fin de línea de `raw` si tiene algún salto de línea; si no, `last`: un documento vaciado
 /// no olvida el que tenía.
 pub fn eol_or(raw: &str, last: Eol) -> Eol {
-    if raw.contains('\n') { eol_of(raw) } else { last }
+    if raw.contains(['\n', '\r']) { eol_of(raw) } else { last }
 }
 
 /// Un reemplazo del menú Buscar sobre el documento `raw`: `new_text` con el fin de línea del
@@ -191,6 +199,19 @@ mod tests {
     }
 
     #[test]
+    fn a_cr_file_round_trips_without_newlines() {
+        let raw = to_disk("a\nb\n", Eol::Cr);
+        let (saved, eol) = from_disk(&raw);
+        assert_eq!(eol, Eol::Cr);
+        assert_eq!(tab_to_disk(&raw, &saved, &saved, eol), raw);
+        assert_eq!(tab_to_disk(&raw, &saved, "a\nb\nc\n", eol), "a\rb\rc\r");
+        // Buscar → Reemplazar y la vista de código también respetan el `\r`.
+        assert_eq!(replacement(&raw, view_len(&raw), "x\ny\n").as_deref(), Some("x\ry\r"));
+        assert_eq!(from_view(&raw, "a\nX\n", Eol::Lf).as_deref(), Some("a\rX\r"));
+        assert_eq!(view_line_col(&raw, 2), (1, 0));
+    }
+
+    #[test]
     fn a_tab_leaves_the_untouched_lines_byte_for_byte() {
         // Fines mezclados y un «\r» suelto: solo cambia la línea editada.
         let raw = "a\r\nb\nc\rd\r\ne\r\n";
@@ -228,7 +249,12 @@ mod tests {
         // igual que en el cuadro de texto de la vista de código.
         assert_eq!(from_disk("a\r\nb\r\nc\n"), ("a\nb\nc\n".to_string(), Eol::CrLf));
         assert_eq!(from_disk("a\nb\nc\r\n"), ("a\nb\nc\n".to_string(), Eol::Lf));
-        assert_eq!(from_disk("a\rb"), ("a\nb".to_string(), Eol::Lf));
+        assert_eq!(from_disk("a\rb"), ("a\nb".to_string(), Eol::Cr));
+        // Los que ya eran de mayoría CRLF o LF no cambian, aunque lleven algún `\r` suelto.
+        assert_eq!(eol_of("a\r\nb\r\nc\rd"), Eol::CrLf);
+        assert_eq!(eol_of("a\nb\nc\rd"), Eol::Lf);
+        assert_eq!(eol_of("a\rb\rc\nd"), Eol::Cr);
+        assert_eq!(eol_or("a\rb", Eol::Lf), Eol::Cr);
         // Lo que entra en una pestaña desde fuera de la vista de código (un reemplazo en el
         // sitio, una página rehecha desde su plantilla) se deja también con «\n»…
         assert_eq!(lf("a\r\nb\rc\n"), "a\nb\nc\n");
