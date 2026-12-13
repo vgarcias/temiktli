@@ -21,6 +21,14 @@
   const byId = (id) => document.querySelector('[data-tk-id="' + id + '"]');
   const idOf = (el) => Number(el.getAttribute('data-tk-id'));
 
+  // El acento de la selección: el de Preferencias (Rust pone `window.__tkAccent`) o el cobalto de
+  // serie. Es lo único de la interfaz que llega al lienzo; el tema de la aplicación, no.
+  const accent = () => window.__tkAccent || '#0968c6';
+  const accentSoft = () => {
+    const m = /^#(..)(..)(..)$/.exec(accent());
+    return m ? 'rgba(' + m.slice(1).map((h) => parseInt(h, 16)).join(',') + ',.12)' : 'rgba(9,104,198,.12)';
+  };
+
   // ---------- Fondo ----------
   // Un navegador pinta el lienzo de blanco si ni <html> ni <body> definen fondo. El
   // webview es transparente y dejaría ver el fondo de la ventana (oscuro en Windows
@@ -62,12 +70,12 @@
     overlay.setAttribute('data-tk-overlay', '');
     overlay.style.cssText =
       'position:absolute;pointer-events:none;z-index:2147483647;display:none;' +
-      'outline:2px solid #0968c6;background:rgba(9,104,198,.12);';
+      'outline:2px solid ' + accent() + ';background:' + accentSoft() + ';';
     label = document.createElement('span');
     // La pestaña azul es el asa para arrastrar el elemento (el recuadro sigue sin recibir clics).
     label.style.cssText =
       'position:absolute;left:-2px;bottom:100%;margin-bottom:2px;padding:1px 6px;' +
-      'font:11px/16px system-ui,sans-serif;color:#fff;background:#0968c6;white-space:nowrap;' +
+      'font:11px/16px system-ui,sans-serif;color:#fff;background:' + accent() + ';white-space:nowrap;' +
       'pointer-events:auto;cursor:grab;user-select:none;-webkit-user-select:none;';
     label.title = t('canvas.drag_handle_title');
     label.addEventListener('mousedown', startDrag, true);
@@ -274,6 +282,16 @@
   }
 
   window.__tk = {
+    // El acento cambió en Preferencias: lo ya dibujado lo toma sin recargar la página.
+    setAccent(color) {
+      window.__tkAccent = color || null;
+      if (overlay) {
+        overlay.style.outline = '2px solid ' + accent();
+        overlay.style.background = accentSoft();
+        if (label) label.style.background = accent();
+      }
+      if (guides) guides.textContent = guideCss();
+    },
     // Marca los elementos que fija la plantilla de la página (solo en el lienzo: lo guardado sale
     // del documento de Rust). Lista vacía: nada bloqueado.
     setLocked(ids) {
@@ -385,8 +403,8 @@
 
   // Mientras se arrastra se enciende solo el borde de los elementos que enmarcan el hueco donde
   // caería: el anterior y el siguiente (o el propio contenedor, si se suelta dentro de uno vacío).
-  const GUIDE_CSS =
-    '[data-tk-hover]{outline:1px dashed #0968c6!important;outline-offset:-1px!important}';
+  const guideCss = () =>
+    '[data-tk-hover]{outline:1px dashed ' + accent() + '!important;outline-offset:-1px!important}';
   let guides = null;
   let lit = [];
 
@@ -394,7 +412,7 @@
     if (on && !guides) {
       guides = document.createElement('style');
       guides.setAttribute('data-tk-overlay', '');
-      guides.textContent = GUIDE_CSS;
+      guides.textContent = guideCss();
       document.documentElement.appendChild(guides);
     } else if (!on && guides) {
       guides.remove();
@@ -425,7 +443,7 @@
     const on = drag && drag.active;
     document.documentElement.style.cursor = !on ? '' : dropOk ? 'grabbing' : 'not-allowed';
     if (drag && drag.ghost) {
-      drag.ghost.style.background = dropOk ? '#0968c6' : '#dc2626';
+      drag.ghost.style.background = dropOk ? accent() : '#dc2626';
       drag.ghost.textContent = drag.name + (dropOk || !dropWhy ? '' : ' — ' + dropWhy);
     }
   }
@@ -470,7 +488,7 @@
       g.setAttribute('data-tk-overlay', '');
       g.style.cssText =
         'position:fixed;pointer-events:none;z-index:2147483647;padding:1px 8px;border-radius:3px;' +
-        'font:11px/16px system-ui,sans-serif;color:#fff;background:#0968c6;white-space:nowrap;' +
+        'font:11px/16px system-ui,sans-serif;color:#fff;background:' + accent() + ';white-space:nowrap;' +
         'box-shadow:0 2px 8px rgba(0,0,0,.35);opacity:.92;';
       document.documentElement.appendChild(g);
       drag.ghost = g;

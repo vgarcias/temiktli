@@ -5,6 +5,7 @@
 // Sin consola en Windows al abrir la aplicación; en desarrollo (debug) se conserva para ver los logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accent;
 mod backups;
 mod config;
 mod eol;
@@ -68,8 +69,8 @@ const DOMTREE_JS: &str = include_str!("../assets/domtree.js");
 
 /// La vista de código con coloreador y autocompletado incluidos (un solo documento, sin
 /// cargas externas).
-fn code_page() -> String {
-    with_i18n(CODE_HTML)
+fn code_page(prefs: &Prefs) -> String {
+    with_i18n(CODE_HTML, prefs)
         .replacen("/*HIGHLIGHT_JS*/", HIGHLIGHT_JS, 1)
         .replacen("/*COMPLETE_JS*/", COMPLETE_JS, 1)
         .replacen("/*FIND_JS*/", FIND_JS, 1)
@@ -105,22 +106,22 @@ fn active_lang(active_file: Option<&str>) -> &'static str {
 }
 
 /// El panel con la lógica del árbol DOM incluida (un solo documento, sin cargas externas).
-fn panel_page() -> String {
-    with_i18n(PANEL_HTML_SRC).replacen("/*DOMTREE_JS*/", DOMTREE_JS, 1)
+fn panel_page(prefs: &Prefs) -> String {
+    with_i18n(PANEL_HTML_SRC, prefs).replacen("/*DOMTREE_JS*/", DOMTREE_JS, 1)
 }
 
 /// La barra de menús.
-fn toolbar_page() -> String {
-    with_i18n(TOOLBAR_HTML)
+fn toolbar_page(prefs: &Prefs) -> String {
+    with_i18n(TOOLBAR_HTML, prefs)
 }
 
 /// Los menús desplegables, con el motor de búsqueda y el catálogo de etiquetas incluidos
 /// (los nombres de las categorías ya en el idioma activo).
-fn popup_page() -> String {
+fn popup_page(prefs: &Prefs) -> String {
     let categories = temiktli_core::tag_menu_json().to_string();
     // Las maquetas de «Nuevo»: su clave y su nombre en el idioma activo.
     let starters = serde_json::to_string(&starters::STARTERS.map(|(kind, name)| (kind, t(name)))).expect("json");
-    with_i18n(POPUP_HTML_SRC)
+    with_i18n(POPUP_HTML_SRC, prefs)
         .replacen("/*FIND_JS*/", FIND_JS, 1)
         // Los marcadores llevan su valor vacío (`[]`): se sustituyen juntos.
         .replacen("/*TAGS_JSON*/[]", &categories, 1)
@@ -128,14 +129,22 @@ fn popup_page() -> String {
 }
 
 /// La ventana Preferencias.
-fn prefs_page() -> String {
-    with_i18n(PREFS_HTML_SRC)
+fn prefs_page(prefs: &Prefs) -> String {
+    with_i18n(PREFS_HTML_SRC, prefs)
 }
 
 /// Lo que recibe la ventana Preferencias (`__prefs.update`): las preferencias, si hay dónde
-/// guardarlas y el idioma elegido (que vive fuera de `Prefs`).
+/// guardarlas, el idioma elegido (que vive fuera de `Prefs`) y, con un acento corregido para que
+/// se lea, los dos colores que se usan (`accent_colors`; si no, `null`).
 fn prefs_window_json(prefs: &Prefs, storage: bool, language: &str) -> String {
-    serde_json::json!({ "prefs": prefs, "storage": storage, "language": language }).to_string()
+    let accent_colors = prefs
+        .accent
+        .as_deref()
+        .map(accent::accent_colors)
+        .filter(|c| c.adjusted)
+        .map(|c| serde_json::json!({ "light": c.light, "dark": c.dark }));
+    serde_json::json!({ "prefs": prefs, "storage": storage, "language": language, "accent_colors": accent_colors })
+        .to_string()
 }
 
 /// Los textos del idioma activo (con el inglés debajo) incrustados en `i18n.js`.
@@ -144,9 +153,12 @@ fn i18n_js() -> String {
 }
 
 /// Una página de webview con su `i18n.js` puesto en el marcador `/*I18N_JS*/` y los colores
-/// compartidos (`theme.css`) en el marcador `/*THEME_CSS*/`.
-fn with_i18n(page: &str) -> String {
-    page.replacen("/*THEME_CSS*/", THEME_CSS, 1).replacen("/*I18N_JS*/", &i18n_js(), 1)
+/// compartidos (`theme.css`) en el marcador `/*THEME_CSS*/`. Delante del diccionario, en el mismo
+/// `<script>` del `<head>`, lleva el tema y el acento de las preferencias (`accent::theme_js`): la
+/// página nace ya con ellos y no parpadea.
+fn with_i18n(page: &str, prefs: &Prefs) -> String {
+    page.replacen("/*THEME_CSS*/", THEME_CSS, 1)
+        .replacen("/*I18N_JS*/", &format!("{}\n{}", accent::theme_js(prefs), i18n_js()), 1)
 }
 
 /// El script del lienzo con sus (pocos) textos en el idioma activo.
@@ -1478,7 +1490,13 @@ impl App {
             let data = prefs_window_json(&self.prefs, self.config_path.is_some(), &self.language);
             eval(view, &format!("window.__prefs && window.__prefs.update({data})"));
         }
-        // Aquí irá el JS del tema y del acento de cada vista (Tarea 4).
+        // El tema y el acento de la aplicación, en cada vista propia. El lienzo solo recibe el acento
+        // de la selección: la página del usuario no cambia de tema.
+        let theme = accent::theme_js(&self.prefs);
+        for view in [&self.panel, &self.toolbar, &self.code, &self.popup].into_iter().chain(self.prefs_view.as_ref()) {
+            eval(view, &theme);
+        }
+        eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
     }
 
     /// Guarda `self.prefs` en `config.json` (sin pisar el resto de la configuración) y las reparte
@@ -3867,7 +3885,11 @@ impl App {
                 self.send_catalog();
             }
             // `push_locks`, al final de `handle`, le manda las marcas a la página ya cargada.
-            FromWebview::CanvasLoaded => self.locks = None,
+            FromWebview::CanvasLoaded => {
+                self.locks = None;
+                // El documento nuevo nace con el acento con que se creó el lienzo: se le pone el de ahora.
+                eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
+            }
             FromWebview::MenusReady => {
                 if std::mem::take(&mut self.start_pending) {
                     self.open_menu(START_MENU.to_string(), 0.0);
@@ -5805,7 +5827,7 @@ mod tests {
 
     #[test]
     fn code_page_embeds_the_highlighter_without_breaking_out_of_its_script() {
-        let page = code_page();
+        let page = code_page(&Prefs::default());
         for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/"] {
             assert!(!page.contains(marker), "{marker} sin sustituir");
         }
@@ -5818,7 +5840,7 @@ mod tests {
 
     #[test]
     fn panel_page_embeds_the_dom_tree_without_breaking_out_of_its_script() {
-        let page = panel_page();
+        let page = panel_page(&Prefs::default());
         assert!(!page.contains("/*DOMTREE_JS*/"), "marcador sin sustituir");
         assert!(page.contains("root.domTree") && PANEL_HTML_SRC.contains("window.domTree"));
         // Tres bloques <script> (textos, árbol y panel): otro cierre dentro del JS insertado
@@ -5972,17 +5994,30 @@ mod tests {
         assert!(PREFS_HTML_SRC.contains("type: 'SetLanguage'") && PREFS_HTML_SRC.contains("data-lang"));
         assert!(PREFS_HTML_SRC.contains("data.language"));
         // Cada página lleva su diccionario incrustado: ni marcador ni claves sin resolver.
-        for page in [code_page(), panel_page(), popup_page(), toolbar_page(), prefs_page(), inject_js()] {
+        for page in [code_page(&Prefs::default()), panel_page(&Prefs::default()), popup_page(&Prefs::default()), toolbar_page(&Prefs::default()), prefs_page(&Prefs::default()), inject_js()] {
             assert!(!page.contains("/*I18N_JS*/") && !page.contains("/*I18N_JSON*/"), "marcador sin sustituir");
             assert!(page.contains("\"menu.file.open\":\"Open…\"") || page.contains("\"canvas.no_box\""), "sin diccionario");
         }
         // Las cuatro vistas comparten los colores: ninguna trae su propia paleta ni deja el marcador.
-        for page in [code_page(), panel_page(), popup_page(), toolbar_page(), prefs_page()] {
+        for page in [code_page(&Prefs::default()), panel_page(&Prefs::default()), popup_page(&Prefs::default()), toolbar_page(&Prefs::default()), prefs_page(&Prefs::default())] {
             assert!(!page.contains("/*THEME_CSS*/"), "marcador de colores sin sustituir");
             assert!(page.contains("--accent:") && page.contains("--line-ctl:"), "sin colores compartidos");
         }
         for src in [CODE_HTML, PANEL_HTML_SRC, POPUP_HTML_SRC, TOOLBAR_HTML, PREFS_HTML_SRC] {
             assert!(!src.contains(":root"), "una vista define colores propios en vez de usar theme.css");
+        }
+    }
+
+    #[test]
+    fn the_dark_variables_also_follow_data_theme() {
+        assert!(THEME_CSS.contains(r#":root[data-theme="dark"]"#));
+        assert!(THEME_CSS.contains(r#":root:not([data-theme="light"])"#));
+        // El acento propio se usa si está, y si no el de serie.
+        assert!(THEME_CSS.contains("var(--accent-l, #0968c6)") && THEME_CSS.contains("var(--accent-d, #6fb0f5)"));
+        // Con `ui_theme` forzado, la página del primer instante ya lo lleva puesto.
+        let p = Prefs { ui_theme: "dark".into(), ..Prefs::default() };
+        for page in [code_page(&p), panel_page(&p), popup_page(&p), toolbar_page(&p), prefs_page(&p)] {
+            assert!(page.contains("dataset.theme='dark'"), "sin tema desde el primer instante");
         }
     }
 
@@ -5998,7 +6033,7 @@ mod tests {
 
     #[test]
     fn the_new_menu_gets_every_starter_with_its_name_in_the_active_language() {
-        let page = popup_page();
+        let page = popup_page(&Prefs::default());
         assert!(!page.contains("/*STARTERS_JSON*/"), "marcador sin sustituir");
         assert!(
             page.contains(r#"const STARTERS = [["blank","Blank page"],["basic","Basic: header, content, footer"],["sidebar","Two columns with sidebar"],["landing","Landing page"]];"#),
@@ -6210,13 +6245,13 @@ mod tests {
 
     #[test]
     fn popup_page_embeds_the_search_engine_without_breaking_out_of_its_script() {
-        let page = popup_page();
+        let page = popup_page(&Prefs::default());
         assert!(!page.contains("/*FIND_JS*/"), "marcador sin sustituir");
         assert!(page.contains("root.htmlFind"));
         // Tres bloques <script> (textos, motor de búsqueda y lógica de los menús).
         assert_eq!(page.matches("</script").count(), 3);
         // El panel ya no lleva el motor: no tiene búsqueda.
-        assert!(!panel_page().contains("htmlFind"));
+        assert!(!panel_page(&Prefs::default()).contains("htmlFind"));
     }
 
     /// Regresión de un bloqueo real: cada `MenuSize` que manda el menú provoca una actualización de
@@ -6726,6 +6761,15 @@ mod tests {
         assert_eq!(json["prefs"]["tab_size"], 2);
         assert_eq!(json["storage"], false);
         assert_eq!(json["language"], "es");
+        assert!(json["accent_colors"].is_null(), "sin acento no hay aviso");
+        // Un acento que se lee tal cual no avisa; uno corregido manda los dos colores que se usan.
+        let with = |a: &str| -> serde_json::Value {
+            let p = Prefs { accent: Some(a.into()), ..Prefs::default() };
+            serde_json::from_str(&prefs_window_json(&p, true, "es")).unwrap()
+        };
+        assert!(with("#0968c6")["accent_colors"].is_null());
+        let shown = &with("#ffff00")["accent_colors"];
+        assert!(shown["light"].as_str().is_some_and(|c| c != "#ffff00") && shown["dark"] == "#ffff00");
         assert!(PREFS_HTML_SRC.contains("data.storage") && PREFS_HTML_SRC.contains("prefs.no_storage"));
         // Archivo → Preferencias… abre la ventana.
         assert!(POPUP_HTML_SRC.contains(r#"data-msg="OpenPreferences""#));
@@ -6797,7 +6841,7 @@ mod tests {
 
     #[test]
     fn the_tag_menu_is_built_from_the_catalog_the_editor_can_create() {
-        let page = popup_page();
+        let page = popup_page(&Prefs::default());
         assert!(!page.contains("/*TAGS_JSON*/"), "marcador sin sustituir");
         // El JSON insertado es una lista de { name, tags, groups } con los nombres traducidos.
         let json = temiktli_core::tag_menu_json().to_string();
@@ -7705,7 +7749,7 @@ fn show_prefs_window(
     let data = prefs_window_json(&app.prefs, app.config_path.is_some(), &app.language);
     let proxy = proxy.clone();
     let built = webview_builder()
-        .with_html(prefs_page())
+        .with_html(prefs_page(&app.prefs))
         // Lo que se manda antes de que la página termine de cargar se perdería: el estado inicial
         // va ya en el documento.
         .with_initialization_script(format!("window.__prefsInitial = {data};"))
@@ -7828,7 +7872,7 @@ fn run() -> wry::Result<()> {
         .with_bounds(lay.canvas)
         .with_custom_protocol("tk".into(), move |_id, req| serve(&shared_for_protocol, &req))
         .with_url(canvas_url(&canvas_dir, 0))
-        .with_initialization_script(inject_js())
+        .with_initialization_script(format!("{}{}", accent::canvas_accent_init(&cfg.prefs), inject_js()))
         // Nunca salir del documento: enlaces y redirecciones de la página no navegan.
         .with_navigation_handler(|url| url.starts_with(ORIGIN))
         // Cada recarga del lienzo estrena un documento sin marcas: un `eval` mandado al pedir la
@@ -7846,19 +7890,19 @@ fn run() -> wry::Result<()> {
 
     let panel = webview_builder()
         .with_bounds(lay.panel)
-        .with_html(panel_page())
+        .with_html(panel_page(&cfg.prefs))
         .with_ipc_handler(move |req| forward(&panel_proxy, req.body()))
         .build_as_child(&window)?;
 
     let code = webview_builder()
         .with_bounds(lay.code)
-        .with_html(code_page())
+        .with_html(code_page(&cfg.prefs))
         .with_ipc_handler(move |req| forward(&code_proxy, req.body()))
         .build_as_child(&window)?;
 
     let toolbar = webview_builder()
         .with_bounds(lay.toolbar)
-        .with_html(toolbar_page())
+        .with_html(toolbar_page(&cfg.prefs))
         .with_ipc_handler(move |req| forward(&toolbar_proxy, req.body()))
         .build_as_child(&window)?;
 
@@ -7867,7 +7911,7 @@ fn run() -> wry::Result<()> {
     let popup = webview_builder()
         .with_bounds(lay.toolbar)
         .with_visible(false)
-        .with_html(popup_page())
+        .with_html(popup_page(&cfg.prefs))
         .with_ipc_handler(move |req| forward(&popup_proxy, req.body()))
         .build_as_child(&window)?;
 

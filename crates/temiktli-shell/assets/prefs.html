@@ -350,6 +350,7 @@
   lang.append(option('system', t('prefs.language_system')));
   (window.__i18n.dict['$languages'] || []).forEach((l) => lang.append(option(l.code, l.name)));
   let language = 'system';
+  let accentColors = null;   // { light, dark } si el acento se corrigió; si no, null
   lang.addEventListener('change', () => send({ type: 'SetLanguage', lang: lang.value }));
 
   // `force`: también el campo en el que se está escribiendo (si no, lo que llega de Rust mientras
@@ -368,6 +369,10 @@
       else input.value = v;
     });
     $('accent-reset').disabled = !current.accent;
+    // Si el acento se corrigió para que se lea en un tema, se dice con qué dos colores se usa.
+    const note = $('accent-adjusted');
+    note.hidden = !(current.accent && accentColors);
+    if (!note.hidden) note.textContent = t('prefs.accent_adjusted', { light: accentColors.light, dark: accentColors.dark });
     layoutButtons.forEach((b) => {
       const on = b.dataset.value === current.layout;
       b.setAttribute('aria-checked', String(on));
@@ -407,6 +412,7 @@
       if (!data) return;
       if (data.prefs) current = data.prefs;
       if (typeof data.language === 'string') language = data.language;
+      accentColors = data.accent_colors || null;
       $('prefs-nostorage').hidden = data.storage !== false;
       render();
     },

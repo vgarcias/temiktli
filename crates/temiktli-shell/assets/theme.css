@@ -10,7 +10,7 @@
 
    Cada par texto/fondo está comprobado (4,5:1 el texto, 3:1 el borde de los controles). */
 :root {
-  color-scheme: light dark;
+  color-scheme: light dark;   /* con el tema forzado, lo de abajo lo fija */
 
   /* Superficies */
   --bg: #f1ebda;        /* hundido: barras de fondo, fila bajo el cursor */
@@ -28,8 +28,8 @@
   --line-ctl: #8f8671;  /* contorno de botones y campos */
 
   /* Acción */
-  --accent: #0968c6;    /* el cobalto del logo, el mismo que dibuja la selección en el lienzo */
-  --on-accent: #fffdf7;
+  --accent: var(--accent-l, #0968c6);    /* el cobalto del logo, el mismo que dibuja la selección en el lienzo */
+  --on-accent: var(--on-accent-l, #fffdf7);   /* --accent-l y --on-accent-l, si se eligió acento */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--panel));
 
   /* Estados */
@@ -52,8 +52,10 @@
   --c-sel: #a3261a; --c-num: #a8400a; --c-at: #7a2e9e; --c-fn: #075f8f; --c-kw: #7a2e9e;
   --c-server: #a8266a;   /* bloques de servidor <% … %> */
 }
+/* Oscuro: el del sistema (salvo que la aplicación fuerce el claro) o el forzado en Preferencias. Las
+   dos copias llevan lo mismo. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0c1a2e;
     --panel: #12233b;
     --field: #0a1525;
@@ -66,8 +68,8 @@
     --line: #24395a;
     --line-ctl: #62799e;
 
-    --accent: #6fb0f5;
-    --on-accent: #0b1320;
+    --accent: var(--accent-d, #6fb0f5);
+    --on-accent: var(--on-accent-d, #0b1320);
 
     --danger: #ff8a7a;
     --warn: #e5b45a;
@@ -86,6 +88,40 @@
     --c-server: #ff9ccf;
   }
 }
+:root[data-theme="dark"] {
+  --bg: #0c1a2e;
+  --panel: #12233b;
+  --field: #0a1525;
+
+  --fg: #f1ebda;
+  --muted: #a8b6cc;      /* secundario: del azul de la superficie, no un gris ajeno */
+  --disabled: #8696b0;
+  --off: #62738c;
+
+  --line: #24395a;
+  --line-ctl: #62799e;
+
+  --accent: var(--accent-d, #6fb0f5);
+  --on-accent: var(--on-accent-d, #0b1320);
+
+  --danger: #ff8a7a;
+  --warn: #e5b45a;
+  --ok: #7fcf9c;
+  --on-status: #0b1320;
+  --mark: #f4d35e;
+  --mark-fg: #1d1b16;
+
+  --sel-mark: rgba(111, 176, 245, .30);
+
+  --shadow: 0 6px 18px rgba(0, 0, 0, .45);
+
+  --c-tag: #7fb8f7; --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
+  --c-doctype: #c9a5f2; --c-ent: #c9a5f2; --c-punct: #9aa7bd; --c-prop: #7fd0e6;
+  --c-sel: #ff9a8c; --c-num: #f7a66b; --c-at: #c9a5f2; --c-fn: #7fd6c2; --c-kw: #c9a5f2;
+  --c-server: #ff9ccf;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 /* Lo que el navegador dibuja por su cuenta también lleva los colores de la casa. */
 * { scrollbar-width: thin; scrollbar-color: var(--line-ctl) transparent; }
