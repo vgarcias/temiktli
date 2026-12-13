@@ -832,6 +832,15 @@ fn server_refusal(before: &str, after: &SavedHtml, editable: bool) -> Option<Str
     }
 }
 
+/// Si guardar `saved` (el `to_saved_html()` de `doc`) escribiría el texto anterior de una
+/// página de servidor en lugar de lo editado, el aviso que lo explica: entonces no se guarda.
+fn server_save_refusal(doc: &Document, saved: &SavedHtml) -> Option<String> {
+    match &saved.mode {
+        SaveMode::Normalized(why) if doc.is_server() => Some(t!("status.server_save_refused", why = why)),
+        _ => None,
+    }
+}
+
 /// Lo que se comprueba antes de una orden del diseño en una página de servidor.
 #[derive(Clone, Copy, Debug)]
 enum ServerCheck<'a> {
@@ -3895,7 +3904,8 @@ impl App {
             }
             FromWebview::SnippetDraft { index } => self.snippet_draft(index),
             FromWebview::DraftText { text } => self.send_draft(&text),
-            FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),            FromWebview::EditText { id, text } => {
+            FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),
+            FromWebview::EditText { id, text } => {
                 if self.server_refuses(Some(ServerCheck::Text(id))) {
                     // Su texto con código no se puede escribir (`text` da `None`): el lienzo,
                     // que ya muestra lo tecleado, vuelve a cargar el documento, que no cambió.
@@ -4820,6 +4830,10 @@ impl App {
     }
 
     fn save(&mut self, as_new: bool) -> bool {
+        // Antes de preguntar dónde: si no se va a guardar, el diálogo sobra.
+        if self.server_save_refused(&self.doc.to_saved_html()) {
+            return false;
+        }
         let target = match (&self.path, as_new) {
             (Some(p), false) => p.clone(),
             _ => {
@@ -4841,6 +4855,12 @@ impl App {
     /// Guarda el documento en `target` (y las pestañas con cambios). Si es una plantilla,
     /// actualiza las páginas hechas con ella, que quedan como pestañas sin guardar.
     fn save_to(&mut self, target: PathBuf) -> bool {
+        // Una página de servidor cuyo cambio no se puede trasladar a su texto no se guarda: se
+        // escribiría el texto anterior y se daría por guardado lo editado. Sigue con cambios.
+        let saved = self.doc.to_saved_html();
+        if self.server_save_refused(&saved) {
+            return false;
+        }
         // Temiktli reescribe el archivo normalizado: antes se conserva el original.
         let store = backup_store();
         let kept = match backups::keep_original(store.as_deref(), &target) {
@@ -4850,7 +4870,6 @@ impl App {
                 return false;
             }
         };
-        let saved = self.doc.to_saved_html();
         match write_page(&target, &saved.html, self.doc_bom) {
             Ok(()) => {
                 // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
@@ -4898,6 +4917,17 @@ impl App {
                 self.status = t!("status.save_failed", error = e);
                 false
             }
+        }
+    }
+
+    /// `true` (con el aviso en la barra) si `saved` no se debe guardar: `server_save_refusal`.
+    fn server_save_refused(&mut self, saved: &SavedHtml) -> bool {
+        match server_save_refusal(&self.doc, saved) {
+            Some(msg) => {
+                self.status = msg;
+                true
+            }
+            None => false,
         }
     }
 
@@ -5056,6 +5086,24 @@ mod tests {
         // Una página completa no tiene regiones: cualquier resultado que se guarde tal cual vale.
         assert_eq!(server_refusal(FULL_PAGE, &preserved(format!("{FULL_PAGE}<p>n</p>\n")), true), None);
         assert_eq!(server_refusal(FULL_PAGE, &preserved(FULL_PAGE.replace("Hola", "Adiós")), true), None);
+    }
+
+    /// Guardar nunca escribe el texto anterior de una página de servidor como si fuera lo editado.
+    #[test]
+    fn saving_a_server_page_refuses_its_previous_text() {
+        let mut doc = Document::parse_in(FULL_PAGE, Dialect::Server);
+        assert_eq!(server_save_refusal(&doc, &doc.to_saved_html()), None);
+        // Se fuerza lo que no se puede trasladar: el mapa apunta a otro texto.
+        doc.rebase_source("<%@ Page Language=\"C#\" %>\n<p>otro</p>\n");
+        let saved = doc.to_saved_html();
+        let SaveMode::Normalized(why) = &saved.mode else { panic!("se esperaba Normalized: {saved:?}") };
+        let msg = server_save_refusal(&doc, &saved).expect("debe rechazarse");
+        assert_eq!(msg, t!("status.server_save_refused", why = why));
+        assert_eq!(status_kind(&msg), "error");
+        // En HTML, lo normalizado se guarda como siempre (con su aviso).
+        let html = Document::parse(FULL_PAGE);
+        let normalized = SavedHtml { html: FULL_PAGE.to_string(), mode: SaveMode::Normalized("x".into()) };
+        assert_eq!(server_save_refusal(&html, &normalized), None);
     }
 
     #[test]

@@ -514,6 +514,7 @@
   },
 
   "status": {
+    "server_save_refused": "⚠ No se ha guardado: lo editado en el diseño no se puede llevar al texto de esta página sin alterarlo ({why}). Deshazlo o haz el cambio en la vista de código.",
     "server_locked_design": "⚠ El diseño de esta página está bloqueado porque su HTML no se puede analizar con seguridad. Edítala en la vista de código.",
     "server_edit_refused": "⚠ Este cambio no se puede hacer desde el diseño sin alterar el resto de la página. Hazlo en la vista de código.",
     "server_outside_region": "⚠ En esta página todo el contenido va dentro de una región. Selecciona antes un elemento del contenido.",

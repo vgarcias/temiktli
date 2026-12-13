@@ -514,6 +514,7 @@
   },
 
   "status": {
+    "server_save_refused": "⚠ Non enregistré : ce qui a été modifié dans la vue de conception ne peut pas être reporté dans le texte de cette page sans l'altérer ({why}). Annulez-le ou faites la modification dans la vue du code.",
     "server_locked_design": "⚠ La conception de cette page est verrouillée, car son HTML ne peut pas être analysé en toute sécurité. Modifiez-la dans la vue du code.",
     "server_edit_refused": "⚠ Cette modification ne peut pas être faite depuis la vue de conception sans altérer le reste de la page. Faites-la dans la vue du code.",
     "server_outside_region": "⚠ Sur cette page, tout le contenu va dans une région. Sélectionnez d'abord un élément du contenu.",

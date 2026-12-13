@@ -514,6 +514,7 @@
   },
 
   "status": {
+    "server_save_refused": "⚠ Nie zapisano: tego, co zmieniono w widoku projektu, nie da się przenieść do tekstu tej strony bez jego naruszenia ({why}). Cofnij to albo wprowadź zmianę w widoku kodu.",
     "server_locked_design": "⚠ Projekt tej strony jest zablokowany, bo jej HTML nie da się bezpiecznie przeanalizować. Edytuj ją w widoku kodu.",
     "server_edit_refused": "⚠ Tej zmiany nie da się wprowadzić w widoku projektu bez naruszenia reszty strony. Zrób to w widoku kodu.",
     "server_outside_region": "⚠ Na tej stronie cała treść znajduje się w obszarze. Najpierw zaznacz element treści.",
