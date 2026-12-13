@@ -553,12 +553,46 @@
       insert(e.key + close);
       caretAt(pos + 1);
       suppress = false;
+      autoPairs.push({ open: pos, close: pos + 1 });
       hidePopup();
-    } else if ((e.key === '}' || e.key === ']' || e.key === ')') && ta.value[pos] === e.key) {
+      return;
+    }
+    // Solo se salta un cierre que se insertó solo y sigue pendiente: otro `)` escrito a mano se inserta.
+    const i = autoPairs.findIndex((q) => q.close === pos && ta.value[pos] === e.key);
+    if (i >= 0) {
       e.preventDefault();
+      autoPairs.splice(i, 1);
       caretAt(pos + 1);
     }
   }
+
+  // Las parejas de llaves insertadas solas que aún esperan su cierre. Cada edición las mueve (o las
+  // descarta si toca la pareja o cambia de línea) y salir de entre ellas con el cursor las anula.
+  let autoPairs = [];
+  let pairLen = 0;   // largo del texto tras la última edición, para saber cuánto cambió
+  function trackPairs() {
+    const delta = ta.value.length - pairLen;
+    pairLen = ta.value.length;
+    if (!autoPairs.length || delta === 0) { if (delta !== 0) autoPairs = []; return; }
+    const c = ta.selectionStart, text = ta.value;
+    const at = delta > 0 ? c - delta : c;            // dónde empezó el cambio
+    const end = delta > 0 ? at : at - delta;         // hasta dónde llegaba lo quitado (en el texto viejo)
+    const moved = [];
+    for (const q of autoPairs) {
+      if (delta < 0 && q.close >= at && q.close < end) continue;   // se borró su cierre
+      const shift = (p) => (p >= (delta > 0 ? at : end) ? p + delta : p);
+      const next = { open: shift(q.open), close: shift(q.close) };
+      if (delta < 0 && q.open >= at && q.open < end) continue;     // se borró su apertura
+      if (text[next.close] !== ops.pairFor(text[next.open]) || text.slice(next.open, next.close).includes('\n')) continue;
+      moved.push(next);
+    }
+    autoPairs = moved;
+  }
+  document.addEventListener('selectionchange', () => {
+    if (document.activeElement !== ta || !autoPairs.length) return;
+    const c = ta.selectionStart;
+    autoPairs = autoPairs.filter((q) => ta.selectionEnd === c && c > q.open && c <= q.close);
+  });
 
   // Tras «=» una comilla se completa con su pareja; ante la de cierre, se salta.
   function pairQuote(e) {
@@ -851,6 +885,7 @@
 
   // ---------- Eventos del editor ----------
   ta.addEventListener('input', (e) => {
+    trackPairs();
     clearExtMark();
     dropPair();
     updatePair();
@@ -1054,7 +1089,9 @@
       if (ta.value === text) { paint(); refindIfOpen(); applied = text; setState(t('code.state_synced'), false); return; }
       const top = ta.scrollTop, left = ta.scrollLeft;
       extMark = null;
+      autoPairs = [];
       ta.value = text;
+      pairLen = text.length;
       ta.scrollTop = top; ta.scrollLeft = left;
       paint();
       dropPair();

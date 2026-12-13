@@ -2503,6 +2503,21 @@ async function scenarioPreferences(root) {
     ok('llaves: «{» deja «{}» con el cursor dentro', pair[0] === '{}' && pair[1] === 1, JSON.stringify(pair));
     await s.code.keyboard.press('Control+Z');
     ok('…y un Ctrl+Z quita las dos', !!(await until(async () => (await codeText(s)) === '', 3000)), JSON.stringify(await codeText(s)));
+    // Solo se salta el cierre que se insertó solo.
+    await clearCode();
+    await s.code.keyboard.type('()');
+    const typed = await s.code.evaluate(() => { const ta = document.getElementById('src'); return [ta.value, ta.selectionStart]; });
+    ok('llaves: «(» y luego «)» dan «()» con el cursor detrás', typed[0] === '()' && typed[1] === 2, JSON.stringify(typed));
+    await clearCode();
+    await s.code.keyboard.type('(a)');
+    ok('llaves: «(a)» se escribe entero', (await codeText(s)) === '(a)', JSON.stringify(await codeText(s)));
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      ta.value = 'f(g())'; ta.dispatchEvent(new Event('input')); ta.setSelectionRange(4, 4);
+    });
+    await sleep(300);
+    await s.code.keyboard.type(')');
+    ok('llaves: sin pareja automática pendiente, «)» se inserta', (await codeText(s)) === 'f(g()))', JSON.stringify(await codeText(s)));
     ok('la vista de código no dio errores de JavaScript', codeErrors.length === 0, JSON.stringify(codeErrors));
   } finally { await close(s); }
 }
