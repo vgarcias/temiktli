@@ -30,7 +30,7 @@ const INLINE_TAGS: &[&str] = &[
 
 /// Tamaño máximo del interior que se ofrece para editar en Propiedades (se reenvía con cada
 /// cambio); más allá, se edita en la vista de código.
-const MAX_INNER_HTML: usize = 20_000;
+pub const MAX_INNER_HTML: usize = 20_000;
 
 /// SVG gris de 200x100 para que una imagen nueva sea visible y seleccionable.
 const PLACEHOLDER_IMG: &str = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' \

@@ -38,7 +38,7 @@ use temiktli_core::{
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SavedHtml, SelectionInfo, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
     add_rule, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
-    expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr,
+    expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr, MAX_INNER_HTML,
 };
 use wry::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use wry::http::{Request, Response, header::CONTENT_TYPE};
@@ -1131,6 +1131,9 @@ struct App {
     dragging: bool,
     /// Sube con cada cambio del documento; invalida `span_index`.
     doc_version: u32,
+    /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
+    /// servidor, para la versión del documento y el id dados (ver `selection_info`).
+    inner_cache: std::cell::RefCell<Option<(u32, NodeId, (Option<String>, bool))>>,
     /// Elementos que fija la plantilla de la página y la versión del documento para la que se
     /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
     locks: Option<(u32, Vec<NodeId>)>,
@@ -1330,10 +1333,6 @@ fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<String, String> {
     tabs.iter().filter(|c| filekind::is_sheet(&c.rel)).map(|c| (site::rel_key(&c.rel), c.text.clone())).collect()
 }
 
-/// Tamaño máximo del interior que Propiedades ofrece para editar (el mismo tope que el núcleo
-/// aplica en `selection_info`); más allá, se edita en la vista de código.
-const MAX_INNER_HTML: usize = 20_000;
-
 /// Anchos que ofrece el selector del panel. Cualquier otro valor se rechaza.
 const VIEWPORT_PRESETS: &[u32] = &[375, 768, 1024];
 
@@ -1448,10 +1447,22 @@ impl App {
     fn selection_info(&self, id: NodeId) -> Option<SelectionInfo> {
         let mut info = self.doc.selection_info(id)?;
         if self.doc.is_server() && info.text.is_none() && info.can_delete {
-            (info.inner_html, info.inner_large) = match self.doc.inner_source(&self.doc.to_saved_html().html, id) {
-                Some(inner) if inner.len() > MAX_INNER_HTML => (None, true),
-                other => (other, false),
+            // Reanalizar la página en cada envío (también al arrastrar) es caro: se guarda por
+            // (versión del documento, id).
+            let mut cache = self.inner_cache.borrow_mut();
+            let hit = cache.as_ref().filter(|(v, n, _)| *v == self.doc_version && *n == id);
+            let inner = match hit {
+                Some((_, _, inner)) => inner.clone(),
+                None => {
+                    let inner = match self.doc.inner_source(&self.doc.to_saved_html().html, id) {
+                        Some(inner) if inner.len() > MAX_INNER_HTML => (None, true),
+                        other => (other, false),
+                    };
+                    *cache = Some((self.doc_version, id, inner.clone()));
+                    inner
+                }
             };
+            (info.inner_html, info.inner_large) = inner;
         }
         Some(info)
     }
@@ -1677,6 +1688,8 @@ impl App {
             changed = true;
         }
         if let Some(target) = target {
+            // Un aviso anterior no cuenta como el rechazo de este paso (ver más abajo).
+            self.status.clear();
             let done = match target {
                 Some(target) => self.edit_sheet(target.style, target.file.as_deref(), "step.page_props", |css| {
                     with_page_style(css, &style).filter(|new| new != css)
@@ -1693,6 +1706,11 @@ impl App {
                     }
                 }
             };
+            if !done && self.status.starts_with('⚠') {
+                // El título ya quedó aplicado (es un paso aparte, que se puede deshacer): el motivo
+                // del rechazo no se pisa con «aplicado».
+                return;
+            }
             changed |= done;
         }
         self.status = t(if changed { "status.page_props_applied" } else { "status.page_props_unchanged" });
@@ -2883,11 +2901,30 @@ impl App {
         let key = self.doc.structural_key(id);
         // El código va primero a la pestaña: si algo falla después, no se ha perdido.
         let step = StepName::new("step.externalize_script");
-        let Some(i) = self.load_new_buffer(&rel, target, &text, step.clone()) else { return };
+        let existing = self.tab_index(&rel).map(|j| (j, self.text_files[j].text.clone()));
+        let redo = std::mem::take(&mut self.redo_log);
+        let Some(i) = self.load_new_buffer(&rel, target, &text, step.clone()) else {
+            self.redo_log = redo;
+            return;
+        };
         if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(step))) {
             self.restore_selection(&patches, key);
             self.code_force = true;
             self.status = t!("status.script_externalized", path = self.text_files[i].rel.clone());
+        } else {
+            // La página no cambió (el aviso ya está en la barra): la pestaña tampoco se queda.
+            self.undo_log.pop();
+            match existing {
+                Some((j, prior)) => {
+                    self.text_files[j].text = prior;
+                    self.tab_text_changed(j);
+                }
+                None => {
+                    self.text_files.pop();
+                }
+            }
+            self.redo_log = redo;
+            self.code_dirty = true;
         }
     }
 
@@ -3377,8 +3414,6 @@ impl App {
         self.send_insert_mark();
     }
 
-    /// Arrastrando `id` sobre `target`: si se puede soltar en `place`, el cursor de inserción
-    /// marca dónde caería; si no, el lienzo muestra el cursor de «prohibido» y el motivo.
     /// Envía al lienzo qué elementos fija la plantilla, si el documento cambió desde el último
     /// envío.
     fn push_locks(&mut self) {
@@ -4862,7 +4897,8 @@ impl App {
 
     fn save(&mut self, as_new: bool) -> bool {
         // Antes de preguntar dónde: si no se va a guardar, el diálogo sobra.
-        if self.server_save_refused(&self.doc.to_saved_html()) {
+        let saved = self.doc.to_saved_html();
+        if self.server_save_refused(&saved) {
             return false;
         }
         let target = match (&self.path, as_new) {
@@ -4880,15 +4916,20 @@ impl App {
                 }
             }
         };
-        self.save_to(target)
+        self.write_saved(target, saved)
     }
 
     /// Guarda el documento en `target` (y las pestañas con cambios). Si es una plantilla,
     /// actualiza las páginas hechas con ella, que quedan como pestañas sin guardar.
     fn save_to(&mut self, target: PathBuf) -> bool {
+        let saved = self.doc.to_saved_html();
+        self.write_saved(target, saved)
+    }
+
+    /// `save_to` con el texto ya calculado (`to_saved_html` reanaliza la página).
+    fn write_saved(&mut self, target: PathBuf, saved: SavedHtml) -> bool {
         // Una página de servidor cuyo cambio no se puede trasladar a su texto no se guarda: se
         // escribiría el texto anterior y se daría por guardado lo editado. Sigue con cambios.
-        let saved = self.doc.to_saved_html();
         if self.server_save_refused(&saved) {
             return false;
         }
@@ -7485,6 +7526,7 @@ fn run() -> wry::Result<()> {
         over_divider: false,
         dragging: false,
         doc_version: 0,
+        inner_cache: std::cell::RefCell::new(None),
         locks: None,
         lock_told: false,
         review: None,
