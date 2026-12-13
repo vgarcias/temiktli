@@ -1480,14 +1480,15 @@ impl App {
 
     /// Sanea y aplica unas preferencias nuevas, las guarda y las reparte a las vistas.
     fn set_prefs(&mut self, next: Prefs) {
-        let (prefs, arrangement, fractions) = apply_prefs(&self.prefs, next);
+        let (prefs, arrangement, fractions) = apply_prefs((self.arrangement, self.fractions), next);
         self.prefs = prefs;
         self.auto_review = self.prefs.review_on_save();
-        if let Some(a) = arrangement {
-            self.set_arrangement(a);
-        }
         if let Some(f) = fractions {
             self.fractions = f;
+        }
+        // `set_arrangement` ya deja `prefs.layout` igual: no guarda por su cuenta.
+        if let Some(a) = arrangement {
+            self.set_arrangement(a);
         }
         self.save_prefs();
         self.push_prefs();
@@ -2515,8 +2516,13 @@ impl App {
         eval(&self.popup, &format!("window.__popup && window.__popup.searchData({json})"));
     }
 
+    /// Único sitio que cambia la disposición: la recuerda en las preferencias (y guarda si cambió).
     fn set_arrangement(&mut self, a: Arrangement) {
         self.arrangement = a;
+        if self.prefs.layout != a.name() {
+            self.prefs.layout = a.name().to_string();
+            self.save_prefs();
+        }
         self.code_open = a.code_visible();
         // Una vista que acaba de aparecer necesita el texto actual.
         self.code_dirty = self.code_open;
@@ -3921,11 +3927,7 @@ impl App {
                 }
             }
             FromWebview::SetLayout { layout } => match Arrangement::parse(&layout) {
-                Some(a) => {
-                    self.set_arrangement(a);
-                    self.prefs.layout = a.name().to_string();
-                    self.save_prefs();
-                }
+                Some(a) => self.set_arrangement(a),
                 None => self.status = t!("status.layout_unsupported", layout = layout),
             },
             FromWebview::Select { id } => {
@@ -4282,9 +4284,11 @@ impl App {
             self.dragging = false;
             capture_mouse(window, false);
             // El divisor queda donde se soltó: se recuerda para la próxima vez.
-            self.prefs.split_below = self.fractions.below;
-            self.prefs.split_side = self.fractions.side;
-            self.save_prefs();
+            if Fractions::of(&self.prefs) != self.fractions {
+                self.prefs.split_below = self.fractions.below;
+                self.prefs.split_side = self.fractions.side;
+                self.save_prefs();
+            }
         }
     }
 
@@ -6621,12 +6625,13 @@ mod tests {
 
     #[test]
     fn set_prefs_sanitizes_saves_and_moves_the_layout() {
+        let shown = || (Arrangement::Below, Fractions::default());
         let path = std::env::temp_dir().join(format!("temiktli-prefs-{}", std::process::id())).join("config.json");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
         // El idioma ya guardado no se pierde al guardar las preferencias.
         config::save(&path, &config::Config { language: Some("es".into()), ..Default::default() }).unwrap();
         let sent = serde_json::json!({ "layout": "side", "split_side": 0.6, "tab_size": 0 });
-        let (prefs, arrangement, fractions) = apply_prefs(&Prefs::default(), Prefs::from_value(&sent));
+        let (prefs, arrangement, fractions) = apply_prefs(shown(), Prefs::from_value(&sent));
         assert_eq!(arrangement, Some(Arrangement::Side));
         assert_eq!(fractions.map(|f| f.side), Some(0.6));
         assert_eq!(fractions.map(|f| f.below), Some(0.38));
@@ -6638,10 +6643,14 @@ mod tests {
         assert_eq!(cfg.prefs, prefs);
         assert_eq!(cfg.language.as_deref(), Some("es"));
         // Sin cambios de disposición ni de divisores, no se mueve nada.
-        let (_, a, f) = apply_prefs(&prefs, Prefs { tab_size: 4, ..prefs.clone() });
+        let now = (Arrangement::Side, Fractions { below: 0.38, side: 0.6 });
+        let (_, a, f) = apply_prefs(now, Prefs { tab_size: 4, ..prefs.clone() });
         assert!(a.is_none() && f.is_none());
+        // Se compara con la disposición que se ve, no con la guardada: «below» llega con «solo lienzo».
+        let (_, a, _) = apply_prefs((Arrangement::CanvasOnly, Fractions::default()), Prefs::default());
+        assert_eq!(a, Some(Arrangement::Below));
         // Un conjunto que no pasó por `from_value` también se sanea.
-        let (p, _, _) = apply_prefs(&Prefs::default(), Prefs { tab_size: 0, layout: "x".into(), ..Prefs::default() });
+        let (p, _, _) = apply_prefs(shown(), Prefs { tab_size: 0, layout: "x".into(), ..Prefs::default() });
         assert_eq!((p.tab_size, p.layout.as_str()), (2, "below"));
     }
 
@@ -7264,12 +7273,13 @@ impl Fractions {
     }
 }
 
-/// Sanea `next` (por si no pasó por `Prefs::from_value`) y dice qué hay que mover en la ventana:
-/// la disposición si `layout` cambió y los divisores si cambió alguno.
-fn apply_prefs(prev: &Prefs, next: Prefs) -> (Prefs, Option<Arrangement>, Option<Fractions>) {
+/// Sanea `next` (por si no pasó por `Prefs::from_value`) y dice qué hay que mover en la ventana,
+/// comparando con lo que se ve ahora (`current`): la disposición si es otra y los divisores si
+/// cambió alguno.
+fn apply_prefs(current: (Arrangement, Fractions), next: Prefs) -> (Prefs, Option<Arrangement>, Option<Fractions>) {
     let next = Prefs::from_value(&serde_json::to_value(&next).expect("json"));
-    let arrangement = (next.layout != prev.layout).then(|| Arrangement::parse(&next.layout)).flatten();
-    let fractions = (Fractions::of(&next) != Fractions::of(prev)).then(|| Fractions::of(&next));
+    let arrangement = Arrangement::parse(&next.layout).filter(|a| *a != current.0);
+    let fractions = (Fractions::of(&next) != current.1).then(|| Fractions::of(&next));
     (next, arrangement, fractions)
 }
 
