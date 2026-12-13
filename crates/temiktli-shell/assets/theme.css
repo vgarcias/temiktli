@@ -4,9 +4,12 @@
    Claro: papel con tinta. Oscuro: el cobalto del logo de noche (superficies azul marino, no gris
    pizarra) con el trazo crema. El cobalto es el color
    de la acción (selección, foco, pestaña activa, enlace) y no se gasta en adorno. En el tema claro es
-   el mismo valor (#0968c6) con que `editor-inject.js` dibuja la selección en el lienzo; el lienzo lo
-   usa siempre, también con la interfaz en oscuro, porque va sobre la página del usuario y no sobre
-   estas superficies.
+   el mismo valor (#0968c6) con que `editor-inject.js` dibuja de serie la selección en el lienzo. El
+   lienzo no sigue el tema de la aplicación (va sobre la página del usuario): solo recibe el acento,
+   si se eligió uno en Preferencias (`window.__tkAccent`), y si no, ese cobalto.
+
+   El tema forzado (`data-theme`) y el acento (`--accent-l`, `--on-accent-l`, `--accent-d`,
+   `--on-accent-d`) los pone Rust en `<html>` (`accent.rs`).
 
    Cada par texto/fondo está comprobado (4,5:1 el texto, 3:1 el borde de los controles). */
 :root {

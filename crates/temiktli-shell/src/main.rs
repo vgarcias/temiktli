@@ -6010,6 +6010,14 @@ mod tests {
 
     #[test]
     fn the_dark_variables_also_follow_data_theme() {
+        // Las dos copias del bloque oscuro (la del sistema y la forzada) declaran lo mismo.
+        let body = |open: &str| -> Vec<String> {
+            let rest = THEME_CSS.split(open).nth(1).unwrap_or("");
+            rest.lines().skip(1).map(str::trim).take_while(|l| *l != "}").filter(|l| !l.is_empty()).map(String::from).collect()
+        };
+        let (media, forced) = (body(":root:not([data-theme=\"light\"]) {"), body(":root[data-theme=\"dark\"] {"));
+        assert!(media.len() > 20, "bloque oscuro vacío o mal extraído");
+        assert_eq!(media, forced, "las dos copias del bloque oscuro difieren");
         assert!(THEME_CSS.contains(r#":root[data-theme="dark"]"#));
         assert!(THEME_CSS.contains(r#":root:not([data-theme="light"])"#));
         // El acento propio se usa si está, y si no el de serie.

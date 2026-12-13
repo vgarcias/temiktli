@@ -75,18 +75,23 @@ fn on(accent: [f64; 3]) -> &'static str {
     if contrast(accent, [1.0; 3]) >= contrast(accent, [0.0; 3]) { "#ffffff" } else { "#000000" }
 }
 
+/// El color tal como se entrega: redondeado a 8 bits por canal. El contraste se mide sobre este.
+fn quantize(rgb: [f64; 3]) -> [f64; 3] {
+    parse(&to_hex(rgb)).unwrap_or(rgb)
+}
+
 /// Mueve la luminosidad de `rgb` (sin cambiar el tono) en pasos del 2 % hacia `dir` hasta que lea
 /// contra `bg` (4,5) con su texto encima. Si ya lee, no lo toca.
 fn reading(rgb: [f64; 3], bg: [f64; 3], dir: f64) -> [f64; 3] {
     let ok = |c: [f64; 3]| contrast(c, bg) >= 4.5 && contrast(c, parse(on(c)).unwrap_or([1.0; 3])) >= 4.5;
-    if ok(rgb) {
-        return rgb;
+    let mut c = quantize(rgb);
+    if ok(c) {
+        return c;
     }
     let (h, s, mut l) = to_hsl(rgb);
-    let mut c = rgb;
     while !ok(c) && (0.0..=1.0).contains(&(l + dir * 0.02)) {
         l += dir * 0.02;
-        c = from_hsl(h, s, l);
+        c = quantize(from_hsl(h, s, l));
     }
     c
 }
@@ -188,14 +193,41 @@ mod tests {
     }
 
     #[test]
+    fn every_delivered_hex_reads_on_its_background() {
+        // Rejilla RGB en pasos de 17: se mide el hex que se entrega, no el color intermedio.
+        let mut worst = (f64::MAX, String::new());
+        for r in (0..=255).step_by(17) {
+            for g in (0..=255).step_by(17) {
+                for b in (0..=255).step_by(17) {
+                    let hex = format!("#{r:02x}{g:02x}{b:02x}");
+                    let c = accent_colors(&hex);
+                    for (got, bg, on) in [(&c.light, super::LIGHT_BG, &c.on_light), (&c.dark, super::DARK_BG, &c.on_dark)] {
+                        let (a, t) = (contrast(got, bg), contrast(on, got));
+                        let low = a.min(t);
+                        if low < worst.0 {
+                            worst = (low, format!("{hex} -> {got} (fondo {bg}, texto {on})"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(worst.0 >= 4.5, "contraste {:.3}: {}", worst.0, worst.1);
+        // El peor caso que dio la revisión.
+        assert!(contrast(&accent_colors("#b9b96e").light, super::LIGHT_BG) >= 4.5);
+    }
+
+    #[test]
     fn the_canvas_gets_only_the_accent() {
         let mut p = Prefs { ui_theme: "dark".into(), ..Prefs::default() };
         assert_eq!(canvas_accent_init(&p), "", "sin acento, el lienzo sigue como hoy");
         assert!(canvas_accent_js(&p).contains("setAccent(null)"));
         p.accent = Some("#ffff00".into());
         let (init, js) = (canvas_accent_init(&p), canvas_accent_js(&p));
-        assert!(init.starts_with("window.__tkAccent='#") && !init.contains("'#ffff00'"));
-        assert!(!init.contains("theme") && !js.contains("theme"), "el tema de la aplicación no llega al lienzo");
+        // Exactamente el acento, sin nada del tema de la aplicación.
+        let hex = init.strip_prefix("window.__tkAccent='#").and_then(|r| r.strip_suffix("';")).unwrap_or("");
+        assert!(hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()), "{init}");
+        assert_ne!(init, "window.__tkAccent='#ffff00';");
+        assert!(!js.contains("theme"), "el tema de la aplicación no llega al lienzo");
         assert!(js.contains("setAccent('#"));
     }
 
