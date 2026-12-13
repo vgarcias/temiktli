@@ -12,6 +12,9 @@ pub type NodeId = u64;
 pub enum FromWebview {
     /// Un webview terminó de cargar y pide el estado actual.
     Ready,
+    /// La página del lienzo terminó de cargar (lo avisa el propio webview, no un script de la
+    /// página): el lienzo recién cargado no tiene las marcas de bloqueo y hay que reenviárselas.
+    CanvasLoaded,
     /// La vista de los menús terminó de cargar: ya puede mostrar la pantalla de inicio, si toca.
     /// (`Ready` no dice qué vista lo envía, y la primera en llegar puede ser otra.)
     MenusReady,

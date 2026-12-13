@@ -42,7 +42,7 @@ use temiktli_core::{
 };
 use wry::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use wry::http::{Request, Response, header::CONTENT_TYPE};
-use wry::{Rect, WebView, WebViewBuilder};
+use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 
 /// Documento nuevo: con el que arranca la aplicación, el de «Archivo → Nuevo → Página en blanco»
 /// y el que queda al cerrar el archivo. Como las maquetas (`starters.rs`), lleva siempre
@@ -3711,6 +3711,8 @@ impl App {
                 self.send_snippets();
                 self.send_catalog();
             }
+            // `push_locks`, al final de `handle`, le manda las marcas a la página ya cargada.
+            FromWebview::CanvasLoaded => self.locks = None,
             FromWebview::MenusReady => {
                 if std::mem::take(&mut self.start_pending) {
                     self.open_menu(START_MENU.to_string(), 0.0);
@@ -5662,6 +5664,15 @@ mod tests {
     }
 
     #[test]
+    fn the_canvas_announces_each_finished_load_so_its_locks_can_be_sent_again() {
+        // Lo manda el propio webview (`with_on_page_load_handler`), no un script de la página.
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CanvasLoaded"}"#).unwrap();
+        assert!(matches!(m, FromWebview::CanvasLoaded));
+        let src = include_str!("main.rs");
+        assert!(src.contains("PageLoadEvent::Finished") && src.contains("FromWebview::CanvasLoaded => self.locks = None"));
+    }
+
+    #[test]
     fn dragging_the_blue_tab_talks_to_rust_with_messages_it_understands() {
         let js = include_str!("../assets/editor-inject.js");
         for ty in ["DragOver", "MoveElement", "DragEnd"] {
@@ -7275,6 +7286,16 @@ fn run() -> wry::Result<()> {
         .with_initialization_script(inject_js())
         // Nunca salir del documento: enlaces y redirecciones de la página no navegan.
         .with_navigation_handler(|url| url.starts_with(ORIGIN))
+        // Cada recarga del lienzo estrena un documento sin marcas: un `eval` mandado al pedir la
+        // carga puede caer en la página que se sustituye, así que se reenvían al terminar de cargar.
+        .with_on_page_load_handler({
+            let proxy = canvas_proxy.clone();
+            move |event, _url| {
+                if matches!(event, PageLoadEvent::Finished) {
+                    let _ = proxy.send_event(FromWebview::CanvasLoaded);
+                }
+            }
+        })
         .with_ipc_handler(move |req| forward(&canvas_proxy, req.body()))
         .build_as_child(&window)?;
 
