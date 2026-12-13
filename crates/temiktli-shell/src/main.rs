@@ -1481,14 +1481,26 @@ impl App {
         // Aquí irá el JS del tema y del acento de cada vista (Tarea 4).
     }
 
-    /// Guarda `self.prefs` en `config.json` (sin pisar el resto de la configuración).
+    /// Guarda `self.prefs` en `config.json` (sin pisar el resto de la configuración) y las reparte
+    /// a las vistas. Siempre las dos cosas: si la ventana Preferencias se quedara con un valor
+    /// viejo (la disposición elegida en la barra, el divisor), su siguiente `SetPrefs` lo desharía.
     fn save_prefs(&mut self) {
-        let Some(path) = &self.config_path else {
-            self.status = t("status.prefs_no_storage");
-            return;
-        };
-        if let Err(e) = store_prefs(path, &self.prefs) {
-            self.status = t!("status.prefs_save_failed", error = e);
+        match &self.config_path {
+            None => self.status = t("status.prefs_no_storage"),
+            Some(path) => {
+                if let Err(e) = store_prefs(path, &self.prefs) {
+                    self.status = t!("status.prefs_save_failed", error = e);
+                }
+            }
+        }
+        self.push_prefs();
+    }
+
+    /// Anota en `prefs` un cambio hecho fuera de la ventana Preferencias; si cambió algo, lo
+    /// guarda y lo reparte.
+    fn note_pref(&mut self, change: PrefChange) {
+        if note_pref(&mut self.prefs, change) {
+            self.save_prefs();
         }
     }
 
@@ -1505,7 +1517,6 @@ impl App {
             self.set_arrangement(a);
         }
         self.save_prefs();
-        self.push_prefs();
     }
 
     /// Lo que Propiedades muestra de `id`. En una página de servidor, el interior que se ofrece
@@ -2533,10 +2544,7 @@ impl App {
     /// Único sitio que cambia la disposición: la recuerda en las preferencias (y guarda si cambió).
     fn set_arrangement(&mut self, a: Arrangement) {
         self.arrangement = a;
-        if self.prefs.layout != a.name() {
-            self.prefs.layout = a.name().to_string();
-            self.save_prefs();
-        }
+        self.note_pref(PrefChange::Layout(a));
         self.code_open = a.code_visible();
         // Una vista que acaba de aparecer necesita el texto actual.
         self.code_dirty = self.code_open;
@@ -4022,7 +4030,10 @@ impl App {
                 // guardar, el de antes).
                 self.push_prefs();
             }
-            FromWebview::SetAutoReview { on } => self.auto_review = on,
+            FromWebview::SetAutoReview { on } => {
+                self.auto_review = on;
+                self.note_pref(PrefChange::AutoReview(on));
+            }
             FromWebview::SetPrefs { prefs } => self.set_prefs(Prefs::from_value(&prefs)),
             FromWebview::ResetPrefs => {
                 // `wrap` y `review_on_save` quedan fijados: así no se vuelven a migrar.
@@ -4038,7 +4049,6 @@ impl App {
                 if merge_legacy(&mut self.prefs, wrap, auto_review) {
                     self.auto_review = self.prefs.review_on_save();
                     self.save_prefs();
-                    self.push_prefs();
                 }
             }
             FromWebview::SaveSnippet { name } => {
@@ -4301,11 +4311,7 @@ impl App {
             self.dragging = false;
             capture_mouse(window, false);
             // El divisor queda donde se soltó: se recuerda para la próxima vez.
-            if Fractions::of(&self.prefs) != self.fractions {
-                self.prefs.split_below = self.fractions.below;
-                self.prefs.split_side = self.fractions.side;
-                self.save_prefs();
-            }
+            self.note_pref(PrefChange::Split(self.fractions));
         }
     }
 
@@ -6726,6 +6732,32 @@ mod tests {
     }
 
     #[test]
+    fn changes_made_outside_the_window_reach_it() {
+        // Lo que recibe la ventana tras cambiar la disposición, el divisor o `autorev` fuera de ella.
+        let shown = |p: &Prefs| -> serde_json::Value { serde_json::from_str(&prefs_window_json(p, true, "system")).unwrap() };
+        let mut p = Prefs::default();
+        assert!(note_pref(&mut p, PrefChange::Layout(Arrangement::Side)));
+        assert_eq!(shown(&p)["prefs"]["layout"], "side");
+        assert!(!note_pref(&mut p, PrefChange::Layout(Arrangement::Side)), "sin cambio no se guarda");
+        assert!(note_pref(&mut p, PrefChange::Split(Fractions { below: 0.38, side: 0.6 })));
+        assert_eq!(shown(&p)["prefs"]["split_side"], 0.6);
+        assert!(!note_pref(&mut p, PrefChange::Split(Fractions { below: 0.38, side: 0.6 })));
+        assert!(note_pref(&mut p, PrefChange::AutoReview(false)));
+        assert_eq!(shown(&p)["prefs"]["review_on_save"], false);
+        // Sin migrar (`None`) también se fija aunque valga lo mismo: así no se vuelve a migrar.
+        let mut q = Prefs::default();
+        assert!(note_pref(&mut q, PrefChange::AutoReview(true)));
+        assert_eq!(q.review_on_save, Some(true));
+        // Todo guardado de preferencias las reparte, y esos tres caminos pasan por `note_pref`.
+        let src = include_str!("main.rs");
+        let save = src.split("fn save_prefs(&mut self) {").nth(1).unwrap().split("\n    }\n").next().unwrap();
+        assert!(save.contains("self.push_prefs();"), "save_prefs no reparte");
+        for call in ["PrefChange::Layout(a)", "PrefChange::Split(self.fractions)", "PrefChange::AutoReview(on)"] {
+            assert!(src.contains(&format!("self.note_pref({call})")), "{call}");
+        }
+    }
+
+    #[test]
     fn every_view_opens_preferences_with_ctrl_comma() {
         for (name, src) in [
             ("editor-inject.js", INJECT_JS),
@@ -7370,6 +7402,31 @@ fn store_prefs(path: &Path, prefs: &Prefs) -> Result<(), String> {
     config::save(path, &cfg)
 }
 
+/// Un cambio de preferencias hecho fuera de la ventana Preferencias.
+#[derive(Clone, Copy, Debug)]
+enum PrefChange {
+    /// Vista → Disposición o la barra.
+    Layout(Arrangement),
+    /// Soltar el divisor.
+    Split(Fractions),
+    /// La casilla `autorev` del menú Revisión.
+    AutoReview(bool),
+}
+
+/// Anota `change` en `prefs`. Devuelve si cambió algo (y entonces hay que guardar y repartir).
+fn note_pref(prefs: &mut Prefs, change: PrefChange) -> bool {
+    match change {
+        PrefChange::Layout(a) if prefs.layout != a.name() => prefs.layout = a.name().to_string(),
+        PrefChange::Split(f) if Fractions::of(prefs) != f => {
+            prefs.split_below = f.below;
+            prefs.split_side = f.side;
+        }
+        PrefChange::AutoReview(on) if prefs.review_on_save != Some(on) => prefs.review_on_save = Some(on),
+        _ => return false,
+    }
+    true
+}
+
 /// Lo que la vista guardaba antes en `localStorage` solo rellena lo que `Prefs` aún no tiene.
 /// Devuelve si cambió algo.
 fn merge_legacy(prefs: &mut Prefs, wrap: Option<bool>, auto_review: Option<bool>) -> bool {
@@ -7618,7 +7675,7 @@ fn show_prefs_window(
         return;
     }
     let size = LogicalSize::new(720.0, 520.0);
-    // Centrada sobre la principal.
+    // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas).
     let scale = main.scale_factor();
     let (outer, at) = (main.outer_size(), main.outer_position().unwrap_or_default());
     let physical: PhysicalSize<u32> = size.to_physical(scale);
@@ -7629,7 +7686,7 @@ fn show_prefs_window(
         .with_window_icon(window_icon())
         .with_inner_size(size)
         .with_min_inner_size(LogicalSize::new(560.0, 400.0))
-        .with_position(tao::dpi::PhysicalPosition::new(x.max(0), y.max(0)));
+        .with_position(tao::dpi::PhysicalPosition::new(x, y));
     #[cfg(windows)]
     let builder = {
         use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};

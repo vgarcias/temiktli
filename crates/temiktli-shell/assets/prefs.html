@@ -316,7 +316,7 @@
   document.querySelectorAll('[data-pref]').forEach((input) => {
     input.addEventListener('change', () => {
       const value = valueOf(input);
-      if (value === undefined) { render(); return; }   // fuera de rango: vuelve a lo que había
+      if (value === undefined) { render(true); return; }   // fuera de rango: vuelve a lo que había
       change(input.dataset.pref, value);
     });
   });
@@ -352,10 +352,13 @@
   let language = 'system';
   lang.addEventListener('change', () => send({ type: 'SetLanguage', lang: lang.value }));
 
-  function render() {
+  // `force`: también el campo en el que se está escribiendo (si no, lo que llega de Rust mientras
+  // se escribe no lo pisa).
+  function render(force) {
     if (!current) return;
     document.querySelectorAll('[data-pref]').forEach((input) => {
       const key = input.dataset.pref;
+      if (!force && input.type === 'number' && input === document.activeElement) return;
       let v = current[key];
       if (v === null || v === undefined) v = UNSET[key];
       if (input.type === 'checkbox') input.checked = !!v;
@@ -391,6 +394,8 @@
   // Esc cierra la ventana (o, si se estaba confirmando, solo la pregunta).
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    // Un desplegable abierto se cierra con su propio Esc: la ventana no.
+    if (e.defaultPrevented || e.target.tagName === 'SELECT') return;
     e.preventDefault();
     if (!$('prefs-confirm').hidden) askReset(false);
     else send({ type: 'ClosePreferences' });

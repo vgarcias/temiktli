@@ -1269,6 +1269,8 @@
     },
     update(s) {
       state = s;
+      // Revisar al guardar es una preferencia (sin migrar vale true): la casilla la refleja.
+      if (s.prefs) $('autorev').checked = s.prefs.review_on_save !== false;
       refreshCommands();
       markChoices();
       renderRecent();
@@ -1386,8 +1388,11 @@
   send({ type: 'Ready' });
   // Si se arrancó sin documento, Rust responde abriendo la pantalla de inicio.
   send({ type: 'MenusReady' });
-  // Rust empieza con la revisión automática activada: se le dice lo que eligió la última vez.
-  send({ type: 'SetAutoReview', on: autoReview });
+  // Lo que se eligió antes de que existieran las preferencias solo rellena lo que aún no tienen
+  // (si no, cada arranque pisaría lo guardado en Preferencias).
+  let legacyReview = null;
+  try { legacyReview = localStorage.getItem('tk-auto-review'); } catch (_) { /* sin almacenamiento */ }
+  if (legacyReview !== null) send({ type: 'LegacyPrefs', auto_review: legacyReview !== '0' });
 })();
 </script>
 </body>

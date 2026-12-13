@@ -576,6 +576,8 @@
 
   document.addEventListener('keydown', (e) => {
     if (drag && e.key === 'Escape') { e.preventDefault(); finishDrag(false); return; } // cancelar
+    // Ctrl+, abre la ventana Preferencias, desde cualquier vista (también mientras se edita un texto).
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); send({ type: 'OpenPreferences' }); return; }
     if (editing) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); editing.el.blur(); }
       else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
@@ -617,8 +619,6 @@
     }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
-    // Ctrl+, abre la ventana Preferencias, desde cualquier vista.
-    if (mod && e.key === ',') { e.preventDefault(); send({ type: 'OpenPreferences' }); return; }
     let msg = null;
     if (mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (mod && k === 'y') msg = 'Redo';
