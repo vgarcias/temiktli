@@ -513,7 +513,7 @@
 
   "status": {
     "piece_region_panel": "⚠ Editable regions are created from the Insert panel, where you give them a name",
-    "insert_prefs_no_storage": "⚠ Nowhere to save favourites: they only last for this session",
+    "insert_prefs_no_storage": "⚠ Nowhere to save favorites: they only last for this session",
     "server_save_refused": "⚠ Not saved: what was edited in the design view can't be carried into this page's text without altering it ({why}). Undo it, or make the change in the code view.",
     "server_locked_design": "⚠ The design of this page is locked because its HTML can't be analyzed safely. Edit it in the code view.",
     "server_edit_refused": "⚠ This change can't be made from the design view without altering the rest of the page. Make it in the code view.",
