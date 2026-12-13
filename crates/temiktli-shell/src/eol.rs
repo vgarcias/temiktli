@@ -40,10 +40,35 @@ pub fn view_text(raw: &str) -> Cow<'_, str> {
 }
 
 /// Lo que devuelve la vista de código (`edited`, con `\n`) frente al documento `raw`: `None` si
-/// es lo que ya mostraba —no es un cambio—; si no, el texto nuevo con el fin de línea del
-/// documento (`last` si el documento no tiene ningún salto de línea, ver `eol_or`).
+/// es lo que ya mostraba —no es un cambio—; si no, el texto nuevo: lo que no cambió, tal como
+/// estaba, y lo que cambió con el fin de línea del documento (`last` si el documento no tiene
+/// ningún salto de línea, ver `eol_or`).
 pub fn from_view(raw: &str, edited: &str, last: Eol) -> Option<String> {
-    (view_text(raw) != edited).then(|| to_disk(edited, eol_or(raw, last)))
+    let view = view_text(raw);
+    (view != edited).then(|| splice(raw, &view, edited, eol_or(raw, last)))
+}
+
+/// `raw` con su texto de vista `view` cambiado por `edited`: el principio y el final que los dos
+/// comparten se quedan byte a byte como en `raw`, con sus fines de línea aunque estén mezclados;
+/// solo el tramo del medio, el que cambió, se escribe con `eol`.
+fn splice(raw: &str, view: &str, edited: &str, eol: Eol) -> String {
+    let head: usize = view.chars().zip(edited.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
+    let room = view.len().min(edited.len()) - head;
+    let tail: usize = view[head..]
+        .chars()
+        .rev()
+        .zip(edited[head..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .scan(0, |sum, n| {
+            *sum += n;
+            (*sum <= room).then_some(n)
+        })
+        .sum();
+    let to_raw = |at: usize| view_offset_to_byte(raw, view[..at].encode_utf16().count());
+    let (start, end) = (to_raw(head), to_raw(view.len() - tail));
+    let middle = &edited[head..edited.len() - tail];
+    [&raw[..start], &to_disk(middle, eol), &raw[end..]].concat()
 }
 
 /// El fin de línea de `raw` si tiene algún salto de línea; si no, `last`: un documento vaciado
@@ -56,7 +81,7 @@ pub fn eol_or(raw: &str, last: Eol) -> Eol {
 /// documento. `None` si el documento ya no mide lo que medía cuando el menú lo leyó (`from_len`,
 /// en unidades UTF-16 de su texto de vista): cambió desde entonces.
 pub fn replacement(raw: &str, from_len: usize, new_text: &str) -> Option<String> {
-    (view_len(raw) == from_len).then(|| to_disk(new_text, eol_of(raw)))
+    (view_len(raw) == from_len).then(|| splice(raw, &view_text(raw), new_text, eol_of(raw)))
 }
 
 /// El byte de `raw` que corresponde a la posición `offset` (en unidades UTF-16, como las de
@@ -190,12 +215,50 @@ mod tests {
     fn an_edit_takes_the_line_ending_of_the_document() {
         assert_eq!(from_view("a\r\nb\r\n", "a\nX\nb\n", Eol::Lf).as_deref(), Some("a\r\nX\r\nb\r\n"));
         assert_eq!(from_view("a\nb\n", "a\nX\n", Eol::Lf).as_deref(), Some("a\nX\n"));
-        // Mezclados: al editarlo, todo queda con el de la mayoría.
-        assert_eq!(from_view("a\r\nb\r\nc\n", "a\nb\nc\nd\n", Eol::Lf).as_deref(), Some("a\r\nb\r\nc\r\nd\r\n"));
-        assert_eq!(from_view("a\r\nb\nc\n", "a\nb\nc\nd\n", Eol::Lf).as_deref(), Some("a\nb\nc\nd\n"));
+        // Mezclados: lo que no se tocó conserva su fin de línea; lo escrito lleva el de la mayoría.
+        assert_eq!(from_view("a\r\nb\r\nc\n", "a\nb\nc\nd\n", Eol::Lf).as_deref(), Some("a\r\nb\r\nc\nd\r\n"));
+        assert_eq!(from_view("a\r\nb\nc\n", "a\nb\nc\nd\n", Eol::Lf).as_deref(), Some("a\r\nb\nc\nd\n"));
         // Un documento vacío (o de una línea) no tiene fin de línea que imponer: va el último
         // que tuvo.
         assert_eq!(from_view("", "a\nb\n", Eol::Lf).as_deref(), Some("a\nb\n"));
+    }
+
+    #[test]
+    fn an_edit_leaves_the_untouched_lines_byte_for_byte() {
+        // Un archivo con fines mezclados, editado en una línea del medio: solo cambia esa.
+        let raw = "<%@ Page %>\r\n<p>uno</p>\n<p>dos</p>\r\n<p>tres</p>\n";
+        let got = from_view(raw, "<%@ Page %>\n<p>uno</p>\n<p>DOS</p>\n<p>tres</p>\n", Eol::Lf).unwrap();
+        assert_eq!(got, "<%@ Page %>\r\n<p>uno</p>\n<p>DOS</p>\r\n<p>tres</p>\n");
+        // Un salto nuevo lleva el fin de línea del documento (aquí, empate: «\n»).
+        let got = from_view(raw, "<%@ Page %>\n<p>uno</p>\n\n<p>dos</p>\n<p>tres</p>\n", Eol::Lf).unwrap();
+        assert_eq!(got, "<%@ Page %>\r\n<p>uno</p>\n\n<p>dos</p>\r\n<p>tres</p>\n");
+        // Borrar un salto «\r\n» lo quita entero, sin dejar un «\r» suelto.
+        assert_eq!(from_view("a\r\nb\nc", "ab\nc", Eol::Lf).as_deref(), Some("ab\nc"));
+        // Letras anchas antes y después del cambio.
+        assert_eq!(from_view("😀\r\nñ\nx", "😀\nñ!\nx", Eol::Lf).as_deref(), Some("😀\r\nñ!\nx"));
+        // Un «\r» suelto que no se tocó sigue ahí.
+        assert_eq!(from_view("a\rb\r\nc", "a\nb\nC", Eol::Lf).as_deref(), Some("a\rb\r\nC"));
+        // Repetidos: el principio y el final comunes no se pisan.
+        assert_eq!(from_view("aa\r\n", "aaa\n", Eol::Lf).as_deref(), Some("aaa\r\n"));
+    }
+
+    #[test]
+    fn the_view_always_gets_back_what_was_typed() {
+        let raws = ["", "a", "a\r\nb\nc\rd", "\r\n\r\n", "\n\r\n\r", "😀\r\nñ\nx\r\n", "aa\r\naa\naa"];
+        let views = ["", "a", "\n", "x\ny", "aa\naa\naa", "😀\nñ\nx\n", "a\n\nb", "\n\n\n", "ñ"];
+        for raw in raws {
+            for edited in views {
+                if let Some(got) = from_view(raw, edited, Eol::CrLf) {
+                    assert_eq!(view_text(&got), edited, "{raw:?} → {edited:?}");
+                    assert!(!got.contains("\r\r"), "{raw:?} → {edited:?}: {got:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_replacement_leaves_the_untouched_lines_too() {
+        assert_eq!(replacement("a\r\nb\nc", 5, "a\nB\nc").as_deref(), Some("a\r\nB\nc"));
     }
 
     #[test]
