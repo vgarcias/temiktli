@@ -85,7 +85,7 @@ reescriben.
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
 | Copiar / pegar elementos | Sí, texto original (`source.rs:685-719`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
 | Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) y zoom 0,5–1,5 | ➕ Completar (opcional) |
-| Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (no se guarda) | Código / dividida / en vivo, orientación y tamaño guardados | ➕ Completar (guardar disposición) |
+| Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (se guarda desde la Fase 16) | Código / dividida / en vivo, orientación y tamaño guardados | ✅ Temiktli (la disposición y el divisor se guardan desde la Fase 16) |
 
 ### 1.5 Vista de código
 
@@ -140,10 +140,10 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | Idioma de la interfaz | 7 idiomas, 618 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
-| Paquetes de idioma externos del usuario | No | Sí (`i18n.rs:136`) | ❓ Sin fase |
+| Paquetes de idioma externos del usuario | No | Sí (`i18n.rs:136`) | 🔁 Fase 17 |
 | **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
-| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Solo idioma (`config.rs:9-14`) | ~25 opciones (`settings.rs:25-122`) | ❓ Sin fase, ver §3.4 |
-| Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ❓ Sin fase |
+| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Solo idioma (`config.rs:9-14`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: Fase 17 |
+| Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ✅ Fase 16 |
 | Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
 | Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`, `main.rs:483-494`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
 | CI y publicación | Sí (`.github/workflows/ci.yml`, `release.yml`) | Sí | ✅ Temiktli |
@@ -287,13 +287,16 @@ cubren lo marcado ❓ en la tabla. Las principales:
   navegador (hechos en la Fase 12, «Página y tablas»);
 - comandos de código (hechos en la Fase 7: comentar, duplicar línea, mayúsculas, ir a línea,
   etiqueta padre e hija, equilibrar llaves y resaltar la etiqueta pareja);
-- preferencias y tema;
-- paquetes de idioma externos.
+- preferencias y tema (hechos en parte en la Fase 16; escala, zoom, orden de la vista dividida
+  quedan para la Fase 17);
+- paquetes de idioma externos (Fase 17).
 
 Orden acordado para lo que queda, por grupos: Página y tablas (hecho en la Fase 12) → Insertar
 (el catálogo grande y los fragmentos; hecho en la Fase 13) → Paneles (DOM e Historial; hecho en
-la Fase 14) → Preferencias (preferencias, tema y paquetes de idioma). Queda por hacer el grupo
-Preferencias; varios documentos en pestañas sigue sin fase.
+la Fase 14) → Preferencias (preferencias, tema y paquetes de idioma; las preferencias y el tema,
+hechos en la Fase 16). Del grupo Preferencias queda la Fase 17 (escala de la interfaz, zoom del
+lienzo, orden de la vista dividida y paquetes de idioma externos); varios documentos en pestañas
+sigue sin fase.
 
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
@@ -327,7 +330,33 @@ deshacer o rehacer, también en las hojas CSS externas.
 La Fase 15 («Páginas de servidor») no viene de Zahualli ni de la paridad: nace de una petición
 externa (la incidencia n.º 1 del repositorio) y se adelantó a Preferencias por decisión del
 usuario. Abre `.aspx`, `.ascx` y `.master` como páginas, conservando su código de servidor al
-guardar, y `.cs` y `.vb` como pestañas de código con color. El grupo Preferencias sigue pendiente.
+guardar, y `.cs` y `.vb` como pestañas de código con color.
+
+La Fase 16 («Preferencias») trae las preferencias y el tema de Zahualli en una ventana propia y no
+modal. Se abre con Ctrl+, desde cualquier vista o con Archivo → Preferencias…, y tiene cinco
+secciones: General, Código, CSS, Vista y Paneles. Cada cambio se aplica y se guarda al momento;
+Restablecer pide confirmación (y no toca el idioma, que se aplica al reiniciar).
+- **Tema**: Como el sistema, Claro u Oscuro. Solo cambia las vistas de la aplicación, nunca la
+  página del usuario en el lienzo. El acento se corrige a 4,5:1 en cada tema, y se avisa si el color
+  elegido queda por debajo de 3:1.
+- **General**: el fin de línea de los archivos nuevos, por defecto el de la plataforma (CRLF en
+  Windows, así que lo nuevo nace así), y la revisión al guardar. Al leer se detecta también CR.
+- **Código**: letra de 9 a 24, tabulación, ajuste, números de línea, coloreado, etiqueta pareja,
+  cierre de etiquetas, comillas, llaves (solo se salta el cierre que se insertó solo), sugerencias y
+  abreviaturas. Las llaves automáticas vienen activadas, lo que cambia lo de antes.
+- **CSS**: unidad y línea en blanco, solo donde Temiktli escribe sangría fija. Con la línea en blanco
+  desactivada no se quita la que ya separa reglas de nivel superior; activada, también se añade
+  dentro de `@media`.
+- **Vista y Paneles**: la disposición y el divisor se recuerdan. Si se ocultan las 7 secciones, el
+  panel desaparece; Insertar muestra su sección si estaba oculta.
+- Con los valores por defecto, Temiktli hace lo mismo que antes, salvo las llaves automáticas y el
+  fin de línea de los archivos nuevos.
+- Las opciones viejas guardadas en el almacenamiento del navegador nunca persistieron, porque las
+  vistas tienen origen opaco: no hay datos que migrar.
+- Pendiente para la Fase 17: escala de la interfaz, zoom del lienzo, orden de la vista dividida e
+  idiomas externos.
+- Pendientes menores: `--sel-mark` y `--c-tag` siguen con el cobalto fijo, e ir a un elemento con
+  el DOM oculto no lo muestra.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
@@ -361,7 +390,8 @@ Detectados al leer el código; la migración los evita:
 - **Modo portable**: solo con `portable.txt` junto al ejecutable.
 - **`regex`**: no se añade (nada de la Fase 1 lo necesitó).
 - **Funciones ❓ (§3.4)**: se traen por grupos, en el orden acordado en §3.4; la Fase 12 hizo el
-  primero, la Fase 13 el segundo (Insertar) y la Fase 14 el tercero (Paneles).
+  primero, la Fase 13 el segundo (Insertar) y la Fase 14 el tercero (Paneles); la Fase 16 hizo
+  la parte de Preferencias y tema del cuarto, y la Fase 17 queda con el resto.
 
 ### 3.8 Qué se hizo con cada parte de `tools.rs` (Fase 1)
 
@@ -416,6 +446,10 @@ Detectados al leer el código; la migración los evita:
 | 14 | Rendimiento con ~2000 elementos y la sección DOM abierta | Medido: cada envío desde el código tarda menos de 0,7 s (depuración) |
 | 15 | Páginas de servidor `.aspx`, `.ascx`, `.master`: lienzo y código, código de servidor oculto y conservado al guardar, páginas de contenido por regiones | Hecho (petición externa; escenario e2e `servidor`) |
 | 15 | `.cs` y `.vb` en pestañas con color de C# y VB; bloques `<% … %>` con color propio | Hecho |
+| 16 | Ventana Preferencias (Ctrl+,): General, Código, CSS, Vista y Paneles; se aplica y se guarda al momento | Hecho (escenario e2e `preferencias`) |
+| 16 | Tema Como el sistema / Claro / Oscuro y acento corregido a 4,5:1 | Hecho |
+| 16 | Disposición y divisor guardados; paneles y secciones visibles | Hecho |
+| 17 | Escala de la interfaz, zoom del lienzo, orden de la vista dividida, idiomas externos | Pendiente |
 
 ---
 

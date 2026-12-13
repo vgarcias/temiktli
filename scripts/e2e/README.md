@@ -55,7 +55,7 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `externalizar`, `vista`, `insertar`,
-`arbol-dom`, `arbol-arrastre`, `historial` y `servidor` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
+`arbol-dom`, `arbol-arrastre`, `historial`, `servidor` y `preferencias` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
 `.txt`, uno que no está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
@@ -99,6 +99,11 @@ Buscar en el sitio entra en el `.aspx`, que Limpiar HTML no está disponible y q
 cerrar escrito en el código bloquea el diseño (se ve, no se edita) hasta que se quita. En la página
 de contenido, insertar sin selección avisa y con el `<h1>` de la región seleccionado inserta dentro
 de ella; el `.cs` se abre en pestaña con color y Ctrl+/ le pone `//`.
+`preferencias` abre la ventana Preferencias con Ctrl+, desde la vista de código, cambia opciones
+como lo haría quien la usa (tabulación, tabuladores, llaves y otras de la sección Código) y comprueba
+que la vista de código las obedece; que ocultar el panel o una sección, desde la ventana o desde el
+panel, se refleja en el otro lado; y que el mensaje de migración de «revisar al guardar» llega a
+`config.json`.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 
