@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use eol::{Eol, from_disk, lf, to_disk};
+use eol::{Eol, from_disk, lf};
 use recent::Recent;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
@@ -752,7 +752,7 @@ fn write_page(path: &Path, html: &str, bom: bool) -> std::io::Result<()> {
 
 /// El texto de la pestaña `tab` como se escribe en su archivo: su fin de línea y su BOM.
 fn tab_on_disk(tab: &TextBuf) -> String {
-    with_bom(&tab.rel, &to_disk(&tab.text, tab.eol), tab.bom)
+    with_bom(&tab.rel, &eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol), tab.bom)
 }
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
@@ -1197,6 +1197,10 @@ struct TextBuf {
     /// Siempre con `\n` en cada línea, como lo tiene la vista de código.
     text: String,
     saved: String,
+    /// El texto de `saved` tal como está en el disco (sin la marca de orden de bytes): con sus
+    /// fines de línea, mezclados o no, para que al guardar lo que no se tocó quede igual. Vacío
+    /// si el archivo aún no existe.
+    raw: String,
     /// El fin de línea del archivo, para reponerlo al guardar.
     eol: Eol,
     /// El archivo empezaba con la marca de orden de bytes. Solo se repone al guardar en los tipos
@@ -1257,7 +1261,8 @@ impl TextBuf {
 /// principio) y con el fin de línea `eol`.
 fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<&str>, text: &str, eol: Eol) -> TextBuf {
     let (saved, eol, bom) = on_disk.map_or((String::new(), eol, false), eol::from_disk_keeping_bom);
-    TextBuf { rel: rel.to_string(), abs, text: lf(text), saved, eol, bom }
+    let raw = on_disk.map_or(String::new(), |d| eol::without_bom(d).to_string());
+    TextBuf { rel: rel.to_string(), abs, text: lf(text), saved, raw, eol, bom }
 }
 
 /// ¿Se puede externalizar `id`? Un `<script>` de JavaScript sin `src` y con texto (mirado en el
@@ -1553,7 +1558,8 @@ impl App {
         match std::fs::read(&abs).map(String::from_utf8) {
             Ok(Ok(raw)) => {
                 let (text, eol, bom) = eol::from_disk_keeping_bom(&raw);
-                self.text_files.push(TextBuf { rel: rel.to_string(), abs, saved: text.clone(), text, eol, bom });
+                let raw = eol::without_bom(&raw).to_string();
+                self.text_files.push(TextBuf { rel: rel.to_string(), abs, saved: text.clone(), text, raw, eol, bom });
                 self.sync_overrides();
                 Some(self.text_files.len() - 1)
             }
@@ -5021,6 +5027,7 @@ impl App {
             });
             match result {
                 Ok(k) => {
+                    tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
                     tab.saved = tab.text.clone();
                     saved += 1;
                     kept.extend(k);
@@ -5392,13 +5399,40 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_keeps_the_mixed_line_endings_of_what_it_did_not_touch() {
+        let raw = "\u{feff}// a\r\nb\nc\rd\r\n";
+        let (text, eol, bom) = eol::from_disk_keeping_bom(raw);
+        let mut tab = new_text_buf("U.cs", PathBuf::from("U.cs"), Some(raw), &text, Eol::Lf);
+        assert!(bom && !tab.dirty());
+        assert_eq!(tab_on_disk(&tab), raw, "sin tocar, idéntico");
+        tab.text = tab.text.replace("b\n", "B\n");
+        assert_eq!(tab_on_disk(&tab), "\u{feff}// a\r\nB\nc\rd\r\n");
+        // Tras guardar, lo guardado es la nueva base: una segunda edición tampoco unifica.
+        tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, eol);
+        tab.saved = tab.text.clone();
+        tab.text.push_str("e\n");
+        assert_eq!(tab_on_disk(&tab), "\u{feff}// a\r\nB\nc\rd\r\ne\r\n");
+        // Una pestaña nueva, sin archivo, toma el fin de línea por defecto.
+        let new = new_text_buf("n.js", PathBuf::from("n.js"), None, "a\nb\n", Eol::CrLf);
+        assert_eq!(tab_on_disk(&new), "a\r\nb\r\n");
+        // Un texto que entra desde fuera con `\r` se guarda sin duplicar saltos.
+        let mut t = tab_with_disk("a\r\nb\r\n");
+        t.text = lf("a\r\nX\rb\n");
+        assert_eq!(tab_on_disk(&t), "a\r\nX\r\nb\r\n");
+    }
+
+    fn tab_with_disk(raw: &str) -> TextBuf {
+        new_text_buf("p.js", PathBuf::from("p.js"), Some(raw), raw, Eol::Lf)
+    }
+
+    #[test]
     fn a_tab_of_server_code_keeps_its_bom_on_disk() {
         let (root, _) = layout_fixture("tabbom");
         let write = |name: &str, raw: &str, edit: &str| {
             let abs = root.join(name);
             std::fs::write(&abs, raw).unwrap();
             let (text, eol, bom) = eol::from_disk_keeping_bom(raw);
-            let tab = TextBuf { rel: name.into(), abs: abs.clone(), saved: text.clone(), text: text.replace("uno", edit), eol, bom };
+            let tab = TextBuf { rel: name.into(), abs: abs.clone(), saved: text.clone(), text: text.replace("uno", edit), raw: eol::without_bom(raw).to_string(), eol, bom };
             std::fs::write(&abs, tab_on_disk(&tab)).unwrap();
             std::fs::read_to_string(&abs).unwrap()
         };
@@ -6739,7 +6773,7 @@ mod tests {
     }
 
     fn tab(rel: &str, text: &str) -> TextBuf {
-        TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into(), eol: Eol::Lf, bom: false }
+        TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, bom: false }
     }
 
     #[test]

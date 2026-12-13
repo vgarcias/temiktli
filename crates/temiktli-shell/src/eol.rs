@@ -128,6 +128,11 @@ pub fn from_disk(raw: &str) -> (String, Eol) {
     (lf(raw), eol_of(raw))
 }
 
+/// `raw` sin la marca de orden de bytes.
+pub fn without_bom(raw: &str) -> &str {
+    raw.trim_start_matches('\u{feff}')
+}
+
 /// Como `from_disk`, y si el texto empezaba con la marca de orden de bytes.
 pub fn from_disk_keeping_bom(raw: &str) -> (String, Eol, bool) {
     let bom = raw.starts_with('\u{feff}');
@@ -144,9 +149,35 @@ pub fn to_disk(text: &str, eol: Eol) -> String {
     }
 }
 
+/// El texto de una pestaña como se escribe en el disco, con lo que no cambió tal como estaba:
+/// `raw` es lo que se leyó del disco (sin la marca de orden de bytes), `saved` su texto con `\n`
+/// (lo que la pestaña tenía como guardado) y `text` lo editado. Lo que no se tocó conserva sus
+/// fines de línea aunque estén mezclados; lo escrito lleva `eol`. Si `raw` ya no corresponde a
+/// `saved`, todo se escribe con `eol`.
+pub fn tab_to_disk(raw: &str, saved: &str, text: &str, eol: Eol) -> String {
+    if view_text(raw) == saved { splice(raw, saved, text, eol) } else { to_disk(text, eol) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_leaves_the_untouched_lines_byte_for_byte() {
+        // Fines mezclados y un «\r» suelto: solo cambia la línea editada.
+        let raw = "a\r\nb\nc\rd\r\ne\r\n";
+        let (saved, eol) = from_disk(raw);
+        assert_eq!(tab_to_disk(raw, &saved, &saved, eol), raw, "sin editar, idéntico");
+        let got = tab_to_disk(raw, &saved, "a\nb\nc\nD\ne\n", eol);
+        assert_eq!(got, "a\r\nb\nc\rD\r\ne\r\n");
+        // Una línea nueva lleva el fin de línea de la pestaña.
+        assert_eq!(tab_to_disk(raw, &saved, "a\nb\nc\nd\nX\ne\n", eol), "a\r\nb\nc\rd\r\nX\r\ne\r\n");
+        // Sin archivo en disco: todo con el fin de línea por defecto.
+        assert_eq!(tab_to_disk("", "", "a\nb\n", Eol::CrLf), "a\r\nb\r\n");
+        assert_eq!(tab_to_disk("", "", "a\nb\n", Eol::Lf), "a\nb\n");
+        // Un `raw` que ya no corresponde a lo guardado se ignora.
+        assert_eq!(tab_to_disk("x\r\ny", "otro", "a\nb", Eol::CrLf), "a\r\nb");
+    }
 
     #[test]
     fn a_tab_keeps_the_line_endings_of_its_file() {
