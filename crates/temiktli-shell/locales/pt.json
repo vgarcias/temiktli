@@ -234,9 +234,7 @@
       "cancel": "Cancelar",
       "preview": "Pré-visualização",
       "preview_empty": "Passe o mouse sobre um snippet para ver o código",
-      "builtin": "De fábrica",
       "mine": "Meus snippets",
-      "insert_title": "Inserir depois do elemento selecionado",
       "delete_title": "Apagar este snippet",
       "confirm_delete": "Apagar?",
       "save": "Salvar seleção como snippet…",
@@ -687,8 +685,6 @@
     "snippet_limit": "⚠ Você já tem {max} snippets: apague algum antes",
     "snippet_saved": "Snippet «{name}» salvo",
     "snippet_updated": "Snippet «{name}» atualizado",
-    "snippet_inserted": "Inserido «{name}»",
-    "snippet_builtin_delete": "Os snippets de fábrica não podem ser apagados",
     "snippet_deleted": "Snippet «{name}» apagado",
     "no_body": "⚠ O documento não tem <body>",
 
@@ -1891,23 +1887,18 @@
     },
     "snippets": {
       "card": {
-        "name": "Cartão com imagem",
         "html": "<article class=\"cartao\">\n  <img src=\"{placeholder}\" alt=\"Descrição da imagem\">\n  <h2>Título do cartão</h2>\n  <p>Texto breve que apresenta o conteúdo do cartão.</p>\n  <a href=\"#\">Ver detalhes</a>\n</article>"
       },
       "header": {
-        "name": "Cabeçalho com navegação",
         "html": "<header>\n  <h1>Nome do site</h1>\n  <nav aria-label=\"Principal\">\n    <ul>\n      <li><a href=\"#\">Início</a></li>\n      <li><a href=\"#\">Serviços</a></li>\n      <li><a href=\"#\">Contato</a></li>\n    </ul>\n  </nav>\n</header>"
       },
       "contact_form": {
-        "name": "Formulário de contato",
         "html": "<form action=\"#\" method=\"post\">\n  <p>\n    <label for=\"nome\">Nome</label>\n    <input type=\"text\" id=\"nome\" name=\"nome\">\n  </p>\n  <p>\n    <label for=\"email\">E-mail</label>\n    <input type=\"email\" id=\"email\" name=\"email\">\n  </p>\n  <p>\n    <label for=\"mensagem\">Mensagem</label>\n    <textarea id=\"mensagem\" name=\"mensagem\" rows=\"4\"></textarea>\n  </p>\n  <button type=\"submit\">Enviar</button>\n</form>"
       },
       "footer": {
-        "name": "Rodapé",
         "html": "<footer>\n  <p>© Nome do site. Todos os direitos reservados.</p>\n</footer>"
       },
       "section": {
-        "name": "Seção com título e texto",
         "html": "<section>\n  <h2>Título da seção</h2>\n  <p>Escreva aqui o texto da seção.</p>\n</section>"
       }
     }

@@ -234,9 +234,7 @@
       "cancel": "Annulla",
       "preview": "Anteprima",
       "preview_empty": "Passa su uno snippet per vederne il codice",
-      "builtin": "Predefiniti",
       "mine": "I miei snippet",
-      "insert_title": "Inserisci dopo l'elemento selezionato",
       "delete_title": "Elimina questo snippet",
       "confirm_delete": "Eliminare?",
       "save": "Salva selezione come snippet…",
@@ -687,8 +685,6 @@
     "snippet_limit": "⚠ Hai già {max} snippet: eliminane uno prima",
     "snippet_saved": "Snippet «{name}» salvato",
     "snippet_updated": "Snippet «{name}» aggiornato",
-    "snippet_inserted": "Inserito «{name}»",
-    "snippet_builtin_delete": "Gli snippet predefiniti non si possono eliminare",
     "snippet_deleted": "Snippet «{name}» eliminato",
     "no_body": "⚠ Il documento non ha <body>",
 
@@ -1891,23 +1887,18 @@
     },
     "snippets": {
       "card": {
-        "name": "Scheda con immagine",
         "html": "<article class=\"scheda\">\n  <img src=\"{placeholder}\" alt=\"Descrizione dell'immagine\">\n  <h2>Titolo della scheda</h2>\n  <p>Breve testo che presenta il contenuto della scheda.</p>\n  <a href=\"#\">Vedi dettagli</a>\n</article>"
       },
       "header": {
-        "name": "Intestazione con navigazione",
         "html": "<header>\n  <h1>Nome del sito</h1>\n  <nav aria-label=\"Principale\">\n    <ul>\n      <li><a href=\"#\">Home</a></li>\n      <li><a href=\"#\">Servizi</a></li>\n      <li><a href=\"#\">Contatti</a></li>\n    </ul>\n  </nav>\n</header>"
       },
       "contact_form": {
-        "name": "Modulo di contatto",
         "html": "<form action=\"#\" method=\"post\">\n  <p>\n    <label for=\"nome\">Nome</label>\n    <input type=\"text\" id=\"nome\" name=\"nome\">\n  </p>\n  <p>\n    <label for=\"email\">E-mail</label>\n    <input type=\"email\" id=\"email\" name=\"email\">\n  </p>\n  <p>\n    <label for=\"messaggio\">Messaggio</label>\n    <textarea id=\"messaggio\" name=\"messaggio\" rows=\"4\"></textarea>\n  </p>\n  <button type=\"submit\">Invia</button>\n</form>"
       },
       "footer": {
-        "name": "Piè di pagina",
         "html": "<footer>\n  <p>© Nome del sito. Tutti i diritti riservati.</p>\n</footer>"
       },
       "section": {
-        "name": "Sezione con titolo e testo",
         "html": "<section>\n  <h2>Titolo della sezione</h2>\n  <p>Scrivi qui il testo della sezione.</p>\n</section>"
       }
     }

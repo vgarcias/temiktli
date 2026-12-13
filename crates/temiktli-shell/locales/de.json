@@ -234,9 +234,7 @@
       "cancel": "Abbrechen",
       "preview": "Vorschau",
       "preview_empty": "Zeige auf ein Snippet, um seinen Code zu sehen",
-      "builtin": "Mitgeliefert",
       "mine": "Meine Snippets",
-      "insert_title": "Nach dem ausgewählten Element einfügen",
       "delete_title": "Dieses Snippet löschen",
       "confirm_delete": "Löschen?",
       "save": "Auswahl als Snippet speichern…",
@@ -687,8 +685,6 @@
     "snippet_limit": "⚠ Sie haben bereits {max} Snippets: löschen Sie zuerst eines",
     "snippet_saved": "Snippet „{name}“ gespeichert",
     "snippet_updated": "Snippet „{name}“ aktualisiert",
-    "snippet_inserted": "„{name}“ eingefügt",
-    "snippet_builtin_delete": "Mitgelieferte Snippets können nicht gelöscht werden",
     "snippet_deleted": "Snippet „{name}“ gelöscht",
     "no_body": "⚠ Das Dokument hat kein <body>",
 
@@ -1891,23 +1887,18 @@
     },
     "snippets": {
       "card": {
-        "name": "Karte mit Bild",
         "html": "<article class=\"karte\">\n  <img src=\"{placeholder}\" alt=\"Bildbeschreibung\">\n  <h2>Titel der Karte</h2>\n  <p>Kurzer Text, der den Inhalt der Karte vorstellt.</p>\n  <a href=\"#\">Details ansehen</a>\n</article>"
       },
       "header": {
-        "name": "Kopfbereich mit Navigation",
         "html": "<header>\n  <h1>Name der Website</h1>\n  <nav aria-label=\"Hauptnavigation\">\n    <ul>\n      <li><a href=\"#\">Startseite</a></li>\n      <li><a href=\"#\">Leistungen</a></li>\n      <li><a href=\"#\">Kontakt</a></li>\n    </ul>\n  </nav>\n</header>"
       },
       "contact_form": {
-        "name": "Kontaktformular",
         "html": "<form action=\"#\" method=\"post\">\n  <p>\n    <label for=\"name\">Name</label>\n    <input type=\"text\" id=\"name\" name=\"name\">\n  </p>\n  <p>\n    <label for=\"email\">E-Mail</label>\n    <input type=\"email\" id=\"email\" name=\"email\">\n  </p>\n  <p>\n    <label for=\"nachricht\">Nachricht</label>\n    <textarea id=\"nachricht\" name=\"nachricht\" rows=\"4\"></textarea>\n  </p>\n  <button type=\"submit\">Senden</button>\n</form>"
       },
       "footer": {
-        "name": "Fußzeile",
         "html": "<footer>\n  <p>© Name der Website. Alle Rechte vorbehalten.</p>\n</footer>"
       },
       "section": {
-        "name": "Abschnitt mit Überschrift und Text",
         "html": "<section>\n  <h2>Überschrift des Abschnitts</h2>\n  <p>Schreiben Sie hier den Text des Abschnitts.</p>\n</section>"
       }
     }

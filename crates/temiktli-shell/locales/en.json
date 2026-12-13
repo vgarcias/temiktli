@@ -234,9 +234,7 @@
       "cancel": "Cancel",
       "preview": "Preview",
       "preview_empty": "Point at a snippet to see its code",
-      "builtin": "Built-in",
       "mine": "My snippets",
-      "insert_title": "Insert after the selected element",
       "delete_title": "Delete this snippet",
       "confirm_delete": "Delete?",
       "save": "Save selection as snippet…",
@@ -687,8 +685,6 @@
     "snippet_limit": "⚠ You already have {max} snippets: delete one first",
     "snippet_saved": "Snippet “{name}” saved",
     "snippet_updated": "Snippet “{name}” updated",
-    "snippet_inserted": "Inserted “{name}”",
-    "snippet_builtin_delete": "Built-in snippets cannot be deleted",
     "snippet_deleted": "Snippet “{name}” deleted",
     "no_body": "⚠ The document has no <body>",
 
@@ -1891,23 +1887,18 @@
     },
     "snippets": {
       "card": {
-        "name": "Card with image",
         "html": "<article class=\"card\">\n  <img src=\"{placeholder}\" alt=\"Image description\">\n  <h2>Card title</h2>\n  <p>Short text introducing the card content.</p>\n  <a href=\"#\">See details</a>\n</article>"
       },
       "header": {
-        "name": "Header with navigation",
         "html": "<header>\n  <h1>Site name</h1>\n  <nav aria-label=\"Main\">\n    <ul>\n      <li><a href=\"#\">Home</a></li>\n      <li><a href=\"#\">Services</a></li>\n      <li><a href=\"#\">Contact</a></li>\n    </ul>\n  </nav>\n</header>"
       },
       "contact_form": {
-        "name": "Contact form",
         "html": "<form action=\"#\" method=\"post\">\n  <p>\n    <label for=\"name\">Name</label>\n    <input type=\"text\" id=\"name\" name=\"name\">\n  </p>\n  <p>\n    <label for=\"email\">Email</label>\n    <input type=\"email\" id=\"email\" name=\"email\">\n  </p>\n  <p>\n    <label for=\"message\">Message</label>\n    <textarea id=\"message\" name=\"message\" rows=\"4\"></textarea>\n  </p>\n  <button type=\"submit\">Send</button>\n</form>"
       },
       "footer": {
-        "name": "Footer",
         "html": "<footer>\n  <p>© Site name. All rights reserved.</p>\n</footer>"
       },
       "section": {
-        "name": "Section with heading and text",
         "html": "<section>\n  <h2>Section heading</h2>\n  <p>Write the section text here.</p>\n</section>"
       }
     }

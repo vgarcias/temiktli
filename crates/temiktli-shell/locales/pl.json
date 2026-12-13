@@ -234,9 +234,7 @@
       "cancel": "Anuluj",
       "preview": "Podgląd",
       "preview_empty": "Wskaż snippet, aby zobaczyć jego kod",
-      "builtin": "Wbudowane",
       "mine": "Moje snippety",
-      "insert_title": "Wstaw za zaznaczonym elementem",
       "delete_title": "Usuń ten snippet",
       "confirm_delete": "Usunąć?",
       "save": "Zapisz zaznaczenie jako snippet…",
@@ -687,8 +685,6 @@
     "snippet_limit": "⚠ Masz już {max} snippetów: najpierw usuń któryś",
     "snippet_saved": "Zapisano snippet „{name}”",
     "snippet_updated": "Zaktualizowano snippet „{name}”",
-    "snippet_inserted": "Wstawiono „{name}”",
-    "snippet_builtin_delete": "Wbudowanych snippetów nie można usuwać",
     "snippet_deleted": "Usunięto snippet „{name}”",
     "no_body": "⚠ Dokument nie ma <body>",
 
@@ -1891,23 +1887,18 @@
     },
     "snippets": {
       "card": {
-        "name": "Karta z obrazem",
         "html": "<article class=\"karta\">\n  <img src=\"{placeholder}\" alt=\"Opis obrazu\">\n  <h2>Tytuł karty</h2>\n  <p>Krótki tekst przedstawiający zawartość karty.</p>\n  <a href=\"#\">Zobacz szczegóły</a>\n</article>"
       },
       "header": {
-        "name": "Nagłówek z nawigacją",
         "html": "<header>\n  <h1>Nazwa witryny</h1>\n  <nav aria-label=\"Główna\">\n    <ul>\n      <li><a href=\"#\">Strona główna</a></li>\n      <li><a href=\"#\">Usługi</a></li>\n      <li><a href=\"#\">Kontakt</a></li>\n    </ul>\n  </nav>\n</header>"
       },
       "contact_form": {
-        "name": "Formularz kontaktowy",
         "html": "<form action=\"#\" method=\"post\">\n  <p>\n    <label for=\"imie\">Imię i nazwisko</label>\n    <input type=\"text\" id=\"imie\" name=\"imie\">\n  </p>\n  <p>\n    <label for=\"email\">E-mail</label>\n    <input type=\"email\" id=\"email\" name=\"email\">\n  </p>\n  <p>\n    <label for=\"wiadomosc\">Wiadomość</label>\n    <textarea id=\"wiadomosc\" name=\"wiadomosc\" rows=\"4\"></textarea>\n  </p>\n  <button type=\"submit\">Wyślij</button>\n</form>"
       },
       "footer": {
-        "name": "Stopka",
         "html": "<footer>\n  <p>© Nazwa witryny. Wszelkie prawa zastrzeżone.</p>\n</footer>"
       },
       "section": {
-        "name": "Sekcja z nagłówkiem i tekstem",
         "html": "<section>\n  <h2>Nagłówek sekcji</h2>\n  <p>Tu wpisz tekst sekcji.</p>\n</section>"
       }
     }

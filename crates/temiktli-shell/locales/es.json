@@ -234,9 +234,7 @@
       "cancel": "Cancelar",
       "preview": "Vista previa",
       "preview_empty": "Pasa por un snippet para ver su código",
-      "builtin": "De serie",
       "mine": "Mis snippets",
-      "insert_title": "Insertar después del elemento seleccionado",
       "delete_title": "Borrar este snippet",
       "confirm_delete": "¿Borrar?",
       "save": "Guardar selección como snippet…",
@@ -687,8 +685,6 @@
     "snippet_limit": "⚠ Ya tienes {max} snippets: borra alguno antes",
     "snippet_saved": "Snippet «{name}» guardado",
     "snippet_updated": "Snippet «{name}» actualizado",
-    "snippet_inserted": "Insertado «{name}»",
-    "snippet_builtin_delete": "Los snippets de serie no se pueden borrar",
     "snippet_deleted": "Snippet «{name}» borrado",
     "no_body": "⚠ El documento no tiene <body>",
 
@@ -1891,23 +1887,18 @@
     },
     "snippets": {
       "card": {
-        "name": "Tarjeta con imagen",
         "html": "<article class=\"tarjeta\">\n  <img src=\"{placeholder}\" alt=\"Descripción de la imagen\">\n  <h2>Título de la tarjeta</h2>\n  <p>Texto breve que presenta el contenido de la tarjeta.</p>\n  <a href=\"#\">Ver detalles</a>\n</article>"
       },
       "header": {
-        "name": "Cabecera con navegación",
         "html": "<header>\n  <h1>Nombre del sitio</h1>\n  <nav aria-label=\"Principal\">\n    <ul>\n      <li><a href=\"#\">Inicio</a></li>\n      <li><a href=\"#\">Servicios</a></li>\n      <li><a href=\"#\">Contacto</a></li>\n    </ul>\n  </nav>\n</header>"
       },
       "contact_form": {
-        "name": "Formulario de contacto",
         "html": "<form action=\"#\" method=\"post\">\n  <p>\n    <label for=\"nombre\">Nombre</label>\n    <input type=\"text\" id=\"nombre\" name=\"nombre\">\n  </p>\n  <p>\n    <label for=\"correo\">Correo electrónico</label>\n    <input type=\"email\" id=\"correo\" name=\"correo\">\n  </p>\n  <p>\n    <label for=\"mensaje\">Mensaje</label>\n    <textarea id=\"mensaje\" name=\"mensaje\" rows=\"4\"></textarea>\n  </p>\n  <button type=\"submit\">Enviar</button>\n</form>"
       },
       "footer": {
-        "name": "Pie de página",
         "html": "<footer>\n  <p>© Nombre del sitio. Todos los derechos reservados.</p>\n</footer>"
       },
       "section": {
-        "name": "Sección con título y texto",
         "html": "<section>\n  <h2>Título de la sección</h2>\n  <p>Escribe aquí el texto de la sección.</p>\n</section>"
       }
     }
