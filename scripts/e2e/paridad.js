@@ -1822,7 +1822,11 @@ const domAction = async (s, label, nth, action) => {
   await domMenu(s, label, nth);
   await s.panel.click(`#ctx button[data-menu="dom"][data-action="${action}"]`);
 };
-const closeCtx = (s) => s.panel.evaluate(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+// Cierra el menú y espera a que lo esté: quien enfoca otra fila enseguida no compite con el cierre.
+const closeCtx = async (s) => {
+  await s.panel.evaluate(() => document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })));
+  await s.panel.waitForSelector('#ctx[hidden]', { state: 'attached', timeout: 3000 });
+};
 const histLabels = (s) => s.panel.$$eval('#history .h', (hs) => hs.map((h) => h.textContent));
 // El paso actual (`aria-current="step"`) y cuáles van atenuados como rehacer.
 const histMarks = (s) => s.panel.$$eval('#history .h', (hs) => hs.map((h) => (h.getAttribute('aria-current') === 'step' ? 'actual' : h.classList.contains('redo') ? 'rehacer' : 'hecho')));
@@ -1873,10 +1877,13 @@ async function scenarioDomTree(root) {
     const states = async (label) => {
       await domMenu(s, label);
       const st = await s.panel.$$eval('#ctx button[data-menu="dom"]', (bs) => bs.map((b) => b.dataset.action + (b.disabled ? ':no' : ':sí')).join(' '));
+      aria = await s.panel.$$eval('#ctx button[data-menu="dom"]', (bs) => bs.every((b) => (b.getAttribute('aria-disabled') === 'true') === b.disabled));
       await closeCtx(s);
       return st;
     };
+    let aria = false;
     const body = await states('body');
+    ok('…y las desactivadas llevan aria-disabled="true" (las activas no)', aria);
     ok('body: Eliminar, Duplicar, Envolver y Quitar etiqueta desactivados; Seleccionar no', body === 'select:sí duplicate:no wrap:no unwrap:no delete:no', body);
     const h1 = await states('h1');
     ok('…en h1 están todas activas', h1 === 'select:sí duplicate:sí wrap:sí unwrap:sí delete:sí', h1);
@@ -1894,6 +1901,24 @@ async function scenarioDomTree(root) {
     // El título es único y solo va en el <head>: ni se duplica ni se envuelve con un <div>.
     const title = await states('title');
     ok('…en title, Duplicar, Envolver y Quitar etiqueta desactivados; Eliminar no', title === 'select:sí duplicate:no wrap:no unwrap:no delete:sí', title);
+
+    // Inicio y Fin: la primera y la última fila de elemento visible.
+    const focused = () => s.panel.evaluate(() => document.activeElement.closest('#dom .n') && document.activeElement.querySelector('.lbl').textContent);
+    const lastRow = await s.panel.$$eval('#dom .n[data-index]', (ns) => ns[ns.length - 1].querySelector('.lbl').textContent);
+    await domRow(s, 'h1').focus();
+    await s.panel.keyboard.press('End');
+    const atEnd = await until(async () => (await focused()) === lastRow && lastRow, 2000);
+    await s.panel.keyboard.press('Home');
+    const atHome = await until(async () => (await focused()) === 'html' && 'html', 2000);
+    ok('Árbol: Fin va a la última fila visible e Inicio a la primera', !!atEnd && !!atHome, JSON.stringify([atEnd, atHome, lastRow]));
+
+    // Una línea de texto no abre el menú del navegador (el evento se cancela).
+    const prevented = await s.panel.evaluate(() => {
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+      document.querySelector('#dom .n.txt .lbl').dispatchEvent(ev);
+      return ev.defaultPrevented;
+    });
+    ok('…clic derecho sobre una línea de texto: se cancela el menú del navegador', prevented);
   } finally { await close(s); }
 
   // Un árbol más alto que #dom (320 px): seleccionar en el lienzo el último elemento desplaza
@@ -2127,6 +2152,25 @@ async function scenarioHistory(root) {
     ok('Editar la hoja a mano y saltar al principio: el salto se para con el aviso de la hoja', !!stopped, await status());
     ok('…en el paso de la hoja (deshecho solo «Escribir en el código»)', (await histMarks(s)).join() === 'hecho,hecho,actual,rehacer'
       && (await codeText(s)).includes('/* a mano */'), JSON.stringify([await histMarks(s), await codeText(s)]));
+
+    // Con la sección plegada la lista no tiene tamaño y no se desplaza: llegan más pasos que no
+    // caben, y al desplegar el paso actual queda a la vista.
+    const toggle = 'section[data-sec="history"] .sec-toggle';
+    await s.panel.click(toggle);
+    await until(() => s.panel.evaluate(() => document.getElementById('sec-history').hidden), 2000);
+    for (let i = 0; i < 16; i++) {
+      await post({ type: 'SetFileDecl', path: 'css/hist.css', rule: 0, name: 'color', value: `#0000${(10 + i).toString(16)}` });
+      await sleep(120);
+    }
+    await until(async () => (await histLabels(s)).length >= 18, 4000);
+    await s.panel.click(toggle);
+    const shown = await until(() => s.panel.evaluate(() => {
+      const box = document.getElementById('history').getBoundingClientRect();
+      const r = document.querySelector('#history .h[aria-current="step"]').getBoundingClientRect();
+      return box.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    }), 3000);
+    ok('Historial plegado con más pasos de los que caben: al desplegar, el paso actual queda a la vista', !!shown,
+      JSON.stringify(await s.panel.evaluate(() => [document.getElementById('history').scrollTop, document.getElementById('history').clientHeight, document.querySelectorAll('#history .h').length])));
   } finally { await close(s); }
 
   // Rendimiento: con ~2000 elementos y la sección DOM abierta, cada envío desde el código (lo

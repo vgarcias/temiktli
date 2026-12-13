@@ -51,6 +51,8 @@
     const go = (i) => ({ index: i < 0 ? index : i, toggle: null, select: false });
     if (keyName === 'ArrowDown') return go(nextRow(rs, index, 1));
     if (keyName === 'ArrowUp') return go(nextRow(rs, index, -1));
+    if (keyName === 'Home') return go(nextRow(rs, -1, 1));
+    if (keyName === 'End') return go(nextRow(rs, rs.length, -1));
     if (keyName === 'Enter') return { index, toggle: null, select: true };
     if (keyName === 'ArrowRight') {
       if (!row.item.kids) return stay;

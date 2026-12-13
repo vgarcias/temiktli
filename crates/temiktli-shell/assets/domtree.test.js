@@ -84,6 +84,16 @@ assert.equal(D.keyOf(OUTLINE[2]), '');
   assert.deepEqual(D.move(rs, 0, 'ArrowLeft'), at(0, 'close'));
   // Intro selecciona.
   assert.deepEqual(D.move(rs, 3, 'Enter'), at(3, null, true));
+  // Inicio y Fin: la primera y la última fila visible de elemento (no una línea de texto ni
+  // algo dentro de una carpeta cerrada).
+  assert.deepEqual(D.move(rs, 3, 'Home'), at(0));
+  assert.deepEqual(D.move(rs, 0, 'Home'), at(0), 'ya en la primera');
+  assert.deepEqual(D.move(rs, 1, 'End'), at(7), 'la última visible es footer, no lo de dentro de section');
+  assert.deepEqual(D.move(rs, 7, 'End'), at(7));
+  {
+    const closed = D.rows(OUTLINE, new Map([['0/0', false]]), null);
+    assert.deepEqual(D.move(closed, 0, 'End'), at(1), 'con body cerrado, la última visible es body');
+  }
   // Otras teclas no son del árbol.
   assert.equal(D.move(rs, 3, 'a'), null);
 }

@@ -955,13 +955,16 @@
       const action = b.dataset.action;
       b.disabled = action === 'unwrap' ? !it.can_unwrap : action === 'wrap' ? !it.can_wrap
         : action === 'duplicate' ? !it.can_duplicate : action !== 'select' && !it.can_delete;
+      // Los lectores de pantalla oyen «no disponible» también en un elemento de menú desactivado.
+      if (b.disabled) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
     });
     place();
   }
   domTree.addEventListener('contextmenu', (e) => {
+    // Una línea de texto no es una fila que se elija, pero tampoco da paso al menú del navegador.
+    if (e.target.closest('.n')) e.preventDefault();
     const row = domRowOf(e.target);
     if (!row) return;
-    e.preventDefault();
     focusKey = DT.keyOf(itemOf(row));
     focusDom(false);
     showDomMenu(e.clientX, e.clientY, +row.dataset.index);
@@ -1592,6 +1595,13 @@
     if (r.top < box.top) histBox.scrollTop -= box.top - r.top;
     else if (r.bottom > box.bottom) histBox.scrollTop += r.bottom - box.bottom;
   }
+
+  // Plegada, la lista no tiene tamaño y no se pudo desplazar: al desplegar se deja a la vista el
+  // paso actual (el clic llega con la sección ya desplegada).
+  document.querySelector('section[data-sec="history"] .sec-toggle').addEventListener('click', () => {
+    const cur = histRows().find((r) => r.getAttribute('aria-current') === 'step');
+    if (cur && !$('sec-history').hidden) revealHistory(cur);
+  });
 
   const goHistory = (row) => send({ type: 'HistoryGoTo', done: +row.dataset.done });
   histBox.addEventListener('click', (e) => {
