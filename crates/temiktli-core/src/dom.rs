@@ -90,10 +90,11 @@ impl Document {
     }
 
     /// Como `parse_in`, sin localizar etiquetas. En `Server`, si el código no se puede tapar,
-    /// se analiza el texto tal cual.
+    /// se tapa hasta el final un bloque sin cerrar (solo para mostrar); si tampoco, se analiza
+    /// el texto tal cual.
     pub(crate) fn parse_plain_in(html: &str, dialect: Dialect) -> Self {
         let covered = match dialect {
-            Dialect::Server => server::cover(html).map(|c| c.text),
+            Dialect::Server => server::cover(html).map(|c| c.text).or_else(|| server::cover_for_display(html)),
             Dialect::Html => None,
         };
         let text = covered.as_deref().unwrap_or(html);

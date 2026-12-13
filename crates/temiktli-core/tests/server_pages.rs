@@ -290,6 +290,46 @@ fn hostile_server_pages_never_normalize() {
 }
 
 #[test]
+fn server_tags_in_raw_text_elements_survive_byte_for_byte() {
+    // Dentro de `<title>` y `<textarea>` una etiqueta de servidor es texto para el analizador:
+    // no se tapa, pero el texto guardado es el original, con y sin ediciones en otro sitio.
+    for src in [
+        "<html><head><title><asp:Label ID=\"t\" runat=\"server\" /> - Sitio</title></head><body><h1>a</h1></body></html>",
+        "<html><head><title>x</title></head><body><textarea><asp:Label runat=\"server\" />\r\n  <%= T %></textarea><h1>a</h1></body></html>",
+    ] {
+        let mut d = Document::parse_in(src, S);
+        assert!(d.design_editable(), "{src}");
+        assert_eq!(d.to_saved_html(), preserved(src), "{src}");
+        let h1 = d.find_tag("h1").unwrap();
+        let mut h = History::default();
+        h.execute(&mut d, Box::new(SetText::new(h1, "b".into()))).unwrap();
+        assert_eq!(d.to_saved_html(), preserved(&src.replacen("<h1>a</h1>", "<h1>b</h1>", 1)), "{src}");
+        assert!(!everything_public(&d).contains(FILL), "{src}");
+    }
+}
+
+#[test]
+fn an_unclosed_block_is_never_shown_as_text_and_the_page_stays_locked() {
+    let src = "<p>antes</p>\n<% if (x) {\n<p>despues</p>";
+    let mut d = Document::parse_in(src, S);
+    assert!(!d.design_editable());
+    let canvas = d.to_canvas_html();
+    for bad in ["<%", "&lt;%", "if (x)", "despues", "\u{1a}"] {
+        assert!(!canvas.contains(bad), "{bad:?} en {canvas}");
+    }
+    assert!(canvas.contains("antes"), "{canvas}");
+    assert!(!everything_public(&d).contains(FILL));
+    // Nada de esto cambia lo que se guarda.
+    assert_eq!(d.to_saved_html(), preserved(src));
+    let p = d.find_tag("p").unwrap();
+    let mut h = History::default();
+    h.execute(&mut d, Box::new(SetAttr::new(p, "data-x".into(), Some("1".into())))).unwrap();
+    let saved = d.to_saved_html();
+    assert_eq!(saved.html, src);
+    assert!(matches!(saved.mode, SaveMode::Normalized(_)), "{:?}", saved.mode);
+}
+
+#[test]
 fn an_unanalyzable_page_saves_its_own_text() {
     let src = "a\u{1a}b<p>x</p>";
     let d = Document::parse_in(src, S);

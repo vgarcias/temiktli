@@ -129,6 +129,9 @@ struct El {
     attrs: Vec<(String, String)>,
     /// Nombres de los atributos cuyo valor lleva código de servidor (siempre vacío en HTML).
     coded: Vec<String>,
+    /// Algún atributo lleva código en su NOMBRE (`<img <%= Attrs %> src="a.png">`): no se sabe
+    /// qué atributos tiene de verdad, así que ninguna regla que dependa de uno que falte lo juzga.
+    opaque: bool,
     /// Texto accesible del contenido (incluye el `alt` de imágenes y los `aria-label`).
     name: String,
 }
@@ -139,14 +142,16 @@ impl El {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
 
-    /// ¿El valor del atributo lleva código de servidor?
+    /// ¿Puede el valor del atributo venir de código de servidor? Con atributos opacos, cualquiera
+    /// puede.
     fn coded(&self, name: &str) -> bool {
-        self.coded.iter().any(|k| k == name)
+        self.opaque || self.coded.iter().any(|k| k == name)
     }
 
-    /// ¿Está el atributo (con valor conocido o con código)?
+    /// ¿Está el atributo escrito (con valor conocido o con código)? Los opacos no cuentan: no
+    /// se sabe cuáles son.
     fn has(&self, name: &str) -> bool {
-        self.attr(name).is_some() || self.coded(name)
+        self.attr(name).is_some() || self.coded.iter().any(|k| k == name)
     }
 
     /// ¿Tiene el atributo un valor no vacío? Un valor con código cuenta como no vacío.
@@ -165,11 +170,14 @@ impl El {
 
 /// Texto que un lector de pantalla leería para este contenido.
 /// En una página de servidor (`server`), el código de dentro de un elemento (un comentario
-/// con relleno) cuenta como contenido: no se sabe qué escribirá, pero algo escribirá.
+/// con relleno) cuenta como contenido: no se sabe qué escribirá, pero algo escribirá. Un
+/// comentario de servidor (`<%-- … --%>`) no escribe nada y no cuenta.
 fn content_name(h: &Handle, out: &mut String, server: bool) {
     match &h.data {
         NodeData::Text { contents } => out.push_str(&contents.borrow()),
-        NodeData::Comment { contents } if server && crate::server::has_fill(contents) => {
+        NodeData::Comment { contents }
+            if server && crate::server::has_fill(contents) && !crate::server::is_server_comment(contents) =>
+        {
             out.push(crate::server::FILL);
         }
         NodeData::Element { name, attrs, .. } => {
@@ -213,19 +221,19 @@ impl Document {
                 // Único punto por el que las reglas leen atributos: en una página de servidor, los
                 // que llevan código (en el valor) salen de `attrs` y van a `coded`; los que lo
                 // llevan en el nombre no se ven.
-                let (mut attrs, mut coded) = (Vec::new(), Vec::new());
+                let (mut attrs, mut coded, mut opaque) = (Vec::new(), Vec::new(), false);
                 for (k, v) in self.raw_attrs(id) {
                     if !server {
                         attrs.push((k, v));
                     } else if crate::server::has_fill(&k) {
-                        continue;
+                        opaque = true;
                     } else if crate::server::has_fill(&v) {
                         coded.push(k);
                     } else {
                         attrs.push((k, v));
                     }
                 }
-                Some(El { id, tag: self.tag(id)?, parent, attrs, coded, name })
+                Some(El { id, tag: self.tag(id)?, parent, attrs, coded, opaque, name })
             })
             .collect();
         let index: HashMap<NodeId, usize> = els.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
@@ -766,6 +774,51 @@ mod tests {
         assert!(!rules(page).contains(&"lang".to_string()));
         // Y sin código en el atributo, en servidor sí avisa.
         assert!(server_rules("<a href=\"x\" target=\"_blank\">t</a>").contains(&"target-blank".to_string()));
+    }
+
+    #[test]
+    fn an_element_with_code_in_an_attribute_name_is_not_judged_by_what_it_lacks() {
+        // Los atributos opacos podrían ser `alt`, `title`, `charset`, `name="viewport"`…
+        let r = server_rules("<img <%= Attrs %> src=\"a.png\">");
+        assert!(!r.contains(&"img-alt".to_string()), "{r:?}");
+        let page = "<!DOCTYPE html><html lang=\"es\"><head><meta <%= M %>><title>T</title></head><body><iframe <%= A %> src=\"x\"></iframe><p>x</p></body></html>";
+        let r = server_rules(page);
+        for rule in ["charset", "viewport", "iframe-title"] {
+            assert!(!r.contains(&rule.to_string()), "sobra {rule}: {r:?}");
+        }
+        // Ni se ofrece el arreglo que escribiría un `alt` vacío.
+        let issues = Document::parse_in("<img <%= Attrs %> src=\"a.png\">", S).lint();
+        assert!(issues.iter().all(|i| i.fix.is_none()), "{issues:?}");
+        // Lo que no depende de lo que falta sigue avisando, y sin código la regla sigue igual.
+        assert!(server_rules("<img <%= A %> alt=\"foto.png\">").contains(&"img-alt-poor".to_string()));
+        assert!(server_rules("<img src=\"a.png\">").contains(&"img-alt".to_string()));
+        assert!(!server_rules("<a <%= A %>></a>").contains(&"link-name".to_string()));
+    }
+
+    #[test]
+    fn a_server_comment_is_not_content() {
+        let r = server_rules("<a href=\"x\"><%-- nada --%></a>");
+        assert!(r.contains(&"link-name".to_string()), "{r:?}");
+        let r = server_rules("<h1><%-- nada --%></h1>");
+        assert!(r.contains(&"heading-empty".to_string()), "{r:?}");
+        // Un bloque de código sí cuenta, también junto a un comentario.
+        let r = server_rules("<a href=\"x\"><%-- nada --%><%= N %></a>");
+        assert!(!r.contains(&"link-name".to_string()), "{r:?}");
+    }
+
+    #[test]
+    fn the_doctype_goes_after_the_directives_of_a_server_page() {
+        for (src, expected) in [
+            ("<%@ Page Language=\"C#\" %>\n<html><body></body></html>", "<%@ Page Language=\"C#\" %>\n<!DOCTYPE html>\n<html><body></body></html>"),
+            ("<%@ Page %><%@ Import Namespace=\"X\" %>\r\n<html></html>", "<%@ Page %><%@ Import Namespace=\"X\" %>\r\n<!DOCTYPE html>\n<html></html>"),
+            ("<%@ Page %><html></html>", "<%@ Page %><!DOCTYPE html>\n<html></html>"),
+            ("<html></html>", "<!DOCTYPE html>\n<html></html>"),
+        ] {
+            let d = Document::parse_in(src, S);
+            let new = d.with_doctype(src).unwrap();
+            assert_eq!(new, expected);
+            assert!(!Document::parse_in(&new, S).lint().iter().any(|i| i.rule == "doctype"), "{new}");
+        }
     }
 
     #[test]

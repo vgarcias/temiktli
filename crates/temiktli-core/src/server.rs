@@ -131,9 +131,22 @@ struct Scanner<'a> {
     /// Cuántos `<svg>` / `<math>` hay abiertos.
     foreign: usize,
     html_tag: bool,
+    /// Un bloque sin cerrar se tapa hasta el final del texto en vez de rechazar todo. Solo
+    /// para mostrar: lo tapado así no se localiza ni se edita.
+    lenient: bool,
 }
 
 impl<'a> Scanner<'a> {
+    /// Dónde acaba el bloque que empieza en `i`; con `lenient`, un bloque sin cerrar llega
+    /// hasta el final del texto.
+    fn block(&self, i: usize) -> Result<usize, ()> {
+        match block_end(self.b, i) {
+            Some(end) => Ok(end),
+            None if self.lenient => Ok(self.b.len()),
+            None => Err(()),
+        }
+    }
+
     fn at(&self, i: usize, pat: &[u8]) -> bool {
         self.b[i..].starts_with(pat)
     }
@@ -147,12 +160,20 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    /// Lo tapa como `<!` + relleno + `>`; el rango mide al menos 3 bytes y acaba en `>`.
-    fn mark(&mut self, r: &Range<usize>) {
+    /// Lo tapa como `<` + `lead` + relleno + `>`; el rango mide al menos 3 bytes y acaba en `>`
+    /// (si es más corto, solo relleno: pasa con un bloque sin cerrar al final del texto).
+    fn mark_with(&mut self, r: &Range<usize>, lead: u8) {
         self.fill(r);
+        if r.len() < 3 {
+            return;
+        }
         self.out[r.start] = b'<';
-        self.out[r.start + 1] = b'!';
+        self.out[r.start + 1] = lead;
         self.out[r.end - 1] = b'>';
+    }
+
+    fn mark(&mut self, r: &Range<usize>) {
+        self.mark_with(r, b'!');
     }
 
     fn inline(&mut self, r: Range<usize>) {
@@ -169,9 +190,11 @@ impl<'a> Scanner<'a> {
                 continue;
             }
             if self.at(i, b"<%") {
-                let end = block_end(self.b, i).ok_or(())?;
+                let end = self.block(i)?;
                 let r = i..end;
-                self.mark(&r);
+                // Un comentario de servidor se marca `<?…>` (el dato empieza por `?`) para que
+                // la Revisión lo distinga de un bloque de código: no escribe nada.
+                self.mark_with(&r, if self.at(i, b"<%--") { b'?' } else { b'!' });
                 self.pieces.push(Piece { range: r, kind: PieceKind::Block });
                 i = end;
             } else if self.at(i, b"<!--") {
@@ -209,7 +232,7 @@ impl<'a> Scanner<'a> {
         let mut j = from;
         while j < n {
             if self.at(j, b"<%") {
-                let end = block_end(self.b, j).ok_or(())?;
+                let end = self.block(j)?;
                 self.inline(j..end);
                 j = end;
             } else if self.at(j, b"-->") {
@@ -229,7 +252,7 @@ impl<'a> Scanner<'a> {
         let mut j = from;
         while j < n {
             if self.at(j, b"<%") {
-                let end = block_end(self.b, j).ok_or(())?;
+                let end = self.block(j)?;
                 self.inline(j..end);
                 j = end;
             } else if self.b[j] == b'>' {
@@ -261,7 +284,7 @@ impl<'a> Scanner<'a> {
         let mut last = 0u8; // último byte significativo, para saber si una comilla abre un valor
         while j < n {
             if self.at(j, b"<%") {
-                let end = block_end(self.b, j).ok_or(())?;
+                let end = self.block(j)?;
                 blocks.push(j..end);
                 j = end;
                 last = b'>';
@@ -275,7 +298,7 @@ impl<'a> Scanner<'a> {
                         return Ok(None);
                     }
                     if self.at(j, b"<%") {
-                        let end = block_end(self.b, j).ok_or(())?;
+                        let end = self.block(j)?;
                         blocks.push(j..end);
                         j = end;
                     } else if self.b[j] == c {
@@ -392,7 +415,7 @@ impl<'a> Scanner<'a> {
         let mut j = from;
         while j < n {
             if self.at(j, b"<%") {
-                let end = block_end(self.b, j).ok_or(())?;
+                let end = self.block(j)?;
                 self.inline(j..end);
                 j = end;
             } else if self.b[j] == b'<' && name != "plaintext" && self.closes(j + 1, name) {
@@ -414,6 +437,10 @@ impl<'a> Scanner<'a> {
 }
 
 fn scan(src: &str) -> Option<Scan> {
+    scan_in(src, false)
+}
+
+fn scan_in(src: &str, lenient: bool) -> Option<Scan> {
     if src.contains(FILL) {
         return None;
     }
@@ -426,6 +453,7 @@ fn scan(src: &str) -> Option<Scan> {
         region_start: None,
         foreign: 0,
         html_tag: false,
+        lenient,
     };
     s.run().ok()?;
     Some(Scan { text: String::from_utf8(s.out).ok()?, pieces: s.pieces, regions: s.regions, html_tag: s.html_tag })
@@ -437,6 +465,19 @@ fn scan(src: &str) -> Option<Scan> {
 pub(crate) fn cover(src: &str) -> Option<Covered> {
     let s = scan(src)?;
     Some(Covered { text: s.text, pieces: s.pieces })
+}
+
+/// Como `cover`, pero un bloque `<%` sin cerrar se tapa hasta el final del texto. Es para
+/// mostrar una página que no se puede editar: sin esto, el código sin cerrar saldría como
+/// texto en el lienzo. `None` si el texto ya contiene el relleno o tiene una etiqueta de
+/// servidor sin cerrar.
+pub(crate) fn cover_for_display(src: &str) -> Option<String> {
+    scan_in(src, true).map(|s| s.text)
+}
+
+/// ¿Es el dato de un comentario HTML el de un comentario de servidor (`<%-- … --%>`)?
+pub(crate) fn is_server_comment(data: &str) -> bool {
+    data.strip_prefix('?').is_some_and(|r| r.chars().all(|c| matches!(c, FILL | '\n' | '\r')))
 }
 
 /// ¿Lleva el texto algún bloque de servidor (`<%`)?
@@ -615,7 +656,9 @@ mod tests {
     #[test]
     fn each_block_kind_is_covered() {
         for b in ["<%@ Page %>", "<%= x %>", "<%: x %>", "<%# x %>", "<%$ x %>", "<% x %>", "<%%>", "<%-- <div> --%>"] {
-            assert_eq!(shape(b), mark(b.len()), "{b}");
+            // Un comentario de servidor se marca `<?…>`; lo demás, `<!…>`.
+            let expected = if b.starts_with("<%--") { mark(b.len()).replacen("<!", "<?", 1) } else { mark(b.len()) };
+            assert_eq!(shape(b), expected, "{b}");
             assert_eq!(cov(b).pieces, [Piece { range: 0..b.len(), kind: PieceKind::Block }], "{b}");
         }
     }
@@ -814,6 +857,70 @@ mod tests {
         assert_eq!(outside_regions("<%@ Page %><asp:Content>a").as_deref(), Some("<%@Page%>"));
         // Lo que no se puede tapar no es una página de contenido.
         assert_eq!(outside_regions("<asp:Content>a</asp:Content><% x"), None);
+    }
+
+    #[test]
+    fn only_server_comments_are_told_apart_from_code() {
+        assert!(is_server_comment("?\u{1a}\u{1a}"));
+        assert!(is_server_comment("?\u{1a}\n\u{1a}"));
+        assert!(!is_server_comment("\u{1a}\u{1a}"));
+        assert!(!is_server_comment("? x \u{1a}"));
+        assert!(!is_server_comment(""));
+    }
+
+    #[test]
+    fn display_cover_closes_an_unclosed_block_at_the_end() {
+        let src = "<p>a</p><% x</p><p>b</p>";
+        let t = cover_for_display(src).unwrap();
+        assert_eq!(t.len(), src.len());
+        assert_eq!(t.replace(FILL, "·"), format!("<p>a</p>{}", mark(src.len() - 8)));
+        // Un `<%` al final del todo es demasiado corto para una marca: solo relleno.
+        assert_eq!(cover_for_display("a<%").unwrap().replace(FILL, "·"), "a··");
+        // Lo que ya se tapa bien sale igual que con `cover`; una etiqueta de servidor sin cerrar, no.
+        assert_eq!(cover_for_display("<p><%= a %></p>").unwrap(), cover("<p><%= a %></p>").unwrap().text);
+        assert!(cover_for_display("<asp:Label Text=\"x\"").is_none());
+        assert!(cover_for_display("a\u{1a}b").is_none());
+    }
+
+    #[test]
+    fn an_unclosed_quote_with_a_closed_block_is_handled() {
+        // La comilla no se cierra: el texto se acaba dentro de la etiqueta HTML. Se tapa el
+        // bloque que hay dentro y nada más; en una etiqueta de servidor no se puede tapar.
+        let src = r#"<a title="<%= x %>"#;
+        let c = cov(src);
+        assert_eq!(c.pieces, [Piece { range: 10..18, kind: PieceKind::Inline }]);
+        assert_eq!(c.text.len(), src.len());
+        assert!(cover(r#"<asp:Label Text="<%= x %>"#).is_none());
+    }
+
+    #[test]
+    fn a_self_closed_content_region_is_not_a_region() {
+        let c = cov("<asp:Content ID=\"c\" />");
+        assert_eq!(c.pieces.len(), 1);
+        assert_eq!(c.pieces[0].kind, tag("asp:content", Role::SelfClosed));
+        // No abre región ni apila nada: lo que sigue sigue siendo de nivel superior.
+        assert_eq!(outside_regions("<asp:Content ID=\"c\" /><p>a</p>"), None);
+        assert_eq!(
+            outside_regions("<asp:Content ID=\"c\" /><asp:Content>b</asp:Content><p>a</p>").as_deref(),
+            Some("<asp:ContentID=\"c\"/><p>a</p>")
+        );
+    }
+
+    #[test]
+    fn an_open_control_that_never_closes_still_covers_unknown_tags_after_it() {
+        // `<asp:Panel>` sigue abierto hasta el final: lo que no es HTML conocido es otro control.
+        let c = cov("<asp:Panel><Inner>x</Inner><p>y</p><Late />");
+        let kinds: Vec<PieceKind> = c.pieces.iter().map(|p| p.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            [
+                tag("asp:panel", Role::Open),
+                tag("inner", Role::Open),
+                tag("inner", Role::Close),
+                tag("late", Role::SelfClosed),
+            ]
+        );
+        assert!(c.text.contains("x<!") && c.text.contains("<p>y</p>"), "{:?}", c.text);
     }
 
     #[test]

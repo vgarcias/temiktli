@@ -37,6 +37,29 @@ pub enum SaveMode {
     Normalized(String),
 }
 
+/// Dónde acaban las directivas `<%@ … %>` con que empieza una página de servidor (con el salto
+/// de línea que las sigue, si lo hay): 0 si no empieza por ninguna.
+fn after_directives(html: &str) -> usize {
+    let mut at = 0;
+    let mut i = 0;
+    loop {
+        i += html[i..].len() - html[i..].trim_start().len();
+        if !html[i..].starts_with("<%@") {
+            return at;
+        }
+        let Some(close) = html[i..].find("%>") else { return at };
+        i += close + 2;
+        i += if html[i..].starts_with("\r\n") {
+            2
+        } else if html[i..].starts_with('\n') {
+            1
+        } else {
+            0
+        };
+        at = i;
+    }
+}
+
 /// Cuántos elementos crea `fragment` al colocarlo en el cuerpo de una página del dialecto dado.
 /// Si el parser descarta alguno (una celda suelta fuera de una tabla), no se cuenta: el recuento
 /// deja de cuadrar al pegarlo y se rechaza, que es lo que se quiere. En una página de servidor
@@ -1060,9 +1083,12 @@ impl Document {
         Ok(new)
     }
 
-    /// `html` con `<!DOCTYPE html>` al principio.
+    /// `html` con `<!DOCTYPE html>` al principio; en una página de servidor, detrás de las
+    /// directivas iniciales (`<%@ Page … %>`), que deben ir primero.
     pub fn with_doctype(&self, html: &str) -> Result<String, String> {
-        let new = format!("<!DOCTYPE html>\n{}", html.trim_start_matches('\u{feff}'));
+        let html = html.trim_start_matches('\u{feff}');
+        let at = if self.is_server() { after_directives(html) } else { 0 };
+        let new = format!("{}<!DOCTYPE html>\n{}", &html[..at], &html[at..]);
         let after = self.reparsed(&new).ok_or_else(|| t("source.doctype_failed"))?;
         if after.element_tree().len() != self.element_tree().len() {
             return Err(t("source.doctype_failed"));
