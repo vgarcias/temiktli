@@ -7,8 +7,10 @@
 use crate::recent::Recent;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use temiktli_core::prefs::Prefs;
 
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+// Sin `Eq`: `Prefs` guarda los divisores como `f64`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct Config {
     /// `"system"` (el idioma de Windows) o un código de `i18n::LANGUAGES`. `None` = sin elegir,
     /// que equivale a `"system"`.
@@ -24,6 +26,10 @@ pub struct Config {
     /// Última categoría elegida en el panel Insertar (`"common"`, un grupo o `"favorites"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insert_category: Option<String>,
+    /// Las preferencias de la ventana «Preferencias». Se leen campo a campo: un campo malo
+    /// (o un `prefs` que no es un objeto) vuelve a su valor por defecto sin tocar lo demás.
+    #[serde(default, deserialize_with = "temiktli_core::prefs::lenient")]
+    pub prefs: Prefs,
 }
 
 /// Archivo que, junto al ejecutable, activa el modo portable.
@@ -124,6 +130,41 @@ mod tests {
         save(&path, &Config::default()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("favorites") && !text.contains("insert_category"), "{text}");
+    }
+
+    #[test]
+    fn prefs_live_with_recent_and_favorites() {
+        let path = temp("prefs");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Un campo malo dentro de `prefs` no hace perder el resto de la configuración.
+        std::fs::write(
+            &path,
+            r#"{ "language": "es", "favorites": ["tag.p"], "recent": [{"path":"a.html","root":null}],
+                 "prefs": { "tab_size": "x", "use_tabs": true } }"#,
+        )
+        .unwrap();
+        let cfg = load(&path);
+        assert_eq!(cfg.language.as_deref(), Some("es"));
+        assert_eq!(cfg.favorites, vec!["tag.p".to_string()]);
+        assert_eq!(cfg.recent.len(), 1);
+        assert_eq!(cfg.prefs.tab_size, 2);
+        assert!(cfg.prefs.use_tabs);
+        // Un `prefs` que ni es un objeto también da los valores por defecto.
+        std::fs::write(&path, r#"{ "language": "fr", "favorites": ["tag.p"], "prefs": 5 }"#).unwrap();
+        let cfg = load(&path);
+        assert_eq!(cfg.prefs, temiktli_core::prefs::Prefs::default());
+        assert_eq!(cfg.favorites, vec!["tag.p".to_string()]);
+        // Un archivo sin `prefs`.
+        std::fs::write(&path, r#"{ "language": "es" }"#).unwrap();
+        assert_eq!(load(&path).prefs, temiktli_core::prefs::Prefs::default());
+        // Guardar y volver a leer devuelve lo mismo.
+        let mut cfg = load(&path);
+        cfg.prefs.tab_size = 4;
+        cfg.prefs.accent = Some("#112233".into());
+        cfg.prefs.hidden_sections = vec!["dom".into()];
+        cfg.prefs.wrap = Some(true);
+        save(&path, &cfg).unwrap();
+        assert_eq!(load(&path), cfg);
     }
 
     #[test]

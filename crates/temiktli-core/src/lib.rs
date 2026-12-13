@@ -11,6 +11,7 @@ mod emmet;
 pub mod i18n;
 mod lint;
 pub mod markers;
+pub mod prefs;
 mod pretty;
 mod protocol;
 mod reformat;
