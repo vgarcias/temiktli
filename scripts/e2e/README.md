@@ -100,9 +100,13 @@ cerrar escrito en el código bloquea el diseño (se ve, no se edita) hasta que s
 de contenido, insertar sin selección avisa y con el `<h1>` de la región seleccionado inserta dentro
 de ella; el `.cs` se abre en pestaña con color y Ctrl+/ le pone `//`.
 `preferencias` abre la ventana Preferencias con Ctrl+, desde la vista de código, cambia opciones
-como lo haría quien la usa (tabulación, tabuladores, llaves y otras de la sección Código) y comprueba
-que la vista de código las obedece; que ocultar el panel o una sección, desde la ventana o desde el
-panel, se refleja en el otro lado; y que el mensaje de migración de «revisar al guardar» llega a
+como lo haría quien la usa y comprueba que la vista de código las obedece: `tab_size`, `use_tabs`,
+`code_font_size`, `line_numbers` y `close_tags`, y las llaves con su valor por defecto. Después prueba
+que ocultar una sección o las siete se refleja en el panel; que Vista → Panel lateral oculta el panel
+y lo refleja la ventana; que ocultar Snippets deja la barra alcanzable con Tab; que Insertar desde un
+menú muestra su sección oculta (también con el panel apagado, sin encenderlo); el tema oscuro, sin
+que cambie el lienzo; la vista Al lado con el divisor al 60 %, que sobrevive a un reinicio; Restablecer;
+las sugerencias con letra 18; y que el mensaje de migración de «revisar al guardar» llega a
 `config.json`.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.

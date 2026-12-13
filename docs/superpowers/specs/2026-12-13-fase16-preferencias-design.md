@@ -93,7 +93,8 @@ Cada opción lleva su valor por defecto, que es lo que Temiktli hace hoy salvo q
     (4,5:1).
 
   Si hubo corrección, la ventana muestra junto al selector «ajustado para que se lea» y los dos
-  colores que se usan. La función de cálculo es pura y se prueba en node.
+  colores que se usan. Criterio del aviso: se avisa si el color elegido queda por debajo de 3:1
+  contra el fondo de cualquiera de los dos temas; la corrección, en cambio, se aplica siempre hasta llegar a 4,5:1. La función de cálculo es pura y se prueba en node.
 - **Fin de línea:** solo afecta a los archivos nuevos. Los que ya existen conservan el suyo, como
   hace `eol.rs` desde la Fase 15.
 - **Revisar al guardar:** ya existe (`auto_review`, `review_after_save()` tras escribir el disco,

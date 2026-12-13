@@ -142,7 +142,7 @@ reescriben.
 | Idioma de la interfaz | 7 idiomas, 618 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
 | Paquetes de idioma externos del usuario | No | Sí (`i18n.rs:136`) | 🔁 Fase 17 |
 | **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
-| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Solo idioma (`config.rs:9-14`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: Fase 17 |
+| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Idioma y ~25 preferencias (`Prefs`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: Fase 17 |
 | Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ✅ Fase 16 |
 | Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
 | Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`, `main.rs:483-494`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
@@ -339,8 +339,8 @@ Restablecer pide confirmación (y no toca el idioma, que se aplica al reiniciar)
 - **Tema**: Como el sistema, Claro u Oscuro. Solo cambia las vistas de la aplicación, nunca la
   página del usuario en el lienzo. El acento se corrige a 4,5:1 en cada tema, y se avisa si el color
   elegido queda por debajo de 3:1.
-- **General**: el fin de línea de los archivos nuevos, por defecto el de la plataforma (CRLF en
-  Windows, así que lo nuevo nace así), y la revisión al guardar. Al leer se detecta también CR.
+- **General**: el fin de línea de los archivos nuevos, por defecto el de la plataforma (CRLF solo
+  en Windows; en los demás sistemas, LF), y la revisión al guardar. Al leer se detecta también CR.
 - **Código**: letra de 9 a 24, tabulación, ajuste, números de línea, coloreado, etiqueta pareja,
   cierre de etiquetas, comillas, llaves (solo se salta el cierre que se insertó solo), sugerencias y
   abreviaturas. Las llaves automáticas vienen activadas, lo que cambia lo de antes.
@@ -348,7 +348,8 @@ Restablecer pide confirmación (y no toca el idioma, que se aplica al reiniciar)
   desactivada no se quita la que ya separa reglas de nivel superior; activada, también se añade
   dentro de `@media`.
 - **Vista y Paneles**: la disposición y el divisor se recuerdan. Si se ocultan las 7 secciones, el
-  panel desaparece; Insertar muestra su sección si estaba oculta.
+  panel desaparece. Insertar desde un menú muestra la sección Insertar si estaba oculta, pero nunca
+  enciende el panel lateral si estaba apagado.
 - Con los valores por defecto, Temiktli hace lo mismo que antes, salvo las llaves automáticas y el
   fin de línea de los archivos nuevos.
 - Las opciones viejas guardadas en el almacenamiento del navegador nunca persistieron, porque las
