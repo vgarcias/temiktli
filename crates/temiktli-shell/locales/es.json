@@ -564,7 +564,7 @@
     "hidden_sections": "Secciones que muestra el panel",
     "show_snippets": "Mostrar el menú Snippets",
     "reset": "Restablecer valores por defecto",
-    "reset_confirm": "¿Volver a poner todas las preferencias en su valor por defecto?",
+    "reset_confirm": "¿Volver a poner todas las preferencias en su valor por defecto (el idioma no cambia)?",
     "no_storage": "No hay dónde guardar las preferencias: los cambios solo se aplican en esta sesión."
   },
 

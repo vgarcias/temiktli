@@ -564,7 +564,7 @@
     "hidden_sections": "Sekcje widoczne w panelu",
     "show_snippets": "Pokazuj menu Snippety",
     "reset": "Przywróć ustawienia domyślne",
-    "reset_confirm": "Przywrócić wszystkie ustawienia do wartości domyślnych?",
+    "reset_confirm": "Przywrócić wszystkie ustawienia do wartości domyślnych (język się nie zmieni)?",
     "no_storage": "Brak miejsca na zapis ustawień: zmiany obowiązują tylko w tej sesji."
   },
 

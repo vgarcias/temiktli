@@ -564,7 +564,7 @@
     "hidden_sections": "Im Bereich angezeigte Abschnitte",
     "show_snippets": "Menü „Snippets“ anzeigen",
     "reset": "Standardwerte wiederherstellen",
-    "reset_confirm": "Alle Einstellungen auf ihren Standardwert zurücksetzen?",
+    "reset_confirm": "Alle Einstellungen auf ihren Standardwert zurücksetzen (die Sprache bleibt unverändert)?",
     "no_storage": "Kein Speicherort für die Einstellungen: Änderungen gelten nur für diese Sitzung."
   },
 
