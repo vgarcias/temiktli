@@ -1,9 +1,9 @@
 //! Fines de línea. El cuadro de texto de la vista de código convierte `\r\n` y `\r` en `\n`, así
-//! que lo que la vista tiene nunca lleva `\r`. Una pestaña guarda su texto así en memoria y
-//! recuerda el fin de línea de su archivo (`from_disk`, `to_disk`). El documento, en cambio, se
-//! queda en memoria tal como está en disco: aquí se convierte solo al cruzar hacia la vista de
-//! código o el menú Buscar —su «texto de vista»— y al volver, junto con las posiciones que van
-//! y vienen entre los dos textos.
+//! que lo que la vista tiene nunca lleva `\r`. Una pestaña guarda su texto así en memoria, junto
+//! con el texto crudo del disco y su fin de línea: al guardar, `tab_to_disk` deja byte a byte lo
+//! que no se tocó. El documento, en cambio, se queda en memoria tal como está en disco: aquí se
+//! convierte solo al cruzar hacia la vista de código o el menú Buscar —su «texto de vista»— y al
+//! volver, junto con las posiciones que van y vienen entre los dos textos.
 
 use std::borrow::Cow;
 

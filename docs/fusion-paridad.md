@@ -94,7 +94,7 @@ reescriben.
 | Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; C# y VB (archivos `.cs` y `.vb`); los bloques `<% … %>` de una página de servidor, en un color propio; PHP, TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lectores propios de PHP, LESS y SCSS, aplazados; C#, VB y los bloques de servidor, en la Fase 15) |
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
 | Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
-| **Emmet con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
+| **Expandir abreviatura con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
 | Comentar / descomentar | No | Sí, según lenguaje (`app.rs:904`) | ✅ Hecho en la Fase 7: **Ctrl+/** y **Edición → Código**. En HTML y CSS, un solo comentario para las líneas elegidas; dentro de un `<script>`, `//` por línea. Lo que ya contiene un comentario, o mezcla HTML con parte de un `<style>` o un `<script>`, no se comenta: se avisa en la barra de estado (`codeops.js`) |
 | Seleccionar padre / hijo, equilibrar llaves | Padre/hijo en lienzo (Alt+flechas) | En código (`app.rs:840-867`) | ✅ Hecho en la Fase 7: en el código, **Alt+↑** y **Alt+↓** seleccionan la etiqueta que rodea a la selección y la primera de dentro (solo en HTML), y **Ctrl+M** crece hasta el par de `()`, `[]` o `{}` que la rodea (en CSS y en JS, sin contar los de dentro de cadenas y comentarios; con el cursor en el HTML cuentan todos los del documento). En el lienzo, Alt+flechas siguen como estaban |
 | Duplicar línea, cambiar mayúsculas, ir a línea | No | Sí | ✅ Hecho en la Fase 7: **Ctrl+D**, **Ctrl+Mayús+U** / **Ctrl+U** (la selección o la palabra del cursor) y **Ctrl+G**, que abre una barra donde se escribe `línea` o `línea:columna`. Cada cambio se deshace con un solo Ctrl+Z |
@@ -377,7 +377,7 @@ Detectados al leer el código; la migración los evita:
 | `relative_url`, `normalize`, `site_files` | No se porta | Equivalentes en `relink.rs` y `site.rs`. |
 
 **Mejoras respecto a Zahualli**, todas con pruebas:
-- **Emmet**:
+- **Abreviaturas**:
   - atributos con comillas y espacios;
   - `^^` para subir dos niveles y `$$` para numerar con ceros;
   - no se activa dentro de etiquetas, comentarios, `<style>` ni `<script>`;
@@ -403,7 +403,7 @@ Detectados al leer el código; la migración los evita:
 | 1 | Lógica de sitios y plantillas sin egui | Hecho: plantillas en `template.rs`; sitios sin cambios (sitio implícito, §3.7) |
 | 1 | Claves i18n nuevas en 7 idiomas | Hecho: grupo `template.*` (9 claves) |
 | 2 | Modo portable (`portable.txt`) | Hecho (`config::data_dir`, 3 pruebas) |
-| 2 | Emmet con Tab | Hecho (mensaje `ExpandAbbreviation`; 1 prueba de posiciones UTF-16) |
+| 2 | Expandir abreviatura con Tab | Hecho (mensaje `ExpandAbbreviation`; 1 prueba de posiciones UTF-16) |
 | 2 | Buscar y reemplazar en el sitio: `.html` no abiertos como búferes | Hecho |
 | 2 | Enlaces rotos sobre `relink.rs` | Hecho (`fileops::check_links`, 2 pruebas) |
 | 3 | Plantillas (UI) | Hecho: abrir `.dwt` (raíz del sitio = carpeta de arriba de `Templates/`), guardar como plantilla, nueva página, región editable, actualizar páginas |
@@ -432,7 +432,7 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 
 | Escenario | Qué se comprueba |
 |---|---|
-| Página normal | selección en el lienzo · enlaces rotos, páginas huérfanas, plantilla no huérfana · buscar en el sitio (con `.dwt`) · Emmet con Tab · Recursos (pestañas, recuentos, colores, copiar, insertar imagen, añadir script) · diseñador CSS (reglas, marca del elemento, añadir, renombrar, declaración agrupada, quitar, `.css` con cambios) |
+| Página normal | selección en el lienzo · enlaces rotos, páginas huérfanas, plantilla no huérfana · buscar en el sitio (con `.dwt`) · expandir abreviatura con Tab · Recursos (pestañas, recuentos, colores, copiar, insertar imagen, añadir script) · diseñador CSS (reglas, marca del elemento, añadir, renombrar, declaración agrupada, quitar, `.css` con cambios) |
 | Plantilla `.dwt` | el lienzo carga `../css` · Archivos muestra el sitio de arriba · región editable · imagen enlazada con `../` · al guardar: `index.html` en pestaña sin guardar, con la región nueva, su contenido y sus enlaces, y nada escrito en disco |
 | Diálogos nativos | nueva página desde plantilla en `blog/` con enlaces reescritos · guardar como plantilla · reemplazar en el sitio con confirmación (los `.html` no abiertos quedan como pestañas sin guardar) |
 | Portable | con `portable.txt`, `snippets.json` va a `data/` junto al ejecutable |

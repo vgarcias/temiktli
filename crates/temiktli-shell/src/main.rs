@@ -1201,7 +1201,7 @@ struct TextBuf {
     /// fines de línea, mezclados o no, para que al guardar lo que no se tocó quede igual. Vacío
     /// si el archivo aún no existe.
     raw: String,
-    /// El fin de línea del archivo, para reponerlo al guardar.
+    /// El fin de línea del archivo: el que reciben las líneas nuevas o cambiadas al guardar.
     eol: Eol,
     /// El archivo empezaba con la marca de orden de bytes. Solo se repone al guardar en los tipos
     /// que la conservan (`filekind::keeps_bom`).
