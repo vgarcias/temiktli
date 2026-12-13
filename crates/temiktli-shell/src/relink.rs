@@ -43,13 +43,15 @@ fn push_ref(out: &mut Vec<LinkRef>, text: &str, start: usize, end: usize) {
 
 /// Si en `i` empieza un bloque de código de servidor (`<% … %>`, también `<%-- … --%>`), el
 /// índice justo después de él (el final del texto si no se cierra). Se cierra en el primer `%>`,
-/// aunque esté dentro de una cadena del código: la misma regla que el núcleo.
+/// aunque esté dentro de una cadena del código; si empieza por `<%--`, en el primer `--%>`
+/// después de la apertura: la misma regla que el núcleo.
 fn block_end(text: &str, i: usize) -> Option<usize> {
     let b = text.as_bytes();
     if b.get(i) != Some(&b'<') || b.get(i + 1) != Some(&b'%') {
         return None;
     }
-    Some(text[i + 2..].find("%>").map_or(b.len(), |e| i + 2 + e + 2))
+    let (from, close) = if text[i..].starts_with("<%--") { (i + 4, "--%>") } else { (i + 2, "%>") };
+    Some(text[from..].find(close).map_or(b.len(), |e| from + e + close.len()))
 }
 
 /// Avanza una posición, saltando entero un bloque de código si empieza ahí: lo de dentro nunca
@@ -414,6 +416,11 @@ mod tests {
         // Un enlace escrito dentro de un bloque no es un enlace.
         assert_eq!(values(r#"<% Response.Write("<a href='no.html'>"); %><a href="si.html">"#, Kind::Html), ["si.html"]);
         assert_eq!(values(r#"<%-- <a href="no.html"> --%><a href="si.html">"#, Kind::Html), ["si.html"]);
+        // Un comentario de servidor se cierra en `--%>`, no en el primer `%>` de dentro.
+        let commented = r#"<%-- <% if (x) { %><a href="viejo.html">v</a><% } %> --%><a href="si.html">"#;
+        assert_eq!(values(commented, Kind::Html), ["si.html"]);
+        assert!(values(r#"<%-- <% x %><a href="no.html">"#, Kind::Html).is_empty());
+        assert_eq!(values(r#"<%--%><a href="no.html">--%><a href="si.html">"#, Kind::Html), ["si.html"]);
         // Un `>` o unas comillas dentro de un bloque no descolocan lo que viene después.
         assert_eq!(values(r#"<% var s = "x>"; %><a href="c.html">"#, Kind::Html), ["c.html"]);
         assert_eq!(values(r#"<% var s = '"'; %><a href="c.html">"#, Kind::Html), ["c.html"]);
@@ -445,6 +452,11 @@ mod tests {
         let (out, n) = retarget(text, Kind::Html, "p.aspx", "p.aspx", "c.html", "d.html", false);
         assert_eq!(out, r#"<% var s = "x>"; %><a href="d.html"><%= "href='c.html'" %><a href="~/d.html">"#);
         assert_eq!(n, 2);
+        // Un comentario de servidor con bloques dentro queda byte a byte.
+        let text = r#"<%-- <% if (x) { %><a href="viejo.html">v</a><% } %> --%><a href="viejo.html">"#;
+        let (out, n) = retarget(text, Kind::Html, "p.aspx", "p.aspx", "viejo.html", "nuevo.html", false);
+        assert_eq!(out, r#"<%-- <% if (x) { %><a href="viejo.html">v</a><% } %> --%><a href="nuevo.html">"#);
+        assert_eq!(n, 1);
         // Mover la página no cambia un `~/`; lo relativo sí.
         let (out, n) = rebase(r#"<img src="~/img/a.png"><img src="b.png"><a href="<%= U %>">"#, Kind::Html, "p.aspx", "blog/p.aspx");
         assert_eq!(out, r#"<img src="~/img/a.png"><img src="../b.png"><a href="<%= U %>">"#);
