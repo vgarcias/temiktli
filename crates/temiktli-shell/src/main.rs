@@ -312,7 +312,7 @@ fn user_kind(s: &snippets::Snippet) -> pieces::Kind {
     }
 }
 
-/// Lo que necesita el menú Fragmentos: las carpetas (`id` y nombre: las de serie en su orden y
+/// Lo que necesita el menú Snippets: las carpetas (`id` y nombre: las de serie en su orden y
 /// luego las del usuario, «Mis snippets» la primera y las demás por orden alfabético) y cada
 /// fragmento con su clave (el id de la pieza de serie, o `user:<n>` para el propio número `n`),
 /// nombre, descripción, carpeta, tipo y una vista previa recortada. El código entero no viaja:

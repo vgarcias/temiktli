@@ -1663,7 +1663,7 @@ async function scenarioInsert(root) {
     ok('…pide el nombre en el panel y crea la región alrededor del elemento', !!made, JSON.stringify(await codeText(t)));
   } finally { await close(t); }
 
-  // 12-17. El menú Fragmentos: carpetas como submenús, filtro, vista previa y fragmentos propios
+  // 12-17. El menú Snippets: carpetas como submenús, filtro, vista previa y fragmentos propios
   // (nuevo, insertar envolviendo, editar y borrar), que se guardan en data/snippets.json de la
   // copia portable (nunca en los del usuario).
   const m = await launch(APP, file, root);

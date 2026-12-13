@@ -78,7 +78,7 @@ las piezas de PHP desactivadas con el foco en el lienzo, marca estrellas (con el
 teclado, que conserva el foco al redibujar) y comprueba `config.json` de la copia portable; reinicia
 y ve Favoritos y la categoría recordados, inserta desde Favoritos en el cursor del código y crea una
 región editable desde Plantillas en un `.dwt`. Luego recorre el menú
-Fragmentos: la carpeta «Efectos CSS» como submenú, el filtro y la vista previa, y un fragmento
+Snippets: la carpeta «Efectos CSS» como submenú, el filtro y la vista previa, y un fragmento
 propio que envuelve (nuevo, insertado sobre una selección del código, cambiado de carpeta y
 borrado con sus dos pulsaciones), comprobando cada paso en `data\snippets.json` de la copia portable.
 Al final, en el editor, Ctrl+S guarda el fragmento sin cerrar el menú; un clic fuera cierra el menú
