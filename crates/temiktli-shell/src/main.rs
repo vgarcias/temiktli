@@ -359,6 +359,11 @@ fn snippet_menu(user: &[snippets::Snippet]) -> serde_json::Value {
     serde_json::json!({ "folders": folders, "items": built_in.chain(mine).collect::<Vec<_>>() })
 }
 
+/// Dos nombres de fragmento son el mismo si solo cambian en mayúsculas (también las no ASCII).
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
 /// Guarda `s` entre los fragmentos propios: sustituye al número `index` si se edita o va al
 /// final si es nuevo. Devuelve su número. Un nombre no se repite entre los propios (sin mirar
 /// mayúsculas), salvo el del que se edita; `Err` es el aviso.
@@ -366,7 +371,7 @@ fn store_user_snippet(list: &mut Vec<snippets::Snippet>, index: Option<usize>, s
     if index.is_some_and(|i| i >= list.len()) {
         return Err(t("status.snippet_gone"));
     }
-    let taken = list.iter().enumerate().any(|(i, o)| Some(i) != index && o.name.to_lowercase() == s.name.to_lowercase());
+    let taken = list.iter().enumerate().any(|(i, o)| Some(i) != index && same_name(&o.name, &s.name));
     if taken {
         return Err(t!("status.snippet_name_taken", name = s.name));
     }
@@ -388,7 +393,7 @@ fn store_user_snippet(list: &mut Vec<snippets::Snippet>, index: Option<usize>, s
 /// devuelve `true`; uno que envuelve no se pisa (sería perder su «después»). Si no existe, va al
 /// final (`false`). `Err` es el aviso.
 fn selection_as_snippet(list: &mut Vec<snippets::Snippet>, name: &str, html: String) -> Result<bool, String> {
-    match list.iter().position(|s| s.name.eq_ignore_ascii_case(name)) {
+    match list.iter().position(|s| same_name(&s.name, name)) {
         Some(i) if !list[i].after.is_empty() => Err(t!("status.snippet_wrap_taken", name = name)),
         Some(i) => {
             list[i].html = html;
@@ -2670,7 +2675,7 @@ impl App {
         // Que se pueda volver a insertar: lo que el parser reorganizaría fuera de su sitio
         // (una fila suelta, p. ej.) no sirve de snippet.
         let built_in = pieces::PIECES.iter().filter(|p| p.group == "snip_temiktli");
-        if built_in.map(pieces::name).any(|b| b.eq_ignore_ascii_case(&name)) {
+        if built_in.map(pieces::name).any(|b| same_name(&b, &name)) {
             self.status = t!("status.snippet_builtin_name", name = name);
             return;
         }
@@ -6152,6 +6157,15 @@ mod tests {
         let mut full: Vec<_> = (0..snippets::MAX_SNIPPETS).map(|i| mine(&format!("s{i}"), "<p>", "", "")).collect();
         assert!(selection_as_snippet(&mut full, "uno más", "<p>".into()).is_err());
         assert_eq!(selection_as_snippet(&mut full, "s3", "<hr>".into()), Ok(true));
+    }
+
+    #[test]
+    fn snippet_names_are_compared_the_same_way_for_non_ascii_letters() {
+        // «Línea» y «LÍNEA» son el mismo nombre, por las dos vías (guardar y guardar la selección).
+        let mut list = vec![mine("Línea", "<hr>", "", "")];
+        assert!(store_user_snippet(&mut list, None, mine("LÍNEA", "<p>", "", "")).is_err());
+        assert_eq!(selection_as_snippet(&mut list, "LÍNEA", "<p>x</p>".into()), Ok(true));
+        assert_eq!((list.len(), list[0].html.as_str()), (1, "<p>x</p>"));
     }
 
     #[test]
