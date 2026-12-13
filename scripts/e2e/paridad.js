@@ -2567,6 +2567,34 @@ async function scenarioPreferences(root) {
     ok('…con la casilla sin marcar', (await s.popup.getAttribute('#panel-toggle', 'aria-checked')) === 'false');
     await s.popup.click('#panel-toggle');
     ok('y otra vez lo muestra', !!(await until(panelShown, 4000)), await panelInfo());
+    // Snippets oculto: la barra sigue teniendo una parada de Tab visible, aunque Snippets fuera la última.
+    await s.toolbar.focus('[data-menu="snippets"]');
+    await setPref(pw, 'show_snippets', false);
+    const stopOk = await until(() => s.toolbar.evaluate(() => {
+      const sn = document.querySelector('[data-menu="snippets"]');
+      const stops = [...document.querySelectorAll('[data-menu]')].filter((b) => b.tabIndex === 0);
+      return sn.hidden && stops.length === 1 && !stops[0].hidden && document.activeElement === stops[0];
+    }), 4000);
+    ok('ocultar Snippets deja la barra alcanzable con Tab (y el foco pasa a otro menú)', !!stopOk);
+    await setPref(pw, 'show_snippets', true);
+    await sleep(400);
+    // Insertar desde un menú vuelve a mostrar la sección Insertar si estaba oculta, y lo dice.
+    await hideSection('insert', true);
+    ok('ocultar Insertar: la sección se va', !!(await until(() => secHidden('insert'), 4000)));
+    await sleep(600);
+    await openMenu(s, 'tags');
+    await s.popup.waitForSelector('#m-tags:not([hidden])');
+    // Una etiqueta que no dé error (la primera del menú es <html>, que el documento ya tiene).
+    const cat = await s.popup.evaluate(() => {
+      const sub = [...document.querySelectorAll('#m-tags .sublist.tags')].find((x) => [...x.querySelectorAll('.item')].some((i) => i.textContent === 'p'));
+      return sub.id.replace('sub-', '');
+    });
+    await s.popup.click(`#m-tags .item.sub[data-sub="${cat}"]`);
+    await s.popup.click(`#sub-${cat} .item >> text="p"`);
+    ok('insertar desde el menú Etiquetas muestra la sección oculta', !!(await until(() => s.panel.evaluate(() => document.querySelector('section[data-sec="insert"]').getBoundingClientRect().height > 0), 4000)));
+    ok('…Preferencias lo refleja', !!(await until(() => pw.evaluate(() => document.querySelector('[data-section-toggle="insert"]').checked), 4000)));
+    ok('…y la barra de estado lo dice', !!(await until(() => s.toolbar.evaluate(() => /oculta/.test(document.getElementById('status').textContent)), 4000)), await s.toolbar.evaluate(() => document.getElementById('status').textContent));
+    await sleep(600);
     // 3. Tema oscuro: las vistas de la aplicación lo siguen; la página del usuario no.
     const canvasDark = () => s.canvas.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
     const canvasBefore = await canvasDark();

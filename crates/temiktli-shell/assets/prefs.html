@@ -294,11 +294,15 @@
   // El acento de serie (el de theme.css para el tema que se ve).
   const themeAccent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#0968c6';
 
+  // Cuántos `SetPrefs` esperan su eco de Rust: mientras haya alguno, un `update` es un eco viejo
+  // (con un estado anterior al último cambio) y no se pinta.
+  let pending = 0;
   function change(key, value) {
     if (!current) return;
     const next = Object.assign({}, current);
     next[key] = value;
     current = next;
+    pending++;
     send({ type: 'SetPrefs', prefs: next });
   }
 
@@ -337,11 +341,10 @@
   // Las secciones del panel: marcada = visible.
   const sectionToggles = Array.from(document.querySelectorAll('[data-section-toggle]'));
   sectionToggles.forEach((box) => box.addEventListener('change', () => {
-    const hidden = SECTIONS.filter((s) => {
-      const b = sectionToggles.find((x) => x.dataset.sectionToggle === s);
-      return b && !b.checked;
-    });
-    change('hidden_sections', hidden);
+    // Se parte de lo que se sabe (`current`), no del DOM: un eco viejo pudo repintar las casillas.
+    const name = box.dataset.sectionToggle;
+    const rest = ((current && current.hidden_sections) || []).filter((s) => s !== name);
+    change('hidden_sections', SECTIONS.filter((s) => (s === name ? !box.checked : rest.includes(s))));
   }));
 
   // El idioma no es una preferencia de `Prefs`: se guarda aparte y se aplica al reiniciar.
@@ -410,6 +413,7 @@
   window.__prefs = {
     update(data) {
       if (!data) return;
+      if (data.prefs && pending > 0) { pending--; if (pending > 0) return; }
       if (data.prefs) current = data.prefs;
       if (typeof data.language === 'string') language = data.language;
       accentColors = data.accent_colors || null;

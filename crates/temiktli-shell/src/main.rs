@@ -1535,8 +1535,16 @@ impl App {
     /// Una orden que lleva a una sección del panel la vuelve a mostrar si Preferencias la ocultó, y
     /// lo dice en la barra de estado.
     fn reveal_section(&mut self, section: &str) {
-        if unhide_section(&mut self.prefs, section) {
-            self.save_prefs();
+        // Si el panel entero estaba apagado, también vuelve: se inserta para verlo.
+        let panel_off = !self.prefs.show_panel;
+        let was_hidden = unhide_section(&mut self.prefs, section);
+        if !was_hidden && !panel_off {
+            return;
+        }
+        self.prefs.show_panel = true;
+        self.save_prefs();
+        // Un error de la inserción (⚠) se queda: es lo que hay que ver.
+        if was_hidden && !self.status.starts_with('⚠') {
             self.status = t!("status.section_shown", section = t(&format!("panel.{section}.title")));
         }
     }
@@ -4101,8 +4109,8 @@ impl App {
             }
             FromWebview::InsertPiece { id, today } => {
                 self.close_menu();
-                self.reveal_section("insert");
                 self.insert_piece(&id, &today);
+                self.reveal_section("insert");
             }
             // Ya filtrado al principio: solo llega si cambia la vista.
             FromWebview::Focus { view } => {
@@ -4143,8 +4151,8 @@ impl App {
                 }
             }
             FromWebview::Insert { tag } => {
-                self.reveal_section("insert");
                 self.insert(tag);
+                self.reveal_section("insert");
             }
             FromWebview::Delete => match self.selection {
                 Some(id) => self.delete_node(id),
@@ -7700,8 +7708,6 @@ fn boxes(
     }
 }
 
-/// La fracción de código que corresponde a arrastrar el divisor hasta el punto `(x, y)`
-/// (el centro de la franja sigue al ratón), o `None` si la disposición no tiene divisor.
 /// Quita `section` de las secciones ocultas. Devuelve si estaba oculta.
 fn unhide_section(prefs: &mut Prefs, section: &str) -> bool {
     let before = prefs.hidden_sections.len();
@@ -7718,6 +7724,8 @@ fn panel_logical(prefs: &Prefs) -> f64 {
     }
 }
 
+/// La fracción de código que corresponde a arrastrar el divisor hasta el punto `(x, y)`
+/// (el centro de la franja sigue al ratón), o `None` si la disposición no tiene divisor.
 fn fraction_at(size: (u32, u32), scale: f64, arrangement: Arrangement, (x, y): (f64, f64), panel_logical: f64) -> Option<f64> {
     let (width, full_height) = size;
     let bar = toolbar_px(scale).min(full_height);

@@ -210,7 +210,16 @@
       showReview(s.review);
       // Preferencias → «Mostrar el menú Snippets».
       const snippets = menus.find((b) => b.dataset.menu === 'snippets');
-      if (snippets && s.prefs) snippets.hidden = s.prefs.show_snippets === false;
+      if (snippets && s.prefs) {
+        const had = document.activeElement === snippets;
+        snippets.hidden = s.prefs.show_snippets === false;
+        // Si el menú que se oculta era la parada de Tab (o tenía el foco), la parada pasa al primero visible.
+        if (snippets.hidden && (snippets.tabIndex === 0 || had)) {
+          const first = menus.find((b) => !b.hidden);
+          park(first);
+          if (had) first.focus();
+        }
+      }
       showStatus(s);
       showViewport(s.viewport);
     },
@@ -221,7 +230,8 @@
     },
     // El menú se cerró con Esc: el foco vuelve al botón que lo abrió.
     refocus() {
-      const b = menus.find((m) => m.dataset.menu === lastMenu) || menus[0];
+      const shown = menus.filter((m) => !m.hidden);
+      const b = shown.find((m) => m.dataset.menu === lastMenu) || shown[0];
       park(b);
       b.focus();
     },
