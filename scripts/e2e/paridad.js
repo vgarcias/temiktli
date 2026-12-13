@@ -2394,11 +2394,124 @@ async function scenarioServer(root) {
   } finally { await close(s); }
 }
 
+// Fase 16: la ventana Preferencias y la vista de código que la obedece (sección «Código»).
+async function scenarioPreferences(root) {
+  console.log('\n● Preferencias: la vista de código las obedece (normal.html)');
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const codeErrors = [];
+  s.code.on('pageerror', (e) => codeErrors.push(String(e && e.message || e)));
+  // La ventana Preferencias es una página más del navegador: se reconoce por su lista de secciones.
+  const prefsPage = () => until(async () => {
+    for (const p of s.browser.contexts().flatMap((c) => c.pages())) {
+      if (await p.evaluate(() => !!document.getElementById('prefs-sections')).catch(() => false)) return p;
+    }
+    return null;
+  }, 8000);
+  // Cambia una opción como lo haría quien usa la ventana: el control y su evento `change`.
+  const setPref = (page, key, value) => page.evaluate(([k, v]) => {
+    const input = document.getElementById('p-' + k);
+    if (input.type === 'checkbox') input.checked = v; else input.value = String(v);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, [key, value]);
+  const style = (prop) => s.code.evaluate((p) => getComputedStyle(document.getElementById('src'))[p], prop);
+  // Pone el cursor al final del texto y pulsa una tecla; devuelve lo que se añadió.
+  const atEnd = async (key) => {
+    const before = await codeText(s);
+    await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+    await s.code.keyboard.press(key);
+    await until(async () => (await codeText(s)).length !== before.length, 2000);
+    return (await codeText(s)).slice(before.length);
+  };
+  const clearCode = () => s.code.evaluate(() => {
+    const ta = document.getElementById('src');
+    // Asignar el valor vacía también el historial de deshacer: un Ctrl+Z posterior no recupera lo borrado.
+    ta.focus(); ta.value = ''; ta.dispatchEvent(new Event('input'));
+  });
+  try {
+    await until(() => s.canvas.$('h1'));
+    // 1. Ctrl+, desde la vista de código abre la ventana.
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+,');
+    const pw = await prefsPage();
+    ok('Ctrl+, en la vista de código abre la ventana Preferencias', !!pw);
+    if (!pw) return;
+    await pw.click('#tab-code');
+    // 2. Tabulación de 4: Tab inserta cuatro espacios y el cuadro lo pinta igual.
+    await setPref(pw, 'tab_size', 4);
+    ok('tabulación 4: el cuadro de código usa tab-size 4', !!(await until(async () => (await style('tabSize')) === '4', 4000)), await style('tabSize'));
+    const four = await atEnd('Tab');
+    ok('tabulación 4: Tab inserta 4 espacios', four === '    ', JSON.stringify(four));
+    // 3. Con tabuladores, Tab inserta \t.
+    await setPref(pw, 'use_tabs', true);
+    await sleep(600);
+    const tab = await atEnd('Tab');
+    ok('«usar tabuladores»: Tab inserta \\t', tab === '\t', JSON.stringify(tab));
+    // 4. Letra de 18: el cursor del autocompletado cae donde está el texto (letra, alto de línea, \t).
+    await setPref(pw, 'code_font_size', 18);
+    ok('letra 18: el cuadro de código la usa', !!(await until(async () => (await style('fontSize')) === '18px', 4000)), await style('fontSize'));
+    await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
+    await s.code.keyboard.type('<d');
+    const popup = await until(() => s.code.evaluate(() => !document.getElementById('ac').hidden), 3000);
+    // La posición real del texto escrito (en la capa de colores), respecto del editor.
+    const where = await s.code.evaluate(() => {
+      const ed = document.querySelector('.editor').getBoundingClientRect();
+      const walker = document.createTreeWalker(document.getElementById('hlc'), NodeFilter.SHOW_TEXT);
+      let last = null;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent.trim()) last = n;
+      const r = document.createRange();
+      r.setStart(last, last.textContent.length); r.setEnd(last, last.textContent.length);
+      r.setStart(last, Math.max(0, last.textContent.replace(/\n+$/, '').length - 1));
+      r.setEnd(last, last.textContent.replace(/\n+$/, '').length);
+      const box = r.getBoundingClientRect();
+      const ac = document.getElementById('ac');
+      return { textRight: box.right - ed.left, textMid: (box.top + box.bottom) / 2 - ed.top,
+        acLeft: parseFloat(ac.style.left), acTop: parseFloat(ac.style.top), acH: ac.offsetHeight, lineH: Math.round(18 * 20 / 13) };
+    });
+    // Bajo la línea del cursor (su borde inferior está media línea bajo el centro del texto) o, si no
+    // cabe, encima: el borde inferior de la lista queda media línea sobre ese centro.
+    const below = Math.abs(where.acTop - (where.textMid + where.lineH / 2)) < 4;
+    const above = Math.abs(where.acTop + where.acH - (where.textMid - where.lineH / 2)) < 4;
+    ok('letra 18: la lista de sugerencias queda junto al cursor, a menos de 4 px', popup
+      && Math.abs(where.acLeft - where.textRight) < 4 && (below || above), JSON.stringify(where));
+    await s.code.keyboard.press('Escape');
+    // 5. Cambiar una opción no toca el texto ni la selección.
+    await s.code.keyboard.type('abc');
+    await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.focus(); ta.setSelectionRange(3, 8); });
+    const before = await s.code.evaluate(() => { const ta = document.getElementById('src'); return [ta.value, ta.selectionStart, ta.selectionEnd]; });
+    await setPref(pw, 'tab_size', 3);
+    await until(async () => (await style('tabSize')) === '3', 4000);
+    await sleep(500);
+    const after = await s.code.evaluate(() => { const ta = document.getElementById('src'); return [ta.value, ta.selectionStart, ta.selectionEnd]; });
+    ok('cambiar la tabulación no cambia el texto ni la selección', before[0].includes('abc') && JSON.stringify(before) === JSON.stringify(after), JSON.stringify([before.slice(1), after.slice(1)]));
+    // 6. Sin números de línea, la columna desaparece y el editor no deja hueco.
+    await setPref(pw, 'line_numbers', false);
+    const gone = await until(() => s.code.evaluate(() => {
+      const g = document.querySelector('.gutter');
+      return getComputedStyle(g).display === 'none' && document.querySelector('.editor').getBoundingClientRect().left < 1;
+    }), 4000);
+    ok('sin «números de línea» la columna se oculta y el editor ocupa su sitio', !!gone);
+    // 7. Cerrar etiquetas al escribir «</».
+    await setPref(pw, 'close_tags', 'slash');
+    await sleep(600);
+    await clearCode();
+    await s.code.keyboard.type('<div>x</');
+    ok('cerrar «al escribir </»: <div>x</ da <div>x</div>', !!(await until(async () => (await codeText(s)) === '<div>x</div>', 3000)), JSON.stringify(await codeText(s)));
+    // 8. Llaves: `{` deja `{}` con el cursor dentro, y un Ctrl+Z lo quita todo.
+    await clearCode();
+    await s.code.keyboard.press('Shift+BracketLeft');
+    const pair = await s.code.evaluate(() => { const ta = document.getElementById('src'); return [ta.value, ta.selectionStart]; });
+    ok('llaves: «{» deja «{}» con el cursor dentro', pair[0] === '{}' && pair[1] === 1, JSON.stringify(pair));
+    await s.code.keyboard.press('Control+Z');
+    ok('…y un Ctrl+Z quita las dos', !!(await until(async () => (await codeText(s)) === '', 3000)), JSON.stringify(await codeText(s)));
+    ok('la vista de código no dio errores de JavaScript', codeErrors.length === 0, JSON.stringify(codeErrors));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

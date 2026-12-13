@@ -2,7 +2,7 @@
 // En los textos, «|» marca la posición del cursor.
 'use strict';
 const assert = require('node:assert/strict');
-const { analyze, suggest, closingFor } = require('./complete.js');
+const { analyze, suggest, closingFor, closingAfterSlash } = require('./complete.js');
 
 function ctx(marked) {
   const pos = marked.indexOf('|');
@@ -80,6 +80,15 @@ assert.equal(closing('<img src=x/>|'), null);
 assert.equal(closing('<div>|</div>'), null, 'si ya está cerrada no se duplica');
 assert.equal(closing('<p>a</p>|'), null);
 assert.equal(closing('<a title="x>y">|'), '</a>');
+
+// --- Cierre al escribir «</»: el nombre de la etiqueta abierta más cercana ---
+assert.equal(closingAfterSlash('<div><p>a<'), 'p>');
+assert.equal(closingAfterSlash('<div>a<'), 'div>');
+assert.equal(closingAfterSlash('a<'), null);
+assert.equal(closingAfterSlash('<br><'), null, 'br es una etiqueta vacía');
+assert.equal(closingAfterSlash('<div>a</div><'), null, 'ya no queda ninguna abierta');
+assert.equal(closingAfterSlash('<div>x'), null, 'no acaba en «<»');
+assert.equal(closingAfterSlash('<DIV>x<'), 'div>');
 
 // --- Hoja de estilo suelta (modo css) ---
 const cssCtx = (marked) => {

@@ -9,6 +9,13 @@ const apply = (t, e) => t.slice(0, e.start) + e.text + t.slice(e.end);
 const picked = (t, s) => t.slice(s.selStart, s.selEnd);
 const sel = (e) => [e.selStart, e.selEnd];
 
+// Los pares de llaves que se cierran solos.
+assert.equal(C.pairFor('{'), '}');
+assert.equal(C.pairFor('['), ']');
+assert.equal(C.pairFor('('), ')');
+assert.equal(C.pairFor('a'), null);
+assert.equal(C.pairFor('}'), null);
+
 const T = 'uno\ndos\ntres';
 
 // --- Líneas que toca una selección ---

@@ -44,14 +44,16 @@
   .mono, #hl, #src, #gn, #mk {
     /* Fuentes con nombre propio y la misma lista en el cuadro y en la capa de colores: con
        `ui-monospace` Chromium elegía una fuente distinta en cada una y el cursor se desfasaba. */
-    font: 13px/20px "Cascadia Mono", Consolas, "Courier New", monospace;
-    font-variant-ligatures: none; letter-spacing: 0; word-spacing: 0; tab-size: 2; white-space: pre;
+    font: var(--code-font, 13px)/var(--code-line, 20px) "Cascadia Mono", Consolas, "Courier New", monospace;
+    font-variant-ligatures: none; letter-spacing: 0; word-spacing: 0; tab-size: var(--tab-size, 2); white-space: pre;
   }
   .gutter {
     flex: none; overflow: hidden; background: var(--panel); border-right: 1px solid var(--line);
     color: var(--muted); text-align: right; user-select: none; padding: 8px 8px 0;
   }
   #gn { margin: 0; }
+  /* Sin números de línea la columna desaparece y el editor ocupa su sitio. */
+  body.no-gutter .gutter { display: none; }
 
   /* El cuadro de texto (transparente) se superpone a una capa idéntica con colores. */
   .editor { position: relative; flex: 1; min-width: 0; overflow: hidden; }
@@ -213,7 +215,11 @@
   });
   const DELAY_MS = 600;
   // Medidas del editor: deben coincidir con el CSS (padding y line-height).
-  const PAD_L = 10, PAD_T = 8, LINE_H = 20;
+  const PAD_L = 10, PAD_T = 8;
+  let LINE_H = 20;      // sigue a la letra (code_font_size × 20/13)
+  let TAB = 2;          // ancho de una tabulación, en columnas
+  let UNIT = '  ';      // lo que inserta Tab y lo que sangra cada nivel
+  let OUTDENT = /^( {1,2}|\t)/;
   let timer = null;
   let applied = ''; // último texto que coincide con el documento de Rust
   let suppress = false; // true mientras el propio editor inserta texto (no reabrir sugerencias)
@@ -227,6 +233,15 @@
 
   // ---------- Colores y números de línea ----------
   let lastLines = 0;
+
+  // ---------- Preferencias ----------
+  // Lo último que mandó Rust (`Prefs` entero: la casilla de ajuste de línea lo devuelve tal cual).
+  // Mientras no llegue nada valen los valores de serie.
+  let P = {
+    code_font_size: 13, tab_size: 2, use_tabs: false, wrap: null, line_numbers: true, coloring: true,
+    match_tags: true, close_tags: 'open', auto_quotes: true, auto_braces: true, hints: true, abbreviations: true,
+  };
+  let prefsSig = '';
 
   // ---------- Ajuste de línea ----------
   // Con el ajuste activo una línea del texto ocupa varias filas de pantalla. Un elemento oculto
@@ -285,7 +300,9 @@
 
   function lineNumbers() {
     const n = ta.value.split('\n').length;
-    gutter.style.width = 'calc(' + Math.max(2, String(n).length) + 'ch + 17px)';
+    // Su `ch` es el de la letra de la interfaz (13 px): crece con la del código.
+    gutter.style.width = 'calc(' + Math.max(2, String(n).length) + 'ch * ' + (P.code_font_size / 13) + ' + 17px)';
+    if (!P.line_numbers) { if (wrapOn) measure(); lastLines = 0; return; }
     if (wrapOn) {
       // Cada línea lleva su número en la primera fila y filas en blanco en las que continúa.
       measure();
@@ -302,17 +319,21 @@
     gn.textContent = s;
   }
 
-  function setWrap(on, save) {
+  function setWrap(on) {
     wrapOn = on;
     wrapBox.checked = on;
     document.body.classList.toggle('wrap', on);
     ta.setAttribute('wrap', on ? 'soft' : 'off');
     if (on) ta.scrollLeft = 0;
     lastLines = 0;
-    if (save) { try { localStorage.setItem('tk-wrap-code', on ? '1' : '0'); } catch (_) { /* sin almacenamiento */ } }
     paint();
   }
-  wrapBox.addEventListener('change', () => setWrap(wrapBox.checked, true));
+  // La casilla lee y escribe la preferencia «Ajustar líneas largas»: Rust la guarda y la reparte.
+  wrapBox.addEventListener('change', () => {
+    P.wrap = wrapBox.checked;
+    setWrap(wrapBox.checked);
+    send({ type: 'SetPrefs', prefs: P });
+  });
 
   // El texto con los colores de su lenguaje. XML y SVG se leen como HTML (etiquetas, atributos
   // y comentarios son los mismos); lo que no tiene lector propio va sin colores.
@@ -329,7 +350,7 @@
   // Repinta los colores y alinea las capas con el desplazamiento del cuadro de texto.
   // El salto final evita que la última línea vacía del texto quede sin altura.
   function paint() {
-    hlc.innerHTML = colorize(ta.value) + '\n';
+    hlc.innerHTML = (P.coloring ? colorize(ta.value) : window.highlightPlain(ta.value)) + '\n';
     // Las capas de color miden como el cuadro de texto: se les descuenta su barra de desplazamiento.
     if (wrapOn) document.documentElement.style.setProperty('--sbw', (ta.offsetWidth - ta.clientWidth) + 'px');
     lineNumbers();
@@ -381,7 +402,7 @@
     }
     const lines = ta.value.slice(0, pos).split('\n');
     let col = 0;
-    for (const ch of lines[lines.length - 1]) col += ch === '\t' ? 2 - (col % 2) : 1;
+    for (const ch of lines[lines.length - 1]) col += ch === '\t' ? TAB - (col % TAB) : 1;
     const charW = probe.getBoundingClientRect().width / 100 || 7.8;
     return { x: PAD_L + col * charW - ta.scrollLeft, y: PAD_T + lines.length * LINE_H - ta.scrollTop };
   }
@@ -404,7 +425,7 @@
 
   function updatePopup(force) {
     // Las sugerencias son de HTML y de CSS: en otro lenguaje no hay lista.
-    if (mode !== 'html' && mode !== 'css') { hidePopup(); return; }
+    if (!P.hints || (mode !== 'html' && mode !== 'css')) { hidePopup(); return; }
     if (ta.selectionStart !== ta.selectionEnd) { hidePopup(); return; }
     const a = window.htmlComplete.analyze(ta.value, ta.selectionStart, complOpts());
     items = window.htmlComplete.suggest(a, force);
@@ -433,7 +454,7 @@
 
   // Tras escribir «>» de una etiqueta de inicio, se añade su cierre.
   function autoClose() {
-    if (mode !== 'html') return;
+    if (mode !== 'html' || P.close_tags !== 'open') return;
     const pos = ta.selectionStart;
     const close = window.htmlComplete.closingFor(ta.value, pos);
     if (!close) return;
@@ -447,12 +468,12 @@
   // sobre las líneas enteras; el cambio pasa por `insert`, así que se deshace con Ctrl+Z.
   function indentLines(outdent) {
     const text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
-    if (!outdent && a === b) { insert('  '); return; }
+    if (!outdent && a === b) { insert(UNIT); return; }
     const start = text.lastIndexOf('\n', a - 1) + 1;
     let end = text.indexOf('\n', b > a && text[b - 1] === '\n' ? b - 1 : b);
     if (end < 0) end = text.length;
     const lines = text.slice(start, end).split('\n');
-    const out = lines.map((l) => (outdent ? l.replace(/^( {1,2}|\t)/, '') : l && '  ' + l));
+    const out = lines.map((l) => (outdent ? l.replace(OUTDENT, '') : l && UNIT + l));
     const next = out.join('\n');
     if (next === text.slice(start, end)) return;
     const first = out[0].length - lines[0].length;
@@ -475,7 +496,7 @@
   function askExpansion() {
     const pos = ta.selectionStart;
     pendingTab = { pos, value: ta.value };
-    send({ type: 'ExpandAbbreviation', before: ta.value.slice(0, pos), unit: '  ' });
+    send({ type: 'ExpandAbbreviation', before: ta.value.slice(0, pos), unit: UNIT });
   }
   function applyExpansion(r) {
     const p = pendingTab;
@@ -499,10 +520,43 @@
     const between = (opener === '>' && text.startsWith('</', pos)) || (opener === '{' && text[pos] === '}');
     e.preventDefault();
     if (between) {
-      insert('\n' + indent + '  \n' + indent);
-      caretAt(pos + 1 + indent.length + 2);
+      insert('\n' + indent + UNIT + '\n' + indent);
+      caretAt(pos + 1 + indent.length + UNIT.length);
     } else {
-      insert('\n' + indent + (opener === '{' ? '  ' : ''));
+      insert('\n' + indent + (opener === '{' ? UNIT : ''));
+    }
+  }
+
+  // Con «Cerrar etiquetas: al escribir </», tras la «/» que sigue a «<» se completa el nombre de la
+  // etiqueta abierta más cercana. Como `autoClose`: lo inserta `insert`, que conserva el deshacer.
+  function closeAfterSlash() {
+    if (mode !== 'html' || P.close_tags !== 'slash' || ta.selectionStart !== ta.selectionEnd) return;
+    const pos = ta.selectionStart;
+    const name = window.htmlComplete.closingAfterSlash(ta.value.slice(0, pos - 1));
+    if (!name || ta.value.slice(pos).toLowerCase().startsWith(name)) return;
+    suppress = true;
+    insert(name);
+    suppress = false;
+    hidePopup();
+  }
+
+  // Con «Llaves automáticas», «{», «[» y «(» se completan con su pareja y el cursor queda en medio; ante
+  // el cierre que se teclea, se salta. Un solo paso de deshacer, y nada durante una composición (IME).
+  // AltGr (Ctrl+Alt) escribe estos caracteres en muchos teclados: cuenta como una tecla normal.
+  function pairBrace(e) {
+    if (!P.auto_braces || e.isComposing || e.keyCode === 229 || ta.selectionStart !== ta.selectionEnd) return;
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !(e.ctrlKey && e.altKey && !e.metaKey)) return;
+    const pos = ta.selectionStart, close = ops.pairFor(e.key);
+    if (close) {
+      e.preventDefault();
+      suppress = true;
+      insert(e.key + close);
+      caretAt(pos + 1);
+      suppress = false;
+      hidePopup();
+    } else if ((e.key === '}' || e.key === ']' || e.key === ')') && ta.value[pos] === e.key) {
+      e.preventDefault();
+      caretAt(pos + 1);
     }
   }
 
@@ -751,6 +805,7 @@
   }
   function updatePair() {
     clearTimeout(pairTimer);
+    if (!P.match_tags) { dropPair(); return; }
     pairTimer = setTimeout(() => {
       const at = ta.selectionStart;
       const found = tagged() && at === ta.selectionEnd ? ops.matchingTag(ta.value, at) : null;
@@ -806,6 +861,7 @@
     timer = setTimeout(flush, DELAY_MS);
     if (suppress) return;
     if (e.inputType === 'insertText' && e.data === '>') autoClose();
+    else if (e.inputType === 'insertText' && e.data === '/' && ta.value[ta.selectionStart - 2] === '<') closeAfterSlash();
     updatePopup(false);
   });
   ta.addEventListener('blur', () => { hidePopup(); if (timer) flush(); });
@@ -875,12 +931,13 @@
     if (e.key === 'Tab' && !mod && !e.altKey) {
       if (leaving) return;   // tras Esc: el foco sigue su camino
       e.preventDefault();
-      if (!e.shiftKey && canExpand()) { askExpansion(); return; }
+      if (!e.shiftKey && P.abbreviations && canExpand()) { askExpansion(); return; }
       indentLines(e.shiftKey);
       return;
     }
     if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey) { autoIndent(e); return; }
-    if ((e.key === '"' || e.key === "'") && !mod) pairQuote(e);
+    if ((e.key === '"' || e.key === "'") && !mod) { if (P.auto_quotes) pairQuote(e); return; }
+    pairBrace(e);
   });
 
   // Rust empuja el texto del documento. No se pisa lo que el usuario está escribiendo,
@@ -960,6 +1017,9 @@
       ta.scrollLeft = wrapOn || x < ta.clientWidth - 80 ? 0 : Math.max(0, x - ta.clientWidth / 3);
       scrollSync();
     },
+    // Las preferencias de la sección «Código» (`Prefs` entero), al empezar y en cada cambio. No
+    // toca el texto ni la selección: solo el aspecto y lo que hacen las teclas.
+    prefs(p) { applyPrefs(p); },
     // Respuesta de Rust a Tab: { start, text, caret } en unidades de JS, o null.
     expansion(r) { applyExpansion(r); },
     // Una pieza del panel Insertar o de los fragmentos, en el cursor de la pestaña activa: un
@@ -1006,14 +1066,48 @@
     },
   };
 
+  // Aplica las preferencias. Solo se rehace la maqueta si cambió algo que la afecta (Rust las manda
+  // enteras con cada cambio, también los de otras secciones y el tema).
+  function applyPrefs(p) {
+    if (!p) return;
+    const next = Object.assign({}, P, p);
+    const size = Math.min(24, Math.max(9, Math.round(Number(next.code_font_size)) || 13));
+    const tab = Math.min(8, Math.max(1, Math.round(Number(next.tab_size)) || 2));
+    next.code_font_size = size; next.tab_size = tab;
+    P = next;
+    const sig = JSON.stringify([size, tab, P.use_tabs, P.wrap === true, P.line_numbers, P.coloring]);
+    if (sig !== prefsSig) {
+      prefsSig = sig;
+      LINE_H = Math.round(size * 20 / 13);
+      TAB = tab;
+      UNIT = P.use_tabs ? '\t' : ' '.repeat(tab);
+      OUTDENT = new RegExp('^( {1,' + tab + '}|\\t)');
+      const st = document.body.style;
+      st.setProperty('--code-font', size + 'px');
+      st.setProperty('--code-line', LINE_H + 'px');
+      st.setProperty('--tab-size', String(tab));
+      document.body.classList.toggle('no-gutter', !P.line_numbers);
+      lastLines = 0;
+      // Mide de nuevo (el ancho de carácter se lee del `probe` cada vez que se usa), numera y pinta.
+      setWrap(P.wrap === true);
+    }
+    if (!P.hints) hidePopup();
+    updatePair();
+  }
+
   probe.textContent = 'x'.repeat(100);
   // Con el ajuste de línea, al cambiar el ancho de la ventana se vuelven a repartir las líneas.
   new ResizeObserver(() => { if (wrapOn && mirrorWidth !== ta.clientWidth) paint(); }).observe(ta);
-  let wrapPref = false;
-  try { wrapPref = localStorage.getItem('tk-wrap-code') === '1'; } catch (_) { /* sin almacenamiento */ }
-  setWrap(wrapPref, false);
+  // El estado de antes del primer pintado lo deja Rust como `window.__codePrefsInitial`.
+  applyPrefs(window.__codePrefsInitial || P);
   paint();
   send({ type: 'Ready' });
+  // El ajuste de línea vivía en `localStorage`: si aún lo hay, se lo cuenta a Rust una vez, que solo
+  // lo usa si todavía no tiene el suyo (`wrap` sin migrar) y desde entonces no se mira más.
+  try {
+    const old = localStorage.getItem('tk-wrap-code');
+    if (old === '1' || old === '0') send({ type: 'LegacyPrefs', wrap: old === '1' });
+  } catch (_) { /* sin almacenamiento */ }
 })();
 </script>
 </body>

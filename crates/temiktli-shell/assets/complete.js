@@ -233,6 +233,15 @@
     return text.slice(pos).toLowerCase().startsWith(close) ? null : close;
   }
 
-  root.htmlComplete = { analyze, suggest, closingFor, VOID };
+  // Tras escribir «</» (`textBefore` acaba en «<»): lo que completa la etiqueta abierta más
+  // cercana, como «div>», o null si no hay ninguna.
+  function closingAfterSlash(textBefore) {
+    if (!textBefore.endsWith('<')) return null;
+    const a = analyze(textBefore, textBefore.length);
+    const top = a.stack[a.stack.length - 1];
+    return top ? top + '>' : null;
+  }
+
+  root.htmlComplete = { analyze, suggest, closingFor, closingAfterSlash, VOID };
   if (typeof module !== 'undefined') module.exports = root.htmlComplete;
 })(typeof window !== 'undefined' ? window : globalThis);

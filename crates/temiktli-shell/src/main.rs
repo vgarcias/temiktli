@@ -77,6 +77,11 @@ fn code_page(prefs: &Prefs) -> String {
         .replacen("/*CODEOPS_JS*/", CODEOPS_JS, 1)
 }
 
+/// El script que deja las preferencias a mano de la vista de código antes de que se pinte.
+fn code_prefs_init(prefs: &Prefs) -> String {
+    format!("window.__codePrefsInitial = {};", serde_json::to_string(prefs).expect("json"))
+}
+
 /// Los comandos de la vista de código, con el nombre que usan sus teclas y el menú Edición →
 /// Código (la lógica está en `codeops.js`).
 const CODE_COMMANDS: [&str; 8] = ["comment", "duplicate", "upper", "lower", "goto", "parent", "child", "balance"];
@@ -1481,11 +1486,16 @@ impl App {
         }
     }
 
+    /// Las preferencias, a la vista de código: no toca su texto ni su selección.
+    fn push_code_prefs(&self) {
+        let json = serde_json::to_string(&self.prefs).expect("json");
+        eval(&self.code, &format!("window.__code && window.__code.prefs && window.__code.prefs({json})"));
+    }
+
     /// Manda las preferencias a la vista de código y a la ventana Preferencias (si está abierta).
     /// La ventana recibe además si hay dónde guardarlas y el idioma (`prefs_window_json`).
     fn push_prefs(&self) {
-        let json = serde_json::to_string(&self.prefs).expect("json");
-        eval(&self.code, &format!("window.__code && window.__code.prefs && window.__code.prefs({json})"));
+        self.push_code_prefs();
         if let Some(view) = &self.prefs_view {
             let data = prefs_window_json(&self.prefs, self.config_path.is_some(), &self.language);
             eval(view, &format!("window.__prefs && window.__prefs.update({data})"));
@@ -3883,6 +3893,9 @@ impl App {
                 self.names_sent = None;
                 self.send_snippets();
                 self.send_catalog();
+                // La vista de código las trae de serie desde el arranque; aquí se repiten por si
+                // esta carga es una vista recargada (aplicarlas dos veces no cambia nada).
+                self.push_code_prefs();
             }
             // `push_locks`, al final de `handle`, le manda las marcas a la página ya cargada.
             FromWebview::CanvasLoaded => {
@@ -5596,6 +5609,22 @@ mod tests {
         let upto: String = text.encode_utf16().take(caret).map(|u| char::from_u32(u as u32).unwrap()).collect();
         assert!(upto.ends_with("<li class=\"año\">"));
         assert_eq!(super::expansion_reply("hola", "  "), None);
+    }
+
+    #[test]
+    fn abbreviation_replies_indent_with_the_unit_the_view_asks_for() {
+        let r = super::expansion_reply("ul>li", "\t").unwrap();
+        assert_eq!(r["text"], "<ul>\n\t<li></li>\n</ul>");
+        let r = super::expansion_reply("ul>li", "    ").unwrap();
+        assert_eq!(r["text"], "<ul>\n    <li></li>\n</ul>");
+    }
+
+    #[test]
+    fn the_code_view_gets_its_prefs_before_it_paints() {
+        let p = Prefs { code_font_size: 18, ..Prefs::default() };
+        let js = code_prefs_init(&p);
+        assert!(js.starts_with("window.__codePrefsInitial = {") && js.contains("\"code_font_size\":18"));
+        assert!(CODE_HTML.contains("window.__codePrefsInitial"), "code.html no la lee");
     }
 
     use super::*;
@@ -7905,6 +7934,8 @@ fn run() -> wry::Result<()> {
     let code = webview_builder()
         .with_bounds(lay.code)
         .with_html(code_page(&cfg.prefs))
+        // Las preferencias de código, antes de que la página se pinte (como la ventana Preferencias).
+        .with_initialization_script(code_prefs_init(&cfg.prefs))
         .with_ipc_handler(move |req| forward(&code_proxy, req.body()))
         .build_as_child(&window)?;
 

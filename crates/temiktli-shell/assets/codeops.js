@@ -417,8 +417,12 @@
     return { start: a, end: b, text: out, caret };
   }
 
+  // El cierre de una llave que se escribe: '{'→'}', '['→']', '('→')'; otro carácter, null.
+  const PAIRS = { '{': '}', '[': ']', '(': ')' };
+  const pairFor = (ch) => (Object.prototype.hasOwnProperty.call(PAIRS, ch) ? PAIRS[ch] : null);
+
   root.codeOps = {
-    lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
+    pairFor, lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
     PAIR_LIMIT, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
   };
   if (typeof module !== 'undefined') module.exports = root.codeOps;
