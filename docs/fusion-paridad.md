@@ -142,7 +142,7 @@ reescriben.
 | Idioma de la interfaz | 7 idiomas, 618 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
 | Paquetes de idioma externos del usuario | No | Sí (`i18n.rs:136`) | ❓ Sin fase |
 | **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
-| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Solo idioma (`config.rs:9-14`) | ~25 opciones (`settings.rs:25-122`) | ❓ Sin fase, ver §3.5 |
+| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Solo idioma (`config.rs:9-14`) | ~25 opciones (`settings.rs:25-122`) | ❓ Sin fase, ver §3.4 |
 | Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ❓ Sin fase |
 | Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
 | Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`, `main.rs:483-494`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
