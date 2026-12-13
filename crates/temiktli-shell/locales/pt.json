@@ -512,6 +512,8 @@
   },
 
   "status": {
+    "piece_region_panel": "⚠ As regiões editáveis criam-se no painel Inserir, onde se lhes dá um nome",
+    "insert_prefs_no_storage": "⚠ Não há onde guardar os favoritos: só duram nesta sessão",
     "server_save_refused": "⚠ Não foi guardado: o que foi editado no design não pode ser levado para o texto desta página sem o alterar ({why}). Desfaça-o ou faça a alteração na vista de código.",
     "server_locked_design": "⚠ O design desta página está bloqueado porque o seu HTML não pode ser analisado com segurança. Edite-a na vista de código.",
     "server_edit_refused": "⚠ Esta alteração não pode ser feita a partir do design sem alterar o resto da página. Faça-a na vista de código.",

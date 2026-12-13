@@ -512,6 +512,8 @@
   },
 
   "status": {
+    "piece_region_panel": "⚠ Le regioni modificabili si creano dal pannello Inserisci, dove si dà loro un nome",
+    "insert_prefs_no_storage": "⚠ Nessun posto dove salvare i preferiti: durano solo per questa sessione",
     "server_save_refused": "⚠ Non salvato: ciò che è stato modificato nella vista di progettazione non si può riportare nel testo di questa pagina senza alterarlo ({why}). Annullalo o fai la modifica nella vista del codice.",
     "server_locked_design": "⚠ La progettazione di questa pagina è bloccata perché il suo HTML non si può analizzare in modo sicuro. Modificala nella vista del codice.",
     "server_edit_refused": "⚠ Questa modifica non si può fare dalla vista di progettazione senza alterare il resto della pagina. Falla nella vista del codice.",

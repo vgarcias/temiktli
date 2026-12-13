@@ -922,6 +922,8 @@ mod tests {
         assert!(matches!(m, FromWebview::SnippetDraft { index: Some(2) }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"DraftText","text":"Hola"}"#).unwrap();
         assert!(matches!(m, FromWebview::DraftText { ref text } if text == "Hola"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"PieceInserted","name":"Línea"}"#).unwrap();
+        assert!(matches!(m, FromWebview::PieceInserted { ref name } if name == "Línea"));
         // El menú de fragmentos ya no inserta por posición.
         assert!(serde_json::from_str::<FromWebview>(r#"{"type":"InsertSnippet","index":2}"#).is_err());
     }

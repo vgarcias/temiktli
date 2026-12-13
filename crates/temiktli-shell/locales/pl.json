@@ -512,6 +512,8 @@
   },
 
   "status": {
+    "piece_region_panel": "⚠ Regiony edytowalne tworzy się w panelu Wstaw, gdzie nadaje się im nazwę",
+    "insert_prefs_no_storage": "⚠ Brak miejsca na zapis ulubionych: obowiązują tylko w tej sesji",
     "server_save_refused": "⚠ Nie zapisano: tego, co zmieniono w widoku projektu, nie da się przenieść do tekstu tej strony bez jego naruszenia ({why}). Cofnij to albo wprowadź zmianę w widoku kodu.",
     "server_locked_design": "⚠ Projekt tej strony jest zablokowany, bo jej HTML nie da się bezpiecznie przeanalizować. Edytuj ją w widoku kodu.",
     "server_edit_refused": "⚠ Tej zmiany nie da się wprowadzić w widoku projektu bez naruszenia reszty strony. Zrób to w widoku kodu.",

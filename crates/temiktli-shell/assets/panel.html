@@ -503,8 +503,16 @@
       const pick = (c) => (c ? c.querySelector(refocus.star ? '.star' : 'button:not(.star)') : null);
       const cells = [...list.children];
       const same = cells.find((c) => c.querySelector('.star').dataset.id === refocus.id);
-      const target = pick(same || cells[Math.min(refocus.at, cells.length - 1)]) || $('insert-cat');
-      if (!target.disabled) target.focus(); else $('insert-cat').focus();
+      const home = same || cells[Math.min(refocus.at, cells.length - 1)];
+      let target = pick(home);
+      if (target && target.disabled) {
+        // Una pieza que quedó desactivada no admite el foco: la celda vecina más cercana con una
+        // pieza activa; si no hay, la estrella de la misma celda.
+        const at = cells.indexOf(home);
+        const near = cells.slice().sort((a, b) => Math.abs(cells.indexOf(a) - at) - Math.abs(cells.indexOf(b) - at));
+        target = near.map((c) => c.querySelector('button:not(.star)')).find((b) => b && !b.disabled) || home.querySelector('.star');
+      }
+      (target || $('insert-cat')).focus();
     }
   }
   $('insert-cat').addEventListener('change', () => {

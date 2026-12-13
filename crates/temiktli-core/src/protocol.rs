@@ -175,6 +175,8 @@ pub enum FromWebview {
     },
     /// Respuesta de la vista de código a `__code.selectedText()`: el texto seleccionado.
     DraftText { text: String },
+    /// La vista de código insertó la pieza `name` pedida con `__code.insertPiece`.
+    PieceInserted { name: String },
     /// Limpia el HTML del elemento seleccionado (o de todo el cuerpo si no hay selección):
     /// restos de Word, atributos de estilo, etiquetas vacías y formato semántico.
     CleanHtml,

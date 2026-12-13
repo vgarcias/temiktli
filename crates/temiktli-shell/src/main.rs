@@ -487,6 +487,18 @@ fn toggle_favorite(favorites: &[String], id: &str, on: bool) -> Vec<String> {
     out
 }
 
+/// Los favoritos que lee `config.json`: sin los que ya no existen ni los repetidos (queda la
+/// primera aparición).
+fn clean_favorites(favorites: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in favorites {
+        if valid_favorite(&f) && !out.contains(&f) {
+            out.push(f);
+        }
+    }
+    out
+}
+
 /// Lo que necesita el panel Insertar para dibujarse: los grupos del catálogo, sus piezas (nombre,
 /// descripción y tipo traducidos aquí), los favoritos que aún existen y la categoría elegida
 /// (Comunes si no hay o ya no existe).
@@ -2611,6 +2623,10 @@ impl App {
         if next != self.favorites {
             self.favorites = next;
             self.save_insert_prefs();
+            // Sin carpeta de datos no hay dónde guardarlos: se avisa (como con el idioma).
+            if self.config_path.is_none() {
+                self.status = t("status.insert_prefs_no_storage");
+            }
         }
         self.send_catalog();
     }
@@ -2896,16 +2912,17 @@ impl App {
         if insert_where(self.arrangement, self.last_focus) == "code" {
             self.show_code();
             let caret = piece.caret.map(|(part, at)| serde_json::json!({ "part": part, "at": at }));
-            let json = serde_json::json!({ "before": piece.before, "after": piece.after, "caret": caret });
+            let json = serde_json::json!({ "name": piece.name, "before": piece.before, "after": piece.after, "caret": caret });
             let _ = self.code.focus();
+            // «Insertado» lo dice la vista de código al terminar (`PieceInserted`): si no está
+            // lista, no se dice nada que no haya pasado.
             eval(&self.code, &format!("window.__code && window.__code.insertPiece({json})"));
-            self.status = done;
             return;
         }
         match piece.kind {
             pieces::Kind::Code => self.status = t("status.piece_code_only"),
-            // Las regiones editables las crea el panel Insertar (con su nombre).
-            pieces::Kind::Region => {}
+            // Las regiones editables las crea el panel Insertar (con su nombre): desde aquí, aviso.
+            pieces::Kind::Region => self.status = t("status.piece_region_panel"),
             pieces::Kind::Head => {
                 if self.server_refuses(Some(ServerCheck::NeedsHead)) {
                     return;
@@ -2949,6 +2966,10 @@ impl App {
     /// Borra el snippet propio número `index`. Los de serie no están en esa lista.
     fn delete_snippet(&mut self, index: usize) {
         if index >= self.user_snippets.len() {
+            // Ya no existe: se avisa y el menú recibe la lista al día (así redibuja y no se queda
+            // esperando el foco del borrado).
+            self.status = t("status.snippet_gone");
+            self.send_snippets();
             return;
         }
         let removed = self.user_snippets.remove(index);
@@ -2992,7 +3013,11 @@ impl App {
     /// vista (responde con `DraftText`); en el lienzo, el HTML del elemento seleccionado.
     fn snippet_draft(&mut self, index: Option<usize>) {
         if let Some(i) = index {
-            let Some(s) = self.user_snippets.get(i) else { return };
+            let Some(s) = self.user_snippets.get(i) else {
+                self.status = t("status.snippet_gone");
+                self.send_snippets();
+                return;
+            };
             let json = serde_json::json!({
                 "index": i, "name": s.name, "description": s.description, "folder": s.folder, "before": s.html, "after": s.after,
             });
@@ -3909,6 +3934,7 @@ impl App {
             }
             FromWebview::SnippetDraft { index } => self.snippet_draft(index),
             FromWebview::DraftText { text } => self.send_draft(&text),
+            FromWebview::PieceInserted { name } => self.status = t!("status.piece_inserted", name = name),
             FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),
             FromWebview::EditText { id, text } => {
                 if self.server_refuses(Some(ServerCheck::Text(id))) {
@@ -6169,6 +6195,19 @@ mod tests {
     }
 
     #[test]
+    fn the_snippet_menu_has_its_fallbacks_and_keyboard_returns() {
+        // «Nuevo» abre el editor vacío si la vista de código no responde con lo seleccionado.
+        assert!(POPUP_HTML_SRC.contains("openEditor({ before: '' })"));
+        // Flecha arriba desde el primer fragmento vuelve al filtro.
+        assert!(POPUP_HTML_SRC.contains("e.key === 'ArrowUp' && i === 0 && current === 'snippets'"));
+        // Las marcas combinantes de `fold` se escriben con escapes, no literales.
+        assert!(POPUP_HTML_SRC.contains(r"replace(/[\u0300-\u036f]/g, '')"));
+        assert!(!POPUP_HTML_SRC.contains('\u{300}') && !POPUP_HTML_SRC.contains('\u{36f}'));
+        // La vista de código avisa de lo insertado, con el nombre de la pieza.
+        assert!(CODE_HTML.contains("type: 'PieceInserted', name: piece.name"));
+    }
+
+    #[test]
     fn user_folders_that_differ_only_in_case_are_one() {
         let list = vec![mine("a", "<hr>", "Propios", ""), mine("b", "<hr>", "propios", ""), mine("c", "<hr>", "Propios", "")];
         let menu = snippet_menu(&list);
@@ -6219,6 +6258,13 @@ mod tests {
             assert_eq!(insert_where(a, "canvas"), "canvas");
             assert_eq!(insert_where(a, "otra"), "canvas");
         }
+    }
+
+    #[test]
+    fn favorites_read_from_the_config_lose_repeats_and_unknown_ones() {
+        let read = |v: &[&str]| clean_favorites(v.iter().map(|s| s.to_string()).collect());
+        assert_eq!(read(&["tag.p", "form.email", "tag.p", "nada.nada", "form.email"]), ["tag.p", "form.email"]);
+        assert!(read(&[]).is_empty());
     }
 
     #[test]
@@ -7423,7 +7469,7 @@ fn run() -> wry::Result<()> {
         arrangement: Arrangement::Below,
         last_focus: "canvas",
         // Un id que ya no existe (de otra versión) se olvida al leer.
-        favorites: cfg.favorites.into_iter().filter(|f| valid_favorite(f)).collect(),
+        favorites: clean_favorites(cfg.favorites),
         insert_category: cfg.insert_category.filter(|c| valid_category(c)),
         last_layout: None,
         open_menu: None,
