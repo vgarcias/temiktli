@@ -140,10 +140,14 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | Idioma de la interfaz | 7 idiomas, 618 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
-| Paquetes de idioma externos del usuario | No | Sí (`i18n.rs:136`) | 🔁 Fase 17 |
+| Paquetes de idioma externos del usuario | Sí: archivos `<datos>/languages/*.json` con el formato de `locales`; añaden un idioma o corrigen uno incluido | Sí (`i18n.rs:136`) | ✅ Fase 17 (formato propio, con claves; ver §3.4) |
 | **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
-| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Idioma y ~25 preferencias (`Prefs`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: Fase 17 |
+| Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Idioma y ~25 preferencias (`Prefs`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: ✅ Fase 17 |
 | Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ✅ Fase 16 |
+| Escala de la interfaz | Preferencias → General, de 80 a 160 % en pasos de 10; agranda barra, panel, vista de código, menús y Preferencias, y el tamaño mínimo de la ventana crece con ella (sin pasar de la pantalla) | Sí | ✅ Fase 17 |
+| Zoom del lienzo | Preferencias → General (de 50 a 150 %), Vista → Zoom, Ctrl con `+`, `=`, `-` y `0` desde cualquier vista y Ctrl+rueda sobre el lienzo; el porcentaje sale en la barra de estado si no es 100 | Sí (0,5–1,5) | ✅ Fase 17 (no cambia el HTML ni el CSS de la página) |
+| Orden de la vista dividida | «Código primero»: Preferencias → Vista y Vista → Código primero; el código va arriba o a la izquierda | Sí | ✅ Fase 17 |
+| Barra de título que sigue al tema | Sí, en la ventana principal y en Preferencias | No aplica | ✅ Fase 17 |
 | Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
 | Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`, `main.rs:483-494`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
 | CI y publicación | Sí (`.github/workflows/ci.yml`, `release.yml`) | Sí | ✅ Temiktli |
@@ -287,16 +291,15 @@ cubren lo marcado ❓ en la tabla. Las principales:
   navegador (hechos en la Fase 12, «Página y tablas»);
 - comandos de código (hechos en la Fase 7: comentar, duplicar línea, mayúsculas, ir a línea,
   etiqueta padre e hija, equilibrar llaves y resaltar la etiqueta pareja);
-- preferencias y tema (hechos en parte en la Fase 16; escala, zoom, orden de la vista dividida
-  quedan para la Fase 17);
-- paquetes de idioma externos (Fase 17).
+- preferencias y tema (hechos en la Fase 16; escala, zoom y orden de la vista dividida, en la
+  Fase 17);
+- paquetes de idioma externos (hechos en la Fase 17).
 
 Orden acordado para lo que queda, por grupos: Página y tablas (hecho en la Fase 12) → Insertar
 (el catálogo grande y los fragmentos; hecho en la Fase 13) → Paneles (DOM e Historial; hecho en
 la Fase 14) → Preferencias (preferencias, tema y paquetes de idioma; las preferencias y el tema,
-hechos en la Fase 16). Del grupo Preferencias queda la Fase 17 (escala de la interfaz, zoom del
-lienzo, orden de la vista dividida y paquetes de idioma externos); varios documentos en pestañas
-sigue sin fase.
+hechos en la Fase 16, y la escala, el zoom, el orden de la vista dividida y los idiomas de archivo,
+en la Fase 17). Varios documentos en pestañas sigue sin fase.
 
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
@@ -354,10 +357,56 @@ Restablecer pide confirmación (y no toca el idioma, que se aplica al reiniciar)
   fin de línea de los archivos nuevos.
 - Las opciones viejas guardadas en el almacenamiento del navegador nunca persistieron, porque las
   vistas tienen origen opaco: no hay datos que migrar.
-- Pendiente para la Fase 17: escala de la interfaz, zoom del lienzo, orden de la vista dividida e
-  idiomas externos.
+- Escala, zoom del lienzo, orden de la vista dividida e idiomas externos: hechos en la Fase 17
+  (más abajo).
 - Pendientes menores: `--sel-mark` y `--c-tag` siguen con el cobalto fijo, e ir a un elemento con
   el DOM oculto no lo muestra.
+
+La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la barra de título.
+- **Escala de la interfaz** (Preferencias → General, de 80 a 160 %): agranda la barra, el panel, la
+  vista de código, los menús y la ventana Preferencias, con el zoom de cada vista; el lienzo no. Se
+  aplica al momento. El tamaño mínimo de la ventana crece con la escala, sin pasar de lo que cabe en
+  la pantalla. Con el 160 % y la ventana mínima, el escenario e2e `escala` comprueba que ningún
+  control queda fuera de su vista y que no hay desbordamiento horizontal. Sirvió para encontrar un
+  fallo: las listas de Archivo y de Etiquetas dejaban opciones por debajo de la ventana, sin forma de
+  alcanzarlas; ahora la lista se desplaza.
+- **Zoom del lienzo** (de 50 a 150 %): Preferencias → General, Vista → Zoom, Ctrl con `+`, `=`, `-`
+  y `0` desde cualquier vista, y Ctrl+rueda solo sobre el lienzo. Solo cambia la vista del lienzo:
+  el HTML y el CSS de la página no se tocan, y sus reglas `@media` ven el ancho dividido por el
+  zoom. La barra de estado muestra el porcentaje cuando no es 100. El e2e `zoom` comprueba que al
+  150 % un clic selecciona el elemento pulsado.
+- **Código primero** (Preferencias → Vista y Vista → Código primero): en «abajo», el código arriba;
+  en «al lado», a la izquierda. El divisor sigue guardando la parte del código. Se arrastra con el
+  ratón; no tiene teclado.
+- **Idiomas de archivo**: `<datos>/languages/*.json` (en modo portable, `data/languages`), con el
+  mismo formato que `locales`. Un archivo añade un idioma o corrige uno incluido; lo que le falta
+  sale del idioma incluido y después del inglés. Un archivo con errores se ignora y se nombra en un
+  aviso al arrancar; si dos tienen el mismo código gana el primero por orden alfabético, y el código
+  «system» no vale. Si el idioma guardado ya no existe, se avisa al arrancar y no se reescribe la
+  preferencia. Preferencias → General tiene «Crear plantilla de idioma…» (escribe
+  `languages/<código>.json` con los textos del idioma activo y no pisa un archivo que exista) y
+  «Abrir carpeta de idiomas». Elegir un idioma se aplica al reiniciar.
+- **Barra de título**: sigue al tema (como el sistema, claro u oscuro) en la ventana principal y en
+  Preferencias.
+- **A mano en Linux**, con el AppImage, porque los e2e corren en Windows: el zoom (Ctrl con `+`,
+  `-`, `0` y Ctrl+rueda, y que un clic al 150 % seleccione el elemento pulsado), la escala al 160 %
+  con la ventana mínima y que el tamaño mínimo no pase de la pantalla.
+- **Pendientes menores** (de las revisiones de la fase):
+  - los atajos de zoom se copian en seis vistas; en la vista de código solo valen con el foco en el
+    texto; en teclados como el español, `Minus` y `Equal` son otras teclas (el `'` y el `¡`);
+  - en el menú emergente, el atajo de zoom cierra el editor de fragmentos aunque se esté escribiendo
+    (el borrador no se pierde);
+  - cada paso de la rueda guarda `config.json`;
+  - el tamaño mínimo se calcula sobre la pantalla principal, aunque la ventana esté en otra;
+  - si el idioma guardado falta, el selector muestra «Como el sistema» y elegirlo no cambia nada;
+    el aviso dice que se usa el idioma del sistema aunque mande `--lang`;
+  - si falla abrir la carpeta de idiomas, el aviso dice que no se pudo crearla; «ya existe» sale
+    como error;
+  - los nombres de dispositivo de Windows (`CON`, `NUL`, `COM1`…) pasan como código de idioma;
+  - los submenús (Archivo → Recientes, los de Etiquetas y Snippets) con la escala al 160 % y la
+    ventana mínima pueden ser más altos que la ventana: el e2e `escala` solo recorre los menús de
+    primer nivel;
+  - sin carpeta de datos no hay idiomas externos (Preferencias lo dice junto a los botones).
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
@@ -392,7 +441,8 @@ Detectados al leer el código; la migración los evita:
 - **`regex`**: no se añade (nada de la Fase 1 lo necesitó).
 - **Funciones ❓ (§3.4)**: se traen por grupos, en el orden acordado en §3.4; la Fase 12 hizo el
   primero, la Fase 13 el segundo (Insertar) y la Fase 14 el tercero (Paneles); la Fase 16 hizo
-  la parte de Preferencias y tema del cuarto, y la Fase 17 queda con el resto.
+  la parte de Preferencias y tema del cuarto, y la Fase 17 el resto (escala, zoom, orden de la vista
+  dividida e idiomas de archivo).
 
 ### 3.8 Qué se hizo con cada parte de `tools.rs` (Fase 1)
 
@@ -450,7 +500,11 @@ Detectados al leer el código; la migración los evita:
 | 16 | Ventana Preferencias (Ctrl+,): General, Código, CSS, Vista y Paneles; se aplica y se guarda al momento | Hecho (escenario e2e `preferencias`) |
 | 16 | Tema Como el sistema / Claro / Oscuro y acento corregido a 4,5:1 | Hecho |
 | 16 | Disposición y divisor guardados; paneles y secciones visibles | Hecho |
-| 17 | Escala de la interfaz, zoom del lienzo, orden de la vista dividida, idiomas externos | Pendiente |
+| 17 | Escala de la interfaz (80–160 %) con el tamaño mínimo de la ventana; barra de título según el tema | Hecho (escenario e2e `escala`, que arregló el desplazamiento de las listas de menú) |
+| 17 | Zoom del lienzo (50–150 %): teclado, rueda, Vista → Zoom y porcentaje en la barra de estado | Hecho (escenario e2e `zoom`) |
+| 17 | Código primero en la vista dividida | Hecho (Preferencias → Vista, Vista; e2e `zoom` y `preferencias`) |
+| 17 | Idiomas de archivo en `languages/`, plantilla y carpeta | Hecho (e2e `preferencias`, 78 comprobaciones) |
+| 17 | Comprobación a mano en Linux (zoom y escala con el AppImage) | Pendiente |
 
 ---
 

@@ -2751,8 +2751,9 @@ async function scenarioPreferences(root) {
     await pw.fill('#template-code', 'eo');
     await pw.click('#template-create');
     const eoFile = path.join(langDir, 'eo.json');
-    ok('«Crear plantilla» con Esperanto y eo escribe languages/eo.json', !!(await until(() => fs.existsSync(eoFile), 4000)));
-    const tpl = fs.existsSync(eoFile) ? JSON.parse(fs.readFileSync(eoFile, 'utf8')) : {};
+    // Se espera a que el archivo se lea entero (existir no basta: puede estar a medio escribir).
+    const tpl = (await until(() => JSON.parse(fs.readFileSync(eoFile, 'utf8')), 4000)) || {};
+    ok('«Crear plantilla» con Esperanto y eo escribe languages/eo.json', fs.existsSync(eoFile));
     ok('…con su código, su nombre y los textos del idioma activo (español)', tpl.$meta && tpl.$meta.language === 'eo' && tpl.$meta.name === 'Esperanto' && tpl.menu && tpl.menu.file && tpl.menu.file.open === 'Abrir…', JSON.stringify(tpl.$meta));
     ok('…y el diálogo lo dice y ofrece abrir la carpeta', !!(await until(() => pw.evaluate(() => /eo\.json/.test(document.getElementById('template-notice').textContent) && !document.getElementById('template-open').hidden), 4000)));
     await pw.click('#template-create');
@@ -2858,11 +2859,74 @@ async function scenarioZoom(root) {
   } finally { await close(s); }
 }
 
+// Escala al 160 % con la ventana en su tamaño mínimo: ni la barra, ni los menús, ni el panel se
+// salen de su zona.
+async function scenarioScale(root) {
+  console.log('\n● Escala al 160 % con la ventana mínima (normal.html)');
+  // La escala se deja escrita antes de arrancar: así la ventana nace con el mínimo ya ampliado.
+  fs.mkdirSync(path.join(APP_DIR, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(APP_DIR, 'data', 'config.json'), JSON.stringify({ prefs: { ui_scale: 160 } }));
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  // Los controles de una vista que quedan, en parte o del todo, fuera de ella (con 1 px de holgura).
+  // A lo ancho, el control mismo. A lo alto, el control, salvo que viva en una zona que se desplaza
+  // (lo de abajo se alcanza con la rueda o el teclado): entonces cuenta esa zona.
+  const outside = (page, sel) => page.evaluate((q) => {
+    const scroller = (e) => {
+      for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return p;
+      }
+      return null;
+    };
+    return [...document.querySelectorAll(q)]
+      .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && e.getClientRects().length; })
+      .filter((e) => {
+        const r = e.getBoundingClientRect(), z = scroller(e), v = z ? z.getBoundingClientRect() : r;
+        return r.left < -1 || r.right > innerWidth + 1 || v.top < -1 || v.bottom > innerHeight + 1;
+      })
+      .map((e) => (e.id || e.dataset.menu || e.textContent.trim().slice(0, 20)) + ' ' + JSON.stringify(e.getBoundingClientRect().toJSON()) + ' en ' + innerWidth + 'x' + innerHeight);
+  }, sel);
+  try {
+    await until(() => s.canvas.$('h1'));
+    // 1. La ventana, en su tamaño mínimo (760 × 480 por la escala): `resize.ps1` lo fija exacto.
+    const got = await new Promise((resolve) => {
+      const ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'resize.ps1'), '-ProcessId', String(s.app.pid), '-LogicalWidth', String(760 * 1.6), '-LogicalHeight', String(480 * 1.6)], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      ps.stdout.on('data', (d) => { out += d; });
+      ps.stderr.on('data', (d) => { out += d; });
+      ps.on('close', () => resolve(out.trim()));
+    });
+    await sleep(800);
+    // Con la escala al 160 % el mínimo es 760 × 480 lógicos por 1,6, y la barra los ve divididos por 1,6.
+    const width = await until(async () => { const w = await s.toolbar.evaluate(() => innerWidth); return Math.abs(w - 760) <= 3 && w; }, 4000);
+    ok('la ventana llega a su tamaño mínimo (la barra ve 760 px de ancho)', !!width, got + ' · ancho ' + (await s.toolbar.evaluate(() => innerWidth)));
+    // 2. La barra: la fila de menús, el selector de ancho y la franja de avisos.
+    const bar = await outside(s.toolbar, '#bar button, #status, #status span');
+    ok('la barra no tiene controles fuera de su zona', bar.length === 0, bar.join(' | '));
+    ok('…ni desbordamiento horizontal', await s.toolbar.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth && document.body.scrollWidth <= document.body.clientWidth));
+    // 3. Cada menú abierto.
+    for (const name of ['file', 'edit', 'search', 'tags', 'snippets', 'view', 'review', 'help']) {
+      await openMenu(s, name);
+      await s.popup.waitForSelector('#m-' + name + ':not([hidden])', { timeout: 4000 }).catch(() => {});
+      await sleep(400);
+      const bad = await outside(s.popup, '#m-' + name + ' button, #m-' + name + ' input, #m-' + name + ' select');
+      ok('menú ' + name + ': ningún control fuera de su zona', bad.length === 0, bad.join(' | '));
+      ok('menú ' + name + ': sin desbordamiento horizontal', await s.popup.evaluate((n) => { const m = document.getElementById('m-' + n), l = m.querySelector('.list') || m; return m.scrollWidth <= m.clientWidth + 1 && l.scrollWidth <= l.clientWidth + 1 &&document.documentElement.scrollWidth <= document.documentElement.clientWidth; }, name));
+      await s.popup.keyboard.press('Escape');
+      await sleep(300);
+      if (await s.popup.evaluate((n) => !document.getElementById('m-' + n).hidden, name)) { await openMenu(s, name); await sleep(300); }
+    }
+    // 4. El panel: sin desbordamiento horizontal y sus controles dentro.
+    const panel = await outside(s.panel, 'button, input, select, summary');
+    ok('el panel no tiene controles fuera de su zona', panel.length === 0, panel.slice(0, 6).join(' | '));
+    ok('…ni desbordamiento horizontal', await s.panel.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth <= m.clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth; }));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

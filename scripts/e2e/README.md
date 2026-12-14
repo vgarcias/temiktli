@@ -55,7 +55,7 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `externalizar`, `vista`, `insertar`,
-`arbol-dom`, `arbol-arrastre`, `historial`, `servidor` y `preferencias` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
+`arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `zoom` y `escala` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
 `.txt`, uno que no está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
@@ -108,6 +108,17 @@ menú muestra su sección oculta (también con el panel apagado, sin encenderlo)
 que cambie el lienzo; la vista Al lado con el divisor al 60 %, que sobrevive a un reinicio; Restablecer;
 las sugerencias con letra 18; y que el mensaje de migración de «revisar al guardar» llega a
 `config.json`.
+`zoom` pulsa Ctrl con `+` y `0` desde el lienzo y desde la vista de código (la letra de esta no cambia),
+comprueba que al 150 % un clic en un `<p>` lo selecciona (el recuadro coincide con el elemento), que la
+barra de estado muestra el porcentaje y que Vista → Código primero pasa el código arriba y se recuerda
+al reiniciar; no cubre la rueda. `preferencias` también prueba la escala (la barra crece), los idiomas de
+archivo (la plantilla `languages/eo.json`, su aparición en el selector y, tras reiniciar, que traduce la
+barra) y que Restablecer devuelve escala, zoom y «Código primero».
+`escala` escribe `ui_scale` 160 en `config.json` antes de arrancar, fija la ventana en su tamaño mínimo
+(760 × 480 por 1,6, con `resize.ps1`: el sistema solo respeta el mínimo al arrastrar el borde) y mira que
+en la barra, en cada menú de primer nivel y en el panel ningún control quede fuera de su vista y que no
+haya desbordamiento horizontal; una lista que se desplaza cuenta por su zona, no por cada control. No
+recorre los submenús.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 

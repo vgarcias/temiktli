@@ -16,6 +16,9 @@
   .menu[hidden] { display: none; }
   /* Menús de órdenes (Archivo, Edición, Vista): una lista compacta, sin título. */
   .menu.compact { padding: 4px; position: relative; overflow: visible; }
+  /* Si la lista no cabe en la ventana (escala alta, ventana baja) se desplaza ella sola. Los
+     submenús son hermanos de la lista y absolutos respecto al menú: no los recorta. */
+  .menu.compact > .list { max-height: calc(100vh - 10px); overflow-y: auto; scrollbar-width: thin; }
   h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   button {
     font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line-ctl);
@@ -609,7 +612,8 @@
       const sub = $('sub-' + n);
       // Las opciones de la lista principal miden desde el menú; las de un submenú, desde él.
       const base = container.classList.contains('list') ? 0 : container.offsetTop;
-      let top = base + item.offsetTop - 4;
+      // (La lista principal puede estar desplazada: el submenú sigue a su opción.)
+      let top = base + item.offsetTop - 4 - (container.classList.contains('list') ? container.scrollTop : 0);
       if (top + sub.offsetHeight > MAX_BOTTOM) top = Math.max(0, MAX_BOTTOM - sub.offsetHeight);
       sub.style.top = top + 'px';
       sub.style.left = container.offsetLeft + container.offsetWidth + 2 + 'px';
@@ -1243,7 +1247,8 @@
       const m = $('m-' + current);
       const list = m.querySelector('.list');
       width = list.offsetLeft + list.offsetWidth;
-      height = list.offsetTop + list.offsetHeight;
+      // `scrollHeight`: lo que la lista necesita entera, aunque ahora esté recortada y se desplace.
+      height = list.offsetTop + Math.max(list.offsetHeight, list.scrollHeight);
       m.querySelectorAll('.sublist:not([hidden])').forEach((s) => {
         width = Math.max(width, s.offsetLeft + s.offsetWidth);
         height = Math.max(height, s.offsetTop + s.offsetHeight);
