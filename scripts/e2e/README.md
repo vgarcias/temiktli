@@ -120,10 +120,14 @@ y se recuerda al reiniciar, y en «al lado» a la izquierda. `preferencias` tamb
 archivo (la plantilla `languages/eo.json`, su aparición en el selector y, tras reiniciar, que traduce la
 barra) y que Restablecer devuelve escala, zoom y «Código primero».
 `escala` escribe `ui_scale` 160 en `config.json` antes de arrancar, fija la ventana en su tamaño mínimo
-(760 × 480 por 1,6, con `resize.ps1`: el sistema solo respeta el mínimo al arrastrar el borde) y mira que
-en la barra, en cada menú de primer nivel y en el panel ningún control quede fuera de su vista y que no
-haya desbordamiento horizontal; una lista que se desplaza cuenta por su zona, no por cada control. No
-recorre los submenús.
+(760 × 480 por 1,6, con `resize.ps1`, que sale con 1 si `SetWindowPos` falla: el sistema solo respeta
+el mínimo al arrastrar el borde) y mira que en la barra, en cada menú de primer nivel y en el panel
+ningún control quede fuera de su vista y que no haya desbordamiento horizontal. Una lista que se
+desplaza cuenta por su zona a lo alto, pero a lo ancho cada control tiene que caber en lo que se ve de
+ella. Después abre con el teclado el submenú más largo de Etiquetas: su borde inferior, en píxeles
+físicos, no pasa del alto de la ventana; al desplazar la lista sigue a su opción sin subir de 0; y con
+un alto disponible de 120 px (`__popup.room`) se queda dentro y se desplaza hasta la última opción.
+Son 28 comprobaciones.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 

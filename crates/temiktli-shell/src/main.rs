@@ -1245,6 +1245,10 @@ struct App {
     /// Menú desplegable abierto (`insert`, `view`, `search` o `review`) y dónde empieza (lógico).
     open_menu: Option<String>,
     menu_x: f64,
+    /// El alto (px CSS) bajo la fila de menús con el tamaño de ahora (`popup_room_css`), y el
+    /// último que se dijo a la vista de menús: sus submenús no bajan de ahí.
+    popup_room: Option<f64>,
+    room_sent: Option<f64>,
     /// Tamaño (lógico) que el menú abierto dijo necesitar.
     menu_dims: Option<(f64, f64)>,
     /// Último menú que se cerró y cuándo: pulsar su botón justo después significa «cerrar».
@@ -2831,6 +2835,11 @@ impl App {
             let n = n.map_or_else(|| "null".to_string(), |n| n.to_string());
             let folder = serde_json::to_string(&folder).expect("json");
             eval(&self.popup, &format!("window.__popup && window.__popup.backups({n}, {folder})"));
+        }
+        // El alto disponible va antes que el menú: sus submenús se colocan con él.
+        if let Some(room) = self.popup_room {
+            eval(&self.popup, &format!("window.__popup && window.__popup.room({room})"));
+            self.room_sent = Some(room);
         }
         let json = serde_json::to_string(&name).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.open({json})"));
@@ -4522,6 +4531,14 @@ impl App {
             self.clip_sent = Some(clip);
             let args = clip.map_or("null, null".to_string(), |(w, seen)| format!("{w}, {seen}"));
             eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.clip({args})"));
+        }
+        // El alto que les queda a los submenús: se guarda para el próximo menú y, si hay uno
+        // abierto y cambió (la ventana o la escala), se le dice ya.
+        let room = popup_room_css((size.width, size.height), window.scale_factor(), ui);
+        self.popup_room = Some(room);
+        if self.open_menu.is_some() && self.room_sent != Some(room) {
+            self.room_sent = Some(room);
+            eval(&self.popup, &format!("window.__popup && window.__popup.room({room})"));
         }
         if self.last_layout == Some((z, vis, popup)) {
             return;
@@ -6533,6 +6550,13 @@ mod tests {
     }
 
     #[test]
+    fn popup_room_is_the_window_below_the_menu_row_in_css() {
+        let room = popup_room_css((1216, 716), 1.0, 1.6);
+        assert!((room - (716.0 - f64::from(menu_row_px(1.6))) / 1.6).abs() < 0.01);
+        assert!(room < 640.0); // el viejo `MAX_BOTTOM` no cabía
+    }
+
+    #[test]
     fn popup_px_scales_with_ui() {
         let size = (1600, 1000);
         let (a, b) = (popup_px(size, 1.0, 1.0, "file", 200.0, None), popup_px(size, 1.0, 1.5, "file", 200.0, None));
@@ -8177,6 +8201,13 @@ fn popup_px(size: (u32, u32), scale: f64, ui: f64, name: &str, x_css: f64, measu
     (x, bar as i32, w, h)
 }
 
+/// El alto, en px CSS de la vista de menús (con zoom `ui`), que queda bajo la fila de menús: lo
+/// más que puede bajar un submenú sin salirse de la ventana.
+fn popup_room_css(size: (u32, u32), scale: f64, ui: f64) -> f64 {
+    let scale = scale * ui;
+    f64::from(size.1.saturating_sub(menu_row_px(scale))) / scale
+}
+
 /// Rectángulo `(x, y, ancho, alto)` en píxeles físicos.
 type Px = (i32, i32, u32, u32);
 
@@ -8856,6 +8887,8 @@ fn run() -> wry::Result<()> {
         synced_windows: None,
         open_menu: None,
         menu_x: 0.0,
+        popup_room: None,
+        room_sent: None,
         menu_dims: None,
         menu_closed: None,
         clipboard: None,

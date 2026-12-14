@@ -18,7 +18,7 @@
   .menu.compact { padding: 4px; position: relative; overflow: visible; }
   /* Si la lista no cabe en la ventana (escala alta, ventana baja) se desplaza ella sola. Los
      submenús son hermanos de la lista y absolutos respecto al menú: no los recorta. */
-  .menu.compact > .list { max-height: calc(100vh - 10px); overflow-y: auto; scrollbar-width: thin; }
+  .menu.compact > .list { max-height: calc(100vh - 10px); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
   h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   button {
     font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line-ctl);
@@ -38,6 +38,8 @@
   .list, .sublist { display: flex; flex-direction: column; width: max-content; min-width: 200px; }
   .sublist { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px; box-shadow: var(--shadow); }
   .sublist[hidden] { display: none; }
+  /* Un submenú más alto que la ventana: su alto máximo (`showSub`) cuenta bordes y relleno, y se desplaza. */
+  .sublist.tall { box-sizing: border-box; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
   .item {
     display: flex; align-items: center; gap: 18px; width: 100%; text-align: left; border: 0;
     background: none; border-radius: 3px; padding: 6px 10px; white-space: nowrap;
@@ -590,9 +592,15 @@
     theme: (v) => send({ type: 'SetTheme', theme: v }),
   };
 
+  // El alto (px CSS) que hay bajo la fila de menús, tal como lo dice Rust (`__popup.room`); hasta
+  // que llega, 640. Y el submenú abierto de cada menú, para recolocarlo al desplazar la lista.
+  let room = null;
+  const openSubs = {};
+
   // Abre (o cierra, con `null`) el submenú `name` del menú `menuId`, a la derecha de su opción.
   // Un submenú dentro de otro (`t4g0` cuelga de `t4`) abre toda la cadena: se muestran los dos.
   function showSub(menuId, name) {
+    openSubs[menuId] = name || null;
     const menu = $(menuId);
     const nested = name && /^(t\d+)g\d+$/.exec(name);
     const chain = !name ? [] : nested ? [nested[1], name] : [name];
@@ -604,8 +612,9 @@
     menu.querySelectorAll('.sublist').forEach((s) => { s.hidden = !chain.some((n) => s.id === 'sub-' + n); });
 
     // Cada submenú, a la derecha del anterior y a la altura de la opción que lo abrió. Si así se
-    // saldría por abajo (listas largas), se sube.
-    const MAX_BOTTOM = 640;
+    // saldría por abajo (listas largas), se sube; si ni así cabe, ocupa todo el alto y se desplaza.
+    // El límite es el alto bajo la fila de menús menos los bordes de la vista (arriba y abajo).
+    const MAX_BOTTOM = (room || 640) - 2;
     let container = menu.querySelector('.list');
     for (const n of chain) {
       const item = menu.querySelector('.item.sub[data-sub="' + n + '"]');
@@ -614,7 +623,14 @@
       const base = container.classList.contains('list') ? 0 : container.offsetTop;
       // (La lista principal puede estar desplazada: el submenú sigue a su opción.)
       let top = base + item.offsetTop - 4 - (container.classList.contains('list') ? container.scrollTop : 0);
-      if (top + sub.offsetHeight > MAX_BOTTOM) top = Math.max(0, MAX_BOTTOM - sub.offsetHeight);
+      sub.classList.remove('tall');
+      sub.style.maxHeight = '';
+      if (sub.offsetHeight > MAX_BOTTOM) {
+        sub.classList.add('tall');
+        sub.style.maxHeight = MAX_BOTTOM + 'px';
+        top = 0;
+      } else if (top + sub.offsetHeight > MAX_BOTTOM) top = MAX_BOTTOM - sub.offsetHeight;
+      top = Math.max(0, top);
       sub.style.top = top + 'px';
       sub.style.left = container.offsetLeft + container.offsetWidth + 2 + 'px';
       container = sub;
@@ -632,6 +648,14 @@
   wireSubmenus('m-view');
   wireSubmenus('m-file');
   wireSubmenus('m-edit');
+  // Al desplazar la lista de un menú con un submenú abierto, el submenú sigue a su opción. El
+  // `scroll` no sube por el documento: se escucha en la fase de captura.
+  document.addEventListener('scroll', (e) => {
+    const list = e.target;
+    if (!list.classList || !list.classList.contains('list')) return;
+    const menu = list.closest('.menu');
+    if (menu && openSubs[menu.id]) showSub(menu.id, openSubs[menu.id]);
+  }, true);
 
   // ---------- Insertar etiquetas ----------
   // El catálogo lo pone Rust (el mismo que decide qué etiquetas sabe crear el editor): una lista
@@ -1292,6 +1316,13 @@
       refreshCommands();
       markChoices();
       report();
+    },
+    // El alto (px CSS) bajo la fila de menús. Llega antes de cada `open` y cuando cambia el tamaño
+    // de la ventana con un menú abierto: entonces se recoloca el submenú abierto.
+    room(px) {
+      room = px;
+      const menuId = current && 'm-' + current;
+      if (menuId && openSubs[menuId]) showSub(menuId, openSubs[menuId]);
     },
     backups(n, folder) {
       legacyBackups = n;

@@ -392,22 +392,15 @@ La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la
 - **A mano en Linux**, con el AppImage, porque los e2e corren en Windows: el zoom (Ctrl con `+`,
   `-`, `0` y Ctrl+rueda, y que un clic al 150 % seleccione el elemento pulsado), la escala al 160 %
   con la ventana mínima y que el tamaño mínimo no pase de la pantalla.
-- **Pendientes menores** (de las revisiones de la fase):
-  - los atajos de zoom se copian en seis vistas; en la vista de código solo valen con el foco en el
-    texto; en teclados como el español, `Minus` y `Equal` son otras teclas (el `'` y el `¡`);
-  - en el menú emergente, el atajo de zoom cierra el editor de fragmentos aunque se esté escribiendo
-    (el borrador no se pierde);
-  - cada paso de la rueda guarda `config.json`;
-  - el tamaño mínimo se calcula sobre la pantalla principal, aunque la ventana esté en otra;
+- **Pendientes menores** (de las revisiones de la fase; la Fase 18 arregló el resto):
   - si el idioma guardado falta, el selector muestra «Como el sistema» y elegirlo no cambia nada;
-    el aviso dice que se usa el idioma del sistema aunque mande `--lang`;
-  - si falla abrir la carpeta de idiomas, el aviso dice que no se pudo crearla; «ya existe» sale
-    como error;
-  - los nombres de dispositivo de Windows (`CON`, `NUL`, `COM1`…) pasan como código de idioma;
-  - los submenús (Archivo → Recientes, los de Etiquetas y Snippets) con la escala al 160 % y la
-    ventana mínima pueden ser más altos que la ventana: el e2e `escala` solo recorre los menús de
-    primer nivel;
-  - sin carpeta de datos no hay idiomas externos (Preferencias lo dice junto a los botones).
+  - sin carpeta de datos no hay idiomas externos (Preferencias lo dice junto a los botones);
+  - varios monitores: el mínimo, el recolocado y el centrado de Preferencias usan el monitor de la
+    ventana, pero no hay e2e posible; hay que comprobarlo a mano.
+- La Fase 18 cerró los menores de la Fase 17. Los submenús ya no usan un tope fijo de 640 px: Rust
+  dice a la vista de menús cuánto alto queda bajo la fila de menús, y un submenú más alto se queda
+  dentro de la ventana y se desplaza. El e2e `escala` abre el submenú más largo de Etiquetas con el
+  teclado y lo comprueba (28 comprobaciones).
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La

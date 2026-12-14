@@ -2957,7 +2957,8 @@ async function scenarioScale(root) {
   const s = await launch(APP, path.join(root, 'normal.html'), root);
   // Los controles de una vista que quedan, en parte o del todo, fuera de ella (con 1 px de holgura).
   // A lo ancho, el control mismo. A lo alto, el control, salvo que viva en una zona que se desplaza
-  // (lo de abajo se alcanza con la rueda o el teclado): entonces cuenta esa zona.
+  // (lo de abajo se alcanza con la rueda o el teclado): entonces cuenta esa zona. Esa zona solo se
+  // desplaza en vertical: a lo ancho, el control tiene que caber en lo que se ve de ella.
   const outside = (page, sel) => page.evaluate((q) => {
     const scroller = (e) => {
       for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
@@ -2969,7 +2970,8 @@ async function scenarioScale(root) {
       .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && e.getClientRects().length; })
       .filter((e) => {
         const r = e.getBoundingClientRect(), z = scroller(e), v = z ? z.getBoundingClientRect() : r;
-        return r.left < -1 || r.right > innerWidth + 1 || v.top < -1 || v.bottom > innerHeight + 1;
+        const wide = z && r.right > v.left + z.clientLeft + z.clientWidth + 1;
+        return r.left < -1 || r.right > innerWidth + 1 || wide || v.top < -1 || v.bottom > innerHeight + 1;
       })
       .map((e) => (e.id || e.dataset.menu || e.textContent.trim().slice(0, 20)) + ' ' + JSON.stringify(e.getBoundingClientRect().toJSON()) + ' en ' + innerWidth + 'x' + innerHeight);
   }, sel);
@@ -2981,12 +2983,13 @@ async function scenarioScale(root) {
       let out = '';
       ps.stdout.on('data', (d) => { out += d; });
       ps.stderr.on('data', (d) => { out += d; });
-      ps.on('close', () => resolve(out.trim()));
+      ps.on('close', (code) => resolve({ code, out: out.trim() }));
     });
+    if (got.code !== 0) throw new Error('resize.ps1 no pudo fijar el tamaño de la ventana (código ' + got.code + '): ' + got.out);
     await sleep(800);
     // Con la escala al 160 % el mínimo es 760 × 480 lógicos por 1,6, y la barra los ve divididos por 1,6.
     const width = await until(async () => { const w = await s.toolbar.evaluate(() => innerWidth); return Math.abs(w - 760) <= 3 && w; }, 4000);
-    ok('la ventana llega a su tamaño mínimo (la barra ve 760 px de ancho)', !!width, got + ' · ancho ' + (await s.toolbar.evaluate(() => innerWidth)));
+    ok('la ventana llega a su tamaño mínimo (la barra ve 760 px de ancho)', !!width, got.out + ' · ancho ' + (await s.toolbar.evaluate(() => innerWidth)));
     // 2. La barra: la fila de menús, el selector de ancho y la franja de avisos.
     const bar = await outside(s.toolbar, '#bar button, #status, #status span');
     ok('la barra no tiene controles fuera de su zona', bar.length === 0, bar.join(' | '));
@@ -2998,11 +3001,86 @@ async function scenarioScale(root) {
       await sleep(400);
       const bad = await outside(s.popup, '#m-' + name + ' button, #m-' + name + ' input, #m-' + name + ' select');
       ok('menú ' + name + ': ningún control fuera de su zona', bad.length === 0, bad.join(' | '));
-      ok('menú ' + name + ': sin desbordamiento horizontal', await s.popup.evaluate((n) => { const m = document.getElementById('m-' + n), l = m.querySelector('.list') || m; return m.scrollWidth <= m.clientWidth + 1 && l.scrollWidth <= l.clientWidth + 1 &&document.documentElement.scrollWidth <= document.documentElement.clientWidth; }, name));
+      ok('menú ' + name + ': sin desbordamiento horizontal', await s.popup.evaluate((n) => { const m = document.getElementById('m-' + n), l = m.querySelector('.list') || m; return m.scrollWidth <= m.clientWidth + 1 && l.scrollWidth <= l.clientWidth + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth; }, name));
       await s.popup.keyboard.press('Escape');
       await sleep(300);
       if (await s.popup.evaluate((n) => !document.getElementById('m-' + n).hidden, name)) { await openMenu(s, name); await sleep(300); }
     }
+    // 3b. El submenú más largo de Etiquetas, abierto con el teclado: no baja de la ventana y, si no
+    // cabe, se desplaza.
+    await openMenu(s, 'tags');
+    await s.popup.waitForSelector('#m-tags:not([hidden])', { timeout: 4000 }).catch(() => {});
+    await sleep(300);
+    // El submenú con más opciones y el camino hasta él: la posición de su opción en la lista (y en
+    // el submenú de su categoría, si es un grupo).
+    const longest = await s.popup.evaluate(() => {
+      const menu = document.getElementById('m-tags');
+      const opts = (box) => [...box.querySelectorAll(':scope > .item')].filter((n) => !n.disabled);
+      let best = null;
+      menu.querySelectorAll('.sublist').forEach((sub) => {
+        const n = sub.querySelectorAll(':scope > .item').length;
+        if (!best || n > best.n) best = { id: sub.id, n };
+      });
+      const path = [];
+      for (let name = best.id.slice(4); name; name = (/^(t\d+)g\d+$/.exec(name) || [])[1]) {
+        const item = menu.querySelector('.item.sub[data-sub="' + name + '"]');
+        path.unshift(opts(item.parentElement).indexOf(item));
+      }
+      return { id: best.id, n: best.n, path };
+    });
+    await s.popup.keyboard.press('ArrowDown'); // la primera opción
+    for (const [depth, index] of longest.path.entries()) {
+      for (let i = 0; i < index; i++) await s.popup.keyboard.press('ArrowDown');
+      await s.popup.keyboard.press('ArrowRight');
+      if (depth < longest.path.length - 1) await sleep(100);
+    }
+    await sleep(400);
+    const sub = await s.popup.evaluate((id) => {
+      const e = document.getElementById(id), r = e.getBoundingClientRect();
+      return { open: !e.hidden, focus: e.contains(document.activeElement), bottom: r.bottom, scroll: e.scrollHeight > e.clientHeight + 1, overflow: getComputedStyle(e).overflowY, wide: e.scrollWidth > e.clientWidth + 1 };
+    }, longest.id);
+    ok('Etiquetas: el submenú más largo (' + longest.id + ', ' + longest.n + ' opciones) se abre con el teclado', sub.open && sub.focus, JSON.stringify(sub));
+    // De px CSS de la vista de menús a px físicos: la barra ve el ancho entero de la ventana. La
+    // vista de menús empieza bajo la fila de menús (38 px CSS).
+    const [physW, physH] = got.out.split(' ')[0].split('x').map(Number);
+    const ratio = physW / (await s.toolbar.evaluate(() => innerWidth));
+    ok('…su borde inferior no pasa del alto de la ventana', (38 + sub.bottom) * ratio <= physH + 1, ((38 + sub.bottom) * ratio).toFixed(1) + ' de ' + physH);
+    ok('…si no cabe entero, se desplaza (y sin desbordar a lo ancho)', (!sub.scroll || sub.overflow === 'auto') && !sub.wide, JSON.stringify(sub));
+    if (sub.scroll) {
+      const moved = await s.popup.evaluate((id) => { const e = document.getElementById(id); e.scrollTop = e.scrollHeight; return e.scrollTop > 0; }, longest.id);
+      ok('…y desplazándolo se llega a la última opción', moved);
+    }
+    const subBad = await outside(s.popup, '#' + longest.id + ' .item');
+    ok('…ninguna de sus opciones queda fuera de su zona', subBad.length === 0, subBad.slice(0, 4).join(' | '));
+    // Al desplazar la lista, el submenú sigue a su opción (y no sube por encima del menú).
+    const subTop = () => s.popup.evaluate((id) => document.getElementById(id).offsetTop, longest.id);
+    const top0 = await subTop();
+    await s.popup.evaluate(() => { document.querySelector('#m-tags .list').scrollTop = 20; });
+    await sleep(200);
+    const top1 = await subTop();
+    await s.popup.evaluate(() => { document.querySelector('#m-tags .list').scrollTop = 0; });
+    await sleep(200);
+    ok('…y al desplazar la lista sigue a su opción, sin subir de 0', top1 === Math.max(0, top0 - 20) && (await subTop()) === top0, [top0, top1].join(' → '));
+    // Con menos alto del que necesita (como al encoger la ventana con el menú abierto), el submenú
+    // se queda dentro y se desplaza; con el alto de verdad, vuelve a estar entero.
+    const short = await s.popup.evaluate((id) => {
+      window.__popup.room(120);
+      const e = document.getElementById(id), r = e.getBoundingClientRect();
+      const res = { bottom: r.bottom, top: r.top, overflow: getComputedStyle(e).overflowY, scroll: e.scrollHeight > e.clientHeight + 1, wide: e.scrollWidth > e.clientWidth + 1 };
+      e.scrollTop = e.scrollHeight;
+      const items = e.querySelectorAll(':scope > .item'), last = items[items.length - 1].getBoundingClientRect();
+      res.lastVisible = e.scrollTop > 0 && last.bottom <= r.bottom + 1;
+      return res;
+    }, longest.id);
+    ok('…con 120 px de alto, cabe en ellos y se desplaza hasta la última opción', short.top >= 0 && short.bottom <= 120 && short.overflow === 'auto' && short.scroll && short.lastVisible && !short.wide, JSON.stringify(short));
+    const back = await s.popup.evaluate((args) => {
+      window.__popup.room(args.room);
+      const e = document.getElementById(args.id);
+      return !e.classList.contains('tall') && e.scrollHeight <= e.clientHeight + 1;
+    }, { id: longest.id, room: physH / ratio - 38 });
+    ok('…y con el alto de la ventana vuelve a verse entero', back);
+    await s.popup.keyboard.press('Escape');
+    await sleep(300);
     // 4. El panel: sin desbordamiento horizontal y sus controles dentro.
     const panel = await outside(s.panel, 'button, input, select, summary');
     ok('el panel no tiene controles fuera de su zona', panel.length === 0, panel.slice(0, 6).join(' | '));
