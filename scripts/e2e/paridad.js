@@ -1428,6 +1428,21 @@ async function scenarioClip(root) {
     await post({ type: 'SetViewport', width: 1024 });
     ok('ancho 1024 con zoom 150 al lado: la franja muestra el aviso', !!(await until(async () => /^1024 px/.test(await tag()), 4000)), await tag());
     ok('…y su descripción lo explica', (await s.toolbar.evaluate(() => document.getElementById('cliptag').title)).length > 10);
+    // Con el aviso a la vista, los dos van a la derecha y el del ancho va antes que el del zoom.
+    const edges = () => s.toolbar.evaluate(() => {
+      const r = (id) => document.getElementById(id).getBoundingClientRect();
+      const st = document.getElementById('status').getBoundingClientRect();
+      return { statusRight: st.right, clip: r('cliptag'), zoom: r('zoomtag') };
+    });
+    const e1 = await edges();
+    ok('con el aviso, los dos van a la derecha: el del ancho antes que el del zoom',
+      e1.statusRight - e1.zoom.right <= 14 && e1.clip.right <= e1.zoom.left + 1 && e1.clip.width > 0, JSON.stringify(e1));
+    // Sin recorte pero con zoom ≠ 100: la etiqueta del zoom sigue pegada al borde derecho de la franja.
+    await post({ type: 'SetViewport', width: null });
+    await until(async () => (await tag()) === '', 4000);
+    const e2 = await edges();
+    ok('zoom 150 sin aviso: la etiqueta del zoom está en el borde derecho de la franja',
+      e2.zoom.width > 0 && e2.statusRight - e2.zoom.right <= 14, JSON.stringify(e2));
     // Ancho 375 y zoom 100: cabe, no hay aviso.
     await s.canvas.click('h1');
     await s.canvas.keyboard.press('Control+Digit0');

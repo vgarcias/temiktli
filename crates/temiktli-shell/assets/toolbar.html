@@ -46,7 +46,7 @@
   /* El ancho de prueba que no cabe en el lienzo: junto al zoom, con el mismo aspecto. */
   #status #cliptag { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; }
   #status #cliptag[hidden] { display: none; }
-  #status #cliptag + #zoomtag { margin-left: 0; }
+  #status #cliptag:not([hidden]) + #zoomtag { margin-left: 0; }
   #status.err { color: var(--danger); font-weight: 600; }
   /* La orden se cumplió, pero con una pega: ámbar, no el rojo de un fallo. */
   #status.warn { color: var(--warn); font-weight: 600; }
