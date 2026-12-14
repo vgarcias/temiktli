@@ -133,8 +133,12 @@ pub struct LoadReport {
     pub ignored: Vec<String>,
 }
 
-fn valid_code(code: &str) -> bool {
-    (1..=20).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+/// Regla del código de un idioma de archivo: letras, números y guiones, de 1 a 20, y nunca
+/// «system» (sin distinguir mayúsculas), que es el valor especial del selector de idioma.
+pub fn valid_code(code: &str) -> bool {
+    (1..=20).contains(&code.len())
+        && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !code.eq_ignore_ascii_case("system")
 }
 
 /// Registra idiomas desde pares (nombre de archivo, contenido), sustituyendo los que hubiera.
@@ -168,8 +172,9 @@ pub fn load_external(dir: &std::path::Path) -> LoadReport {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            let bytes = std::fs::read(&path).unwrap_or_default();
-            files.push((name, String::from_utf8_lossy(&bytes).into_owned()));
+            // Un archivo ilegible o que no es UTF-8 llega vacío y `register_external` lo ignora.
+            let text = std::fs::read(&path).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
+            files.push((name, text));
         }
     }
     let sources: Vec<(&str, &str)> = files.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
@@ -495,6 +500,7 @@ mod tests {
 
     #[test]
     fn word_lists_are_the_union_of_all_languages() {
+        let _g = exclusive();
         let words = all_lists("lint.vague_link_words");
         for w in ["aquí", "click here", "hier", "ici", "tutaj"] {
             assert!(words.contains(&w.to_string()), "{w}");
@@ -522,6 +528,7 @@ mod tests {
 
     #[test]
     fn resolves_the_language_in_order_of_precedence() {
+        let _g = exclusive();
         assert_eq!(resolve_language(Some("fr"), Some("es"), Some("de"), Some("it")), "fr");
         assert_eq!(resolve_language(None, Some("es"), Some("de"), Some("it")), "es");
         assert_eq!(resolve_language(None, None, Some("de"), Some("it")), "de");
@@ -622,6 +629,34 @@ mod tests {
         let report = register_external(&[("eo.json", &with_bom)]);
         assert!(report.ignored.is_empty());
         assert!(is_available("eo"));
+    }
+
+    #[test]
+    fn the_system_code_is_never_a_language_code() {
+        let _g = exclusive();
+        assert!(valid_code("eo") && valid_code("pt-BR"));
+        assert!(!valid_code("system") && !valid_code("System") && !valid_code("SYSTEM"));
+        let report = register_external(&[("s.json", r#"{"$meta":{"language":"System"},"a":"b"}"#), ("eo.json", EO)]);
+        assert_eq!(report.ignored, ["s.json"]);
+        assert!(!is_available("System") && !is_available("system"));
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_ignored_not_repaired() {
+        let _g = exclusive();
+        let dir = std::env::temp_dir().join(format!("temiktli-i18n-utf8-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("eo.json"), EO).unwrap();
+        let mut bad = br#"{"$meta":{"language":"xx"},"a":""#.to_vec();
+        bad.extend_from_slice(&[0xff, 0xfe, 0xfd]);
+        bad.extend_from_slice(br#""}"#);
+        std::fs::write(dir.join("bad.json"), bad).unwrap();
+        let report = load_external(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(report.ignored, ["bad.json"]);
+        assert!(is_available("eo"));
+        assert!(!is_available("xx"));
     }
 
     #[test]
