@@ -1543,13 +1543,15 @@ impl App {
         let theme = window_theme(&self.prefs);
         for (w, base) in [(Some(main), MAIN_MIN_LOGICAL), (prefs_window, PREFS_MIN_LOGICAL)] {
             let Some(w) = w else { continue };
-            let min = min_size(base, ui);
+            let min = capped_min_size(base, ui, screen_size(w), w.scale_factor());
             w.set_min_inner_size(Some(min));
             w.set_theme(theme);
             // Una ventana ya más pequeña que el nuevo mínimo crece hasta él.
             let (min, now) = (min.to_physical::<u32>(w.scale_factor()), w.inner_size());
             if now.width < min.width || now.height < min.height {
                 w.set_inner_size(PhysicalSize::new(now.width.max(min.width), now.height.max(min.height)));
+                // Al crecer pudo salirse de la pantalla: se recoloca dentro.
+                fit_window_to_screen(w);
             }
         }
     }
@@ -6501,6 +6503,22 @@ mod tests {
     }
 
     #[test]
+    fn the_minimum_size_never_exceeds_the_screen() {
+        // 1366x768 al 100 % con la escala al 160 %: se recorta a lo que cabe.
+        let m = capped_min_size(MAIN_MIN_LOGICAL, 1.6, Some((1366, 768)), 1.0);
+        assert!(m.width <= 1366.0 - CHROME_LOGICAL.0 && m.height <= 768.0 - CHROME_LOGICAL.1 - BOTTOM_MARGIN_LOGICAL, "{m:?}");
+        assert_eq!(m.width, 760.0 * 1.6);
+        // 1920x1080 al 150 % son 1280x720 lógicos.
+        let m = capped_min_size(MAIN_MIN_LOGICAL, 1.6, Some((1920, 1080)), 1.5);
+        assert!(m.height <= 720.0 - CHROME_LOGICAL.1 - BOTTOM_MARGIN_LOGICAL, "{m:?}");
+        // Un monitor grande: base por escala, sin recorte.
+        let m = capped_min_size(MAIN_MIN_LOGICAL, 1.6, Some((3840, 2160)), 1.0);
+        assert_eq!((m.width, m.height), (760.0 * 1.6, 480.0 * 1.6));
+        // Sin saber la pantalla, no se recorta.
+        assert_eq!(capped_min_size(PREFS_MIN_LOGICAL, 1.0, None, 1.0), min_size(PREFS_MIN_LOGICAL, 1.0));
+    }
+
+    #[test]
     fn window_theme_follows_ui_theme() {
         use tao::window::Theme;
         let with = |t: &str| Prefs { ui_theme: t.into(), ..Prefs::default() };
@@ -7699,6 +7717,29 @@ fn min_size((w, h): (f64, f64), ui: f64) -> LogicalSize<f64> {
     LogicalSize::new(w * ui, h * ui)
 }
 
+/// Lo que la barra de título y el marco quitan (lógico) al alto y al ancho útil de la pantalla.
+const CHROME_LOGICAL: (f64, f64) = (16.0, 32.0);
+
+/// El mínimo de una ventana, `base * ui`, sin pasar de lo que cabe en una pantalla de `screen`
+/// píxeles físicos (con factor `scale`): se le resta el marco, la barra de título y el margen
+/// inferior de `fit_window_to_screen`.
+fn capped_min_size(base: (f64, f64), ui: f64, screen: Option<(u32, u32)>, scale: f64) -> LogicalSize<f64> {
+    let want = min_size(base, ui);
+    let Some((sw, sh)) = screen else { return want };
+    let max_w = f64::from(sw) / scale - CHROME_LOGICAL.0;
+    let max_h = f64::from(sh) / scale - CHROME_LOGICAL.1 - BOTTOM_MARGIN_LOGICAL;
+    LogicalSize::new(want.width.min(max_w.max(1.0)), want.height.min(max_h.max(1.0)))
+}
+
+/// El tamaño (físico) de la pantalla donde está `window`: el área útil si es la principal.
+fn screen_size(window: &Window) -> Option<(u32, u32)> {
+    if let Some(a) = work_area() {
+        return Some(((a.2 - a.0) as u32, (a.3 - a.1) as u32));
+    }
+    let m = window.current_monitor().or_else(|| window.primary_monitor())?;
+    Some((m.size().width, m.size().height))
+}
+
 /// `scale` ya trae la escala de la interfaz multiplicada por el factor del sistema.
 fn toolbar_px(scale: f64) -> u32 {
     (TOOLBAR_LOGICAL * scale).round() as u32
@@ -8125,7 +8166,7 @@ fn show_prefs_window(
         .with_title(t("prefs.title"))
         .with_window_icon(window_icon())
         .with_inner_size(size)
-        .with_min_inner_size(min_size(PREFS_MIN_LOGICAL, app.prefs.ui_factor()))
+        .with_min_inner_size(min_size(PREFS_MIN_LOGICAL, 1.0))
         .with_theme(window_theme(&app.prefs))
         .with_position(tao::dpi::PhysicalPosition::new(x, y));
     #[cfg(windows)]
@@ -8251,7 +8292,7 @@ fn run() -> wry::Result<()> {
         .with_window_icon(window_icon())
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         // Por debajo de esto la fila de menús no cabe, y la escala lo agranda.
-        .with_min_inner_size(min_size(MAIN_MIN_LOGICAL, cfg.prefs.ui_factor()))
+        .with_min_inner_size(min_size(MAIN_MIN_LOGICAL, 1.0))
         .with_theme(window_theme(&cfg.prefs))
         .build(&event_loop)
         .expect("ventana");
