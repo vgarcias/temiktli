@@ -45,6 +45,12 @@ pub struct Prefs {
     /// Subconjunto de `SECTIONS`, sin repetir.
     pub hidden_sections: Vec<String>,
     pub show_snippets: bool,
+    /// Escala de la interfaz en %, de 80 a 160 en pasos de 10.
+    pub ui_scale: u16,
+    /// Zoom del lienzo en %, de 50 a 150 en pasos de 10.
+    pub canvas_zoom: u16,
+    /// Al abrir un archivo, el código a la vista en lugar del lienzo.
+    pub code_first: bool,
 }
 
 impl Default for Prefs {
@@ -75,6 +81,9 @@ impl Default for Prefs {
             show_panel: true,
             hidden_sections: Vec::new(),
             show_snippets: true,
+            ui_scale: 100,
+            canvas_zoom: 100,
+            code_first: false,
         }
     }
 }
@@ -93,6 +102,15 @@ fn small(v: &Value, name: &str, range: std::ops::RangeInclusive<u8>, default: u8
         .and_then(|n| u8::try_from(n).ok())
         .filter(|n| range.contains(n))
         .unwrap_or(default)
+}
+
+/// Un porcentaje: lo lleva al límite del rango y lo redondea a 10; si no es un número, `default`.
+fn percent(v: &Value, name: &str, range: std::ops::RangeInclusive<u16>, default: u16) -> u16 {
+    let Some(n) = v.get(name).and_then(Value::as_f64).filter(|n| n.is_finite()) else {
+        return default;
+    };
+    let rounded = ((n / 10.0).round() * 10.0).clamp(*range.start() as f64, *range.end() as f64);
+    rounded as u16
 }
 
 fn choice(v: &Value, name: &str, allowed: &[&str], default: &str) -> String {
@@ -151,7 +169,28 @@ impl Prefs {
             show_panel: boolean(v, "show_panel", d.show_panel),
             hidden_sections: hidden,
             show_snippets: boolean(v, "show_snippets", d.show_snippets),
+            ui_scale: percent(v, "ui_scale", 80..=160, d.ui_scale),
+            canvas_zoom: percent(v, "canvas_zoom", 50..=150, d.canvas_zoom),
+            code_first: boolean(v, "code_first", d.code_first),
         }
+    }
+
+    /// La escala de la interfaz como factor (1.0 = 100 %).
+    pub fn ui_factor(&self) -> f64 {
+        self.ui_scale as f64 / 100.0
+    }
+
+    /// El zoom del lienzo como factor (1.0 = 100 %).
+    pub fn zoom_factor(&self) -> f64 {
+        self.canvas_zoom as f64 / 100.0
+    }
+
+    /// +1 sube el zoom 10, -1 lo baja 10 y 0 lo devuelve a 100; nunca sale de 50..=150.
+    pub fn step_zoom(&mut self, step: i32) {
+        self.canvas_zoom = match step {
+            0 => 100,
+            s => (self.canvas_zoom as i32 + 10 * s.signum()).clamp(50, 150) as u16,
+        };
     }
 
     /// La sangría de código: `"\t"` o `tab_size` espacios.
@@ -214,6 +253,37 @@ mod tests {
         assert_eq!(p.code_font_size, 13);
         assert_eq!(p.hidden_sections, ["dom"]);
         assert_eq!(p.accent, None);
+    }
+
+    #[test]
+    fn scale_and_zoom_are_clamped_and_rounded() {
+        let p = Prefs::from_value(&json!({"ui_scale": 300, "canvas_zoom": 10}));
+        assert_eq!((p.ui_scale, p.canvas_zoom), (160, 50));
+        assert_eq!(Prefs::from_value(&json!({"ui_scale": 124})).ui_scale, 120);
+        assert_eq!(Prefs::from_value(&json!({"ui_scale": "x"})).ui_scale, 100);
+        assert_eq!(Prefs::default().ui_factor(), 1.0);
+        assert_eq!(Prefs { canvas_zoom: 150, ..Prefs::default() }.zoom_factor(), 1.5);
+    }
+
+    #[test]
+    fn step_zoom_moves_by_ten_and_stops_at_the_limits() {
+        let mut p = Prefs { canvas_zoom: 140, ..Prefs::default() };
+        p.step_zoom(1);
+        assert_eq!(p.canvas_zoom, 150);
+        p.step_zoom(1);
+        assert_eq!(p.canvas_zoom, 150);
+        p.canvas_zoom = 50;
+        p.step_zoom(-1);
+        assert_eq!(p.canvas_zoom, 50);
+        p.step_zoom(0);
+        assert_eq!(p.canvas_zoom, 100);
+    }
+
+    #[test]
+    fn code_first_defaults_to_false() {
+        assert!(!Prefs::default().code_first);
+        assert!(Prefs::from_value(&json!({"code_first": true})).code_first);
+        assert!(!Prefs::from_value(&json!({"code_first": "si"})).code_first);
     }
 
     #[test]

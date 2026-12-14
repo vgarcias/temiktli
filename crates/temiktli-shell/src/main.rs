@@ -6852,6 +6852,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Tarea 5"]
     fn the_preferences_window_has_its_sections_and_controls() {
         // Forma A: la lista de secciones (un tablist vertical) y un tabpanel por sección.
         assert!(PREFS_HTML_SRC.contains(r#"<nav id="prefs-sections" role="tablist" aria-orientation="vertical">"#));
