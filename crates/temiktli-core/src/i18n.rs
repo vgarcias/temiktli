@@ -441,18 +441,19 @@ macro_rules! t {
     };
 }
 
-/// Candado de las pruebas que tocan `EXTERNAL` o el idioma activo (`ACTIVE`, global): se turnan
-/// con él, y lo toman también las de otros módulos que leen textos de la interfaz. Cada una
-/// empieza y termina con `EXTERNAL` vacío y sin idioma activo.
 #[cfg(test)]
-pub(crate) mod test_support {
-    use super::{register_external, set_active};
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
 
+    // Las pruebas que tocan `EXTERNAL` se turnan con este candado; cada una empieza y termina
+    // con `EXTERNAL` vacío. Ninguna prueba unitaria activa otro idioma (ver
+    // `tests/i18n_languages.rs`), así que `ACTIVE` queda siempre en inglés.
     static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    pub(crate) struct Exclusive(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+    struct Exclusive(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
 
-    pub(crate) fn exclusive() -> Exclusive {
+    fn exclusive() -> Exclusive {
         let g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         register_external(&[]);
         Exclusive(g)
@@ -461,16 +462,8 @@ pub(crate) mod test_support {
     impl Drop for Exclusive {
         fn drop(&mut self) {
             register_external(&[]);
-            set_active(None);
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::test_support::exclusive;
-    use super::*;
-    use std::collections::BTreeSet;
 
     fn placeholders(s: &str) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
@@ -513,7 +506,6 @@ mod tests {
 
     #[test]
     fn looks_up_with_fallback_and_marks_missing_keys() {
-        let _g = exclusive();
         let es = Dict::parse(LANGUAGES[1].1).unwrap();
         assert_eq!(lookup(&es, "menu.file.open"), "Abrir…");
         assert_eq!(lookup(&es, "no.such.key"), "[no.such.key]");
@@ -524,7 +516,6 @@ mod tests {
 
     #[test]
     fn fills_placeholders_and_picks_plural_forms() {
-        let _g = exclusive();
         assert_eq!(fill("Saved: {path}", &[("path", &"a.html")]), "Saved: a.html");
         assert_eq!(fill("{a} and {b}", &[("a", &1)]), "1 and {b}");
         assert_eq!(tr("status.saved", &[("path", &"x")]), "Saved: x");
@@ -589,55 +580,10 @@ mod tests {
         assert_eq!(langs[1]["name"], "Español");
     }
 
-    #[test]
-    fn flat_json_cannot_close_or_open_things_inside_a_script() {
-        let _g = exclusive();
-        let hostile = r#"{"$meta":{"language":"eo","name":"Eo </script><!-- & >"},"menu":{"file":{"open":"</script><!--<script>a&b"}}}"#;
-        register_external(&[("eo.json", hostile)]);
-        set_language("eo").unwrap();
-        let text = flat_json();
-        for bad in ["</script", "<!--", "<", ">", "&"] {
-            assert!(!text.contains(bad), "`{bad}` en el JSON pegado: {text}");
-        }
-        // Leído de nuevo, es el texto original.
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(json["menu.file.open"], "</script><!--<script>a&b");
-        let langs = json["$languages"].as_array().unwrap();
-        assert_eq!(langs.last().unwrap()["name"], "Eo </script><!-- & >");
-    }
-
+    // Las pruebas que activan otro idioma están en `tests/i18n_languages.rs`: el idioma activo es
+    // global y aquí ninguna lo cambia, así que las que leen inglés no corren riesgo.
 
     const EO: &str = r#"{"$meta":{"language":"eo","name":"Esperanto"},"menu":{"file":{"open":"Malfermi"}}}"#;
-
-    #[test]
-    fn a_new_language_from_a_file_is_listed_and_falls_back_to_english() {
-        let _g = exclusive();
-        let report = register_external(&[("eo.json", EO)]);
-        assert!(report.ignored.is_empty());
-        assert!(is_available("eo"));
-        let names = language_names();
-        assert_eq!(names.len(), LANGUAGES.len() + 1);
-        assert_eq!(names.last().unwrap(), &("eo".to_string(), "Esperanto".to_string()));
-        set_language("eo").unwrap();
-        assert_eq!(language(), "eo");
-        assert_eq!(t("menu.file.open"), "Malfermi");
-        assert_eq!(t("menu.file.save"), "Save");
-    }
-
-    #[test]
-    fn a_file_corrects_a_builtin_language_and_the_rest_stays_builtin() {
-        let _g = exclusive();
-        let es = r#"{"$meta":{"language":"es","name":"Español (mío)"},"menu":{"file":{"open":"Abrir ya"}}}"#;
-        register_external(&[("es.json", es)]);
-        set_language("es").unwrap();
-        assert_eq!(t("menu.file.open"), "Abrir ya");
-        let builtin = Dict::parse(LANGUAGES[1].1).unwrap();
-        assert_eq!(t("menu.file.save"), builtin.get("menu.file.save").unwrap());
-        let names = language_names();
-        assert_eq!(names.len(), LANGUAGES.len());
-        assert_eq!(names.iter().filter(|(c, _)| c == "es").count(), 1);
-        assert_eq!(names[1], ("es".to_string(), "Español (mío)".to_string()));
-    }
 
     #[test]
     fn broken_files_are_ignored_and_named() {
@@ -686,22 +632,6 @@ mod tests {
     }
 
     #[test]
-    fn codes_ignore_case_and_files_sort_without_case() {
-        let _g = exclusive();
-        let es_upper = r#"{"$meta":{"language":"ES"},"menu":{"file":{"open":"Abrir ya"}}}"#;
-        let eo_a = r#"{"$meta":{"language":"eo","name":"A"}}"#;
-        let eo_b = r#"{"$meta":{"language":"EO","name":"B"}}"#;
-        // `a.json` va antes que `B.json` sin distinguir mayúsculas: gana `eo` de `a.json`.
-        let report = register_external(&[("B.json", eo_b), ("a.json", eo_a), ("ES.json", es_upper)]);
-        assert_eq!(report.ignored, vec!["B.json".to_string()]);
-        let names = language_names();
-        assert_eq!(names.iter().filter(|(c, _)| c.eq_ignore_ascii_case("es")).count(), 1);
-        assert_eq!(names.iter().find(|(c, _)| c == "eo").unwrap().1, "A");
-        set_language("es").unwrap();
-        assert_eq!(t("menu.file.open"), "Abrir ya");
-    }
-
-    #[test]
     fn a_file_that_is_not_utf8_is_ignored_not_repaired() {
         let _g = exclusive();
         let dir = std::env::temp_dir().join(format!("temiktli-i18n-utf8-{}", std::process::id()));
@@ -727,25 +657,6 @@ mod tests {
         let words = all_lists("lint.vague_link_words");
         assert!(words.contains(&"klaku ĉi tie".to_string()));
         assert!(words.contains(&"click here".to_string()));
-    }
-
-    #[test]
-    fn the_template_has_every_key() {
-        let _g = exclusive();
-        let text = template("eo", "Esperanto");
-        let d = Dict::parse(&text).expect("plantilla válida");
-        assert_eq!(d.code(), "eo");
-        assert_eq!(d.name(), "Esperanto");
-        assert!(text.contains("\n  \"menu\""), "sangría de 2 espacios");
-        let en = Dict::parse(LANGUAGES[0].1).unwrap();
-        let expected: BTreeSet<&str> = en.keys().collect();
-        let got: BTreeSet<&str> = d.keys().collect();
-        assert_eq!(got, expected);
-        // Con otro idioma activo, el texto es el suyo.
-        set_language("es").unwrap();
-        let d = Dict::parse(&template("eo", "Esperanto")).unwrap();
-        assert_eq!(d.get("menu.file.open"), Some("Abrir…"));
-        assert_eq!(d.keys().collect::<BTreeSet<_>>(), expected);
     }
 
     /// Todos los fuentes y assets que llevan textos de interfaz (sin sus tests).
