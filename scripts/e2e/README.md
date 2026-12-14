@@ -67,7 +67,9 @@ de archivos. `fines` abre
 una página con `\r\n` (con una etiqueta partida en dos líneas y un emoji); no cubre «Reemplazar en
 el sitio» sobre ella, por el mismo diálogo nativo.
 `tablas`, `externalizar` y `vista` solo miran cuándo está activa cada orden: insertar o exportar un
-CSV y externalizar pasan por un diálogo nativo, y la vista previa abriría el navegador. `propiedades`
+CSV y externalizar pasan por un diálogo nativo, y la vista previa abriría el navegador. `vista`
+mira además que la franja avise («1024 px → …») con ancho 1024, zoom 150 % y la disposición al lado, y
+que no avise con ancho 375 y zoom 100 %. `propiedades`
 rellena y aplica el formulario y guarda con Ctrl+S.
 `insertar` pide las piezas por mensaje (`InsertPiece`, con una fecha fija), como lo hace el panel
 Insertar: un fragmento de CSS al final de una hoja abierta (y Ctrl+Z en el código), un enlace que

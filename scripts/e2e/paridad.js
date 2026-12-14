@@ -1410,6 +1410,30 @@ async function scenarioPreview(root) {
     const off = await until(async () => (await state(s))?.off === true, 4000);
     ok('…y desactivada con una plantilla abierta', !!off, JSON.stringify(await state(s)));
   } finally { await close(s); }
+  await scenarioClip(root);
+}
+
+// Ancho de prueba que no cabe en el lienzo: la franja lo dice («1024 px → …») y lo calla si cabe.
+async function scenarioClip(root) {
+  console.log('\n● Ancho de prueba recortado (normal.html)');
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const tag = () => s.toolbar.evaluate(() => { const c = document.getElementById('cliptag'); return c.hidden ? '' : c.textContent; });
+  const post = (msg) => s.popup.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  try {
+    await until(() => s.canvas.$('p'));
+    // Al lado, con el zoom al 150 %: 1024 px × 1,5 no caben en medio lienzo.
+    await post({ type: 'SetLayout', layout: 'side' });
+    await s.canvas.click('h1');
+    for (let i = 0; i < 5; i++) { await s.canvas.keyboard.press('Control+Equal'); await sleep(150); }
+    await post({ type: 'SetViewport', width: 1024 });
+    ok('ancho 1024 con zoom 150 al lado: la franja muestra el aviso', !!(await until(async () => /^1024 px/.test(await tag()), 4000)), await tag());
+    ok('…y su descripción lo explica', (await s.toolbar.evaluate(() => document.getElementById('cliptag').title)).length > 10);
+    // Ancho 375 y zoom 100: cabe, no hay aviso.
+    await s.canvas.click('h1');
+    await s.canvas.keyboard.press('Control+Digit0');
+    await post({ type: 'SetViewport', width: 375 });
+    ok('ancho 375 con zoom 100: no hay aviso', !!(await until(async () => (await tag()) === '', 4000)), await tag());
+  } finally { await close(s); }
 }
 
 async function scenarioProps(root) {

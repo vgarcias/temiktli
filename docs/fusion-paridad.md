@@ -84,7 +84,7 @@ reescriben.
 | Arrastrar para mover, con validación de anidado | Sí (`tags.rs:212`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
 | Copiar / pegar elementos | Sí, texto original (`source.rs:685-719`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
-| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) | ➕ Completar 414 y 1280 (opcional). El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × zoom y la página sigue viendo el ancho anunciado |
+| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) | ➕ Completar 414 y 1280 (opcional). El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × escala × zoom y la página sigue viendo el ancho anunciado; si el marco no cabe en el lienzo, la franja de la barra lo avisa («1024 px → 341 px») |
 | Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (se guarda desde la Fase 16) | Código / dividida / en vivo, orientación y tamaño guardados | ✅ Temiktli (la disposición y el divisor se guardan desde la Fase 16) |
 
 ### 1.5 Vista de código

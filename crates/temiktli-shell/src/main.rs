@@ -1215,6 +1215,8 @@ struct App {
     insert_category: Option<String>,
     /// Últimas zonas aplicadas a los webviews (y cuáles son visibles), para no repetir trabajo.
     last_layout: Option<(Zones, (bool, bool), Option<Px>)>,
+    /// Lo último que se dijo a la franja sobre el ancho de prueba recortado (pedido, visto).
+    clip_sent: Option<Option<(u32, u32)>>,
     /// Escala, tema y ventana de Preferencias con los que se ajustaron las ventanas (`sync_windows`).
     synced_windows: Option<(u16, String, Option<tao::window::WindowId>)>,
     /// Menú desplegable abierto (`insert`, `view`, `search` o `review`) y dónde empieza (lógico).
@@ -4484,6 +4486,20 @@ impl App {
         let popup = self.open_menu.as_deref().map(|name| {
             popup_px((size.width, size.height), window.scale_factor(), ui, name, self.menu_x, self.menu_dims)
         });
+        // El aviso de la franja (ancho de prueba recortado) depende del ancho de prueba, que puede
+        // cambiar sin que cambie el reparto.
+        let clip = if vis.0 {
+            viewport_seen(z.canvas.2, self.viewport, window.scale_factor(), self.prefs.zoom_factor())
+                .zip(self.viewport)
+                .map(|(seen, width)| (width, seen))
+        } else {
+            None
+        };
+        if self.clip_sent != Some(clip) {
+            self.clip_sent = Some(clip);
+            let args = clip.map_or("null, null".to_string(), |(w, seen)| format!("{w}, {seen}"));
+            eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.clip({args})"));
+        }
         if self.last_layout == Some((z, vis, popup)) {
             return;
         }
@@ -6422,6 +6438,14 @@ mod tests {
     }
 
     #[test]
+    fn viewport_seen_only_when_clipped() {
+        assert_eq!(viewport_seen(1500, Some(768), 1.0, 1.5), None); // 1152 cabe
+        assert_eq!(viewport_seen(900, Some(768), 1.0, 1.5), Some(600)); // 900 / 1.5
+        assert_eq!(viewport_seen(900, Some(768), 1.25, 1.0), Some(720)); // 900 / 1.25
+        assert_eq!(viewport_seen(500, None, 1.0, 1.0), None);
+    }
+
+    #[test]
     fn boxes_without_panel_give_its_width_away() {
         let (w, h, scale) = (1600, 1000, 1.0);
         let gap = divider_px(scale);
@@ -8315,6 +8339,14 @@ fn window_theme(prefs: &Prefs) -> Option<tao::window::Theme> {
     }
 }
 
+/// Los píxeles CSS que ve la página cuando el marco del lienzo (`canvas_w_px`) no alcanza el ancho
+/// de prueba pedido (`w × escala × zoom`, truncado como en `boxes`). Si cabe, o no hay ancho de
+/// prueba, da `None`.
+fn viewport_seen(canvas_w_px: u32, viewport: Option<u32>, scale: f64, zoom: f64) -> Option<u32> {
+    let wanted = (f64::from(viewport?) * scale * zoom) as u32;
+    (canvas_w_px < wanted).then(|| (f64::from(canvas_w_px) / (scale * zoom)).round() as u32)
+}
+
 /// Reparte la ventana. El panel ocupa siempre la columna derecha; con `viewport`, el lienzo
 /// tiene ese ancho lógico (recortado al espacio que le toca) y queda centrado. Lo que no
 /// se ve mide 0. Entre lienzo y código queda una franja libre de la ventana (`divider`). Con
@@ -8782,6 +8814,7 @@ fn run() -> wry::Result<()> {
         favorites: clean_favorites(cfg.favorites),
         insert_category: cfg.insert_category.filter(|c| valid_category(c)),
         last_layout: None,
+        clip_sent: None,
         synced_windows: None,
         open_menu: None,
         menu_x: 0.0,

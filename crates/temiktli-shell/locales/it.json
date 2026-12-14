@@ -597,6 +597,8 @@
   },
 
   "status": {
+    "viewport_clipped": "{width} px → {seen} px",
+    "viewport_clipped_title": "La pagina vede {seen} px dei {width} px richiesti: non ci sta.",
     "languages_ignored": "⚠ File di lingua ignorati: {files}.",
     "language_missing": "⚠ La lingua salvata «{code}» non è stata trovata; ne viene usata un'altra.",
     "zoom": "Zoom: {percent} %",

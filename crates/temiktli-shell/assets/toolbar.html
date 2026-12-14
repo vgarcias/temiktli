@@ -43,6 +43,10 @@
   /* El zoom del lienzo, cuando no es 100 %: al final de la franja, junto al aviso y sin quitarle sitio. */
   #status #zoomtag { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; }
   #status #zoomtag[hidden] { display: none; }
+  /* El ancho de prueba que no cabe en el lienzo: junto al zoom, con el mismo aspecto. */
+  #status #cliptag { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; }
+  #status #cliptag[hidden] { display: none; }
+  #status #cliptag + #zoomtag { margin-left: 0; }
   #status.err { color: var(--danger); font-weight: 600; }
   /* La orden se cumplió, pero con una pega: ámbar, no el rojo de un fallo. */
   #status.warn { color: var(--warn); font-weight: 600; }
@@ -85,7 +89,7 @@
     <button role="radio" data-width="1024" data-label="menu.view.viewport_desktop"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M5.5 14h5M8 11v3"/></svg></button>
   </div>
  </div>
- <div id="status" role="status"><span></span><span id="zoomtag" hidden></span></div>
+ <div id="status" role="status"><span></span><span id="cliptag" hidden></span><span id="zoomtag" hidden></span></div>
 
 <script>
 (function () {
@@ -222,6 +226,19 @@
   // Vuelve a ajustar el aviso a su sitio (cuando otra cosa de la franja cambia de ancho).
   function refit() { fitStatus(); }
 
+  // El ancho de prueba no cabe en el lienzo: «pedido → visto» junto al zoom (`null, null` la oculta).
+  function showClip(width, seen) {
+    const tag = $('cliptag');
+    const hidden = width === null || width === undefined;
+    const text = hidden ? tag.textContent : t('status.viewport_clipped', { width, seen });
+    if (hidden === tag.hidden && text === tag.textContent) return;
+    tag.hidden = hidden;
+    tag.textContent = text;
+    tag.title = hidden ? '' : t('status.viewport_clipped_title', { width, seen });
+    if (hidden) tag.removeAttribute('aria-label'); else tag.setAttribute('aria-label', tag.title);
+    refit();
+  }
+
   let lastMenu = null;
   window.__toolbar = {
     update(s) {
@@ -242,6 +259,7 @@
       showStatus(s);
       showViewport(s.viewport);
     },
+    clip: showClip,
     // Qué menú está abierto (`null` = ninguno), para marcar su botón.
     menu(name) {
       if (name) lastMenu = name;
