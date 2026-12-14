@@ -109,11 +109,12 @@ function makeSite(root) {
 }
 
 // `file = null` arranca sin argumento (se reabre el último documento, o la pantalla de inicio).
-async function launch(exe, file, cwd) {
+// `lang`: el idioma de TEMIKTLI_LANG ('' lo deja sin valor, y manda el de `config.json`).
+async function launch(exe, file, cwd, lang = 'es') {
   // E2E_STDERR: archivo donde se vuelca el stderr de la app; su descriptor se cierra con la app.
   const errFd = process.env.E2E_STDERR ? fs.openSync(process.env.E2E_STDERR, 'a') : null;
   const closeErr = () => { if (errFd !== null) { try { fs.closeSync(errFd); } catch (_) { /* ya cerrado */ } } };
-  const app = spawn(exe, file ? [file] : [], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: 'es' }, cwd, stdio: ['ignore', 'ignore', errFd !== null ? errFd : 'ignore'] });
+  const app = spawn(exe, file ? [file] : [], { env: { ...process.env, TEMIKTLI_DEVTOOLS_PORT: String(PORT), TEMIKTLI_LANG: lang }, cwd, stdio: ['ignore', 'ignore', errFd !== null ? errFd : 'ignore'] });
   let browser;
   for (let i = 0; i < 60 && !browser; i++) {
     try { browser = await chromium.connectOverCDP('http://127.0.0.1:' + PORT); } catch (_) { await sleep(500); }
@@ -2700,6 +2701,97 @@ async function scenarioPreferences(root) {
     // Marcarla guarda la preferencia (el menú ya no escribe en localStorage).
     await s.popup.evaluate(() => { const b = document.getElementById('autorev'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); });
     ok('marcarla guarda review_on_save true', !!(await until(() => JSON.parse(fs.readFileSync(config, 'utf8')).prefs.review_on_save === true, 4000)));
+  } finally { await close(s); }
+
+  // 8. Fase 17: escala, idiomas de archivo y Restablecer.
+  console.log('\n● Preferencias: escala, idiomas de archivo y Restablecer');
+  resetData();
+  const config = path.join(APP_DIR, 'data', 'config.json');
+  const langDir = path.join(APP_DIR, 'data', 'languages');
+  const stored = () => { try { return JSON.parse(fs.readFileSync(config, 'utf8')); } catch (_) { return {}; } };
+  const prefsOf = () => stored().prefs || {};
+  const status = () => s.toolbar.evaluate(() => document.getElementById('status').textContent);
+  // Dónde empieza el lienzo, por CDP: debajo de la barra, así que crece con ella.
+  const canvasTop = async () => (await (await s.canvas.context().newCDPSession(s.canvas)).send('Browser.getWindowForTarget')).bounds.top;
+  const openPrefs = async () => {
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+,');
+    return prefsPage();
+  };
+  let pw;
+  s = await launch(APP, path.join(root, 'normal.html'), root);
+  try {
+    await until(() => s.canvas.$('h1'));
+    const top100 = await canvasTop();
+    pw = await openPrefs();
+    ok('Preferencias abre para la escala', !!pw);
+    if (!pw) return;
+    // 1. Escala 140: la barra crece y config.json la guarda.
+    ok('el selector de escala empieza en 100 %', (await pw.evaluate(() => document.getElementById('p-ui_scale').value)) === '100');
+    await setPref(pw, 'ui_scale', 140);
+    ok('escala 140: config.json lleva ui_scale 140', !!(await until(() => prefsOf().ui_scale === 140, 4000)), JSON.stringify(prefsOf().ui_scale));
+    const top140 = await until(async () => { const t = await canvasTop(); return t > top100 + 8 && t; }, 4000);
+    ok('escala 140: la barra crece (el lienzo empieza más abajo)', !!top140, JSON.stringify([top100, await canvasTop()]));
+    // 2. Plantilla de idioma: el diálogo está en la página, atrapa el foco y Esc lo cierra.
+    ok('sin escribir nada no hay carpeta de idiomas', !fs.existsSync(langDir));
+    await pw.click('#language-template');
+    ok('el diálogo de la plantilla abre con el foco en el nombre', await pw.evaluate(() => !document.getElementById('prefs-template').hidden && document.activeElement.id === 'template-name'));
+    await pw.keyboard.press('Shift+Tab');
+    ok('Mayús+Tab da la vuelta dentro del diálogo', await pw.evaluate(() => document.activeElement.id === 'template-close'));
+    await pw.keyboard.press('Tab');
+    ok('Tab desde el último vuelve al primero', await pw.evaluate(() => document.activeElement.id === 'template-name'));
+    await pw.keyboard.press('Escape');
+    ok('Esc cierra el diálogo y el foco vuelve al botón', await pw.evaluate(() => document.getElementById('prefs-template').hidden && document.activeElement.id === 'language-template'));
+    ok('…y la ventana sigue abierta', !!(await prefsPage()));
+    await pw.click('#language-template');
+    await pw.fill('#template-code', 'no vale!');
+    await pw.fill('#template-name', 'Esperanto');
+    await pw.click('#template-create');
+    ok('un código que no vale lo dice y no escribe nada', !!(await until(() => pw.evaluate(() => /no vale!/.test(document.getElementById('template-notice').textContent)), 4000)) && !fs.existsSync(langDir));
+    await pw.fill('#template-code', 'eo');
+    await pw.click('#template-create');
+    const eoFile = path.join(langDir, 'eo.json');
+    ok('«Crear plantilla» con Esperanto y eo escribe languages/eo.json', !!(await until(() => fs.existsSync(eoFile), 4000)));
+    const tpl = fs.existsSync(eoFile) ? JSON.parse(fs.readFileSync(eoFile, 'utf8')) : {};
+    ok('…con su código, su nombre y los textos del idioma activo (español)', tpl.$meta && tpl.$meta.language === 'eo' && tpl.$meta.name === 'Esperanto' && tpl.menu && tpl.menu.file && tpl.menu.file.open === 'Abrir…', JSON.stringify(tpl.$meta));
+    ok('…y el diálogo lo dice y ofrece abrir la carpeta', !!(await until(() => pw.evaluate(() => /eo\.json/.test(document.getElementById('template-notice').textContent) && !document.getElementById('template-open').hidden), 4000)));
+    await pw.click('#template-create');
+    ok('repetirla dice que ya existe y no la cambia', !!(await until(() => pw.evaluate(() => /ya existe/.test(document.getElementById('template-notice').textContent)), 4000)));
+    // 3. Con un texto traducido y reiniciando, Esperanto sale en el selector y, elegido, traduce la interfaz.
+    tpl.menu.file.open = 'Malfermi';
+    fs.writeFileSync(eoFile, JSON.stringify(tpl, null, 2));
+    await close(s);
+    s = await launch(APP, path.join(root, 'normal.html'), root);
+    pw = await openPrefs();
+    ok('tras reiniciar, «Esperanto» sale en el selector de idioma', !!(await until(() => pw.evaluate(() => [...document.querySelectorAll('#p-lang option')].some((o) => o.value === 'eo' && o.textContent === 'Esperanto')), 4000)));
+    await setPref(pw, 'lang', 'eo');
+    ok('elegirlo lo guarda en config.json', !!(await until(() => stored().language === 'eo', 4000)), JSON.stringify(stored().language));
+    await close(s);
+    s = await launch(APP, path.join(root, 'normal.html'), root, '');
+    ok('al reiniciar con Esperanto, la barra dice «Malfermi»', !!(await until(() => s.popup.evaluate(() => document.body.textContent.includes('Malfermi')), 4000)));
+    // 4. Un archivo roto no impide arrancar y el aviso lo nombra.
+    await close(s);
+    fs.writeFileSync(path.join(langDir, 'roto.json'), '{ esto no es json');
+    s = await launch(APP, path.join(root, 'normal.html'), root, '');
+    ok('con languages/roto.json inválido, el aviso de arranque lo nombra', !!(await until(async () => /roto\.json/.test(await status()), 4000)), await status());
+    ok('…y Esperanto sigue funcionando', await s.popup.evaluate(() => document.body.textContent.includes('Malfermi')));
+    // El idioma guardado que falta: se arranca sin él, se avisa y config.json no se toca.
+    await close(s);
+    fs.rmSync(eoFile);
+    s = await launch(APP, path.join(root, 'normal.html'), root, '');
+    ok('sin el archivo del idioma guardado, el aviso lo nombra', !!(await until(async () => /eo[»”]/.test(await status()), 4000)), await status());
+    ok('…y config.json sigue guardando eo', stored().language === 'eo', JSON.stringify(stored().language));
+    // 5. Restablecer devuelve la escala, el zoom y «Código primero» a los valores de serie.
+    pw = await openPrefs();
+    await setPref(pw, 'ui_scale', 120);
+    await setPref(pw, 'canvas_zoom', 130);
+    await pw.click('#tab-view');
+    await setPref(pw, 'code_first', true);
+    ok('escala 120, zoom 130 y código primero se guardan', !!(await until(() => { const p = prefsOf(); return p.ui_scale === 120 && p.canvas_zoom === 130 && p.code_first === true; }, 4000)), JSON.stringify(prefsOf()));
+    await pw.click('#prefs-reset');
+    await pw.click('#prefs-reset-yes');
+    ok('Restablecer devuelve escala 100, zoom 100 y código primero apagado', !!(await until(() => { const p = prefsOf(); return p.ui_scale === 100 && p.canvas_zoom === 100 && p.code_first === false; }, 4000)), JSON.stringify(prefsOf()));
+    ok('…y la ventana lo refleja', !!(await until(() => pw.evaluate(() => document.getElementById('p-ui_scale').value === '100' && document.getElementById('p-canvas_zoom').value === '100' && !document.getElementById('p-code_first').checked), 4000)));
   } finally { await close(s); }
 }
 

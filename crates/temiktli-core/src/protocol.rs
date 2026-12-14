@@ -195,6 +195,11 @@ pub enum FromWebview {
     ZoomCanvas { step: i32 },
     /// Vista → Código primero: el código va antes que el lienzo (arriba o a la izquierda).
     SetCodeFirst { on: bool },
+    /// Preferencias → General: escribe `languages/<code>.json` con los textos del idioma activo,
+    /// listo para traducir (no sobrescribe un archivo que exista).
+    CreateLanguageTemplate { code: String, name: String },
+    /// Preferencias → General: abre la carpeta de idiomas (la crea si falta).
+    OpenLanguagesFolder,
     /// Abre la ventana Preferencias.
     OpenPreferences,
     /// La ventana Preferencias se cerró.

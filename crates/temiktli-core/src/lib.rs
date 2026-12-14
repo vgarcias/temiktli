@@ -878,6 +878,11 @@ mod tests {
         assert!(matches!(m, FromWebview::ResetPrefs));
         let m: FromWebview = serde_json::from_str(r#"{"type":"ClosePreferences"}"#).unwrap();
         assert!(matches!(m, FromWebview::ClosePreferences));
+        let m: FromWebview =
+            serde_json::from_str(r#"{"type":"CreateLanguageTemplate","code":"eo","name":"Esperanto"}"#).unwrap();
+        assert!(matches!(m, FromWebview::CreateLanguageTemplate { ref code, ref name } if code == "eo" && name == "Esperanto"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"OpenLanguagesFolder"}"#).unwrap();
+        assert!(matches!(m, FromWebview::OpenLanguagesFolder));
         let m: FromWebview = serde_json::from_str(r#"{"type":"FixIssue","index":4}"#).unwrap();
         assert!(matches!(m, FromWebview::FixIssue { index: 4 }));
         let m: FromWebview = serde_json::from_str(

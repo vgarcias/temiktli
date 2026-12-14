@@ -518,6 +518,27 @@
   },
 
   "prefs": {
+    "ui_scale": "Scala dell’interfaccia",
+    "ui_scale_title": "Ingrandisce o riduce tutta l’interfaccia",
+    "canvas_zoom": "Zoom della tela",
+    "canvas_zoom_title": "Zoom della pagina in modifica, senza cambiarla",
+    "code_first": "Prima il codice",
+    "code_first_title": "Nella vista divisa il codice va prima della tela: sopra o a sinistra",
+    "language_files": "File di lingua",
+    "language_files_title": "Aggiungi o correggi lingue con file nella cartella delle lingue (vengono letti all’avvio di Temiktli)",
+    "language_template": "Crea modello di lingua…",
+    "language_open_folder": "Apri la cartella delle lingue",
+    "languages_no_storage": "⚠ Non c’è una cartella dei dati, quindi i file di lingua non possono essere usati",
+    "template_title": "Crea un modello di lingua",
+    "template_intro": "Scrive un file con tutti i testi della lingua attuale, pronto da tradurre.",
+    "template_name": "Nome della lingua (nella lingua stessa)",
+    "template_code": "Codice della lingua (lettere, numeri e trattini, fino a 20)",
+    "template_create": "Crea",
+    "template_close": "Chiudi",
+    "template_open": "Apri la cartella",
+    "template_written": "Modello scritto: {path}",
+    "template_exists": "{path} esiste già, quindi non è stato modificato",
+    "template_bad_code": "«{code}» non è un codice valido: usa lettere, numeri e trattini (fino a 20), e non «system»",
     "title": "Preferenze",
     "cancel": "Annulla",
     "sections": {
@@ -576,6 +597,8 @@
   },
 
   "status": {
+    "languages_ignored": "⚠ File di lingua ignorati: {files}.",
+    "language_missing": "⚠ La lingua salvata «{code}» non è stata trovata: avvio con la lingua del sistema.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "La sezione «{section}» era nascosta: viene mostrata di nuovo",
     "prefs_window_failed": "⚠ Impossibile aprire la finestra Preferenze: {error}",

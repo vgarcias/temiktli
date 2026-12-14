@@ -518,6 +518,27 @@
   },
 
   "prefs": {
+    "ui_scale": "Interface scale",
+    "ui_scale_title": "Makes the whole interface larger or smaller",
+    "canvas_zoom": "Canvas zoom",
+    "canvas_zoom_title": "Zoom of the page being edited, without changing it",
+    "code_first": "Code first",
+    "code_first_title": "In the split view, the code goes before the canvas: above it, or to its left",
+    "language_files": "Language files",
+    "language_files_title": "Add or correct languages with files in the languages folder (they are read when Temiktli starts)",
+    "language_template": "Create language template…",
+    "language_open_folder": "Open languages folder",
+    "languages_no_storage": "⚠ There is no data folder, so language files cannot be used",
+    "template_title": "Create a language template",
+    "template_intro": "Writes a file with every text of the current language, ready to translate.",
+    "template_name": "Language name (in its own language)",
+    "template_code": "Language code (letters, digits and hyphens, up to 20)",
+    "template_create": "Create",
+    "template_close": "Close",
+    "template_open": "Open folder",
+    "template_written": "Template written: {path}",
+    "template_exists": "{path} already exists, so it was not changed",
+    "template_bad_code": "“{code}” is not a valid code: use letters, digits and hyphens (up to 20), and not “system”",
     "title": "Preferences",
     "cancel": "Cancel",
     "sections": {
@@ -576,6 +597,8 @@
   },
 
   "status": {
+    "languages_ignored": "⚠ Language files ignored: {files}.",
+    "language_missing": "⚠ The saved language “{code}” was not found: starting with the system language.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "The \"{section}\" section was hidden: it is shown again",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",

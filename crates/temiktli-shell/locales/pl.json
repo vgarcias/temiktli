@@ -518,6 +518,27 @@
   },
 
   "prefs": {
+    "ui_scale": "Skala interfejsu",
+    "ui_scale_title": "Powiększa lub zmniejsza cały interfejs",
+    "canvas_zoom": "Powiększenie płótna",
+    "canvas_zoom_title": "Powiększenie edytowanej strony, bez jej zmieniania",
+    "code_first": "Najpierw kod",
+    "code_first_title": "W widoku podzielonym kod jest przed płótnem: nad nim lub po jego lewej stronie",
+    "language_files": "Pliki językowe",
+    "language_files_title": "Dodawaj lub poprawiaj języki za pomocą plików w folderze języków (są wczytywane przy starcie Temiktli)",
+    "language_template": "Utwórz szablon języka…",
+    "language_open_folder": "Otwórz folder języków",
+    "languages_no_storage": "⚠ Brak folderu danych, więc nie można używać plików językowych",
+    "template_title": "Utwórz szablon języka",
+    "template_intro": "Zapisuje plik ze wszystkimi tekstami bieżącego języka, gotowy do tłumaczenia.",
+    "template_name": "Nazwa języka (w jego własnym języku)",
+    "template_code": "Kod języka (litery, cyfry i myślniki, do 20)",
+    "template_create": "Utwórz",
+    "template_close": "Zamknij",
+    "template_open": "Otwórz folder",
+    "template_written": "Szablon zapisany: {path}",
+    "template_exists": "{path} już istnieje, więc nie został zmieniony",
+    "template_bad_code": "„{code}” nie jest prawidłowym kodem: użyj liter, cyfr i myślników (do 20), bez „system”",
     "title": "Preferencje",
     "cancel": "Anuluj",
     "sections": {
@@ -576,6 +597,8 @@
   },
 
   "status": {
+    "languages_ignored": "⚠ Pominięte pliki językowe: {files}.",
+    "language_missing": "⚠ Nie znaleziono zapisanego języka „{code}”: start z językiem systemu.",
     "zoom": "Powiększenie: {percent} %",
     "section_shown": "Sekcja „{section}” była ukryta: pokazuję ją ponownie",
     "prefs_window_failed": "⚠ Nie udało się otworzyć okna Preferencje: {error}",

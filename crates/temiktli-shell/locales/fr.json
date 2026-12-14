@@ -518,6 +518,27 @@
   },
 
   "prefs": {
+    "ui_scale": "Échelle de l’interface",
+    "ui_scale_title": "Agrandit ou réduit toute l’interface",
+    "canvas_zoom": "Zoom du canevas",
+    "canvas_zoom_title": "Zoom de la page modifiée, sans la changer",
+    "code_first": "Code d’abord",
+    "code_first_title": "Dans la vue partagée, le code passe avant le canevas : au-dessus ou à sa gauche",
+    "language_files": "Fichiers de langue",
+    "language_files_title": "Ajoutez ou corrigez des langues avec des fichiers dans le dossier des langues (ils sont lus au démarrage de Temiktli)",
+    "language_template": "Créer un modèle de langue…",
+    "language_open_folder": "Ouvrir le dossier des langues",
+    "languages_no_storage": "⚠ Il n’y a pas de dossier de données : les fichiers de langue sont inutilisables",
+    "template_title": "Créer un modèle de langue",
+    "template_intro": "Écrit un fichier avec tous les textes de la langue actuelle, prêt à traduire.",
+    "template_name": "Nom de la langue (dans sa propre langue)",
+    "template_code": "Code de la langue (lettres, chiffres et traits d’union, 20 au maximum)",
+    "template_create": "Créer",
+    "template_close": "Fermer",
+    "template_open": "Ouvrir le dossier",
+    "template_written": "Modèle écrit : {path}",
+    "template_exists": "{path} existe déjà : il n’a pas été modifié",
+    "template_bad_code": "« {code} » n’est pas un code valide : utilisez des lettres, des chiffres et des traits d’union (20 au maximum), et pas « system »",
     "title": "Préférences",
     "cancel": "Annuler",
     "sections": {
@@ -576,6 +597,8 @@
   },
 
   "status": {
+    "languages_ignored": "⚠ Fichiers de langue ignorés : {files}.",
+    "language_missing": "⚠ La langue enregistrée « {code} » est introuvable : démarrage avec la langue du système.",
     "zoom": "Zoom : {percent} %",
     "section_shown": "La section « {section} » était masquée : elle est de nouveau affichée",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",

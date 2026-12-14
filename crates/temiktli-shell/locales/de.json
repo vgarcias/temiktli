@@ -518,6 +518,27 @@
   },
 
   "prefs": {
+    "ui_scale": "Skalierung der Oberfläche",
+    "ui_scale_title": "Vergrößert oder verkleinert die gesamte Oberfläche",
+    "canvas_zoom": "Zoom der Zeichenfläche",
+    "canvas_zoom_title": "Zoom der bearbeiteten Seite, ohne sie zu ändern",
+    "code_first": "Code zuerst",
+    "code_first_title": "In der geteilten Ansicht steht der Code vor der Zeichenfläche: darüber oder links davon",
+    "language_files": "Sprachdateien",
+    "language_files_title": "Fügen Sie Sprachen hinzu oder korrigieren Sie sie mit Dateien im Sprachenordner (sie werden beim Start von Temiktli gelesen)",
+    "language_template": "Sprachvorlage erstellen…",
+    "language_open_folder": "Sprachenordner öffnen",
+    "languages_no_storage": "⚠ Es gibt keinen Datenordner, daher sind Sprachdateien nicht nutzbar",
+    "template_title": "Sprachvorlage erstellen",
+    "template_intro": "Schreibt eine Datei mit allen Texten der aktuellen Sprache, bereit zum Übersetzen.",
+    "template_name": "Name der Sprache (in der Sprache selbst)",
+    "template_code": "Sprachcode (Buchstaben, Ziffern und Bindestriche, höchstens 20)",
+    "template_create": "Erstellen",
+    "template_close": "Schließen",
+    "template_open": "Ordner öffnen",
+    "template_written": "Vorlage geschrieben: {path}",
+    "template_exists": "{path} existiert bereits und wurde nicht geändert",
+    "template_bad_code": "„{code}“ ist kein gültiger Code: Verwenden Sie Buchstaben, Ziffern und Bindestriche (höchstens 20), und nicht „system“",
     "title": "Einstellungen",
     "cancel": "Abbrechen",
     "sections": {
@@ -576,6 +597,8 @@
   },
 
   "status": {
+    "languages_ignored": "⚠ Sprachdateien ignoriert: {files}.",
+    "language_missing": "⚠ Die gespeicherte Sprache „{code}“ wurde nicht gefunden: Start mit der Systemsprache.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "Der Abschnitt „{section}“ war ausgeblendet: er wird wieder angezeigt",
     "prefs_window_failed": "⚠ Das Fenster „Einstellungen“ konnte nicht geöffnet werden: {error}",

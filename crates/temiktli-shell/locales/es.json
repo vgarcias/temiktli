@@ -518,6 +518,27 @@
   },
 
   "prefs": {
+    "ui_scale": "Escala de la interfaz",
+    "ui_scale_title": "Hace más grande o más pequeña toda la interfaz",
+    "canvas_zoom": "Zoom del lienzo",
+    "canvas_zoom_title": "Zoom de la página que se edita, sin cambiarla",
+    "code_first": "Código primero",
+    "code_first_title": "En la vista dividida, el código va antes que el lienzo: encima o a su izquierda",
+    "language_files": "Archivos de idioma",
+    "language_files_title": "Añade o corrige idiomas con archivos en la carpeta de idiomas (se leen al arrancar Temiktli)",
+    "language_template": "Crear plantilla de idioma…",
+    "language_open_folder": "Abrir carpeta de idiomas",
+    "languages_no_storage": "⚠ No hay carpeta de datos, así que no se pueden usar archivos de idioma",
+    "template_title": "Crear una plantilla de idioma",
+    "template_intro": "Escribe un archivo con todos los textos del idioma actual, listo para traducir.",
+    "template_name": "Nombre del idioma (en su propia lengua)",
+    "template_code": "Código del idioma (letras, números y guiones, hasta 20)",
+    "template_create": "Crear",
+    "template_close": "Cerrar",
+    "template_open": "Abrir carpeta",
+    "template_written": "Plantilla escrita: {path}",
+    "template_exists": "{path} ya existe, así que no se ha cambiado",
+    "template_bad_code": "«{code}» no es un código válido: usa letras, números y guiones (hasta 20), y no «system»",
     "title": "Preferencias",
     "cancel": "Cancelar",
     "sections": {
@@ -576,6 +597,8 @@
   },
 
   "status": {
+    "languages_ignored": "⚠ Archivos de idioma ignorados: {files}.",
+    "language_missing": "⚠ No se encontró el idioma guardado «{code}»: se arranca con el idioma del sistema.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "La sección «{section}» estaba oculta: se vuelve a mostrar",
     "prefs_window_failed": "⚠ No se pudo abrir la ventana Preferencias: {error}",
