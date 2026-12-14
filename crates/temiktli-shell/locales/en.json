@@ -598,7 +598,7 @@
 
   "status": {
     "languages_ignored": "⚠ Language files ignored: {files}.",
-    "language_missing": "⚠ The saved language “{code}” was not found: starting with the system language.",
+    "language_missing": "⚠ The saved language “{code}” was not found; another one is used.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "The \"{section}\" section was hidden: it is shown again",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",

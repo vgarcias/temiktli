@@ -598,7 +598,7 @@
 
   "status": {
     "languages_ignored": "⚠ Pominięte pliki językowe: {files}.",
-    "language_missing": "⚠ Nie znaleziono zapisanego języka „{code}”: start z językiem systemu.",
+    "language_missing": "⚠ Nie znaleziono zapisanego języka „{code}”; używany jest inny.",
     "zoom": "Powiększenie: {percent} %",
     "section_shown": "Sekcja „{section}” była ukryta: pokazuję ją ponownie",
     "prefs_window_failed": "⚠ Nie udało się otworzyć okna Preferencje: {error}",

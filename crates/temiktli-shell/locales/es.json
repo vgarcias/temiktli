@@ -598,7 +598,7 @@
 
   "status": {
     "languages_ignored": "⚠ Archivos de idioma ignorados: {files}.",
-    "language_missing": "⚠ No se encontró el idioma guardado «{code}»: se arranca con el idioma del sistema.",
+    "language_missing": "⚠ No se encontró el idioma guardado «{code}»; se usa otro.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "La sección «{section}» estaba oculta: se vuelve a mostrar",
     "prefs_window_failed": "⚠ No se pudo abrir la ventana Preferencias: {error}",

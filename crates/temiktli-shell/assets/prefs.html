@@ -476,9 +476,17 @@
     if (!layoutButtons.some((b) => b.tabIndex === 0)) layoutButtons[0].tabIndex = 0;
     const hidden = current.hidden_sections || [];
     sectionToggles.forEach((b) => { b.checked = !hidden.includes(b.dataset.sectionToggle); });
+    const missing = lang.querySelector('option[data-missing]');
+    if (missing) missing.remove();
     lang.value = language;
-    // Un idioma guardado que ya no existe (su archivo falta): el selector muestra «Como el sistema».
-    if (lang.selectedIndex < 0) lang.value = 'system';
+    // Un idioma guardado que ya no existe (su archivo falta): una opción provisional con su código,
+    // elegida, para que «Como el sistema» siga siendo un cambio real que se pueda guardar.
+    if (lang.selectedIndex < 0) {
+      const o = option(language, language + ' (?)');
+      o.dataset.missing = '';
+      lang.append(o);
+      lang.value = language;
+    }
     // El idioma vuelto es el pedido: se guardó y se aplica al reiniciar. Si no, se pidió y no se guardó.
     const saved = $('lang-saved');
     saved.hidden = !(langAsked !== null && language === langAsked);

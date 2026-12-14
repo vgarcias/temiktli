@@ -598,7 +598,7 @@
 
   "status": {
     "languages_ignored": "⚠ Fichiers de langue ignorés : {files}.",
-    "language_missing": "⚠ La langue enregistrée « {code} » est introuvable : démarrage avec la langue du système.",
+    "language_missing": "⚠ La langue enregistrée « {code} » est introuvable ; une autre est utilisée.",
     "zoom": "Zoom : {percent} %",
     "section_shown": "La section « {section} » était masquée : elle est de nouveau affichée",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",
