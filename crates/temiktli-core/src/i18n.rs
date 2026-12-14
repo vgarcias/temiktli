@@ -97,34 +97,17 @@ fn parse_language(code: &str) -> Result<Dict, String> {
 }
 
 static FALLBACK: LazyLock<Dict> = LazyLock::new(|| parse_language(DEFAULT).expect("en.json válido"));
-#[cfg(not(test))]
 static ACTIVE: RwLock<Option<Dict>> = RwLock::new(None);
-// En las pruebas el idioma activo es por hilo: una prueba que activa otro idioma no cambia
-// los textos que ven las demás, que corren en paralelo.
-#[cfg(test)]
-thread_local! {
-    static ACTIVE_TEST: std::cell::RefCell<Option<Dict>> = const { std::cell::RefCell::new(None) };
-}
 
 /// Idiomas leídos de archivos externos (ver `load_external`), en orden alfabético de archivo.
 static EXTERNAL: RwLock<Vec<Dict>> = RwLock::new(Vec::new());
 
 fn set_active(dict: Option<Dict>) {
-    #[cfg(not(test))]
-    {
-        *ACTIVE.write().expect("diccionario") = dict;
-    }
-    #[cfg(test)]
-    ACTIVE_TEST.with(|a| *a.borrow_mut() = dict);
+    *ACTIVE.write().expect("diccionario") = dict;
 }
 
 fn read_active<R>(f: impl FnOnce(Option<&Dict>) -> R) -> R {
-    #[cfg(not(test))]
-    {
-        f(ACTIVE.read().expect("diccionario").as_ref())
-    }
-    #[cfg(test)]
-    ACTIVE_TEST.with(|a| f(a.borrow().as_ref()))
+    f(ACTIVE.read().expect("diccionario").as_ref())
 }
 
 /// Archivos de idioma ignorados al cargar, por nombre y en orden alfabético.
@@ -134,26 +117,45 @@ pub struct LoadReport {
 }
 
 /// Regla del código de un idioma de archivo: letras, números y guiones, de 1 a 20, y nunca
-/// «system» (sin distinguir mayúsculas), que es el valor especial del selector de idioma.
+/// «system» (sin distinguir mayúsculas), que es el valor especial del selector de idioma, ni un
+/// nombre de dispositivo de Windows (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`),
+/// que no se puede usar como nombre de archivo.
 pub fn valid_code(code: &str) -> bool {
+    let upper = code.to_ascii_uppercase();
+    let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.len() == 4
+            && matches!(upper.as_bytes()[3], b'1'..=b'9'));
     (1..=20).contains(&code.len())
         && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         && !code.eq_ignore_ascii_case("system")
+        && !device
 }
 
 /// Registra idiomas desde pares (nombre de archivo, contenido), sustituyendo los que hubiera.
 /// Se ignora el archivo que no es JSON válido, que no trae `$meta.language`, cuyo código no es
 /// razonable o que tiene valores que no son texto ni lista de textos; con un código repetido
-/// gana el primero por orden alfabético del nombre.
+/// (sin distinguir mayúsculas) gana el primero por orden alfabético del nombre, también sin
+/// distinguirlas. Un código que coincide sin mayúsculas con un incrustado toma el del incrustado.
 pub fn register_external(sources: &[(&str, &str)]) -> LoadReport {
     let mut sorted: Vec<&(&str, &str)> = sources.iter().collect();
-    sorted.sort_by(|a, b| a.0.cmp(b.0));
+    sorted.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()).then_with(|| a.0.cmp(b.0)));
     let mut dicts: Vec<Dict> = Vec::new();
     let mut ignored = Vec::new();
     for (name, content) in sorted {
         let text = content.strip_prefix('\u{feff}').unwrap_or(content);
         match Dict::parse(text) {
-            Ok(d) if valid_code(d.code()) && !dicts.iter().any(|o| o.code == d.code) => dicts.push(d),
+            Ok(mut d) if valid_code(d.code()) => {
+                if let Some((canonical, _)) = LANGUAGES.iter().find(|(c, _)| c.eq_ignore_ascii_case(&d.code)) {
+                    d.code = canonical.to_string();
+                    d.strings.insert("$meta.language".to_string(), canonical.to_string());
+                }
+                if dicts.iter().any(|o| o.code.eq_ignore_ascii_case(&d.code)) {
+                    ignored.push(name.to_string());
+                } else {
+                    dicts.push(d);
+                }
+            }
             _ => ignored.push(name.to_string()),
         }
     }
@@ -187,6 +189,8 @@ fn external(code: &str) -> Option<Dict> {
 
 /// Activa un idioma (incrustado o de archivo) para toda la aplicación. Lo llama la shell al
 /// arrancar. Un incrustado con archivo del mismo código toma encima los textos del archivo.
+/// Un `en.json` de archivo corrige el inglés cuando es el idioma activo, pero no `FALLBACK`:
+/// lo que falta en otro idioma sale del inglés incluido.
 pub fn set_language(code: &str) -> Result<(), String> {
     let dict = match (parse_language(code), external(code)) {
         (Ok(mut base), Some(file)) => {
@@ -437,8 +441,34 @@ macro_rules! t {
     };
 }
 
+/// Candado de las pruebas que tocan `EXTERNAL` o el idioma activo (`ACTIVE`, global): se turnan
+/// con él, y lo toman también las de otros módulos que leen textos de la interfaz. Cada una
+/// empieza y termina con `EXTERNAL` vacío y sin idioma activo.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::{register_external, set_active};
+
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    pub(crate) struct Exclusive(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+    pub(crate) fn exclusive() -> Exclusive {
+        let g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        register_external(&[]);
+        Exclusive(g)
+    }
+
+    impl Drop for Exclusive {
+        fn drop(&mut self) {
+            register_external(&[]);
+            set_active(None);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::test_support::exclusive;
     use super::*;
     use std::collections::BTreeSet;
 
@@ -483,6 +513,7 @@ mod tests {
 
     #[test]
     fn looks_up_with_fallback_and_marks_missing_keys() {
+        let _g = exclusive();
         let es = Dict::parse(LANGUAGES[1].1).unwrap();
         assert_eq!(lookup(&es, "menu.file.open"), "Abrir…");
         assert_eq!(lookup(&es, "no.such.key"), "[no.such.key]");
@@ -493,6 +524,7 @@ mod tests {
 
     #[test]
     fn fills_placeholders_and_picks_plural_forms() {
+        let _g = exclusive();
         assert_eq!(fill("Saved: {path}", &[("path", &"a.html")]), "Saved: a.html");
         assert_eq!(fill("{a} and {b}", &[("a", &1)]), "1 and {b}");
         assert_eq!(tr("status.saved", &[("path", &"x")]), "Saved: x");
@@ -574,24 +606,6 @@ mod tests {
         assert_eq!(langs.last().unwrap()["name"], "Eo </script><!-- & >");
     }
 
-    // Las pruebas que tocan `EXTERNAL` se turnan con este candado; cada una empieza y termina
-    // con `EXTERNAL` vacío y sin idioma activo en su hilo (`ACTIVE` es por hilo en las pruebas).
-    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    struct Exclusive(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
-
-    fn exclusive() -> Exclusive {
-        let g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        register_external(&[]);
-        Exclusive(g)
-    }
-
-    impl Drop for Exclusive {
-        fn drop(&mut self) {
-            register_external(&[]);
-            set_active(None);
-        }
-    }
 
     const EO: &str = r#"{"$meta":{"language":"eo","name":"Esperanto"},"menu":{"file":{"open":"Malfermi"}}}"#;
 
@@ -659,6 +673,32 @@ mod tests {
         let report = register_external(&[("s.json", r#"{"$meta":{"language":"System"},"a":"b"}"#), ("eo.json", EO)]);
         assert_eq!(report.ignored, ["s.json"]);
         assert!(!is_available("System") && !is_available("system"));
+    }
+
+    #[test]
+    fn device_names_are_not_codes() {
+        for bad in ["CON", "prn", "Aux", "NUL", "COM1", "com9", "LPT1", "lpt9"] {
+            assert!(!valid_code(bad), "{bad}");
+        }
+        for ok in ["COM", "COM10", "LPT0", "console"] {
+            assert!(valid_code(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn codes_ignore_case_and_files_sort_without_case() {
+        let _g = exclusive();
+        let es_upper = r#"{"$meta":{"language":"ES"},"menu":{"file":{"open":"Abrir ya"}}}"#;
+        let eo_a = r#"{"$meta":{"language":"eo","name":"A"}}"#;
+        let eo_b = r#"{"$meta":{"language":"EO","name":"B"}}"#;
+        // `a.json` va antes que `B.json` sin distinguir mayúsculas: gana `eo` de `a.json`.
+        let report = register_external(&[("B.json", eo_b), ("a.json", eo_a), ("ES.json", es_upper)]);
+        assert_eq!(report.ignored, vec!["B.json".to_string()]);
+        let names = language_names();
+        assert_eq!(names.iter().filter(|(c, _)| c.eq_ignore_ascii_case("es")).count(), 1);
+        assert_eq!(names.iter().find(|(c, _)| c == "eo").unwrap().1, "A");
+        set_language("es").unwrap();
+        assert_eq!(t("menu.file.open"), "Abrir ya");
     }
 
     #[test]

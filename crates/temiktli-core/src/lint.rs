@@ -701,6 +701,7 @@ mod tests {
 
     #[test]
     fn counts_are_per_severity_and_described_in_plain_spanish() {
+        let _g = crate::i18n::test_support::exclusive();
         assert_eq!(ReviewCounts::of(&Document::parse(GOOD).lint()).describe(), "no problems");
         let bad = Document::parse("<p>hola</p><img src=a.png>").lint();
         let c = ReviewCounts::of(&bad);

@@ -7259,7 +7259,7 @@ mod tests {
         assert!(matches!(write_language_template(&dir, "eo", "Otro"), TemplateOutcome::Exists(p) if p == path));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "mío");
         // Códigos que no valen: no se escribe nada.
-        for bad in ["", "no vale!", "../x", "system", "SYSTEM", "a-muy-largo-a-muy-largo-x"] {
+        for bad in ["", "no vale!", "../x", "system", "SYSTEM", "CON", "nul", "Com1", "a-muy-largo-a-muy-largo-x"] {
             assert!(matches!(write_language_template(&dir, bad, "X"), TemplateOutcome::BadCode), "{bad}");
         }
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);

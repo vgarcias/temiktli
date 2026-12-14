@@ -105,6 +105,7 @@ fn small(v: &Value, name: &str, range: std::ops::RangeInclusive<u8>, default: u8
 }
 
 /// Un porcentaje: lo lleva al límite del rango y lo redondea a 10; si no es un número, `default`.
+/// El redondeo a 10 da múltiplos de 10 solo si los extremos de `range` lo son.
 fn percent(v: &Value, name: &str, range: std::ops::RangeInclusive<u16>, default: u16) -> u16 {
     let Some(n) = v.get(name).and_then(Value::as_f64).filter(|n| n.is_finite()) else {
         return default;
@@ -185,12 +186,16 @@ impl Prefs {
         self.canvas_zoom as f64 / 100.0
     }
 
-    /// +1 sube el zoom 10, -1 lo baja 10 y 0 lo devuelve a 100; nunca sale de 50..=150.
+    /// +1 sube al siguiente múltiplo de 10 por encima, -1 baja al anterior por debajo y 0 lo
+    /// devuelve a 100; nunca sale de 50..=150.
     pub fn step_zoom(&mut self, step: i32) {
-        self.canvas_zoom = match step {
+        let z = self.canvas_zoom as i32;
+        self.canvas_zoom = match step.signum() {
             0 => 100,
-            s => (self.canvas_zoom as i32 + 10 * s.signum()).clamp(50, 150) as u16,
-        };
+            1 => (z / 10 + 1) * 10,
+            _ => ((z + 9) / 10 - 1) * 10,
+        }
+        .clamp(50, 150) as u16;
     }
 
     /// La sangría de código: `"\t"` o `tab_size` espacios.
@@ -277,6 +282,34 @@ mod tests {
         assert_eq!(p.canvas_zoom, 50);
         p.step_zoom(0);
         assert_eq!(p.canvas_zoom, 100);
+    }
+
+    #[test]
+    fn percent_edges() {
+        let v = |x: serde_json::Value| json!({ "z": x });
+        assert_eq!(percent(&v((-30).into()), "z", 50..=150, 100), 50);
+        assert_eq!(percent(&v(104.9.into()), "z", 50..=150, 100), 100);
+        assert_eq!(percent(&v(serde_json::Value::Null), "z", 50..=150, 100), 100);
+        assert_eq!(percent(&v(125.into()), "z", 50..=150, 100), 130);
+    }
+
+    #[test]
+    fn step_zoom_from_the_middle_and_off_the_grid() {
+        let mut p = Prefs::default();
+        p.step_zoom(1);
+        assert_eq!(p.canvas_zoom, 110);
+        p.canvas_zoom = 100;
+        p.step_zoom(-1);
+        assert_eq!(p.canvas_zoom, 90);
+        p.canvas_zoom = 55;
+        p.step_zoom(1);
+        assert_eq!(p.canvas_zoom, 60);
+        p.canvas_zoom = 55;
+        p.step_zoom(-1);
+        assert_eq!(p.canvas_zoom, 50);
+        p.canvas_zoom = 145;
+        p.step_zoom(1);
+        assert_eq!(p.canvas_zoom, 150);
     }
 
     #[test]
