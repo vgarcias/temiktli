@@ -592,15 +592,9 @@
   window.addEventListener('focus', () => send({ type: 'Focus', view: 'canvas' }));
   document.addEventListener('mousedown', () => send({ type: 'Focus', view: 'canvas' }), true);
 
-  // Ctrl + `+` (o `=`), `-` y `0`, sin Alt: acercar, alejar y tamaño real (+1, -1, 0). Se mira
-  // `key` y también `code`, por las distribuciones de teclado donde el `+` pide Mayús.
-  const zoomKey = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-    if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') return 1;
-    if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') return -1;
-    if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') return 0;
-    return null;
-  };
+  // Ctrl + `+` (o `=`), `-` y `0`, sin Alt: acercar, alejar y tamaño real (+1, -1, 0). La regla es
+  // la de todas las vistas (`zoom-key.js`): Rust la pone en el marcador.
+  const zoomKey = /*ZOOM_KEY*/null;
 
   // Ctrl + rueda: el zoom, solo sobre el lienzo. Un paso cada 80 ms: una rueda de alta resolución
   // o un gesto de pellizco mandan decenas de eventos por segundo.

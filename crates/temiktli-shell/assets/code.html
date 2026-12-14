@@ -198,15 +198,6 @@
   window.__i18n.apply(document);
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const $ = (id) => document.getElementById(id);
-  // Ctrl + `+` (o `=`), `-` y `0`, sin Alt: acercar, alejar y tamaño real del lienzo (+1, -1, 0).
-  // Se mira `key` y también `code`, por las distribuciones de teclado donde el `+` pide Mayús.
-  const zoomKey = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
-    if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') return 1;
-    if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') return -1;
-    if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') return 0;
-    return null;
-  };
   const ta = $('src'), state = $('state'), hlc = $('hlc'), gn = $('gn'), gutter = $('gutter');
   const ac = $('ac'), probe = $('probe'), mkc = $('mkc'), mirror = $('mirror'), wrapBox = $('wrap');
   ta.setAttribute('aria-label', t('code.editor_label'));
@@ -938,6 +929,16 @@
   let leaveNext = false;
   ta.addEventListener('blur', () => { leaveNext = false; });
 
+  // Ctrl+, y el zoom valen con el foco en cualquier parte de la vista (el texto, buscar, reemplazar,
+  // ir a línea, las pestañas): se miran en `document`, en captura, antes que nadie.
+  document.addEventListener('keydown', (e) => {
+    // Ctrl+, abre la ventana Preferencias; primero llega lo escrito.
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); e.stopPropagation(); flush(); send({ type: 'OpenPreferences' }); return; }
+    // Ctrl + `+`, `-` y `0`: el zoom del lienzo, no el de esta vista (la regla, `zoom-key.js`). No toca el texto.
+    const zoom = window.__zoomKey(e);
+    if (zoom !== null) { e.preventDefault(); e.stopPropagation(); send({ type: 'ZoomCanvas', step: zoom }); }
+  }, true);
+
   ta.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const leaving = leaveNext;
@@ -961,11 +962,6 @@
     if (mod && e.code === 'Space') { e.preventDefault(); updatePopup(true); return; }
     // Abrir funciona igual que en el resto de la ventana (antes, aquí Ctrl+O no hacía nada).
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); flush(); send({ type: 'Open' }); return; }
-    // Ctrl+, abre la ventana Preferencias; primero llega lo escrito.
-    if (mod && e.key === ',') { e.preventDefault(); flush(); send({ type: 'OpenPreferences' }); return; }
-    // Ctrl + `+`, `-` y `0`: el zoom del lienzo, no el de esta vista. No toca el texto.
-    const zoom = zoomKey(e);
-    if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
     // Vista previa: primero llega lo escrito, para que se guarde con lo último.
     if (e.key === 'F12') { e.preventDefault(); flush(); send({ type: 'PreviewInBrowser' }); return; }
     if (mod && e.key.toLowerCase() === 's') {

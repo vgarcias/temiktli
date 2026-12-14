@@ -28,7 +28,7 @@ use eol::{Eol, from_disk, lf};
 use recent::Recent;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
-use tao::event::{ElementState, Event, MouseButton, WindowEvent};
+use tao::event::{ElementState, Event, MouseButton, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{CursorIcon, Window, WindowBuilder};
 use temiktli_core::assets::{self, AssetKind};
@@ -54,6 +54,9 @@ fn blank_html() -> String {
         .to_string()
 }
 const INJECT_JS: &str = include_str!("../assets/editor-inject.js");
+/// La regla de teclas del zoom (Ctrl + `+`, `-`, `0`), una sola expresión de función: cada vista la
+/// recibe en `window.__zoomKey` y el lienzo en su `const zoomKey`.
+const ZOOM_KEY_JS: &str = include_str!("../assets/zoom-key.js");
 const I18N_JS: &str = include_str!("../assets/i18n.js");
 const THEME_CSS: &str = include_str!("../assets/theme.css");
 const PANEL_HTML_SRC: &str = include_str!("../assets/panel.html");
@@ -231,15 +234,16 @@ fn i18n_js() -> String {
 /// Una página de webview con su `i18n.js` puesto en el marcador `/*I18N_JS*/` y los colores
 /// compartidos (`theme.css`) en el marcador `/*THEME_CSS*/`. Delante del diccionario, en el mismo
 /// `<script>` del `<head>`, lleva el tema y el acento de las preferencias (`accent::theme_js`): la
-/// página nace ya con ellos y no parpadea.
+/// página nace ya con ellos y no parpadea. Detrás del diccionario va la regla de teclas del zoom
+/// (`window.__zoomKey`).
 fn with_i18n(page: &str, prefs: &Prefs) -> String {
-    page.replacen("/*THEME_CSS*/", THEME_CSS, 1)
-        .replacen("/*I18N_JS*/", &format!("{}\n{}", accent::theme_js(prefs), i18n_js()), 1)
+    let head = format!("{}\n{}\nwindow.__zoomKey = {ZOOM_KEY_JS};", accent::theme_js(prefs), i18n_js());
+    page.replacen("/*THEME_CSS*/", THEME_CSS, 1).replacen("/*I18N_JS*/", &head, 1)
 }
 
-/// El script del lienzo con sus (pocos) textos en el idioma activo.
+/// El script del lienzo con sus (pocos) textos en el idioma activo y la regla de teclas del zoom.
 fn inject_js() -> String {
-    INJECT_JS.replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1)
+    INJECT_JS.replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1).replacen("/*ZOOM_KEY*/null", ZOOM_KEY_JS, 1)
 }
 
 
@@ -1258,6 +1262,9 @@ struct App {
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
     /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
     prefs_save_warned: bool,
+    /// Cuándo guardar el zoom que cambió (Ctrl + rueda manda decenas de pasos): `config.json` se
+    /// escribe una vez, al pararse. `None` = nada pendiente.
+    zoom_save_due: Option<Instant>,
     /// Dónde está cada elemento en `code_text` (versión del documento, largo del texto, mapa).
     /// Construirlo recorre todo el HTML, así que se reutiliza mientras nada cambie.
     span_index: Option<(u32, usize, Option<SourceIndex>)>,
@@ -1634,6 +1641,8 @@ impl App {
     /// a las vistas. Siempre las dos cosas: si la ventana Preferencias se quedara con un valor
     /// viejo (la disposición elegida en la barra, el divisor), su siguiente `SetPrefs` lo desharía.
     fn save_prefs(&mut self) {
+        // Se guarda todo: el zoom pendiente, también.
+        self.zoom_save_due = None;
         let problem = match &self.config_path {
             None => Some(t("status.prefs_no_storage")),
             Some(path) => store_prefs(path, &self.prefs).err().map(|e| t!("status.prefs_save_failed", error = e)),
@@ -1649,6 +1658,34 @@ impl App {
     /// guarda y lo reparte.
     fn note_pref(&mut self, change: PrefChange) {
         if note_pref(&mut self.prefs, change) {
+            self.save_prefs();
+        }
+    }
+
+    /// Un paso de zoom (teclado, rueda o Vista → Zoom): se anota y se reparte enseguida, pero
+    /// `config.json` se escribe 400 ms después del último paso (`flush_zoom_save`). En el tope no
+    /// cambia nada y no hace nada.
+    fn note_zoom(&mut self, step: i32) {
+        if note_pref(&mut self.prefs, PrefChange::Zoom(step)) {
+            self.push_prefs();
+            self.zoom_save_due = Some(Instant::now() + Duration::from_millis(400));
+        }
+    }
+
+    /// Guarda el zoom pendiente si ya llegó su hora. Si el guardado dejó un aviso, la barra lo ve.
+    fn flush_zoom_save(&mut self, now: Instant) {
+        if zoom_save_ready(self.zoom_save_due, now) {
+            let before = self.status.clone();
+            self.save_prefs();
+            if self.status != before {
+                self.push_state();
+            }
+        }
+    }
+
+    /// Guarda el zoom pendiente sin mirar la hora (al salir).
+    fn flush_zoom_save_now(&mut self) {
+        if self.zoom_save_due.is_some() {
             self.save_prefs();
         }
     }
@@ -4213,10 +4250,9 @@ impl App {
                 self.auto_review = on;
                 self.note_pref(PrefChange::AutoReview(on));
             }
-            FromWebview::ZoomCanvas { step } => {
-                self.close_menu();
-                self.note_pref(PrefChange::Zoom(step));
-            }
+            // El menú no se cierra aquí: lo cierra quien manda el paso si debe (con el editor de
+            // fragmentos abierto, Ctrl + `+` no lo cierra).
+            FromWebview::ZoomCanvas { step } => self.note_zoom(step),
             FromWebview::SetCodeFirst { on } => {
                 self.close_menu();
                 self.note_pref(PrefChange::CodeFirst(on));
@@ -7354,29 +7390,63 @@ mod tests {
         assert!(!note_pref(&mut p, PrefChange::Zoom(1)), "en el tope no cambia, no se guarda");
         assert!(note_pref(&mut p, PrefChange::CodeFirst(true)) && p.code_first);
         assert!(!note_pref(&mut p, PrefChange::CodeFirst(true)));
-        // Los dos mensajes pasan por `note_pref` (que guarda y reparte).
+        // Código primero pasa por `note_pref` (que guarda y reparte); el zoom, por `note_zoom`, que
+        // reparte enseguida y guarda al pararse.
         let src = include_str!("main.rs");
-        for call in ["PrefChange::Zoom(step)", "PrefChange::CodeFirst(on)"] {
-            assert!(src.contains(&format!("self.note_pref({call})")), "{call}");
-        }
+        assert!(src.contains("self.note_pref(PrefChange::CodeFirst(on))"));
+        assert!(src.contains("self.note_zoom(step)"));
         // El porcentaje de la barra viaja con las preferencias: la barra lo lee de `prefs.canvas_zoom`.
         assert!(TOOLBAR_HTML.contains("canvas_zoom") && TOOLBAR_HTML.contains("status.zoom"));
     }
 
     #[test]
+    fn the_wheel_zoom_is_saved_when_it_stops() {
+        // `App` no se construye en pruebas (lleva webviews): la decisión se prueba en `zoom_save_ready`.
+        let now = Instant::now();
+        let due = now + Duration::from_millis(400);
+        assert!(!zoom_save_ready(None, now), "nada pendiente: no se guarda");
+        assert!(!zoom_save_ready(Some(due), now), "antes de la hora no se guarda");
+        assert!(zoom_save_ready(Some(due), due), "a la hora se guarda");
+        assert!(zoom_save_ready(Some(due), due + Duration::from_millis(1)));
+        // El brazo `ZoomCanvas` anota y reparte sin guardar, y fija el guardado a 400 ms.
+        let src = include_str!("main.rs");
+        let zoom = src.split("fn note_zoom(&mut self, step: i32) {").nth(1).unwrap().split("\n    }\n").next().unwrap();
+        assert!(zoom.contains("note_pref(&mut self.prefs, PrefChange::Zoom(step))"));
+        assert!(zoom.contains("self.push_prefs();") && !zoom.contains("save_prefs") && !zoom.contains("store_prefs"));
+        assert!(zoom.contains("Duration::from_millis(400)"));
+        // `flush_zoom_save` usa esa decisión; `save_prefs` siempre vacía lo pendiente (ya lo guarda todo).
+        let flush = src.split("fn flush_zoom_save(&mut self, now: Instant) {").nth(1).unwrap().split("\n    }\n").next().unwrap();
+        assert!(flush.contains("zoom_save_ready(self.zoom_save_due, now)") && flush.contains("self.save_prefs()"));
+        let save = src.split("fn save_prefs(&mut self) {").nth(1).unwrap().split("\n    }\n").next().unwrap();
+        assert!(save.contains("self.zoom_save_due = None;"));
+        // El bucle espera hasta la hora, guarda al llegar y antes de salir.
+        // El bucle está detrás de las pruebas: su última aparición (la primera es este texto).
+        let run = src.rsplit_once("event_loop.run(move |event, target, flow| {").unwrap().1;
+        assert!(run.contains("ControlFlow::WaitUntil(due)"));
+        assert!(run.contains("StartCause::ResumeTimeReached") && run.contains("app.flush_zoom_save(Instant::now())"));
+        let exit = run.split("*flow = ControlFlow::Exit;").next().unwrap();
+        assert!(exit.contains("app.flush_zoom_save_now();"), "antes de salir no se guarda el zoom pendiente");
+    }
+
+    #[test]
     fn every_view_zooms_the_canvas_with_ctrl_plus() {
+        // Una sola regla de teclas (`zoom-key.js`): las vistas la reciben en `window.__zoomKey` y el
+        // lienzo en su `const zoomKey`. Ninguna lleva su propia copia.
         for (name, src) in [
-            ("editor-inject.js", INJECT_JS),
             ("panel.html", PANEL_HTML_SRC),
             ("toolbar.html", TOOLBAR_HTML),
             ("popup.html", POPUP_HTML_SRC),
             ("code.html", CODE_HTML),
             ("prefs.html", PREFS_HTML_SRC),
         ] {
-            for part in ["type: 'ZoomCanvas'", "NumpadAdd", "NumpadSubtract", "Numpad0", "'Equal'", "'Minus'", "'Digit0'"] {
-                assert!(src.contains(part), "{name}: sin {part}");
-            }
+            assert!(src.contains("__zoomKey(e)") && src.contains("type: 'ZoomCanvas'"), "{name}: sin la regla común");
+            assert!(!src.contains("NumpadAdd"), "{name}: lleva su propia copia de la regla");
         }
+        assert!(INJECT_JS.contains("zoomKey(e)") && INJECT_JS.contains("/*ZOOM_KEY*/null") && INJECT_JS.contains("type: 'ZoomCanvas'"));
+        assert!(!INJECT_JS.contains("NumpadAdd"), "editor-inject.js: lleva su propia copia de la regla");
+        // La regla llega entera a la página final y al lienzo.
+        assert!(with_i18n(TOOLBAR_HTML, &Prefs::default()).contains("NumpadAdd"));
+        assert!(inject_js().contains("NumpadAdd") && !inject_js().contains("/*ZOOM_KEY*/"));
         // Ctrl + rueda, solo en el lienzo.
         assert!(INJECT_JS.contains("'wheel'") && INJECT_JS.contains("deltaY"));
         for (name, src) in [("panel.html", PANEL_HTML_SRC), ("toolbar.html", TOOLBAR_HTML), ("code.html", CODE_HTML)] {
@@ -8125,6 +8195,11 @@ fn note_pref(prefs: &mut Prefs, change: PrefChange) -> bool {
     true
 }
 
+/// Si el zoom pendiente (`due`) ya debe guardarse a la hora `now`.
+fn zoom_save_ready(due: Option<Instant>, now: Instant) -> bool {
+    due.is_some_and(|due| due <= now)
+}
+
 /// Lo que la vista guardaba antes en `localStorage` solo rellena lo que `Prefs` aún no tiene.
 /// Devuelve si cambió algo.
 fn merge_legacy(prefs: &mut Prefs, wrap: Option<bool>, auto_review: Option<bool>) -> bool {
@@ -8730,6 +8805,7 @@ fn run() -> wry::Result<()> {
         prefs_view: None,
         want_prefs_window: false,
         prefs_save_warned: false,
+        zoom_save_due: None,
         span_index: None,
         code_dirty: true,
         code_force: true,
@@ -8756,6 +8832,8 @@ fn run() -> wry::Result<()> {
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
+            // La hora del zoom pendiente: se guarda.
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.flush_zoom_save(Instant::now()),
             Event::UserEvent(msg) => {
                 app.handle(msg);
                 if app.prefs_view.is_none() {
@@ -8790,10 +8868,16 @@ fn run() -> wry::Result<()> {
             } => app.pointer_button(&window, state == ElementState::Pressed),
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 if app.confirm_discard() {
+                    // El zoom que aún esperaba su hora se guarda antes de salir.
+                    app.flush_zoom_save_now();
                     *flow = ControlFlow::Exit;
                 }
             }
             _ => {}
+        }
+        // Con un zoom pendiente, el bucle despierta a su hora aunque no llegue nada más.
+        if let (Some(due), ControlFlow::Wait) = (app.zoom_save_due, *flow) {
+            *flow = ControlFlow::WaitUntil(due);
         }
     });
 }

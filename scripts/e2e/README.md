@@ -109,9 +109,12 @@ que cambie el lienzo; la vista Al lado con el divisor al 60 %, que sobrevive a u
 las sugerencias con letra 18; y que el mensaje de migración de «revisar al guardar» llega a
 `config.json`.
 `zoom` pulsa Ctrl con `+` y `0` desde el lienzo y desde la vista de código (la letra de esta no cambia),
-comprueba que al 150 % un clic en un `<p>` lo selecciona (el recuadro coincide con el elemento), que la
-barra de estado muestra el porcentaje y que Vista → Código primero pasa el código arriba y se recuerda
-al reiniciar, y en «al lado» a la izquierda; no cubre la rueda. `preferencias` también prueba la escala (la barra crece), los idiomas de
+comprueba que al 150 % un clic en un `<p>` lo selecciona (el recuadro coincide con el elemento) y que la
+barra de estado muestra el porcentaje (solo mira el número). Después, de 100: Ctrl con el `+` del teclado
+numérico sube a 110; tres pasos de Ctrl + rueda sobre el lienzo (separados 120 ms) suben a 140, y
+`config.json` aún guarda 110 justo después del último paso y 140 a los 800 ms (se escribe al pararse);
+Vista → Zoom → Alejar, con clics, baja a 130. Por último, Vista → Código primero pasa el código arriba
+y se recuerda al reiniciar, y en «al lado» a la izquierda. `preferencias` también prueba la escala (la barra crece), los idiomas de
 archivo (la plantilla `languages/eo.json`, su aparición en el selector y, tras reiniciar, que traduce la
 barra) y que Restablecer devuelve escala, zoom y «Código primero».
 `escala` escribe `ui_scale` 160 en `config.json` antes de arrancar, fija la ventana en su tamaño mínimo

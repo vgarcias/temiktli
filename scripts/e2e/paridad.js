@@ -2838,16 +2838,46 @@ async function scenarioZoom(root) {
     }), 4000);
     ok('al 150 %, clic en el <p>: el recuadro coincide con el elemento', overlay === 'coincide', String(overlay));
     ok('…y el panel muestra un p seleccionado', !!(await until(() => s.panel.evaluate(() => /\bp\b/.test(document.body.innerText)), 4000)));
-    // 4. La franja lo dice.
-    ok('la franja de la barra muestra «150 %»', !!(await until(async () => (await tag()).includes('150 %'), 4000)), await tag());
+    // 4. La franja lo dice (el número; el espacio antes de `%` depende del idioma).
+    ok('la franja de la barra muestra «150 %»', !!(await until(async () => /150\s?%/.test(await tag()), 4000)), await tag());
     // 5. Ctrl+0 vuelve a 100 y la franja deja de mostrarlo.
     await s.code.focus('#src');
     await s.code.keyboard.press('Control+Digit0');
     ok('Ctrl+0: canvas_zoom vuelve a 100', !!(await until(() => stored().canvas_zoom === 100, 4000)), JSON.stringify(stored().canvas_zoom));
     ok('…y la franja ya no lo muestra', !!(await until(async () => (await tag()) === '', 4000)), await tag());
+    // 5b. El `+` del teclado numérico.
+    await s.canvas.click('h1');
+    await s.canvas.keyboard.press('Control+NumpadAdd');
+    ok('Ctrl + `+` del teclado numérico: canvas_zoom 110', !!(await until(() => stored().canvas_zoom === 110, 4000)), JSON.stringify(stored().canvas_zoom));
+    // 5c. Ctrl + rueda sobre el lienzo, tres pasos: se ve enseguida y `config.json` se escribe al pararse.
+    const wheel = await s.canvas.context().newCDPSession(s.canvas);
+    try {
+      for (let i = 0; i < 3; i++) {
+        if (i) await sleep(120);
+        await wheel.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 40, y: 40, deltaX: 0, deltaY: -120, modifiers: 2 });
+      }
+    } finally { await wheel.detach(); }
+    const justAfter = stored().canvas_zoom;
+    ok('Ctrl + rueda: justo después del último paso, config.json aún guarda 110', justAfter === 110, JSON.stringify(justAfter));
+    await sleep(800);
+    ok('…y a los 800 ms guarda 140', stored().canvas_zoom === 140, JSON.stringify(stored().canvas_zoom));
+    ok('…y la franja muestra 140', /140\s?%/.test(await tag()), await tag());
+    // 5d. Vista → Zoom → Alejar, con clics.
+    await sleep(500);
+    await openMenu(s, 'view');
+    await s.popup.waitForSelector('#m-view:not([hidden])');
+    await s.popup.click('#m-view [data-sub="zoom"]');
+    await s.popup.waitForSelector('#sub-zoom:not([hidden])');
+    await s.popup.click('#sub-zoom [data-step="-1"]');
+    ok('Vista → Zoom → Alejar: canvas_zoom 130', !!(await until(() => stored().canvas_zoom === 130, 4000)), JSON.stringify(stored().canvas_zoom));
     // 6. Vista → Código primero: en «abajo» el código pasa arriba y se recuerda al reiniciar.
-    // Dónde está cada vista en la ventana: la posición que le dio `boxes`, vía CDP (`screenY` no se actualiza).
-    const top = async (page) => (await (await page.context().newCDPSession(page)).send('Browser.getWindowForTarget')).bounds.top;
+    // Dónde está cada vista en la ventana: la posición que le dio `boxes`, vía CDP (`screenY` no se
+    // actualiza). La sesión se cierra cada vez.
+    const bounds = async (page) => {
+      const cdp = await page.context().newCDPSession(page);
+      try { return (await cdp.send('Browser.getWindowForTarget')).bounds; } finally { await cdp.detach(); }
+    };
+    const top = async (page) => (await bounds(page)).top;
     const codeIsAbove = async () => (await top(s.code)) < (await top(s.canvas));
     ok('de serie, en «abajo» el código va debajo del lienzo', !(await codeIsAbove()), JSON.stringify([await top(s.code), await top(s.canvas)]));
     await sleep(500);
@@ -2861,7 +2891,7 @@ async function scenarioZoom(root) {
     s = await launch(APP, path.join(root, 'normal.html'), root);
     ok('al reiniciar, el código sigue arriba', !!(await until(codeIsAbove, 4000)), JSON.stringify([await top(s.code), await top(s.canvas)]));
     // 7. En «al lado», con «Código primero», el código queda a la izquierda del lienzo; sin él, a la derecha.
-    const left = async (page) => (await (await page.context().newCDPSession(page)).send('Browser.getWindowForTarget')).bounds.left;
+    const left = async (page) => (await bounds(page)).left;
     const codeIsLeft = async () => (await left(s.code)) < (await left(s.canvas));
     await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'SetLayout', layout: 'side' })));
     ok('al lado con «Código primero»: el código va a la izquierda', !!(await until(codeIsLeft, 4000)), JSON.stringify([await left(s.code), await left(s.canvas)]));

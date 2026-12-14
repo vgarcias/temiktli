@@ -599,7 +599,7 @@
   "status": {
     "languages_ignored": "⚠ Language files ignored: {files}.",
     "language_missing": "⚠ The saved language “{code}” was not found; another one is used.",
-    "zoom": "Zoom: {percent} %",
+    "zoom": "Zoom: {percent}%",
     "section_shown": "The \"{section}\" section was hidden: it is shown again",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",
     "prefs_no_storage": "⚠ Nowhere to save the preferences: they only apply to this session",
