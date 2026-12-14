@@ -137,6 +137,13 @@
       "redo": "Ponów"
     },
     "view": {
+      "zoom": "Powiększenie",
+      "zoom_title": "Powiększa lub pomniejsza edytowaną stronę, nie zmieniając jej",
+      "zoom_in": "Powiększ",
+      "zoom_out": "Pomniejsz",
+      "zoom_reset": "Rozmiar rzeczywisty",
+      "code_first": "Kod na początku",
+      "code_first_title": "Umieszcza widok kodu przed płótnem: nad nim lub po jego lewej stronie",
       "panel": "Panel boczny",
       "viewport": "Szerokość testowa",
       "viewport_title": "Szerokość obszaru roboczego do testowania responsywności",
@@ -569,6 +576,7 @@
   },
 
   "status": {
+    "zoom": "Powiększenie: {percent} %",
     "section_shown": "Sekcja „{section}” była ukryta: pokazuję ją ponownie",
     "prefs_window_failed": "⚠ Nie udało się otworzyć okna Preferencje: {error}",
     "prefs_no_storage": "⚠ Brak miejsca na zapis ustawień: obowiązują tylko w tej sesji",

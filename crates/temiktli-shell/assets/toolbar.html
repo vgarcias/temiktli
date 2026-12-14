@@ -40,6 +40,9 @@
             border-top: 1px solid var(--line); background: var(--bg); color: var(--muted);
             font-size: 12px; line-height: 1.3; user-select: text; }
   #status span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* El zoom del lienzo, cuando no es 100 %: al final de la franja, junto al aviso y sin quitarle sitio. */
+  #status #zoomtag { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; }
+  #status #zoomtag[hidden] { display: none; }
   #status.err { color: var(--danger); font-weight: 600; }
   /* La orden se cumplió, pero con una pega: ámbar, no el rojo de un fallo. */
   #status.warn { color: var(--warn); font-weight: 600; }
@@ -82,7 +85,7 @@
     <button role="radio" data-width="1024" data-label="menu.view.viewport_desktop"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M5.5 14h5M8 11v3"/></svg></button>
   </div>
  </div>
- <div id="status" role="status"><span></span></div>
+ <div id="status" role="status"><span></span><span id="zoomtag" hidden></span></div>
 
 <script>
 (function () {
@@ -204,10 +207,19 @@
   }
   showViewport(null);
 
+  // El zoom del lienzo (`prefs.canvas_zoom`) se dice junto al aviso solo si no es el 100 %.
+  function showZoom(prefs) {
+    const zoom = prefs && prefs.canvas_zoom;
+    const tag = $('zoomtag');
+    tag.hidden = !zoom || zoom === 100;
+    if (!tag.hidden) tag.textContent = t('status.zoom', { percent: zoom });
+  }
+
   let lastMenu = null;
   window.__toolbar = {
     update(s) {
       showReview(s.review);
+      showZoom(s.prefs);
       // Preferencias → «Mostrar el menú Snippets».
       const snippets = menus.find((b) => b.dataset.menu === 'snippets');
       if (snippets && s.prefs) {
@@ -237,11 +249,23 @@
     },
   };
 
+  // Ctrl + `+` (o `=`), `-` y `0`, sin Alt: acercar, alejar y tamaño real (+1, -1, 0). Se mira
+  // `key` y también `code`, por las distribuciones de teclado donde el `+` pide Mayús.
+  const zoomKey = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+    if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') return 1;
+    if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') return -1;
+    if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') return 0;
+    return null;
+  };
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     // Ctrl+, abre la ventana Preferencias, desde cualquier vista.
     if (mod && e.key === ',') { e.preventDefault(); send({ type: 'OpenPreferences' }); return; }
+    // Ctrl + `+`, `-` y `0`: el zoom del lienzo, desde cualquier vista.
+    const zoom = zoomKey(e);
+    if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';

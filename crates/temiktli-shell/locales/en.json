@@ -137,6 +137,13 @@
       "redo": "Redo"
     },
     "view": {
+      "zoom": "Zoom",
+      "zoom_title": "Zoom in or out on the page being edited, without changing it",
+      "zoom_in": "Zoom in",
+      "zoom_out": "Zoom out",
+      "zoom_reset": "Actual size",
+      "code_first": "Code first",
+      "code_first_title": "Put the code view before the canvas: above it, or to its left",
       "panel": "Side panel",
       "viewport": "Test width",
       "viewport_title": "Canvas width for testing responsive design",
@@ -569,6 +576,7 @@
   },
 
   "status": {
+    "zoom": "Zoom: {percent} %",
     "section_shown": "The \"{section}\" section was hidden: it is shown again",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",
     "prefs_no_storage": "⚠ Nowhere to save the preferences: they only apply to this session",

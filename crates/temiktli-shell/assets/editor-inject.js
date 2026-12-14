@@ -592,10 +592,35 @@
   window.addEventListener('focus', () => send({ type: 'Focus', view: 'canvas' }));
   document.addEventListener('mousedown', () => send({ type: 'Focus', view: 'canvas' }), true);
 
+  // Ctrl + `+` (o `=`), `-` y `0`, sin Alt: acercar, alejar y tamaño real (+1, -1, 0). Se mira
+  // `key` y también `code`, por las distribuciones de teclado donde el `+` pide Mayús.
+  const zoomKey = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+    if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') return 1;
+    if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') return -1;
+    if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') return 0;
+    return null;
+  };
+
+  // Ctrl + rueda: el zoom, solo sobre el lienzo. Un paso cada 80 ms: una rueda de alta resolución
+  // o un gesto de pellizco mandan decenas de eventos por segundo.
+  let lastWheelZoom = 0;
+  document.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (!e.deltaY || now - lastWheelZoom < 80) return;
+    lastWheelZoom = now;
+    send({ type: 'ZoomCanvas', step: e.deltaY < 0 ? 1 : -1 });
+  }, { passive: false, capture: true });
+
   document.addEventListener('keydown', (e) => {
     if (drag && e.key === 'Escape') { e.preventDefault(); finishDrag(false); return; } // cancelar
     // Ctrl+, abre la ventana Preferencias, desde cualquier vista (también mientras se edita un texto).
     if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); send({ type: 'OpenPreferences' }); return; }
+    // Ctrl + `+`, `-` y `0`: el zoom del lienzo (también mientras se edita un texto).
+    const zoom = zoomKey(e);
+    if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
     if (editing) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); editing.el.blur(); }
       else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }

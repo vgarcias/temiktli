@@ -2703,11 +2703,74 @@ async function scenarioPreferences(root) {
   } finally { await close(s); }
 }
 
+// Zoom del lienzo (teclado desde cualquier vista, franja de la barra) y Vista → Código primero.
+async function scenarioZoom(root) {
+  console.log('\n● Zoom del lienzo y Código primero (normal.html)');
+  const config = path.join(APP_DIR, 'data', 'config.json');
+  const stored = () => { try { return JSON.parse(fs.readFileSync(config, 'utf8')).prefs || {}; } catch (_) { return {}; } };
+  let s = await launch(APP, path.join(root, 'normal.html'), root);
+  const tag = () => s.toolbar.evaluate(() => { const z = document.getElementById('zoomtag'); return z.hidden ? '' : z.textContent; });
+  try {
+    await until(() => s.canvas.$('p'));
+    // 1. Ctrl+`+` con el foco en el lienzo.
+    await s.canvas.click('h1');
+    await s.canvas.keyboard.press('Control+Equal');
+    ok('Ctrl+`+` en el lienzo: canvas_zoom 110', !!(await until(() => stored().canvas_zoom === 110, 4000)), JSON.stringify(stored().canvas_zoom));
+    // 2. Desde la vista de código: 120, y su letra no cambia (el zoom es solo del lienzo).
+    await s.code.focus('#src');
+    const font = () => s.code.evaluate(() => [getComputedStyle(document.getElementById('src')).fontSize, innerWidth]);
+    const before = await font();
+    await s.code.keyboard.press('Control+Equal');
+    ok('Ctrl+`+` en la vista de código: canvas_zoom 120', !!(await until(() => stored().canvas_zoom === 120, 4000)), JSON.stringify(stored().canvas_zoom));
+    ok('…y la letra y el ancho de la vista de código no cambian', JSON.stringify(await font()) === JSON.stringify(before), JSON.stringify([before, await font()]));
+    // 3. Al 150 %, un clic en el centro de un <p> lo selecciona a él: el recuadro coincide con el elemento.
+    for (const want of [130, 140, 150]) {
+      await s.code.keyboard.press('Control+Equal');
+      await until(() => stored().canvas_zoom === want, 4000);
+    }
+    ok('hasta 150 %', stored().canvas_zoom === 150, JSON.stringify(stored().canvas_zoom));
+    await sleep(500);
+    await s.canvas.click('p');
+    const overlay = await until(() => s.canvas.evaluate(() => {
+      const o = [...document.querySelectorAll('[data-tk-overlay]')].find((x) => x.style.outline);
+      const p = document.querySelector('p');
+      if (!o || o.style.display === 'none') return null;
+      const a = o.getBoundingClientRect(), b = p.getBoundingClientRect();
+      const d = Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height));
+      return d <= 3 ? 'coincide' : 'diferencia ' + d;
+    }), 4000);
+    ok('al 150 %, clic en el <p>: el recuadro coincide con el elemento', overlay === 'coincide', String(overlay));
+    ok('…y el panel muestra un p seleccionado', !!(await until(() => s.panel.evaluate(() => /\bp\b/.test(document.body.innerText)), 4000)));
+    // 4. La franja lo dice.
+    ok('la franja de la barra muestra «150 %»', !!(await until(async () => (await tag()).includes('150 %'), 4000)), await tag());
+    // 5. Ctrl+0 vuelve a 100 y la franja deja de mostrarlo.
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+Digit0');
+    ok('Ctrl+0: canvas_zoom vuelve a 100', !!(await until(() => stored().canvas_zoom === 100, 4000)), JSON.stringify(stored().canvas_zoom));
+    ok('…y la franja ya no lo muestra', !!(await until(async () => (await tag()) === '', 4000)), await tag());
+    // 6. Vista → Código primero: en «abajo» el código pasa arriba y se recuerda al reiniciar.
+    // Dónde está cada vista en la ventana: la posición que le dio `boxes`, vía CDP (`screenY` no se actualiza).
+    const top = async (page) => (await (await page.context().newCDPSession(page)).send('Browser.getWindowForTarget')).bounds.top;
+    const codeIsAbove = async () => (await top(s.code)) < (await top(s.canvas));
+    ok('de serie, en «abajo» el código va debajo del lienzo', !(await codeIsAbove()), JSON.stringify([await top(s.code), await top(s.canvas)]));
+    await sleep(500);
+    await openMenu(s, 'view');
+    await s.popup.waitForSelector('#m-view:not([hidden])');
+    ok('Vista → Código primero empieza sin marcar', (await s.popup.getAttribute('#codefirst-toggle', 'aria-checked')) === 'false');
+    await s.popup.click('#codefirst-toggle');
+    ok('Vista → Código primero: el código pasa arriba', !!(await until(codeIsAbove, 4000)), JSON.stringify([await top(s.code), await top(s.canvas)]));
+    ok('…y config.json guarda code_first', !!(await until(() => stored().code_first === true, 4000)));
+    await close(s);
+    s = await launch(APP, path.join(root, 'normal.html'), root);
+    ok('al reiniciar, el código sigue arriba', !!(await until(codeIsAbove, 4000)), JSON.stringify([await top(s.code), await top(s.canvas)]));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

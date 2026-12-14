@@ -137,6 +137,13 @@
       "redo": "Wiederholen"
     },
     "view": {
+      "zoom": "Zoom",
+      "zoom_title": "Vergrößert oder verkleinert die bearbeitete Seite, ohne sie zu ändern",
+      "zoom_in": "Vergrößern",
+      "zoom_out": "Verkleinern",
+      "zoom_reset": "Tatsächliche Größe",
+      "code_first": "Code zuerst",
+      "code_first_title": "Legt die Codeansicht vor die Zeichenfläche: darüber oder links davon",
       "panel": "Seitenleiste",
       "viewport": "Testbreite",
       "viewport_title": "Breite der Arbeitsfläche zum Testen von responsivem Design",
@@ -569,6 +576,7 @@
   },
 
   "status": {
+    "zoom": "Zoom: {percent} %",
     "section_shown": "Der Abschnitt „{section}“ war ausgeblendet: er wird wieder angezeigt",
     "prefs_window_failed": "⚠ Das Fenster „Einstellungen“ konnte nicht geöffnet werden: {error}",
     "prefs_no_storage": "⚠ Kein Speicherort für die Einstellungen: gelten nur für diese Sitzung",

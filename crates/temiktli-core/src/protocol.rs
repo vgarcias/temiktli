@@ -191,6 +191,10 @@ pub enum FromWebview {
     SetPrefs { prefs: serde_json::Value },
     /// Vuelve las preferencias a sus valores por defecto.
     ResetPrefs,
+    /// Acerca (`step` > 0), aleja (`step` < 0) o devuelve a 100 % (`step` = 0) el zoom del lienzo.
+    ZoomCanvas { step: i32 },
+    /// Vista → Código primero: el código va antes que el lienzo (arriba o a la izquierda).
+    SetCodeFirst { on: bool },
     /// Abre la ventana Preferencias.
     OpenPreferences,
     /// La ventana Preferencias se cerró.

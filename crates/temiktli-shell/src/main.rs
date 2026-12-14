@@ -4139,6 +4139,14 @@ impl App {
                 self.auto_review = on;
                 self.note_pref(PrefChange::AutoReview(on));
             }
+            FromWebview::ZoomCanvas { step } => {
+                self.close_menu();
+                self.note_pref(PrefChange::Zoom(step));
+            }
+            FromWebview::SetCodeFirst { on } => {
+                self.close_menu();
+                self.note_pref(PrefChange::CodeFirst(on));
+            }
             FromWebview::SetPrefs { prefs } => self.set_prefs(Prefs::from_value(&prefs)),
             FromWebview::ResetPrefs => {
                 // `wrap` y `review_on_save` quedan fijados: así no se vuelven a migrar.
@@ -7151,6 +7159,52 @@ mod tests {
     }
 
     #[test]
+    fn zoom_and_code_first_are_noted_and_saved() {
+        let mut p = Prefs::default();
+        assert!(note_pref(&mut p, PrefChange::Zoom(1)));
+        assert_eq!(p.canvas_zoom, 110);
+        assert!(note_pref(&mut p, PrefChange::Zoom(-1)) && note_pref(&mut p, PrefChange::Zoom(-1)));
+        assert_eq!(p.canvas_zoom, 90);
+        assert!(note_pref(&mut p, PrefChange::Zoom(0)), "Ctrl+0 vuelve a 100");
+        assert_eq!(p.canvas_zoom, 100);
+        assert!(!note_pref(&mut p, PrefChange::Zoom(0)), "ya al 100 %: nada que guardar");
+        p.canvas_zoom = 150;
+        assert!(!note_pref(&mut p, PrefChange::Zoom(1)), "en el tope no cambia, no se guarda");
+        assert!(note_pref(&mut p, PrefChange::CodeFirst(true)) && p.code_first);
+        assert!(!note_pref(&mut p, PrefChange::CodeFirst(true)));
+        // Los dos mensajes pasan por `note_pref` (que guarda y reparte).
+        let src = include_str!("main.rs");
+        for call in ["PrefChange::Zoom(step)", "PrefChange::CodeFirst(on)"] {
+            assert!(src.contains(&format!("self.note_pref({call})")), "{call}");
+        }
+        // El porcentaje de la barra viaja con las preferencias: la barra lo lee de `prefs.canvas_zoom`.
+        assert!(TOOLBAR_HTML.contains("canvas_zoom") && TOOLBAR_HTML.contains("status.zoom"));
+    }
+
+    #[test]
+    fn every_view_zooms_the_canvas_with_ctrl_plus() {
+        for (name, src) in [
+            ("editor-inject.js", INJECT_JS),
+            ("panel.html", PANEL_HTML_SRC),
+            ("toolbar.html", TOOLBAR_HTML),
+            ("popup.html", POPUP_HTML_SRC),
+            ("code.html", CODE_HTML),
+            ("prefs.html", PREFS_HTML_SRC),
+        ] {
+            for part in ["type: 'ZoomCanvas'", "NumpadAdd", "NumpadSubtract", "Numpad0", "'Equal'", "'Minus'", "'Digit0'"] {
+                assert!(src.contains(part), "{name}: sin {part}");
+            }
+        }
+        // Ctrl + rueda, solo en el lienzo.
+        assert!(INJECT_JS.contains("'wheel'") && INJECT_JS.contains("deltaY"));
+        for (name, src) in [("panel.html", PANEL_HTML_SRC), ("toolbar.html", TOOLBAR_HTML), ("code.html", CODE_HTML)] {
+            assert!(!src.contains("'wheel'"), "{name}: la rueda es solo del lienzo");
+        }
+        // Vista → Zoom y Vista → Código primero.
+        assert!(POPUP_HTML_SRC.contains(r#"id="sub-zoom""#) && POPUP_HTML_SRC.contains("type: 'SetCodeFirst'"));
+    }
+
+    #[test]
     fn the_language_moved_to_preferences() {
         assert!(!POPUP_HTML_SRC.contains("data-sub=\"language\"") && !POPUP_HTML_SRC.contains("sub-language"));
         assert!(PREFS_HTML_SRC.contains("type: 'SetLanguage'"));
@@ -7830,6 +7884,10 @@ enum PrefChange {
     Split(Fractions),
     /// La casilla `autorev` del menú Revisión.
     AutoReview(bool),
+    /// Ctrl + `+`/`-`/`0`, Ctrl + rueda o Vista → Zoom: `+1` acerca, `-1` aleja, `0` vuelve a 100 %.
+    Zoom(i32),
+    /// La casilla Vista → Código primero.
+    CodeFirst(bool),
 }
 
 /// Anota `change` en `prefs`. Devuelve si cambió algo (y entonces hay que guardar y repartir).
@@ -7841,6 +7899,14 @@ fn note_pref(prefs: &mut Prefs, change: PrefChange) -> bool {
             prefs.split_side = f.side;
         }
         PrefChange::AutoReview(on) if prefs.review_on_save != Some(on) => prefs.review_on_save = Some(on),
+        PrefChange::Zoom(step) => {
+            let before = prefs.canvas_zoom;
+            prefs.step_zoom(step);
+            if prefs.canvas_zoom == before {
+                return false;
+            }
+        }
+        PrefChange::CodeFirst(on) if prefs.code_first != on => prefs.code_first = on,
         _ => return false,
     }
     true

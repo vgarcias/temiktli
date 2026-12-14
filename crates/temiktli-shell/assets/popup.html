@@ -48,7 +48,7 @@
   .item:focus-visible { outline-offset: -2px; }
   body:focus-visible { outline: none; }
   .item::before { content: ""; width: 12px; flex: none; }
-  .sublist .item.on::before, #panel-toggle.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
+  .sublist .item.on::before, #panel-toggle.on::before, #codefirst-toggle.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
                               border-width: 0 0 1.75px 1.75px; transform: rotate(-45deg); }
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
   /* Pantalla de inicio */
@@ -252,8 +252,10 @@
     <button class="item sub" data-sub="viewport"><span class="grow" data-i18n="menu.view.viewport"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="layout"><span class="grow" data-i18n="menu.view.layout"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="theme"><span class="grow" data-i18n="menu.view.theme"></span><span class="arrow"></span></button>
+    <button class="item sub" data-sub="zoom"><span class="grow" data-i18n="menu.view.zoom"></span><span class="arrow"></span></button>
     <div class="rule"></div>
     <button class="item" id="panel-toggle" role="menuitemcheckbox" aria-checked="true"><span class="grow" data-i18n="menu.view.panel"></span></button>
+    <button class="item" id="codefirst-toggle" role="menuitemcheckbox" aria-checked="false" data-i18n-title="menu.view.code_first_title"><span class="grow" data-i18n="menu.view.code_first"></span></button>
   </div>
   <div class="sublist" id="sub-viewport" hidden data-i18n-title="menu.view.viewport_title">
     <button class="item" data-value=""><span class="grow" data-i18n="menu.view.viewport_full"></span></button>
@@ -271,6 +273,11 @@
     <button class="item" data-value="system"><span class="grow" data-i18n="menu.view.theme_system"></span></button>
     <button class="item" data-value="light"><span class="grow" data-i18n="menu.view.theme_light"></span></button>
     <button class="item" data-value="dark"><span class="grow" data-i18n="menu.view.theme_dark"></span></button>
+  </div>
+  <div class="sublist" id="sub-zoom" hidden data-i18n-title="menu.view.zoom_title">
+    <button class="item" data-step="1"><span class="grow" data-i18n="menu.view.zoom_in"></span><kbd>Ctrl++</kbd></button>
+    <button class="item" data-step="-1"><span class="grow" data-i18n="menu.view.zoom_out"></span><kbd>Ctrl+-</kbd></button>
+    <button class="item" data-step="0"><span class="grow" data-i18n="menu.view.zoom_reset"></span><kbd>Ctrl+0</kbd></button>
   </div>
 </div>
 
@@ -343,7 +350,7 @@
     root.querySelectorAll('.list, .sublist').forEach((m) => { if (m.id !== 'help-list') m.setAttribute('role', 'menu'); });
     root.querySelectorAll('.item').forEach((b) => {
       const choice = b.dataset.value !== undefined;
-      if (b.id !== 'panel-toggle') b.setAttribute('role', choice ? 'menuitemradio' : 'menuitem');
+      if (b.id !== 'panel-toggle' && b.id !== 'codefirst-toggle') b.setAttribute('role', choice ? 'menuitemradio' : 'menuitem');
       if (b.classList.contains('sub')) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', String(b.classList.contains('open'))); }
       if (b.classList.contains('disabled')) b.setAttribute('aria-disabled', 'true');
     });
@@ -676,11 +683,25 @@
     close();
   });
 
+  // Vista → Zoom: acercar, alejar y tamaño real. Rust guarda el zoom y lo aplica al lienzo.
+  $('sub-zoom').querySelectorAll('.item').forEach((b) =>
+    b.addEventListener('click', () => { close(); send({ type: 'ZoomCanvas', step: Number(b.dataset.step) }); }));
+
+  // Vista → Código primero: una casilla (la misma preferencia que la de la ventana Preferencias).
+  $('codefirst-toggle').addEventListener('click', () => {
+    if (!state || !state.prefs) return;
+    close();
+    send({ type: 'SetCodeFirst', on: !state.prefs.code_first });
+  });
+
   function markChoices() {
     if (!state) return;
     const shown = !state.prefs || state.prefs.show_panel !== false;
     $('panel-toggle').classList.toggle('on', shown);
     $('panel-toggle').setAttribute('aria-checked', String(shown));
+    const first = !!(state.prefs && state.prefs.code_first);
+    $('codefirst-toggle').classList.toggle('on', first);
+    $('codefirst-toggle').setAttribute('aria-checked', String(first));
     const now = {
       viewport: state.viewport === null ? '' : String(state.viewport),
       layout: state.layout,
@@ -1377,6 +1398,15 @@
   // Guardar y deshacer funcionan también con un menú abierto (se cierra y se ejecuta la orden).
   // Con el editor de un fragmento abierto, Ctrl+S guarda el fragmento (como su botón) y no el
   // documento: el menú sigue abierto y lo escrito no se pierde.
+  // Ctrl + `+` (o `=`), `-` y `0`, sin Alt: acercar, alejar y tamaño real (+1, -1, 0). Se mira
+  // `key` y también `code`, por las distribuciones de teclado donde el `+` pide Mayús.
+  const zoomKey = (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+    if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') return 1;
+    if (e.key === '-' || e.code === 'Minus' || e.code === 'NumpadSubtract') return -1;
+    if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') return 0;
+    return null;
+  };
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
@@ -1384,6 +1414,9 @@
     const typing = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
     // Ctrl+, abre la ventana Preferencias: primero se cierra el menú.
     if (mod && e.key === ',') { e.preventDefault(); close(); send({ type: 'OpenPreferences' }); return; }
+    // Ctrl + `+`, `-` y `0`: el zoom del lienzo; el menú se cierra antes.
+    const zoom = zoomKey(e);
+    if (zoom !== null) { e.preventDefault(); close(); send({ type: 'ZoomCanvas', step: zoom }); return; }
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';

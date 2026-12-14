@@ -137,6 +137,13 @@
       "redo": "Ripeti"
     },
     "view": {
+      "zoom": "Zoom",
+      "zoom_title": "Ingrandisce o riduce la pagina in modifica, senza cambiarla",
+      "zoom_in": "Ingrandisci",
+      "zoom_out": "Riduci",
+      "zoom_reset": "Dimensione reale",
+      "code_first": "Codice per primo",
+      "code_first_title": "Mette la vista del codice prima della tela: sopra o alla sua sinistra",
       "panel": "Pannello laterale",
       "viewport": "Larghezza di prova",
       "viewport_title": "Larghezza dell'area di lavoro per provare il design responsive",
@@ -569,6 +576,7 @@
   },
 
   "status": {
+    "zoom": "Zoom: {percent} %",
     "section_shown": "La sezione «{section}» era nascosta: viene mostrata di nuovo",
     "prefs_window_failed": "⚠ Impossibile aprire la finestra Preferenze: {error}",
     "prefs_no_storage": "⚠ Nessun posto dove salvare le preferenze: valgono solo per questa sessione",

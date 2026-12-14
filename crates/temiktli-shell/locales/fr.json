@@ -137,6 +137,13 @@
       "redo": "Rétablir"
     },
     "view": {
+      "zoom": "Zoom",
+      "zoom_title": "Agrandit ou réduit la page en cours de modification, sans la changer",
+      "zoom_in": "Zoom avant",
+      "zoom_out": "Zoom arrière",
+      "zoom_reset": "Taille réelle",
+      "code_first": "Code en premier",
+      "code_first_title": "Place la vue du code avant le canevas : au-dessus, ou à sa gauche",
       "panel": "Panneau latéral",
       "viewport": "Largeur de test",
       "viewport_title": "Largeur du canevas pour tester le design responsive",
@@ -569,6 +576,7 @@
   },
 
   "status": {
+    "zoom": "Zoom : {percent} %",
     "section_shown": "La section « {section} » était masquée : elle est de nouveau affichée",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",
     "prefs_no_storage": "⚠ Aucun endroit où enregistrer les préférences : elles ne s’appliquent qu’à cette session",

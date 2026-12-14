@@ -137,6 +137,13 @@
       "redo": "Rehacer"
     },
     "view": {
+      "zoom": "Zoom",
+      "zoom_title": "Acerca o aleja la página que se edita, sin cambiarla",
+      "zoom_in": "Acercar",
+      "zoom_out": "Alejar",
+      "zoom_reset": "Tamaño real",
+      "code_first": "Código primero",
+      "code_first_title": "Pone la vista de código antes que el lienzo: encima, o a su izquierda",
       "panel": "Panel lateral",
       "viewport": "Ancho de prueba",
       "viewport_title": "Ancho del lienzo para probar diseño responsivo",
@@ -569,6 +576,7 @@
   },
 
   "status": {
+    "zoom": "Zoom: {percent} %",
     "section_shown": "La sección «{section}» estaba oculta: se vuelve a mostrar",
     "prefs_window_failed": "⚠ No se pudo abrir la ventana Preferencias: {error}",
     "prefs_no_storage": "⚠ No hay dónde guardar las preferencias: solo se aplican en esta sesión",
