@@ -84,7 +84,7 @@ reescriben.
 | Arrastrar para mover, con validación de anidado | Sí (`tags.rs:212`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
 | Copiar / pegar elementos | Sí, texto original (`source.rs:685-719`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
-| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) y zoom 0,5–1,5 | ➕ Completar (opcional) |
+| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) | ➕ Completar 414 y 1280 (opcional). El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × zoom y la página sigue viendo el ancho anunciado |
 | Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (se guarda desde la Fase 16) | Código / dividida / en vivo, orientación y tamaño guardados | ✅ Temiktli (la disposición y el divisor se guardan desde la Fase 16) |
 
 ### 1.5 Vista de código
@@ -139,13 +139,13 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Idioma de la interfaz | 7 idiomas, 618 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
+| Idioma de la interfaz | 7 idiomas, unas 1300 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
 | Paquetes de idioma externos del usuario | Sí: archivos `<datos>/languages/*.json` con el formato de `locales`; añaden un idioma o corrigen uno incluido | Sí (`i18n.rs:136`) | ✅ Fase 17 (formato propio, con claves; ver §3.4) |
 | **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
 | Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Idioma y ~25 preferencias (`Prefs`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: ✅ Fase 17 |
 | Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ✅ Fase 16 |
 | Escala de la interfaz | Preferencias → General, de 80 a 160 % en pasos de 10; agranda barra, panel, vista de código, menús y Preferencias, y el tamaño mínimo de la ventana crece con ella (sin pasar de la pantalla) | Sí | ✅ Fase 17 |
-| Zoom del lienzo | Preferencias → General (de 50 a 150 %), Vista → Zoom, Ctrl con `+`, `=`, `-` y `0` desde cualquier vista y Ctrl+rueda sobre el lienzo; el porcentaje sale en la barra de estado si no es 100 | Sí (0,5–1,5) | ✅ Fase 17 (no cambia el HTML ni el CSS de la página) |
+| Zoom del lienzo | Preferencias → Vista (de 50 a 150 %), Vista → Zoom, Ctrl con `+`, `=`, `-` y `0` desde cualquier vista y Ctrl+rueda sobre el lienzo; el porcentaje sale en la barra de estado si no es 100 | Sí (0,5–1,5) | ✅ Fase 17 (no cambia el HTML ni el CSS de la página) |
 | Orden de la vista dividida | «Código primero»: Preferencias → Vista y Vista → Código primero; el código va arriba o a la izquierda | Sí | ✅ Fase 17 |
 | Barra de título que sigue al tema | Sí, en la ventana principal y en Preferencias | No aplica | ✅ Fase 17 |
 | Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
@@ -370,10 +370,11 @@ La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la
   control queda fuera de su vista y que no hay desbordamiento horizontal. Sirvió para encontrar un
   fallo: las listas de Archivo y de Etiquetas dejaban opciones por debajo de la ventana, sin forma de
   alcanzarlas; ahora la lista se desplaza.
-- **Zoom del lienzo** (de 50 a 150 %): Preferencias → General, Vista → Zoom, Ctrl con `+`, `=`, `-`
+- **Zoom del lienzo** (de 50 a 150 %): Preferencias → Vista, Vista → Zoom, Ctrl con `+`, `=`, `-`
   y `0` desde cualquier vista, y Ctrl+rueda solo sobre el lienzo. Solo cambia la vista del lienzo:
   el HTML y el CSS de la página no se tocan, y sus reglas `@media` ven el ancho dividido por el
-  zoom. La barra de estado muestra el porcentaje cuando no es 100. El e2e `zoom` comprueba que al
+  zoom. Con un ancho de prueba (375, 768, 1024) es al revés: el marco mide ancho × escala × zoom
+  (recortado a lo que cabe) y la página sigue viendo el ancho anunciado. La barra de estado muestra el porcentaje cuando no es 100. El e2e `zoom` comprueba que al
   150 % un clic selecciona el elemento pulsado.
 - **Código primero** (Preferencias → Vista y Vista → Código primero): en «abajo», el código arriba;
   en «al lado», a la izquierda. El divisor sigue guardando la parte del código. Se arrastra con el

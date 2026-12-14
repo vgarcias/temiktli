@@ -88,6 +88,8 @@ queda en el de serie.
 - El tamaño mínimo de la ventana principal (hoy 760 × 480) y el de Preferencias (hoy 560 × 400)
   crecen con la escala. *(Decisión del diseño: es lo que garantiza que nada quede fuera de su zona;
   el panel no se estrecha.)*
+- El mínimo se recorta a la pantalla: es `min(base × escala, pantalla − marco de la ventana)`. En
+  pantallas pequeñas la garantía del 160 % cede ante la pantalla. *(Decisión al construir, Tarea 3.)*
 - Las medidas que Rust fija en píxeles lógicos para esas vistas se multiplican por la escala: el
   alto de la barra, el ancho del panel lateral (`PANEL_WIDTH_LOGICAL`), el tamaño y la posición del
   menú emergente (`popup_px`), y todo lo que dependa de ellos en `boxes`, `fraction_at` y el
@@ -100,7 +102,9 @@ queda en el de serie.
 ### 2. Zoom del lienzo
 
 - Se aplica con `WebView::zoom(zoom)` solo al lienzo. Es el zoom de un navegador: el HTML y el CSS
-  del usuario no cambian; sus reglas `@media` ven el ancho dividido por el zoom.
+  del usuario no cambian; sus reglas `@media` ven el ancho dividido por el zoom. *(Con un ancho de
+  prueba —375, 768, 1024— el marco del lienzo mide ancho × escala × zoom, recortado al espacio
+  disponible, y la página sigue viendo el ancho anunciado; el zoom solo agranda o achica el marco.)*
 - Atajos: Ctrl + `+` (y Ctrl + `=`), Ctrl + `-` y Ctrl + `0` (vuelve al 100 %) acercan o alejan el
   lienzo desde cualquier vista, como Ctrl + , abre Preferencias desde cualquiera; hoy ninguna vista
   los usa. Ctrl + rueda, solo sobre el lienzo. Los mismos están en Vista → Zoom (Acercar, Alejar,
@@ -122,8 +126,10 @@ queda en el de serie.
   código a la izquierda y el lienzo a la derecha. «Solo lienzo» y «solo código» no cambian.
 - El divisor sigue guardando la parte del código (`split_below`, `split_side`), así que su tamaño se
   conserva al cambiar el orden.
-- El rótulo del divisor («Tamaño de la vista de código») y su teclado no cambian; las flechas
-  siguen moviendo el divisor en la dirección en que se pulsan.
+- El rótulo del divisor («Tamaño de la vista de código») no cambia. El divisor se mueve solo con el
+  ratón.
+  *(Corregido al construir: el divisor no tiene teclado, ni antes ni ahora; su alternativa con
+  teclado son los campos de Preferencias → Vista.)*
 
 ### 4. Idiomas como archivo
 
