@@ -8403,9 +8403,12 @@ fn show_prefs_window(
         }
         return;
     }
-    let size = LogicalSize::new(720.0, 520.0);
-    // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas).
+    // Con la escala alta el mínimo escalado supera los 720 × 520: ya nace con él, para que
+    // `sync_windows` no la agrande después (y la recoloque en la pantalla principal).
     let scale = main.scale_factor();
+    let min = capped_min_size(PREFS_MIN_LOGICAL, app.prefs.ui_factor(), screen_size(main), scale);
+    let size = LogicalSize::new(720.0_f64.max(min.width), 520.0_f64.max(min.height));
+    // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas).
     let (outer, at) = (main.outer_size(), main.outer_position().unwrap_or_default());
     let physical: PhysicalSize<u32> = size.to_physical(scale);
     let x = at.x + (outer.width as i32 - physical.width as i32) / 2;
@@ -8414,7 +8417,7 @@ fn show_prefs_window(
         .with_title(t("prefs.title"))
         .with_window_icon(window_icon())
         .with_inner_size(size)
-        .with_min_inner_size(min_size(PREFS_MIN_LOGICAL, 1.0))
+        .with_min_inner_size(min)
         .with_theme(window_theme(&app.prefs))
         .with_position(tao::dpi::PhysicalPosition::new(x, y));
     #[cfg(windows)]
