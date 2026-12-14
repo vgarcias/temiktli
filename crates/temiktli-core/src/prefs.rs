@@ -49,7 +49,7 @@ pub struct Prefs {
     pub ui_scale: u16,
     /// Zoom del lienzo en %, de 50 a 150 en pasos de 10.
     pub canvas_zoom: u16,
-    /// Al abrir un archivo, el código a la vista en lugar del lienzo.
+    /// En la vista dividida, el código va antes que el lienzo (arriba o a la izquierda).
     pub code_first: bool,
 }
 
