@@ -71,7 +71,6 @@
   /* El diálogo de la plantilla: parte de la página (como la confirmación de Restablecer). */
   #prefs-template { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
                     background: color-mix(in srgb, var(--bg) 60%, transparent); z-index: 10; }
-  #prefs-template[hidden] { display: none; }
   #prefs-template .box { background: var(--panel); border: 1px solid var(--line-ctl); border-radius: var(--radius);
                          padding: 16px 18px; width: min(440px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto;
                          box-shadow: 0 8px 28px rgba(0, 0, 0, .3); }
@@ -504,16 +503,17 @@
   const dialog = $('prefs-template');
   const behind = ['prefs-sections', 'main-area', 'prefs-footer'].map($);
   const fields = () => Array.from(dialog.querySelectorAll('input, button')).filter((x) => !x.hidden && !x.disabled);
-  function showResult(el, text, ok) {
+  // `kind`: 'ok', 'info' (un «no hizo falta», sin rojo) o 'bad' (solo este va en rojo).
+  function showResult(el, text, kind) {
     el.textContent = text;
-    el.classList.toggle('ok', ok);
-    el.classList.toggle('bad', !ok);
+    el.classList.toggle('ok', kind === 'ok');
+    el.classList.toggle('bad', kind === 'bad');
     el.hidden = !text;
   }
   function openTemplate() {
     $('template-name').value = '';
     $('template-code').value = '';
-    showResult($('template-notice'), '', true);
+    showResult($('template-notice'), '', 'ok');
     $('template-open').hidden = true;
     dialog.hidden = false;
     // Lo de detrás no recibe foco ni clics mientras el diálogo está abierto.
@@ -531,7 +531,7 @@
   $('template-open').addEventListener('click', () => send({ type: 'OpenLanguagesFolder' }));
   $('template-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    showResult($('template-notice'), '', true);
+    showResult($('template-notice'), '', 'ok');
     $('template-open').hidden = true;
     send({ type: 'CreateLanguageTemplate', code: $('template-code').value.trim(), name: $('template-name').value.trim() });
   });
@@ -579,13 +579,13 @@
       render();
     },
     // Lo que Rust cuenta de los idiomas de archivo: en el diálogo si está abierto, si no junto a los botones.
-    notice(text, ok) {
+    notice(text, kind) {
       if (!dialog.hidden) {
-        showResult($('template-notice'), text, ok);
-        $('template-open').hidden = !ok;
+        showResult($('template-notice'), text, kind);
+        $('template-open').hidden = kind === 'bad';
         return;
       }
-      showResult($('languages-notice'), text, ok);
+      showResult($('languages-notice'), text, kind);
     },
   };
   if (window.__prefsInitial) window.__prefs.update(window.__prefsInitial);

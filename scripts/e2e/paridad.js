@@ -2787,6 +2787,10 @@ async function scenarioPreferences(root) {
     await pw.fill('#template-name', 'Esperanto');
     await pw.click('#template-create');
     ok('un código que no vale lo dice y no escribe nada', !!(await until(() => pw.evaluate(() => /no vale!/.test(document.getElementById('template-notice').textContent)), 4000)) && !fs.existsSync(langDir));
+    // Un nombre reservado de Windows tampoco vale.
+    await pw.fill('#template-code', 'CON');
+    await pw.click('#template-create');
+    ok('el código CON da el aviso de código no válido y no escribe nada', !!(await until(() => pw.evaluate(() => /CON.*no es un código válido/.test(document.getElementById('template-notice').textContent) && document.getElementById('template-notice').classList.contains('bad')), 4000)) && !fs.existsSync(langDir));
     await pw.fill('#template-code', 'eo');
     await pw.click('#template-create');
     const eoFile = path.join(langDir, 'eo.json');
@@ -2797,6 +2801,7 @@ async function scenarioPreferences(root) {
     ok('…y el diálogo lo dice y ofrece abrir la carpeta', !!(await until(() => pw.evaluate(() => /eo\.json/.test(document.getElementById('template-notice').textContent) && !document.getElementById('template-open').hidden), 4000)));
     await pw.click('#template-create');
     ok('repetirla dice que ya existe y no la cambia', !!(await until(() => pw.evaluate(() => /ya existe/.test(document.getElementById('template-notice').textContent)), 4000)));
+    ok('…sin pintarlo de error y con «Abrir carpeta»', await pw.evaluate(() => !document.getElementById('template-notice').classList.contains('bad') && !document.getElementById('template-open').hidden));
     // 3. Con un texto traducido y reiniciando, Esperanto sale en el selector y, elegido, traduce la interfaz.
     tpl.menu.file.open = 'Malfermi';
     fs.writeFileSync(eoFile, JSON.stringify(tpl, null, 2));
@@ -2818,8 +2823,9 @@ async function scenarioPreferences(root) {
     // El idioma guardado que falta: se arranca sin él, se avisa y config.json no se toca.
     await close(s);
     fs.rmSync(eoFile);
-    s = await launch(APP, path.join(root, 'normal.html'), root, '');
-    ok('sin el archivo del idioma guardado, el aviso lo nombra', !!(await until(async () => /eo[»”]/.test(await status()), 4000)), await status());
+    // En inglés (TEMIKTLI_LANG manda sobre lo guardado): el aviso dice qué idioma se usa en su lugar.
+    s = await launch(APP, path.join(root, 'normal.html'), root, 'en');
+    ok('sin el archivo del idioma guardado, el aviso lo nombra y dice que se usa English', !!(await until(async () => /eo[»”].*English/.test(await status()), 4000)), await status());
     ok('…y config.json sigue guardando eo', stored().language === 'eo', JSON.stringify(stored().language));
     // 5. Restablecer devuelve la escala, el zoom y «Código primero» a los valores de serie.
     pw = await openPrefs();

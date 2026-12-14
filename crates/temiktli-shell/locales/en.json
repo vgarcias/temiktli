@@ -518,6 +518,7 @@
   },
 
   "prefs": {
+    "languages_open_failed": "Could not open the folder “{path}”: {error}",
     "ui_scale": "Interface scale",
     "ui_scale_title": "Makes the whole interface larger or smaller",
     "canvas_zoom": "Canvas zoom",
@@ -600,7 +601,7 @@
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "The page sees {seen} px of the {width} px requested: it does not fit.",
     "languages_ignored": "⚠ Language files ignored: {files}.",
-    "language_missing": "⚠ The saved language “{code}” was not found; another one is used.",
+    "language_missing": "⚠ The saved language “{code}” was not found; using {language}.",
     "zoom": "Zoom: {percent}%",
     "section_shown": "The \"{section}\" section was hidden: it is shown again",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",

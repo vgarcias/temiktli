@@ -518,6 +518,7 @@
   },
 
   "prefs": {
+    "languages_open_failed": "Não foi possível abrir a pasta “{path}”: {error}",
     "ui_scale": "Escala da interface",
     "ui_scale_title": "Aumenta ou diminui toda a interface",
     "canvas_zoom": "Zoom da tela",
@@ -600,7 +601,7 @@
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "A página vê {seen} px dos {width} px pedidos: não cabe.",
     "languages_ignored": "⚠ Arquivos de idioma ignorados: {files}.",
-    "language_missing": "⚠ O idioma salvo “{code}” não foi encontrado; outro é usado.",
+    "language_missing": "⚠ O idioma salvo “{code}” não foi encontrado; usando {language}.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "A secção «{section}» estava oculta: volta a mostrar-se",
     "prefs_window_failed": "⚠ Não foi possível abrir a janela Preferências: {error}",

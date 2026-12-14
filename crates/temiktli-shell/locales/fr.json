@@ -518,6 +518,7 @@
   },
 
   "prefs": {
+    "languages_open_failed": "Impossible d’ouvrir le dossier « {path} » : {error}",
     "ui_scale": "Échelle de l’interface",
     "ui_scale_title": "Agrandit ou réduit toute l’interface",
     "canvas_zoom": "Zoom du canevas",
@@ -600,7 +601,7 @@
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "La page voit {seen} px sur les {width} px demandés : elle ne tient pas.",
     "languages_ignored": "⚠ Fichiers de langue ignorés : {files}.",
-    "language_missing": "⚠ La langue enregistrée « {code} » est introuvable ; une autre est utilisée.",
+    "language_missing": "⚠ La langue enregistrée « {code} » est introuvable ; {language} est utilisée.",
     "zoom": "Zoom : {percent} %",
     "section_shown": "La section « {section} » était masquée : elle est de nouveau affichée",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",

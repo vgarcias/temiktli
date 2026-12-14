@@ -518,6 +518,7 @@
   },
 
   "prefs": {
+    "languages_open_failed": "Der Ordner „{path}“ konnte nicht geöffnet werden: {error}",
     "ui_scale": "Skalierung der Oberfläche",
     "ui_scale_title": "Vergrößert oder verkleinert die gesamte Oberfläche",
     "canvas_zoom": "Zoom der Zeichenfläche",
@@ -600,7 +601,7 @@
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "Die Seite sieht {seen} px der angeforderten {width} px: es passt nicht.",
     "languages_ignored": "⚠ Sprachdateien ignoriert: {files}.",
-    "language_missing": "⚠ Die gespeicherte Sprache „{code}“ wurde nicht gefunden; es wird eine andere verwendet.",
+    "language_missing": "⚠ Die gespeicherte Sprache „{code}“ wurde nicht gefunden; verwendet wird {language}.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "Der Abschnitt „{section}“ war ausgeblendet: er wird wieder angezeigt",
     "prefs_window_failed": "⚠ Das Fenster „Einstellungen“ konnte nicht geöffnet werden: {error}",

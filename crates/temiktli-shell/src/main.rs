@@ -141,9 +141,6 @@ fn prefs_page(prefs: &Prefs) -> String {
     with_i18n(PREFS_HTML_SRC, prefs)
 }
 
-/// Lo que recibe la ventana Preferencias (`__prefs.update`): las preferencias, si hay dónde
-/// guardarlas, el idioma elegido (que vive fuera de `Prefs`) y, con un acento corregido para que
-/// se lea, los dos colores que se usan (`accent_colors`; si no, `null`).
 /// ¿Es esta la primera vez que se avisa? Marca la bandera: las siguientes veces, no.
 fn first_warning(warned: &mut bool) -> bool {
     !std::mem::replace(warned, true)
@@ -167,16 +164,37 @@ fn startup_language(saved: Option<&str>, available: impl Fn(&str) -> bool) -> (O
 }
 
 /// El aviso de arranque sobre los idiomas de archivo: una sola línea con los archivos ignorados y
-/// el idioma guardado que falta. Vacío si no hay nada que decir.
-fn language_startup_notice(ignored: &[String], missing: Option<&str>) -> String {
+/// el idioma guardado que falta (`missing` = código guardado y nombre del idioma que se usa en su
+/// lugar). Vacío si no hay nada que decir.
+fn language_startup_notice(ignored: &[String], missing: Option<(&str, &str)>) -> String {
     let mut parts = Vec::new();
     if !ignored.is_empty() {
         parts.push(t!("status.languages_ignored", files = ignored.join(", ")));
     }
-    if let Some(code) = missing {
-        parts.push(t!("status.language_missing", code = code));
+    if let Some((code, language)) = missing {
+        parts.push(t!("status.language_missing", code = code, language = language));
     }
     parts.join(" ")
+}
+
+/// Cómo se pinta un aviso de la ventana Preferencias: `Ok` y `Info` no van en rojo (`Info` es un
+/// «no hizo falta»); `Bad` sí.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoticeKind {
+    Ok,
+    Info,
+    Bad,
+}
+
+impl NoticeKind {
+    /// Cómo llega a la página.
+    fn as_str(self) -> &'static str {
+        match self {
+            NoticeKind::Ok => "ok",
+            NoticeKind::Info => "info",
+            NoticeKind::Bad => "bad",
+        }
+    }
 }
 
 /// Qué pasó al pedir la plantilla de un idioma.
@@ -215,6 +233,9 @@ fn write_language_template(dir: &Path, code: &str, name: &str) -> TemplateOutcom
     }
 }
 
+/// Lo que recibe la ventana Preferencias (`__prefs.update`): las preferencias, si hay dónde
+/// guardarlas, el idioma elegido (que vive fuera de `Prefs`) y, con un acento corregido para que
+/// se lea, los dos colores que se usan (`accent_colors`; si no, `null`).
 fn prefs_window_json(prefs: &Prefs, storage: bool, language: &str, languages_dir: bool) -> String {
     let accent_colors = prefs
         .accent
@@ -1217,6 +1238,8 @@ struct App {
     last_layout: Option<(Zones, (bool, bool), Option<Px>)>,
     /// Lo último que se dijo a la franja sobre el ancho de prueba recortado (pedido, visto).
     clip_sent: Option<Option<(u32, u32)>>,
+    /// La carpeta de los idiomas de archivo, calculada una vez al arrancar (`languages_dir`).
+    languages_dir: Option<PathBuf>,
     /// Escala, tema y ventana de Preferencias con los que se ajustaron las ventanas (`sync_windows`).
     synced_windows: Option<(u16, String, Option<tao::window::WindowId>)>,
     /// Menú desplegable abierto (`insert`, `view`, `search` o `review`) y dónde empieza (lógico).
@@ -1582,7 +1605,7 @@ impl App {
     fn push_prefs(&self) {
         self.push_code_prefs();
         if let Some(view) = &self.prefs_view {
-            let data = prefs_window_json(&self.prefs, self.config_path.is_some(), &self.language, languages_dir().is_some());
+            let data = prefs_window_json(&self.prefs, self.config_path.is_some(), &self.language, self.languages_dir.is_some());
             eval(view, &format!("window.__prefs && window.__prefs.update({data})"));
         }
         // El tema y el acento de la aplicación, en cada vista propia. El lienzo solo recibe el acento
@@ -4577,37 +4600,39 @@ impl App {
     }
 
     /// Un aviso en la ventana Preferencias, junto a los botones de idioma (si está abierta).
-    fn prefs_notice(&self, text: &str, ok: bool) {
+    fn prefs_notice(&self, text: &str, kind: NoticeKind) {
         if let Some(view) = &self.prefs_view {
             let text = serde_json::to_string(text).expect("json");
-            eval(view, &format!("window.__prefs && window.__prefs.notice({text}, {ok})"));
+            let kind = kind.as_str();
+            eval(view, &format!("window.__prefs && window.__prefs.notice({text}, '{kind}')"));
         }
     }
 
     /// «Crear plantilla de idioma…»: escribe `languages/<código>.json` y lo dice en la ventana.
     fn create_language_template(&mut self, code: &str, name: &str) {
-        let Some(dir) = languages_dir() else {
-            self.prefs_notice(&t("prefs.languages_no_storage"), false);
+        let Some(dir) = self.languages_dir.clone() else {
+            self.prefs_notice(&t("prefs.languages_no_storage"), NoticeKind::Bad);
             return;
         };
-        let (text, ok) = match write_language_template(&dir, code, name) {
-            TemplateOutcome::Written(path) => (t!("prefs.template_written", path = path.display()), true),
-            TemplateOutcome::Exists(path) => (t!("prefs.template_exists", path = path.display()), false),
-            TemplateOutcome::BadCode => (t!("prefs.template_bad_code", code = code.trim()), false),
-            TemplateOutcome::Failed(e) => (t!("status.file_create_failed", path = dir.display(), error = e), false),
+        let (text, kind) = match write_language_template(&dir, code, name) {
+            TemplateOutcome::Written(path) => (t!("prefs.template_written", path = path.display()), NoticeKind::Ok),
+            TemplateOutcome::Exists(path) => (t!("prefs.template_exists", path = path.display()), NoticeKind::Info),
+            TemplateOutcome::BadCode => (t!("prefs.template_bad_code", code = code.trim()), NoticeKind::Bad),
+            TemplateOutcome::Failed(e) => (t!("status.file_create_failed", path = dir.display(), error = e), NoticeKind::Bad),
         };
-        self.prefs_notice(&text, ok);
+        self.prefs_notice(&text, kind);
     }
 
     /// «Abrir carpeta de idiomas»: la crea si falta y la abre en el explorador del sistema.
     fn open_languages_folder(&mut self) {
-        let Some(dir) = languages_dir() else {
-            self.prefs_notice(&t("prefs.languages_no_storage"), false);
+        let Some(dir) = self.languages_dir.clone() else {
+            self.prefs_notice(&t("prefs.languages_no_storage"), NoticeKind::Bad);
             return;
         };
-        let opened = std::fs::create_dir_all(&dir).and_then(|()| backups::open_folder(&dir));
-        if let Err(e) = opened {
-            self.prefs_notice(&t!("status.file_create_failed", path = dir.display(), error = e), false);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            self.prefs_notice(&t!("status.file_create_failed", path = dir.display(), error = e), NoticeKind::Bad);
+        } else if let Err(e) = backups::open_folder(&dir) {
+            self.prefs_notice(&t!("prefs.languages_open_failed", path = dir.display(), error = e), NoticeKind::Bad);
         }
     }
 
@@ -7290,7 +7315,7 @@ mod tests {
         // Idiomas de archivo: los dos botones, el diálogo de la plantilla (en la página) y su aviso.
         for needle in [
             r#"id="prefs-template""#, r#"id="template-name""#, r#"id="template-code""#, r#"id="open-languages""#,
-            "type: 'CreateLanguageTemplate'", "type: 'OpenLanguagesFolder'", "notice(text, ok)", "prefs.languages_no_storage",
+            "type: 'CreateLanguageTemplate'", "type: 'OpenLanguagesFolder'", "notice(text, kind)", "prefs.languages_no_storage",
             "data.languages_dir",
         ] {
             assert!(PREFS_HTML_SRC.contains(needle), "{needle}");
@@ -7316,6 +7341,15 @@ mod tests {
         assert_eq!(startup_language(Some("system"), available), (Some("system".to_string()), false));
         assert_eq!(startup_language(Some(" "), available), (Some(" ".to_string()), false), "un valor vacío no es un idioma que falte");
         assert_eq!(startup_language(None, available), (None, false));
+    }
+
+    #[test]
+    fn the_language_startup_notice_names_the_language_in_use() {
+        let notice = language_startup_notice(&[], Some(("eo", "English")));
+        assert!(notice.contains("eo") && notice.contains("English"), "{notice}");
+        assert_eq!(language_startup_notice(&[], None), "");
+        let both = language_startup_notice(&["x.json".to_string()], Some(("eo", "English")));
+        assert!(both.contains("x.json") && both.contains("English"), "{both}");
     }
 
     #[test]
@@ -8592,7 +8626,7 @@ fn show_prefs_window(
         Ok(w) => w,
         Err(e) => return failed(app, e.to_string()),
     };
-    let data = prefs_window_json(&app.prefs, app.config_path.is_some(), &app.language, languages_dir().is_some());
+    let data = prefs_window_json(&app.prefs, app.config_path.is_some(), &app.language, app.languages_dir.is_some());
     let proxy = proxy.clone();
     let built = webview_builder()
         .with_html(prefs_page(&app.prefs))
@@ -8630,7 +8664,8 @@ fn run() -> wry::Result<()> {
     let cfg = config_path.as_deref().map(config::load).unwrap_or_default();
     let env_lang = std::env::var("TEMIKTLI_LANG").ok();
     // Idiomas de archivo, antes de decidir el idioma: el guardado puede ser uno de ellos.
-    let loaded = languages_dir().map(|dir| i18n::load_external(&dir)).unwrap_or_default();
+    let languages_folder = languages_dir();
+    let loaded = languages_folder.as_deref().map(i18n::load_external).unwrap_or_default();
     let (saved_lang, language_missing) = startup_language(cfg.language.as_deref(), i18n::is_available);
     let lang = i18n::resolve_language(
         cli_lang.as_deref(),
@@ -8642,7 +8677,9 @@ fn run() -> wry::Result<()> {
     i18n::set_language(&lang).expect("idioma disponible");
     // `config.json` no se toca: si el archivo del idioma vuelve, el idioma vuelve.
     let language_setting = cfg.language.clone().unwrap_or_else(|| "system".into());
-    let language_notice = language_startup_notice(&loaded.ignored, language_missing.then_some(language_setting.as_str()));
+    let language_name = i18n::language_names().into_iter().find(|(c, _)| *c == i18n::language()).map(|(_, n)| n).unwrap_or_default();
+    let language_notice =
+        language_startup_notice(&loaded.ignored, language_missing.then_some((language_setting.as_str(), language_name.as_str())));
 
     // Documento inicial: el archivo pasado por argumento; sin él, el último que se abrió (con su
     // raíz de sitio); y si no hay o ya no existe, uno nuevo en blanco. Una ruta relativa se
@@ -8815,6 +8852,7 @@ fn run() -> wry::Result<()> {
         insert_category: cfg.insert_category.filter(|c| valid_category(c)),
         last_layout: None,
         clip_sent: None,
+        languages_dir: languages_folder,
         synced_windows: None,
         open_menu: None,
         menu_x: 0.0,
