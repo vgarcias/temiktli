@@ -97,36 +97,142 @@ fn parse_language(code: &str) -> Result<Dict, String> {
 }
 
 static FALLBACK: LazyLock<Dict> = LazyLock::new(|| parse_language(DEFAULT).expect("en.json válido"));
+#[cfg(not(test))]
 static ACTIVE: RwLock<Option<Dict>> = RwLock::new(None);
+// En las pruebas el idioma activo es por hilo: una prueba que activa otro idioma no cambia
+// los textos que ven las demás, que corren en paralelo.
+#[cfg(test)]
+thread_local! {
+    static ACTIVE_TEST: std::cell::RefCell<Option<Dict>> = const { std::cell::RefCell::new(None) };
+}
 
-/// Activa un idioma de `LANGUAGES` para toda la aplicación. Lo llama la shell al arrancar.
+/// Idiomas leídos de archivos externos (ver `load_external`), en orden alfabético de archivo.
+static EXTERNAL: RwLock<Vec<Dict>> = RwLock::new(Vec::new());
+
+fn set_active(dict: Option<Dict>) {
+    #[cfg(not(test))]
+    {
+        *ACTIVE.write().expect("diccionario") = dict;
+    }
+    #[cfg(test)]
+    ACTIVE_TEST.with(|a| *a.borrow_mut() = dict);
+}
+
+fn read_active<R>(f: impl FnOnce(Option<&Dict>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(ACTIVE.read().expect("diccionario").as_ref())
+    }
+    #[cfg(test)]
+    ACTIVE_TEST.with(|a| f(a.borrow().as_ref()))
+}
+
+/// Archivos de idioma ignorados al cargar, por nombre y en orden alfabético.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoadReport {
+    pub ignored: Vec<String>,
+}
+
+fn valid_code(code: &str) -> bool {
+    (1..=20).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// Registra idiomas desde pares (nombre de archivo, contenido), sustituyendo los que hubiera.
+/// Se ignora el archivo que no es JSON válido, que no trae `$meta.language`, cuyo código no es
+/// razonable o que tiene valores que no son texto ni lista de textos; con un código repetido
+/// gana el primero por orden alfabético del nombre.
+pub fn register_external(sources: &[(&str, &str)]) -> LoadReport {
+    let mut sorted: Vec<&(&str, &str)> = sources.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(b.0));
+    let mut dicts: Vec<Dict> = Vec::new();
+    let mut ignored = Vec::new();
+    for (name, content) in sorted {
+        let text = content.strip_prefix('\u{feff}').unwrap_or(content);
+        match Dict::parse(text) {
+            Ok(d) if valid_code(d.code()) && !dicts.iter().any(|o| o.code == d.code) => dicts.push(d),
+            _ => ignored.push(name.to_string()),
+        }
+    }
+    *EXTERNAL.write().expect("idiomas externos") = dicts;
+    LoadReport { ignored }
+}
+
+/// Lee `dir/*.json` y registra los idiomas válidos. Sin carpeta no registra nada.
+pub fn load_external(dir: &std::path::Path) -> LoadReport {
+    let mut files: Vec<(String, String)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+            if !is_json || !path.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let bytes = std::fs::read(&path).unwrap_or_default();
+            files.push((name, String::from_utf8_lossy(&bytes).into_owned()));
+        }
+    }
+    let sources: Vec<(&str, &str)> = files.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
+    register_external(&sources)
+}
+
+fn external(code: &str) -> Option<Dict> {
+    EXTERNAL.read().expect("idiomas externos").iter().find(|d| d.code == code).cloned()
+}
+
+/// Activa un idioma (incrustado o de archivo) para toda la aplicación. Lo llama la shell al
+/// arrancar. Un incrustado con archivo del mismo código toma encima los textos del archivo.
 pub fn set_language(code: &str) -> Result<(), String> {
-    let dict = parse_language(code)?;
-    *ACTIVE.write().expect("diccionario") = Some(dict);
+    let dict = match (parse_language(code), external(code)) {
+        (Ok(mut base), Some(file)) => {
+            base.strings.extend(file.strings);
+            base.lists.extend(file.lists);
+            base
+        }
+        (Ok(base), None) => base,
+        (Err(_), Some(file)) => file,
+        (Err(e), None) => return Err(e),
+    };
+    set_active(Some(dict));
     Ok(())
 }
 
 /// Código del idioma activo (`en` si no se activó ninguno).
 pub fn language() -> String {
-    ACTIVE.read().expect("diccionario").as_ref().map(|d| d.code.clone()).unwrap_or_else(|| DEFAULT.to_string())
+    read_active(|d| d.map(|d| d.code.clone()).unwrap_or_else(|| DEFAULT.to_string()))
 }
 
-/// ¿Está este código entre los idiomas incrustados?
+/// ¿Está este código entre los idiomas incrustados o los de archivo?
 pub fn is_available(code: &str) -> bool {
-    LANGUAGES.iter().any(|(c, _)| *c == code)
+    LANGUAGES.iter().any(|(c, _)| *c == code) || external(code).is_some()
 }
 
-/// (código, nombre en su propia lengua) de cada idioma, en el orden de `LANGUAGES`.
+/// (código, nombre en su propia lengua) de cada idioma: los incrustados en el orden de
+/// `LANGUAGES` (con el nombre del archivo si lo corrige) y luego los códigos nuevos de archivo.
 pub fn language_names() -> Vec<(String, String)> {
-    LANGUAGES
+    let files = EXTERNAL.read().expect("idiomas externos");
+    let mut out: Vec<(String, String)> = LANGUAGES
         .iter()
-        .filter_map(|(code, json)| Dict::parse(json).ok().map(|d| (code.to_string(), d.name().to_string())))
-        .collect()
+        .filter_map(|(code, json)| {
+            let d = Dict::parse(json).ok()?;
+            let name = files
+                .iter()
+                .find(|f| f.code == *code)
+                .and_then(|f| f.get("$meta.name"))
+                .unwrap_or_else(|| d.name());
+            Some((code.to_string(), name.to_string()))
+        })
+        .collect();
+    for f in files.iter() {
+        if !LANGUAGES.iter().any(|(c, _)| *c == f.code) {
+            out.push((f.code.clone(), f.name().to_string()));
+        }
+    }
+    out
 }
 
 fn with_active<R>(f: impl FnOnce(&Dict) -> R) -> R {
-    let guard = ACTIVE.read().expect("diccionario");
-    f(guard.as_ref().unwrap_or(&FALLBACK))
+    read_active(|d| f(d.unwrap_or(&FALLBACK)))
 }
 
 /// El texto de `key` en el idioma activo, o en inglés, o `[key]`.
@@ -164,6 +270,13 @@ pub fn all_lists(key: &str) -> Vec<String> {
                 if !out.contains(w) {
                     out.push(w.clone());
                 }
+            }
+        }
+    }
+    for d in EXTERNAL.read().expect("idiomas externos").iter() {
+        for w in d.list(key) {
+            if !out.contains(w) {
+                out.push(w.clone());
             }
         }
     }
@@ -208,6 +321,41 @@ pub fn flat_json() -> String {
         map.insert("$languages".into(), serde_json::Value::Array(langs));
         serde_json::Value::Object(map).to_string()
     })
+}
+
+/// Plantilla de idioma: JSON anidado con todas las claves y listas del idioma activo (con el
+/// inglés debajo), `$meta.language = code` y `$meta.name = name`, listo para traducir.
+pub fn template(code: &str, name: &str) -> String {
+    let mut flat: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+    with_active(|d| {
+        for dict in [&*FALLBACK, d] {
+            for (k, v) in &dict.strings {
+                flat.insert(k.clone(), serde_json::Value::String(v.clone()));
+            }
+            for (k, v) in &dict.lists {
+                flat.insert(k.clone(), serde_json::json!(v));
+            }
+        }
+    });
+    flat.insert("$meta.language".into(), serde_json::Value::String(code.to_string()));
+    flat.insert("$meta.name".into(), serde_json::Value::String(name.to_string()));
+    let mut root = serde_json::Map::new();
+    for (key, value) in flat {
+        let mut node = &mut root;
+        let mut parts = key.split('.').peekable();
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                node.insert(part.to_string(), value);
+                break;
+            }
+            let child = node.entry(part.to_string()).or_insert_with(|| serde_json::Value::Object(Default::default()));
+            if !child.is_object() {
+                *child = serde_json::Value::Object(Default::default());
+            }
+            node = child.as_object_mut().expect("objeto");
+        }
+    }
+    serde_json::to_string_pretty(&serde_json::Value::Object(root)).expect("json")
 }
 
 /// Código de idioma a partir de un LANGID de Windows (`GetUserDefaultUILanguage`): solo
@@ -388,6 +536,7 @@ mod tests {
 
     #[test]
     fn flat_json_carries_every_key_and_the_language_list() {
+        let _g = exclusive();
         let json: serde_json::Value = serde_json::from_str(&flat_json()).unwrap();
         assert_eq!(json["menu.file.open"], "Open…");
         assert_eq!(json["$meta.language"], "en");
@@ -396,6 +545,112 @@ mod tests {
         assert_eq!(langs.len(), LANGUAGES.len());
         assert_eq!(langs[1]["code"], "es");
         assert_eq!(langs[1]["name"], "Español");
+    }
+
+    // Las pruebas que tocan `EXTERNAL` se turnan con este candado; cada una empieza y termina
+    // con `EXTERNAL` vacío y sin idioma activo en su hilo (`ACTIVE` es por hilo en las pruebas).
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct Exclusive(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+    fn exclusive() -> Exclusive {
+        let g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        register_external(&[]);
+        Exclusive(g)
+    }
+
+    impl Drop for Exclusive {
+        fn drop(&mut self) {
+            register_external(&[]);
+            set_active(None);
+        }
+    }
+
+    const EO: &str = r#"{"$meta":{"language":"eo","name":"Esperanto"},"menu":{"file":{"open":"Malfermi"}}}"#;
+
+    #[test]
+    fn a_new_language_from_a_file_is_listed_and_falls_back_to_english() {
+        let _g = exclusive();
+        let report = register_external(&[("eo.json", EO)]);
+        assert!(report.ignored.is_empty());
+        assert!(is_available("eo"));
+        let names = language_names();
+        assert_eq!(names.len(), LANGUAGES.len() + 1);
+        assert_eq!(names.last().unwrap(), &("eo".to_string(), "Esperanto".to_string()));
+        set_language("eo").unwrap();
+        assert_eq!(language(), "eo");
+        assert_eq!(t("menu.file.open"), "Malfermi");
+        assert_eq!(t("menu.file.save"), "Save");
+    }
+
+    #[test]
+    fn a_file_corrects_a_builtin_language_and_the_rest_stays_builtin() {
+        let _g = exclusive();
+        let es = r#"{"$meta":{"language":"es","name":"Español (mío)"},"menu":{"file":{"open":"Abrir ya"}}}"#;
+        register_external(&[("es.json", es)]);
+        set_language("es").unwrap();
+        assert_eq!(t("menu.file.open"), "Abrir ya");
+        let builtin = Dict::parse(LANGUAGES[1].1).unwrap();
+        assert_eq!(t("menu.file.save"), builtin.get("menu.file.save").unwrap());
+        let names = language_names();
+        assert_eq!(names.len(), LANGUAGES.len());
+        assert_eq!(names.iter().filter(|(c, _)| c == "es").count(), 1);
+        assert_eq!(names[1], ("es".to_string(), "Español (mío)".to_string()));
+    }
+
+    #[test]
+    fn broken_files_are_ignored_and_named() {
+        let _g = exclusive();
+        let report = register_external(&[
+            ("d-repeat.json", r#"{"$meta":{"language":"eo"},"a":"b"}"#),
+            ("a-not-json.json", "esto no es json"),
+            ("c-number.json", r#"{"$meta":{"language":"xx"},"a":3}"#),
+            ("b-no-meta.json", r#"{"a":"b"}"#),
+            ("e-bad-code.json", r#"{"$meta":{"language":"no valido!"},"a":"b"}"#),
+            ("a-eo.json", EO),
+        ]);
+        assert_eq!(report.ignored, ["a-not-json.json", "b-no-meta.json", "c-number.json", "d-repeat.json", "e-bad-code.json"]);
+        assert!(is_available("eo"));
+        assert!(!is_available("xx"));
+        assert!(!is_available("no valido!"));
+    }
+
+    #[test]
+    fn a_bom_is_accepted() {
+        let _g = exclusive();
+        let with_bom = format!("\u{feff}{EO}");
+        let report = register_external(&[("eo.json", &with_bom)]);
+        assert!(report.ignored.is_empty());
+        assert!(is_available("eo"));
+    }
+
+    #[test]
+    fn file_lists_join_the_union() {
+        let _g = exclusive();
+        let f = r#"{"$meta":{"language":"eo"},"lint":{"vague_link_words":["klaku ĉi tie"]}}"#;
+        register_external(&[("eo.json", f)]);
+        let words = all_lists("lint.vague_link_words");
+        assert!(words.contains(&"klaku ĉi tie".to_string()));
+        assert!(words.contains(&"click here".to_string()));
+    }
+
+    #[test]
+    fn the_template_has_every_key() {
+        let _g = exclusive();
+        let text = template("eo", "Esperanto");
+        let d = Dict::parse(&text).expect("plantilla válida");
+        assert_eq!(d.code(), "eo");
+        assert_eq!(d.name(), "Esperanto");
+        assert!(text.contains("\n  \"menu\""), "sangría de 2 espacios");
+        let en = Dict::parse(LANGUAGES[0].1).unwrap();
+        let expected: BTreeSet<&str> = en.keys().collect();
+        let got: BTreeSet<&str> = d.keys().collect();
+        assert_eq!(got, expected);
+        // Con otro idioma activo, el texto es el suyo.
+        set_language("es").unwrap();
+        let d = Dict::parse(&template("eo", "Esperanto")).unwrap();
+        assert_eq!(d.get("menu.file.open"), Some("Abrir…"));
+        assert_eq!(d.keys().collect::<BTreeSet<_>>(), expected);
     }
 
     /// Todos los fuentes y assets que llevan textos de interfaz (sin sus tests).
