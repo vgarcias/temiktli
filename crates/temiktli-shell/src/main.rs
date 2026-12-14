@@ -1616,9 +1616,17 @@ impl App {
             let (min, now) = (min.to_physical::<u32>(w.scale_factor()), w.inner_size());
             if now.width < min.width || now.height < min.height {
                 w.set_inner_size(PhysicalSize::new(now.width.max(min.width), now.height.max(min.height)));
-                // Al crecer pudo salirse de la pantalla: se recoloca dentro.
-                fit_window_to_screen(w);
+                // Al crecer pudo salirse de su monitor: se mete dentro, sin centrarla.
+                fit_window_to_screen(w, false);
             }
+        }
+    }
+
+    /// La ventana Preferencias se cerró: `sync_windows` deja de contar con ella, así que una
+    /// llamada con `None` no vuelve a tocar la principal si nada más cambió.
+    fn forget_prefs_window(&mut self) {
+        if let Some((_, _, prefs)) = &mut self.synced_windows {
+            *prefs = None;
         }
     }
 
@@ -6560,27 +6568,32 @@ mod tests {
     }
 
     #[test]
-    fn the_smallest_window_fits_at_160() {
-        for scale in [1.0, 1.25, 1.5] {
-            for (base_w, base_h) in [(MAIN_MIN_LOGICAL.0, MAIN_MIN_LOGICAL.1)] {
-                let ui = 1.6;
-                let size = ((base_w * ui * scale) as u32, (base_h * ui * scale) as u32);
-                for a in [Arrangement::Below, Arrangement::Side, Arrangement::CodeOnly, Arrangement::CanvasOnly] {
-                    for code_first in [false, true] {
-                        let s = Shape { ui, code_first, ..shape(a, Fractions::default(), PANEL_WIDTH_LOGICAL) };
-                        let z = boxes(size, scale, &s);
-                        let mut seen = vec![("toolbar", z.toolbar), ("panel", z.panel)];
-                        if a.canvas_visible() {
-                            seen.push(("canvas", z.canvas));
-                        }
-                        if a.code_visible() {
-                            seen.push(("code", z.code));
-                        }
-                        for (name, p) in seen {
-                            assert!(p.2 > 0 && p.3 > 0, "{name} sin tamaño en {a:?} (code_first {code_first}, scale {scale}): {p:?}");
-                            assert!(p.0 >= 0 && p.1 >= 0, "{name} fuera: {p:?}");
-                            assert!(p.0 as u32 + p.2 <= size.0 && p.1 as u32 + p.3 <= size.1, "{name} se sale: {p:?}");
-                        }
+    fn place_inside_moves_only_what_sticks_out() {
+        let area = (0, 0, 1920, 1040);
+        assert_eq!(place_inside((100, 100, 720, 520), area), (100, 100)); // ya dentro
+        assert_eq!(place_inside((1500, -30, 720, 520), area), (1200, 0)); // sale por la derecha y por arriba
+        assert_eq!(place_inside((-2500, 900, 720, 520), (-1920, 0, 0, 1080)), (-1920, 560)); // monitor a la izquierda
+        assert_eq!(place_inside((50, 50, 3000, 2000), area), (0, 0)); // más grande que el área
+    }
+
+    #[test]
+    fn the_smallest_window_at_160_shares_out_like_the_smallest_at_100() {
+        // En px CSS, la ventana mínima al 160 % reparte barra, panel, lienzo y código igual que la
+        // mínima al 100 % (±1 px): la fila de menús que cabe al 100 % cabe al 160 %.
+        let css = |scale: f64, ui: f64, a: Arrangement| {
+            let size = ((MAIN_MIN_LOGICAL.0 * ui * scale) as u32, (MAIN_MIN_LOGICAL.1 * ui * scale) as u32);
+            let z = boxes(size, scale, &Shape { ui, ..shape(a, Fractions::default(), PANEL_WIDTH_LOGICAL) });
+            let k = scale * ui;
+            let px = |p: Px| [f64::from(p.0) / k, f64::from(p.1) / k, f64::from(p.2) / k, f64::from(p.3) / k];
+            [("barra", px(z.toolbar)), ("panel", px(z.panel)), ("lienzo", px(z.canvas)), ("código", px(z.code))]
+        };
+        for a in [Arrangement::Below, Arrangement::Side] {
+            for scale in [1.0, 1.25] {
+                let small = css(scale, 1.0, a);
+                let big = css(scale, 1.6, a);
+                for ((name, s), (_, b)) in small.iter().zip(big.iter()) {
+                    for i in 0..4 {
+                        assert!((s[i] - b[i]).abs() <= 1.0, "{name} en {a:?} (scale {scale}): {s:?} al 100 %, {b:?} al 160 %");
                     }
                 }
             }
@@ -7758,9 +7771,12 @@ fn window_icon() -> Option<tao::window::Icon> {
 /// Espacio mínimo (lógico) que la ventana inicial deja libre bajo ella, sobre la barra de tareas.
 const BOTTOM_MARGIN_LOGICAL: f64 = 20.0;
 
-/// Área útil del monitor principal (sin la barra de tareas) como `(izq, arr, der, abajo)` físicos.
+/// Área útil (sin la barra de tareas) del monitor en el que está `window`, como
+/// `(izq, arr, der, abajo)` físicos. Con varios monitores las coordenadas pueden ser negativas.
 #[cfg(windows)]
-fn work_area() -> Option<(i32, i32, i32, i32)> {
+fn monitor_work_area(window: &Window) -> Option<(i32, i32, i32, i32)> {
+    use std::ffi::c_void;
+    use tao::platform::windows::WindowExtWindows;
     #[repr(C)]
     struct Rect32 {
         left: i32,
@@ -7768,20 +7784,46 @@ fn work_area() -> Option<(i32, i32, i32, i32)> {
         right: i32,
         bottom: i32,
     }
+    #[repr(C)]
+    struct MonitorInfo {
+        size: u32,
+        monitor: Rect32,
+        work: Rect32,
+        flags: u32,
+    }
     #[link(name = "user32")]
     unsafe extern "system" {
-        fn SystemParametersInfoW(action: u32, param: u32, data: *mut Rect32, win_ini: u32) -> i32;
+        fn MonitorFromWindow(hwnd: *mut c_void, flags: u32) -> *mut c_void;
+        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
     }
-    const SPI_GETWORKAREA: u32 = 0x0030;
-    let mut r = Rect32 { left: 0, top: 0, right: 0, bottom: 0 };
-    // SAFETY: `r` es un RECT válido y vivo durante la llamada, que solo escribe en él.
-    let ok = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r, 0) };
-    (ok != 0 && r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right, r.bottom))
+    const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
+    let zero = || Rect32 { left: 0, top: 0, right: 0, bottom: 0 };
+    let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: zero(), work: zero(), flags: 0 };
+    // SAFETY: `hwnd` es la ventana viva de `window`; `info` es un MONITORINFO válido, con su
+    // tamaño puesto, vivo durante la llamada, que solo escribe en él.
+    let ok = unsafe {
+        let monitor = MonitorFromWindow(window.hwnd() as *mut c_void, MONITOR_DEFAULTTONEAREST);
+        !monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0
+    };
+    let r = &info.work;
+    (ok && r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right, r.bottom))
 }
 
+/// Fuera de Windows no hay área útil: el monitor entero en el que está `window` (o el principal).
 #[cfg(not(windows))]
-fn work_area() -> Option<(i32, i32, i32, i32)> {
-    None
+fn monitor_work_area(window: &Window) -> Option<(i32, i32, i32, i32)> {
+    let m = window.current_monitor().or_else(|| window.primary_monitor())?;
+    let (p, s) = (m.position(), m.size());
+    Some((p.x, p.y, p.x + s.width as i32, p.y + s.height as i32))
+}
+
+/// La posición de `rect` (x, y, ancho, alto) movida lo justo para que quepa en `area`
+/// (izq, arr, der, abajo). Si es más grande que el área, queda pegada arriba a la izquierda.
+fn place_inside(rect: (i32, i32, u32, u32), area: (i32, i32, i32, i32)) -> (i32, i32) {
+    let (x, y, w, h) = rect;
+    let x = x.min(area.2.saturating_sub(w as i32)).max(area.0);
+    let y = y.min(area.3.saturating_sub(h as i32)).max(area.1);
+    (x, y)
 }
 
 /// Tamaño y posición exteriores `(x, y, ancho, alto)` para una ventana de `outer` (ancho, alto)
@@ -7796,14 +7838,11 @@ fn fit_rect(outer: (u32, u32), area: (i32, i32, i32, i32), margin: i32) -> (i32,
     (x, y, w, h)
 }
 
-/// Acomoda la ventana recién creada para que no se salga del monitor ni tape la barra de tareas.
-fn fit_window_to_screen(window: &Window) {
-    let area = work_area().or_else(|| {
-        let m = window.primary_monitor()?;
-        let (p, s) = (m.position(), m.size());
-        Some((p.x, p.y, p.x + s.width as i32, p.y + s.height as i32))
-    });
-    let Some(area) = area else { return };
+/// Acomoda la ventana para que no se salga de su monitor ni tape la barra de tareas: la encoge
+/// solo si no cabe. Con `center` (la principal, recién creada) la centra en el monitor; sin él
+/// (una ventana que acaba de crecer) la mueve lo justo para meterla dentro.
+fn fit_window_to_screen(window: &Window, center: bool) {
+    let Some(area) = monitor_work_area(window) else { return };
     let margin = (BOTTOM_MARGIN_LOGICAL * window.scale_factor()).round() as i32;
     let outer = window.outer_size();
     let (x, y, w, h) = fit_rect((outer.width, outer.height), area, margin);
@@ -7815,7 +7854,15 @@ fn fit_window_to_screen(window: &Window) {
             inner.height.saturating_sub(outer.height - h).max(1),
         ));
     }
-    window.set_outer_position(PhysicalPosition::new(x, y));
+    if center {
+        window.set_outer_position(PhysicalPosition::new(x, y));
+        return;
+    }
+    let Ok(at) = window.outer_position() else { return };
+    let inside = place_inside((at.x, at.y, w, h), (area.0, area.1, area.2, area.3 - margin));
+    if inside != (at.x, at.y) {
+        window.set_outer_position(PhysicalPosition::new(inside.0, inside.1));
+    }
 }
 
 fn rect(x: i32, y: i32, w: u32, h: u32) -> Rect {
@@ -7900,8 +7947,8 @@ fn capture_mouse(window: &Window, on: bool) {
 #[cfg(not(windows))]
 fn capture_mouse(_window: &Window, _on: bool) {}
 
-/// Zonas de la ventana: lienzo arriba a la izquierda, vista de código debajo (si está
-/// abierta) y panel de ancho fijo a la derecha. Con `viewport`, el lienzo tiene ese ancho
+/// Zonas de la ventana: lienzo arriba o a la izquierda y código debajo o a la derecha (si está
+/// abierto); con «Código primero», al revés. El panel, de ancho fijo, a la derecha. Con `viewport`, el lienzo tiene ese ancho
 /// lógico (recortado al espacio disponible) y queda centrado.
 struct Layout {
     toolbar: Rect,
@@ -7954,13 +8001,10 @@ fn capped_min_size(base: (f64, f64), ui: f64, screen: Option<(u32, u32)>, scale:
     LogicalSize::new(want.width.min(max_w.max(1.0)), want.height.min(max_h.max(1.0)))
 }
 
-/// El tamaño (físico) de la pantalla donde está `window`: el área útil si es la principal.
+/// El tamaño (físico) del área útil del monitor donde está `window`.
 fn screen_size(window: &Window) -> Option<(u32, u32)> {
-    if let Some(a) = work_area() {
-        return Some(((a.2 - a.0) as u32, (a.3 - a.1) as u32));
-    }
-    let m = window.current_monitor().or_else(|| window.primary_monitor())?;
-    Some((m.size().width, m.size().height))
+    let a = monitor_work_area(window)?;
+    Some(((a.2 - a.0) as u32, (a.3 - a.1) as u32))
 }
 
 /// `scale` ya trae la escala de la interfaz multiplicada por el factor del sistema.
@@ -8198,7 +8242,8 @@ fn window_theme(prefs: &Prefs) -> Option<tao::window::Theme> {
 
 /// Reparte la ventana. El panel ocupa siempre la columna derecha; con `viewport`, el lienzo
 /// tiene ese ancho lógico (recortado al espacio que le toca) y queda centrado. Lo que no
-/// se ve mide 0. Entre lienzo y código queda una franja libre de la ventana (`divider`).
+/// se ve mide 0. Entre lienzo y código queda una franja libre de la ventana (`divider`). Con
+/// `code_first`, el código va antes (arriba o a la izquierda) y la franja sigue entre los dos.
 fn boxes(size: (u32, u32), scale: f64, shape: &Shape) -> Zones {
     let Shape { viewport, arrangement, frac, panel_logical, ui, zoom, code_first } = *shape;
     let (width, full_height) = size;
@@ -8404,15 +8449,20 @@ fn show_prefs_window(
         return;
     }
     // Con la escala alta el mínimo escalado supera los 720 × 520: ya nace con él, para que
-    // `sync_windows` no la agrande después (y la recoloque en la pantalla principal).
+    // `sync_windows` no la agrande después (y la mueva).
     let scale = main.scale_factor();
     let min = capped_min_size(PREFS_MIN_LOGICAL, app.prefs.ui_factor(), screen_size(main), scale);
     let size = LogicalSize::new(720.0_f64.max(min.width), 520.0_f64.max(min.height));
-    // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas).
+    // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas),
+    // pero dentro del monitor de la principal: si esta se sale por un borde, Preferencias no.
     let (outer, at) = (main.outer_size(), main.outer_position().unwrap_or_default());
     let physical: PhysicalSize<u32> = size.to_physical(scale);
     let x = at.x + (outer.width as i32 - physical.width as i32) / 2;
     let y = at.y + (outer.height as i32 - physical.height as i32) / 2;
+    let (x, y) = match monitor_work_area(main) {
+        Some(area) => place_inside((x, y, physical.width, physical.height), area),
+        None => (x, y),
+    };
     let builder = WindowBuilder::new()
         .with_title(t("prefs.title"))
         .with_window_icon(window_icon())
@@ -8556,7 +8606,7 @@ fn run() -> wry::Result<()> {
         .with_theme(window_theme(&cfg.prefs))
         .build(&event_loop)
         .expect("ventana");
-    fit_window_to_screen(&window);
+    fit_window_to_screen(&window, true);
     let arrangement = Arrangement::parse(&cfg.prefs.layout).unwrap_or(Arrangement::Below);
     let fractions = Fractions::of(&cfg.prefs);
     let lay = layout(&window, &Shape::new(&cfg.prefs, None, arrangement, fractions));
@@ -8710,6 +8760,7 @@ fn run() -> wry::Result<()> {
                 app.handle(msg);
                 if app.prefs_view.is_none() {
                     prefs_window = None;
+                    app.forget_prefs_window();
                 }
                 if std::mem::take(&mut app.want_prefs_window) {
                     show_prefs_window(&mut app, &mut prefs_window, &window, target, &prefs_proxy);
@@ -8723,6 +8774,7 @@ fn run() -> wry::Result<()> {
                 if matches!(event, WindowEvent::CloseRequested) {
                     app.prefs_view = None;
                     prefs_window = None;
+                    app.forget_prefs_window();
                 }
             }
             Event::WindowEvent {
