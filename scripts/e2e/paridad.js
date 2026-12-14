@@ -2784,6 +2784,10 @@ async function scenarioPreferences(root) {
     ok('…y config.json sigue guardando eo', stored().language === 'eo', JSON.stringify(stored().language));
     // 5. Restablecer devuelve la escala, el zoom y «Código primero» a los valores de serie.
     pw = await openPrefs();
+    // Con el idioma guardado ausente, el selector lo muestra y deja volver a «Como el sistema».
+    ok('con el idioma guardado ausente, el selector sigue en «eo» (opción provisional)', !!(await until(() => pw.evaluate(() => document.getElementById('p-lang').value === 'eo'), 4000)));
+    await setPref(pw, 'lang', 'system');
+    ok('…y elegir «Como el sistema» lo guarda', !!(await until(() => stored().language === 'system', 4000)), JSON.stringify(stored().language));
     await setPref(pw, 'ui_scale', 120);
     await setPref(pw, 'canvas_zoom', 130);
     await pw.click('#tab-view');
@@ -2856,6 +2860,15 @@ async function scenarioZoom(root) {
     await close(s);
     s = await launch(APP, path.join(root, 'normal.html'), root);
     ok('al reiniciar, el código sigue arriba', !!(await until(codeIsAbove, 4000)), JSON.stringify([await top(s.code), await top(s.canvas)]));
+    // 7. En «al lado», con «Código primero», el código queda a la izquierda del lienzo; sin él, a la derecha.
+    const left = async (page) => (await (await page.context().newCDPSession(page)).send('Browser.getWindowForTarget')).bounds.left;
+    const codeIsLeft = async () => (await left(s.code)) < (await left(s.canvas));
+    await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'SetLayout', layout: 'side' })));
+    ok('al lado con «Código primero»: el código va a la izquierda', !!(await until(codeIsLeft, 4000)), JSON.stringify([await left(s.code), await left(s.canvas)]));
+    await openMenu(s, 'view');
+    await s.popup.waitForSelector('#m-view:not([hidden])');
+    await s.popup.click('#codefirst-toggle');
+    ok('…y sin «Código primero», a la derecha', !!(await until(async () => !(await codeIsLeft()), 4000)), JSON.stringify([await left(s.code), await left(s.canvas)]));
   } finally { await close(s); }
 }
 

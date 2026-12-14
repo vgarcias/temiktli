@@ -111,7 +111,7 @@ las sugerencias con letra 18; y que el mensaje de migración de «revisar al gua
 `zoom` pulsa Ctrl con `+` y `0` desde el lienzo y desde la vista de código (la letra de esta no cambia),
 comprueba que al 150 % un clic en un `<p>` lo selecciona (el recuadro coincide con el elemento), que la
 barra de estado muestra el porcentaje y que Vista → Código primero pasa el código arriba y se recuerda
-al reiniciar; no cubre la rueda. `preferencias` también prueba la escala (la barra crece), los idiomas de
+al reiniciar, y en «al lado» a la izquierda; no cubre la rueda. `preferencias` también prueba la escala (la barra crece), los idiomas de
 archivo (la plantilla `languages/eo.json`, su aparición en el selector y, tras reiniciar, que traduce la
 barra) y que Restablecer devuelve escala, zoom y «Código primero».
 `escala` escribe `ui_scale` 160 en `config.json` antes de arrancar, fija la ventana en su tamaño mínimo
