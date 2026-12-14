@@ -6339,7 +6339,7 @@ mod tests {
 
     /// Un reparto a escala 1.0 y con el lienzo primero: lo de siempre.
     fn shape(arrangement: Arrangement, frac: Fractions, panel_logical: f64) -> Shape {
-        Shape { viewport: None, arrangement, frac, panel_logical, ui: 1.0, code_first: false }
+        Shape { viewport: None, arrangement, frac, panel_logical, ui: 1.0, zoom: 1.0, code_first: false }
     }
 
     #[test]
@@ -6484,6 +6484,33 @@ mod tests {
         // Más ancho que el espacio disponible: se recorta, sin salirse.
         let z = boxes((1600, 1000), 1.0, &Shape { viewport: Some(1024), ..narrow });
         assert_eq!((z.canvas.0, z.canvas.2), (0, z.code.0 as u32 - gap));
+    }
+
+    #[test]
+    fn a_test_width_keeps_what_the_page_sees_whatever_the_zoom() {
+        let (w, h) = (1600, 1000);
+        let base = shape(Arrangement::Side, Fractions::default(), PANEL_WIDTH_LOGICAL);
+        let gap = divider_px(1.0);
+        // 375 con zoom 1.5 a escala 1: el marco mide 375 × 1,5 (562,5 → 562 al truncar).
+        let s = Shape { viewport: Some(375), zoom: 1.5, ..base };
+        let z = boxes((w, h), 1.0, &s);
+        assert_eq!(z.canvas.2, 562);
+        // Con escala del sistema: ancho × escala × zoom, y a 1.0 es lo de antes.
+        assert_eq!(boxes((2400, h), 1.25, &s).canvas.2, (375.0_f64 * 1.25 * 1.5) as u32);
+        assert_eq!(boxes((w, h), 1.0, &Shape { zoom: 1.0, ..s }).canvas.2, 375);
+        // Con zoom 0,5 el marco es la mitad.
+        assert_eq!(boxes((w, h), 1.0, &Shape { zoom: 0.5, ..s }).canvas.2, 187);
+        // Sigue centrado en el espacio que le toca y sin salirse de él.
+        let area = z.code.0 as u32 - gap;
+        assert_eq!(z.canvas.0 as u32, (area - 562) / 2);
+        let wide = boxes((w, h), 1.0, &Shape { viewport: Some(1024), zoom: 1.5, ..base });
+        assert_eq!((wide.canvas.0, wide.canvas.2), (0, area));
+        // El divisor no depende del zoom: arrastrar y repartir siguen coincidiendo.
+        let f = fraction_at((w, h), 1.0, &s, (500.0, 300.0)).unwrap();
+        assert_eq!(Some(f), fraction_at((w, h), 1.0, &base, (500.0, 300.0)));
+        let z = boxes((w, h), 1.0, &Shape { frac: Fractions { below: 0.38, side: f }, ..s });
+        let centre = f64::from(z.divider.unwrap().0) + f64::from(gap) / 2.0;
+        assert!((centre - 500.0).abs() <= 1.0, "centro {centre}");
     }
 
     #[test]
@@ -8140,12 +8167,23 @@ struct Shape {
     panel_logical: f64,
     /// La escala de la interfaz (1.0 = 100 %).
     ui: f64,
+    /// El zoom del lienzo (1.0 = 100 %). Solo cuenta con un ancho de prueba: el marco crece o
+    /// encoge con el zoom y la página sigue viendo el ancho anunciado.
+    zoom: f64,
     code_first: bool,
 }
 
 impl Shape {
     fn new(prefs: &Prefs, viewport: Option<u32>, arrangement: Arrangement, frac: Fractions) -> Self {
-        Self { viewport, arrangement, frac, panel_logical: panel_logical(prefs), ui: prefs.ui_factor(), code_first: prefs.code_first }
+        Self {
+            viewport,
+            arrangement,
+            frac,
+            panel_logical: panel_logical(prefs),
+            ui: prefs.ui_factor(),
+            zoom: prefs.zoom_factor(),
+            code_first: prefs.code_first,
+        }
     }
 }
 
@@ -8162,7 +8200,7 @@ fn window_theme(prefs: &Prefs) -> Option<tao::window::Theme> {
 /// tiene ese ancho lógico (recortado al espacio que le toca) y queda centrado. Lo que no
 /// se ve mide 0. Entre lienzo y código queda una franja libre de la ventana (`divider`).
 fn boxes(size: (u32, u32), scale: f64, shape: &Shape) -> Zones {
-    let Shape { viewport, arrangement, frac, panel_logical, ui, code_first } = *shape;
+    let Shape { viewport, arrangement, frac, panel_logical, ui, zoom, code_first } = *shape;
     let (width, full_height) = size;
     // La interfaz (barra, panel, divisor) crece con `ui`; el ancho de página del lienzo, no.
     let ui_scale = scale * ui;
@@ -8213,7 +8251,9 @@ fn boxes(size: (u32, u32), scale: f64, shape: &Shape) -> Zones {
         Arrangement::CodeOnly => ((0, 0, 0, 0), (0, 0, area_w, height), None),
         Arrangement::CanvasOnly => ((0, 0, area_w, height), (0, 0, 0, 0), None),
     };
-    let canvas_w = viewport.map_or(canvas_area.2, |w| ((f64::from(w) * scale) as u32).min(canvas_area.2));
+    // El webview del lienzo aplica el zoom, así que con `zoom` el marco mide ancho × escala × zoom y
+    // la página sigue viendo `w` píxeles CSS en sus `@media`.
+    let canvas_w = viewport.map_or(canvas_area.2, |w| ((f64::from(w) * scale * zoom) as u32).min(canvas_area.2));
     let x = canvas_area.0 + ((canvas_area.2 - canvas_w) / 2) as i32;
     let shift = |(x, y, w, h): Px| (x, y + top, w, h);
     Zones {
