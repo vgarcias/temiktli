@@ -324,7 +324,10 @@ pub fn flat_json() -> String {
             .map(|(code, name)| serde_json::json!({ "code": code, "name": name }))
             .collect();
         map.insert("$languages".into(), serde_json::Value::Array(langs));
-        serde_json::Value::Object(map).to_string()
+        // El JSON va pegado dentro de un `<script>`: `<` (que abriría `</script>` o `<!--`), `>` y
+        // `&` se escriben como escapes `\uXXXX`. Solo pueden aparecer dentro de cadenas JSON, donde
+        // el escape es el mismo texto, así que nada visible cambia.
+        serde_json::Value::Object(map).to_string().replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026")
     })
 }
 
@@ -552,6 +555,23 @@ mod tests {
         assert_eq!(langs.len(), LANGUAGES.len());
         assert_eq!(langs[1]["code"], "es");
         assert_eq!(langs[1]["name"], "Español");
+    }
+
+    #[test]
+    fn flat_json_cannot_close_or_open_things_inside_a_script() {
+        let _g = exclusive();
+        let hostile = r#"{"$meta":{"language":"eo","name":"Eo </script><!-- & >"},"menu":{"file":{"open":"</script><!--<script>a&b"}}}"#;
+        register_external(&[("eo.json", hostile)]);
+        set_language("eo").unwrap();
+        let text = flat_json();
+        for bad in ["</script", "<!--", "<", ">", "&"] {
+            assert!(!text.contains(bad), "`{bad}` en el JSON pegado: {text}");
+        }
+        // Leído de nuevo, es el texto original.
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(json["menu.file.open"], "</script><!--<script>a&b");
+        let langs = json["$languages"].as_array().unwrap();
+        assert_eq!(langs.last().unwrap()["name"], "Eo </script><!-- & >");
     }
 
     // Las pruebas que tocan `EXTERNAL` se turnan con este candado; cada una empieza y termina
