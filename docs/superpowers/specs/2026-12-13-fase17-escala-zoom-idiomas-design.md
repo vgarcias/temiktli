@@ -74,8 +74,8 @@ queda en el de serie.
 
 ### Qué vista recibe cada factor (lista cerrada)
 
-- **Escala:** barra (con la barra de estado), panel, vista de código, menú emergente (`popup`, que
-  también aloja el menú contextual y la mini-barra que salen del lienzo) y ventana Preferencias.
+- **Escala:** barra (con la barra de estado), panel, vista de código, menú emergente (`popup`, los
+  menús desplegables de la barra y la pantalla de inicio) y ventana Preferencias.
 - **Zoom:** solo el webview del lienzo. Lo que dibuja `editor-inject.js` dentro de él (recuadro,
   guías de soltar, fantasma de arrastre) sigue al zoom sin más.
 - Hoy el zoom nativo de los webviews (Ctrl + rueda del navegador) está apagado (wry no lo activa) y
@@ -108,12 +108,13 @@ queda en el de serie.
   *(Decisión del diseño.)*
 - La barra de estado muestra el porcentaje cuando no es 100 %.
 - Se recuerda al reiniciar.
-- **Coordenadas.** Todo lo que el lienzo manda a Rust en píxeles de su página (posiciones para el
-  menú contextual, para la mini-barra, para arrastrar desde el panel, para soltar) se multiplica
-  por el zoom antes de situar nada fuera del lienzo, y lo que Rust manda al lienzo se divide. El
-  e2e comprueba que con zoom 150 % el menú contextual del lienzo aparece junto al elemento.
-  Se verifica en Windows (donde corren los e2e); en Linux se comprueba a mano con el AppImage, y si
-  el motor ya entrega las coordenadas escaladas, la conversión se ajusta por plataforma.
+- **Coordenadas.** *(Corregido al planificar.)* El lienzo no manda posiciones a Rust: el
+  recuadro, las guías y el arrastre viven dentro de su página y siguen al zoom solos, y los
+  mensajes de arrastre llevan identificadores de nodo, no píxeles. La única posición que cruza de
+  una vista a otra es la `x` con la que la barra abre un menú (`OpenMenu`), y esa depende de la
+  escala, no del zoom: `popup_px` la multiplica por la escala. El e2e comprueba que con zoom 150 %
+  un clic sobre un elemento lo selecciona a él (el recuadro coincide con el elemento). Se verifica
+  en Windows (donde corren los e2e); en Linux, a mano con el AppImage.
 
 ### 3. Código primero
 
@@ -176,11 +177,11 @@ queda en el de serie.
 
 - Núcleo: lectura tolerante de los campos nuevos; carga de idiomas de archivo (nuevo, corrección
   de un incluido, archivo roto, código repetido, BOM, listas); la plantilla lleva todas las claves.
-- Shell, funciones puras: `boxes` con la escala y con `code_first` en las 4 disposiciones; el
-  cambio de coordenadas del lienzo con el zoom.
+- Shell, funciones puras: `boxes` con la escala y con `code_first` en las 4 disposiciones;
+  `popup_px` con la escala.
 - e2e (un escenario nuevo o la ampliación de `preferencias`): escala 160 % sin controles fuera de
-  su zona; zoom 150 % con Ctrl + `+`, el porcentaje en la barra de estado, el menú contextual junto
-  al elemento y Ctrl + `0`; código primero en «abajo» y «al lado»; un idioma de archivo que aparece
+  su zona; zoom 150 % con Ctrl + `+`, el porcentaje en la barra de estado, un clic que selecciona
+  el elemento pulsado y Ctrl + `0`; código primero en «abajo» y «al lado»; un idioma de archivo que aparece
   en el selector y, tras reiniciar, traduce la barra; la plantilla escrita en la carpeta; el tema
   oscuro llega a la barra de título (si se puede leer por CDP o por la API de la ventana; si no,
   prueba unitaria de la elección del tema).
@@ -189,8 +190,8 @@ queda en el de serie.
 ## Lo que queda al constructor
 
 - Los nombres exactos de los campos y las claves de idioma nuevas.
-- Dónde exactamente se aplica cada multiplicación por la escala o el zoom, siempre que se cumpla
-  «ningún control fuera de su zona» y «el menú junto al elemento».
+- Dónde exactamente se aplica cada multiplicación por la escala, siempre que se cumpla «ningún
+  control fuera de su zona» y que los menús cuelguen de su botón.
 - Cómo se abre la carpeta en el explorador del sistema en cada plataforma, sin crates nuevos.
 - La documentación: paridad (filas de escala, zoom, orden, idiomas externos), README del e2e y
   README.
