@@ -384,7 +384,8 @@ La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la
   sale del idioma incluido y después del inglés. Un archivo con errores se ignora y se nombra en un
   aviso al arrancar; si dos tienen el mismo código gana el primero por orden alfabético, y el código
   «system» no vale. Si el idioma guardado ya no existe, se avisa al arrancar y no se reescribe la
-  preferencia. Preferencias → General tiene «Crear plantilla de idioma…» (escribe
+  preferencia; el selector lo sigue mostrando (opción provisional) y elegir «Como el sistema» lo
+  guarda (e2e `preferencias`). Preferencias → General tiene «Crear plantilla de idioma…» (escribe
   `languages/<código>.json` con los textos del idioma activo y no pisa un archivo que exista) y
   «Abrir carpeta de idiomas». Elegir un idioma se aplica al reiniciar.
 - **Barra de título**: sigue al tema (como el sistema, claro u oscuro) en la ventana principal y en
@@ -393,7 +394,6 @@ La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la
   `-`, `0` y Ctrl+rueda, y que un clic al 150 % seleccione el elemento pulsado), la escala al 160 %
   con la ventana mínima y que el tamaño mínimo no pase de la pantalla.
 - **Pendientes menores** (de las revisiones de la fase; la Fase 18 arregló el resto):
-  - si el idioma guardado falta, el selector muestra «Como el sistema» y elegirlo no cambia nada;
   - sin carpeta de datos no hay idiomas externos (Preferencias lo dice junto a los botones);
   - varios monitores: el mínimo, el recolocado y el centrado de Preferencias usan el monitor de la
     ventana, pero no hay e2e posible; hay que comprobarlo a mano.
