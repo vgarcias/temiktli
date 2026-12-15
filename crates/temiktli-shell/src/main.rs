@@ -17,6 +17,7 @@ mod relink;
 mod site;
 mod snippets;
 mod starters;
+mod tabs;
 
 use std::borrow::Cow;
 use std::collections::HashMap;

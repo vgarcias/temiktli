@@ -1,0 +1,342 @@
+//! Modelo puro de la fila de pestañas y de la sesión (Fase 19): qué pestañas hay, en qué orden,
+//! cuál está activa y qué se reabre al arrancar. Nada de esto toca el disco ni la interfaz.
+
+// Todavía no lo usa `App`; la Tarea 3 lo conecta y quita este permiso.
+#![allow(dead_code)]
+
+use crate::recent::same_file;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Identificador de una página abierta (estable mientras dura la sesión).
+pub type PageId = u64;
+
+/// Una pestaña: una página del documento o un archivo de código (por su ruta absoluta).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TabId {
+    Page(PageId),
+    File(PathBuf),
+}
+
+impl TabId {
+    /// El texto con el que viaja por los mensajes de los webviews: `p:<id>` o `f:<ruta>`.
+    pub fn encode(&self) -> String {
+        match self {
+            TabId::Page(id) => format!("p:{id}"),
+            TabId::File(path) => format!("f:{}", path.to_string_lossy()),
+        }
+    }
+
+    /// Lo contrario de `encode`; `None` si el texto no es una pestaña.
+    pub fn decode(s: &str) -> Option<TabId> {
+        if let Some(id) = s.strip_prefix("p:") {
+            id.parse().ok().map(TabId::Page)
+        } else {
+            s.strip_prefix("f:").filter(|p| !p.is_empty()).map(|p| TabId::File(PathBuf::from(p)))
+        }
+    }
+}
+
+/// La fila: pestañas en orden de apertura y cuál está activa.
+#[derive(Default)]
+pub struct TabRow {
+    order: Vec<TabId>,
+    active: Option<TabId>,
+    /// La página que muestra el lienzo: la última página activa (sigue ahí con un archivo activo).
+    last_page: Option<PageId>,
+    /// Páginas por orden de activación, la más reciente al final (para elegir `last_page` al cerrar).
+    seen: Vec<PageId>,
+    next_untitled: u32,
+}
+
+impl TabRow {
+    /// Añade la pestaña al final si no está, y la activa.
+    pub fn open(&mut self, tab: TabId) {
+        if !self.order.contains(&tab) {
+            self.order.push(tab.clone());
+        }
+        self.activate(&tab);
+    }
+
+    /// Activa una pestaña abierta; `false` si no está.
+    pub fn activate(&mut self, tab: &TabId) -> bool {
+        if !self.order.contains(tab) {
+            return false;
+        }
+        if let TabId::Page(id) = tab {
+            self.seen.retain(|s| s != id);
+            self.seen.push(*id);
+            self.last_page = Some(*id);
+        }
+        self.active = Some(tab.clone());
+        true
+    }
+
+    /// Quita la pestaña. Si era la activa, activa la vecina de la derecha (si no, la de la
+    /// izquierda) y la devuelve; `None` si no era la activa o si la fila queda vacía.
+    pub fn close(&mut self, tab: &TabId) -> Option<TabId> {
+        let at = self.order.iter().position(|t| t == tab)?;
+        self.order.remove(at);
+        if let TabId::Page(id) = tab {
+            self.seen.retain(|s| s != id);
+            if self.last_page == Some(*id) {
+                self.last_page = self.seen.last().copied();
+            }
+        }
+        if self.active.as_ref() != Some(tab) {
+            return None;
+        }
+        self.active = self.order.get(at).or_else(|| at.checked_sub(1).and_then(|i| self.order.get(i))).cloned();
+        if let Some(TabId::Page(id)) = &self.active {
+            self.seen.retain(|s| s != id);
+            self.seen.push(*id);
+            self.last_page = Some(*id);
+        }
+        self.active.clone()
+    }
+
+    pub fn order(&self) -> &[TabId] {
+        &self.order
+    }
+
+    pub fn active(&self) -> Option<&TabId> {
+        self.active.as_ref()
+    }
+
+    pub fn last_page(&self) -> Option<PageId> {
+        self.last_page
+    }
+
+    /// El número del siguiente «Sin título N»: 1, 2, 3… y no se reutiliza.
+    pub fn untitled_name(&mut self) -> u32 {
+        self.next_untitled += 1;
+        self.next_untitled
+    }
+}
+
+/// Las pestañas con archivo que se reabren al arrancar (ver `config::Config::session`).
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+pub struct Session {
+    #[serde(default)]
+    pub tabs: Vec<SessionTab>,
+    /// Índice (en `tabs`) de la pestaña activa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<usize>,
+}
+
+impl Session {
+    pub fn is_empty(&self) -> bool {
+        self.tabs.is_empty()
+    }
+}
+
+/// Una pestaña de la sesión: el archivo y la raíz del sitio con la que estaba abierto.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct SessionTab {
+    pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<PathBuf>,
+}
+
+/// Qué abrir al arrancar: las pestañas de la sesión que siguen existiendo (según `exists`), la
+/// posición de la activa y cuántas faltaban. Si la activa ya no existe pasa a la siguiente que
+/// exista (o, si no hay, a la anterior). El argumento de la línea de órdenes se añade al final y
+/// queda activo; si ya estaba en la sesión no se duplica, solo se activa.
+pub fn startup_tabs(
+    arg: Option<PathBuf>,
+    session: &Session,
+    exists: impl Fn(&Path) -> bool,
+) -> (Vec<SessionTab>, Option<usize>, usize) {
+    let wanted = session.active.unwrap_or(0);
+    let mut tabs = Vec::new();
+    let mut active = None;
+    let mut missing = 0;
+    let mut before = None;
+    for (i, tab) in session.tabs.iter().enumerate() {
+        if !exists(&tab.path) {
+            missing += 1;
+            continue;
+        }
+        if i <= wanted {
+            before = Some(tabs.len());
+        }
+        if active.is_none() && i >= wanted {
+            active = Some(tabs.len());
+        }
+        tabs.push(tab.clone());
+    }
+    let mut active = active.or(before);
+    if let Some(arg) = arg {
+        match tabs.iter().position(|t| same_file(&t.path, &arg)) {
+            Some(i) => active = Some(i),
+            None => {
+                tabs.push(SessionTab { path: arg, root: None });
+                active = Some(tabs.len() - 1);
+            }
+        }
+    }
+    (tabs, active, missing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(n: PageId) -> TabId {
+        TabId::Page(n)
+    }
+    fn f(path: &str) -> TabId {
+        TabId::File(PathBuf::from(path))
+    }
+    fn st(path: &str) -> SessionTab {
+        SessionTab { path: PathBuf::from(path), root: None }
+    }
+    fn session(paths: &[&str], active: Option<usize>) -> Session {
+        Session { tabs: paths.iter().map(|x| st(x)).collect(), active }
+    }
+
+    #[test]
+    fn open_appends_and_activates() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(f("a.css"));
+        row.open(p(2));
+        assert_eq!(row.order(), &[p(1), f("a.css"), p(2)]);
+        assert_eq!(row.active(), Some(&p(2)));
+        assert_eq!(row.last_page(), Some(2));
+    }
+
+    #[test]
+    fn opening_an_open_tab_only_activates_it() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(p(2));
+        row.open(p(1));
+        assert_eq!(row.order(), &[p(1), p(2)]);
+        assert_eq!(row.active(), Some(&p(1)));
+    }
+
+    #[test]
+    fn activating_a_file_keeps_the_last_page() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(f("a.css"));
+        row.open(p(2));
+        assert!(row.activate(&p(2)));
+        assert!(row.activate(&f("a.css")));
+        assert_eq!(row.last_page(), Some(2));
+        assert!(!row.activate(&p(9)));
+        assert_eq!(row.active(), Some(&f("a.css")));
+    }
+
+    #[test]
+    fn closing_the_active_tab_activates_the_right_neighbour() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(f("a.css"));
+        row.open(p(2));
+        row.activate(&f("a.css"));
+        assert_eq!(row.close(&f("a.css")), Some(p(2)));
+        assert_eq!(row.close(&p(2)), Some(p(1)));
+        assert_eq!(row.close(&p(1)), None);
+        assert_eq!(row.active(), None);
+        assert!(row.order().is_empty());
+    }
+
+    #[test]
+    fn closing_an_inactive_tab_keeps_the_active_one() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(p(2));
+        // Cerrar una inactiva no cambia la activa (y no devuelve nueva activa).
+        assert_eq!(row.close(&p(1)), None);
+        assert_eq!(row.active(), Some(&p(2)));
+    }
+
+    #[test]
+    fn closing_the_last_page_moves_last_page_to_the_most_recent_open_page() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(p(2));
+        row.open(f("a.css"));
+        row.activate(&p(1));
+        row.activate(&p(2));
+        row.activate(&f("a.css"));
+        row.close(&p(2));
+        assert_eq!(row.last_page(), Some(1));
+        row.close(&p(1));
+        assert_eq!(row.last_page(), None);
+    }
+
+    #[test]
+    fn untitled_numbers_are_not_reused() {
+        let mut row = TabRow::default();
+        assert_eq!(row.untitled_name(), 1);
+        assert_eq!(row.untitled_name(), 2);
+        assert_eq!(row.untitled_name(), 3);
+    }
+
+    #[test]
+    fn tab_ids_round_trip() {
+        for id in [p(7), f("mi sitio/css:a b.css"), f(r"C:\web\a.css")] {
+            assert_eq!(TabId::decode(&id.encode()), Some(id));
+        }
+        assert_eq!(p(7).encode(), "p:7");
+        assert_eq!(TabId::decode("x:1"), None);
+        assert_eq!(TabId::decode("p:no"), None);
+        assert_eq!(TabId::decode(""), None);
+    }
+
+    fn always(_: &Path) -> bool {
+        true
+    }
+
+    #[test]
+    fn startup_tabs_restore_the_session_and_its_active_tab() {
+        let s = session(&["a.html", "b.html", "c.html"], Some(1));
+        assert_eq!(startup_tabs(None, &s, always), (s.tabs.clone(), Some(1), 0));
+    }
+
+    #[test]
+    fn startup_tabs_skip_missing_files_and_count_them() {
+        let s = session(&["a.html", "b.html", "c.html"], Some(1));
+        let (tabs, active, missing) = startup_tabs(None, &s, |p| p != Path::new("b.html"));
+        assert_eq!(tabs, vec![st("a.html"), st("c.html")]);
+        assert_eq!((active, missing), (Some(1), 1));
+    }
+
+    #[test]
+    fn startup_tabs_add_the_argument_as_active() {
+        let s = session(&["a.html", "b.html", "c.html"], Some(0));
+        let (tabs, active, missing) = startup_tabs(Some(PathBuf::from("d.html")), &s, always);
+        assert_eq!(tabs, vec![st("a.html"), st("b.html"), st("c.html"), st("d.html")]);
+        assert_eq!((active, missing), (Some(3), 0));
+        let (tabs, active, _) = startup_tabs(Some(PathBuf::from("b.html")), &s, always);
+        assert_eq!(tabs.len(), 3);
+        assert_eq!(active, Some(1));
+    }
+
+    #[test]
+    fn startup_tabs_with_no_session_and_no_argument_is_empty() {
+        assert_eq!(startup_tabs(None, &Session::default(), always), (vec![], None, 0));
+    }
+
+    #[test]
+    fn startup_tabs_with_only_an_argument_opens_just_it() {
+        let (tabs, active, missing) = startup_tabs(Some(PathBuf::from("x.html")), &Session::default(), always);
+        assert_eq!((tabs, active, missing), (vec![st("x.html")], Some(0), 0));
+    }
+
+    #[test]
+    fn startup_tabs_fall_back_to_the_previous_when_no_later_file_exists() {
+        let s = session(&["a.html", "b.html"], Some(1));
+        let (tabs, active, _) = startup_tabs(None, &s, |p| p == Path::new("a.html"));
+        assert_eq!((tabs, active), (vec![st("a.html")], Some(0)));
+    }
+
+    #[test]
+    fn a_session_is_empty_without_tabs() {
+        assert!(Session::default().is_empty());
+        assert!(!session(&["a.html"], None).is_empty());
+    }
+}

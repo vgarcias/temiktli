@@ -5,6 +5,7 @@
 //! cambia una parte lee el archivo, la modifica y lo escribe, para no pisar la otra.
 
 use crate::recent::Recent;
+use crate::tabs::Session;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use temiktli_core::prefs::Prefs;
@@ -30,6 +31,9 @@ pub struct Config {
     /// (o un `prefs` que no es un objeto) vuelve a su valor por defecto sin tocar lo demás.
     #[serde(default, deserialize_with = "temiktli_core::prefs::lenient")]
     pub prefs: Prefs,
+    /// Las pestañas abiertas al cerrar, para reabrirlas al arrancar (ver `tabs`).
+    #[serde(default, skip_serializing_if = "Session::is_empty")]
+    pub session: Session,
 }
 
 /// Archivo que, junto al ejecutable, activa el modo portable.
@@ -163,6 +167,33 @@ mod tests {
         cfg.prefs.accent = Some("#112233".into());
         cfg.prefs.hidden_sections = vec!["dom".into()];
         cfg.prefs.wrap = Some(true);
+        save(&path, &cfg).unwrap();
+        assert_eq!(load(&path), cfg);
+    }
+
+    #[test]
+    fn a_config_without_session_reads_as_empty() {
+        let path = temp("session-old");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{ "language": "es" }"#).unwrap();
+        assert!(load(&path).session.is_empty());
+        // Una sesión vacía no se escribe.
+        save(&path, &Config::default()).unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("session"));
+    }
+
+    #[test]
+    fn a_session_survives_a_round_trip() {
+        use crate::tabs::SessionTab;
+        let path = temp("session");
+        let session = Session {
+            tabs: vec![
+                SessionTab { path: PathBuf::from("sitio").join("a.html"), root: Some(PathBuf::from("sitio")) },
+                SessionTab { path: PathBuf::from("suelto.html"), root: None },
+            ],
+            active: Some(1),
+        };
+        let cfg = Config { session, ..Config::default() };
         save(&path, &cfg).unwrap();
         assert_eq!(load(&path), cfg);
     }
