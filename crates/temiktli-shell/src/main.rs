@@ -28,7 +28,7 @@ use eol::{Eol, from_disk, lf};
 use recent::Recent;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
-use tao::event::{ElementState, Event, MouseButton, StartCause, WindowEvent};
+use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{CursorIcon, Window, WindowBuilder};
 use temiktli_core::assets::{self, AssetKind};
@@ -6686,6 +6686,29 @@ mod tests {
     }
 
     #[test]
+    fn preferences_fit_whole_in_a_short_work_area() {
+        // 1366×768 al 150 % (área útil de 728 px físicos: 485 lógicos) y 1920×1080 al 200 % (1032:
+        // 516 lógicos): menos de 520 lógicos de alto. Preferencias, marco y barra de título
+        // incluidos, cabe entera en el área, aunque la principal esté pegada abajo.
+        for (area, scale) in [((0, 0, 1366, 728), 1.5), ((0, 0, 1920, 1032), 2.0), ((-1366, 0, 0, 728), 1.5)] {
+            for ui in [1.0, 1.6] {
+                let main = ((area.0, area.3 - 400), (1000, 400));
+                let (size, min, (x, y)) = prefs_placement(ui, scale, main, Some(area));
+                let w = (size.width * scale).round() as i32 + (CHROME_LOGICAL.0 * scale).round() as i32;
+                let h = (size.height * scale).round() as i32 + (CHROME_LOGICAL.1 * scale).round() as i32;
+                assert!(x >= area.0 && y >= area.1, "{area:?} {scale} {ui}: ({x}, {y})");
+                assert!(x + w <= area.2 && y + h <= area.3, "{area:?} {scale} {ui}: ({x}, {y}) {w}×{h}");
+                assert!(min.width <= size.width && min.height <= size.height, "{min:?} {size:?}");
+            }
+        }
+        // Con sitio de sobra, los 720 × 520 de siempre, centrada sobre la principal.
+        let (size, _, (x, y)) = prefs_placement(1.0, 1.0, ((0, 0), (1600, 1000)), Some((0, 0, 1920, 1040)));
+        assert_eq!((size.width, size.height), (720.0, 520.0));
+        let (w, h) = (720 + CHROME_LOGICAL.0 as i32, 520 + CHROME_LOGICAL.1 as i32);
+        assert_eq!((x, y), ((1600 - w) / 2, (1000 - h) / 2));
+    }
+
+    #[test]
     fn the_smallest_window_at_160_shares_out_like_the_smallest_at_100() {
         // En px CSS, la ventana mínima al 160 % reparte barra, panel, lienzo y código igual que la
         // mínima al 100 % (±1 px): la fila de menús que cabe al 100 % cabe al 160 %.
@@ -6703,6 +6726,30 @@ mod tests {
                 for ((name, s), (_, b)) in small.iter().zip(big.iter()) {
                     for i in 0..4 {
                         assert!((s[i] - b[i]).abs() <= 1.0, "{name} en {a:?} (scale {scale}): {s:?} al 100 %, {b:?} al 160 %");
+                    }
+                }
+            }
+        }
+        // Y en toda disposición (con el código delante o detrás), cada zona visible de la mínima
+        // al 160 % tiene tamaño y cabe dentro de la ventana.
+        for scale in [1.0, 1.25, 1.5] {
+            let ui = 1.6;
+            let size = ((MAIN_MIN_LOGICAL.0 * ui * scale) as u32, (MAIN_MIN_LOGICAL.1 * ui * scale) as u32);
+            for a in [Arrangement::Below, Arrangement::Side, Arrangement::CodeOnly, Arrangement::CanvasOnly] {
+                for code_first in [false, true] {
+                    let s = Shape { ui, code_first, ..shape(a, Fractions::default(), PANEL_WIDTH_LOGICAL) };
+                    let z = boxes(size, scale, &s);
+                    let mut seen = vec![("barra", z.toolbar), ("panel", z.panel)];
+                    if a.canvas_visible() {
+                        seen.push(("lienzo", z.canvas));
+                    }
+                    if a.code_visible() {
+                        seen.push(("código", z.code));
+                    }
+                    for (name, p) in seen {
+                        assert!(p.2 > 0 && p.3 > 0, "{name} sin tamaño en {a:?} (code_first {code_first}, scale {scale}): {p:?}");
+                        assert!(p.0 >= 0 && p.1 >= 0, "{name} fuera: {p:?}");
+                        assert!(p.0 as u32 + p.2 <= size.0 && p.1 as u32 + p.3 <= size.1, "{name} se sale: {p:?}");
                     }
                 }
             }
@@ -7505,7 +7552,7 @@ mod tests {
         // El bucle está detrás de las pruebas: su última aparición (la primera es este texto).
         let run = src.rsplit_once("event_loop.run(move |event, target, flow| {").unwrap().1;
         assert!(run.contains("ControlFlow::WaitUntil(due)"));
-        assert!(run.contains("StartCause::ResumeTimeReached") && run.contains("app.flush_zoom_save(Instant::now())"));
+        assert!(run.contains("Event::NewEvents(_) => app.flush_zoom_save(Instant::now())"));
         let exit = run.split("*flow = ControlFlow::Exit;").next().unwrap();
         assert!(exit.contains("app.flush_zoom_save_now();"), "antes de salir no se guarda el zoom pendiente");
     }
@@ -8100,8 +8147,8 @@ fn capture_mouse(window: &Window, on: bool) {
 fn capture_mouse(_window: &Window, _on: bool) {}
 
 /// Zonas de la ventana: lienzo arriba o a la izquierda y código debajo o a la derecha (si está
-/// abierto); con «Código primero», al revés. El panel, de ancho fijo, a la derecha. Con `viewport`, el lienzo tiene ese ancho
-/// lógico (recortado al espacio disponible) y queda centrado.
+/// abierto); con «Código primero», al revés. El panel, de ancho fijo, a la derecha. Con
+/// `viewport`, el lienzo tiene ese ancho lógico (recortado al espacio disponible) y queda centrado.
 struct Layout {
     toolbar: Rect,
     canvas: Rect,
@@ -8602,6 +8649,38 @@ fn startup_failure_text(error: &str) -> String {
     t!("status.startup_failed", error = error)
 }
 
+/// Tamaño interior inicial, mínimo y posición exterior (física) de la ventana Preferencias, con la
+/// escala de la interfaz `ui`, el factor del sistema `scale`, la principal en `main` (posición y
+/// tamaño exteriores) y el área útil `area` (izq, arr, der, abajo) de su monitor, si se sabe.
+fn prefs_placement(
+    ui: f64,
+    scale: f64,
+    main: ((i32, i32), (u32, u32)),
+    area: Option<(i32, i32, i32, i32)>,
+) -> (LogicalSize<f64>, LogicalSize<f64>, (i32, i32)) {
+    let screen = area.map(|a| ((a.2 - a.0) as u32, (a.3 - a.1) as u32));
+    // Con la escala alta el mínimo escalado supera los 720 × 520: ya nace con él, para que
+    // `sync_windows` no la agrande después (y la mueva).
+    let min = capped_min_size(PREFS_MIN_LOGICAL, ui, screen, scale);
+    // Los 720 × 520 de siempre, recortados (como el mínimo) a lo que cabe en el área.
+    let usual = capped_min_size((720.0, 520.0), 1.0, screen, scale);
+    let size = LogicalSize::new(usual.width.max(min.width), usual.height.max(min.height));
+    // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas),
+    // pero dentro del monitor de la principal: si esta se sale por un borde, Preferencias no. La
+    // posición es la de la esquina exterior: se cuentan el marco y la barra de título.
+    let ((at_x, at_y), (outer_w, outer_h)) = main;
+    let physical: PhysicalSize<u32> = size.to_physical(scale);
+    let chrome: PhysicalSize<u32> = LogicalSize::new(CHROME_LOGICAL.0, CHROME_LOGICAL.1).to_physical(scale);
+    let (w, h) = (physical.width + chrome.width, physical.height + chrome.height);
+    let x = at_x + (outer_w as i32 - w as i32) / 2;
+    let y = at_y + (outer_h as i32 - h as i32) / 2;
+    let at = match area {
+        Some(area) => place_inside((x, y, w, h), area),
+        None => (x, y),
+    };
+    (size, min, at)
+}
+
 /// Abre la ventana Preferencias o, si ya está abierta, la trae al frente: solo hay una. Es una
 /// ventana propia, propiedad de la principal en Windows (siempre por encima de ella, se oculta
 /// al minimizarla y desaparece con ella), pero no modal.
@@ -8620,21 +8699,13 @@ fn show_prefs_window(
         }
         return;
     }
-    // Con la escala alta el mínimo escalado supera los 720 × 520: ya nace con él, para que
-    // `sync_windows` no la agrande después (y la mueva).
-    let scale = main.scale_factor();
-    let min = capped_min_size(PREFS_MIN_LOGICAL, app.prefs.ui_factor(), screen_size(main), scale);
-    let size = LogicalSize::new(720.0_f64.max(min.width), 520.0_f64.max(min.height));
-    // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas),
-    // pero dentro del monitor de la principal: si esta se sale por un borde, Preferencias no.
     let (outer, at) = (main.outer_size(), main.outer_position().unwrap_or_default());
-    let physical: PhysicalSize<u32> = size.to_physical(scale);
-    let x = at.x + (outer.width as i32 - physical.width as i32) / 2;
-    let y = at.y + (outer.height as i32 - physical.height as i32) / 2;
-    let (x, y) = match monitor_work_area(main) {
-        Some(area) => place_inside((x, y, physical.width, physical.height), area),
-        None => (x, y),
-    };
+    let (size, min, (x, y)) = prefs_placement(
+        app.prefs.ui_factor(),
+        main.scale_factor(),
+        ((at.x, at.y), (outer.width, outer.height)),
+        monitor_work_area(main),
+    );
     let builder = WindowBuilder::new()
         .with_title(t("prefs.title"))
         .with_window_icon(window_icon())
@@ -8936,8 +9007,9 @@ fn run() -> wry::Result<()> {
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
-            // La hora del zoom pendiente: se guarda.
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => app.flush_zoom_save(Instant::now()),
+            // Al despertar el bucle, por la hora del zoom pendiente o por cualquier otra cosa: si
+            // ya pasó su hora, se guarda (un despertar a destiempo no lo deja esperando).
+            Event::NewEvents(_) => app.flush_zoom_save(Instant::now()),
             Event::UserEvent(msg) => {
                 app.handle(msg);
                 if app.prefs_view.is_none() {
