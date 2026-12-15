@@ -23,6 +23,9 @@ test('la tabla de teclas', () => {
     ['=', 'Digit0', { shiftKey: true }, null],
     // Una tecla muerta no da carácter: cuenta dónde está.
     ['Dead', 'Equal', {}, 1],
+    // AZERTY: la tecla del 0 escribe «à» sin Mayús; sigue restableciendo (y con Mayús escribe «0»).
+    ['à', 'Digit0', {}, 0],
+    ['0', 'Digit0', { shiftKey: true }, 0],
   ];
   for (const [key, code, extra, want] of rows) {
     assert.strictEqual(press(key, code, extra), want, `${key} / ${code} / ${JSON.stringify(extra)}`);

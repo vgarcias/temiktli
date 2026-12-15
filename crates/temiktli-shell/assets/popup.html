@@ -619,6 +619,8 @@
     for (const n of chain) {
       const item = menu.querySelector('.item.sub[data-sub="' + n + '"]');
       const sub = $('sub-' + n);
+      // (Si la lista se rehízo y la opción o su submenú ya no están, no hay nada que colocar.)
+      if (!item || !sub) break;
       // Las opciones de la lista principal miden desde el menú; las de un submenú, desde él.
       const base = container.classList.contains('list') ? 0 : container.offsetTop;
       // (La lista principal puede estar desplazada: el submenú sigue a su opción.)
@@ -886,6 +888,8 @@
     const list = $('snip-list');
     while (filterRow.nextSibling) filterRow.nextSibling.remove();
     menu.querySelectorAll('.sublist').forEach((s) => s.remove());
+    // Las carpetas se vuelven a hacer cerradas: no queda ningún submenú que recolocar.
+    openSubs['m-snippets'] = null;
     const q = fold(filterInput.value.trim());
     if (q) {
       // Con filtro, la lista se aplana: las coincidencias de nombre o descripción, con su carpeta.
@@ -929,6 +933,7 @@
     filterRow.hidden = true;
     while (filterRow.nextSibling) filterRow.nextSibling.remove();
     menu.querySelectorAll('.sublist').forEach((s) => s.remove());
+    openSubs['m-snippets'] = null;
     const form = el('div', { className: 'snipform snipedit', id: 'snipedit', role: 'group' });
     form.setAttribute('aria-labelledby', 'se-title');
     form.append(el('h3', { id: 'se-title', textContent: t(editing.index === null ? 'menu.snippets.form_new' : 'menu.snippets.form_edit') }));

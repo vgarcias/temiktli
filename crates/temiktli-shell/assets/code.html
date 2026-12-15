@@ -933,10 +933,11 @@
   // ir a línea, las pestañas): se miran en `document`, en captura, antes que nadie.
   document.addEventListener('keydown', (e) => {
     // Ctrl+, abre la ventana Preferencias; primero llega lo escrito.
-    if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); e.stopPropagation(); flush(); send({ type: 'OpenPreferences' }); return; }
+    // Lo que se ataja aquí no llega al texto: el Esc de antes ya no vale para salir con Tab.
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'OpenPreferences' }); return; }
     // Ctrl + `+`, `-` y `0`: el zoom del lienzo, no el de esta vista (la regla, `zoom-key.js`). No toca el texto.
     const zoom = window.__zoomKey(e);
-    if (zoom !== null) { e.preventDefault(); e.stopPropagation(); send({ type: 'ZoomCanvas', step: zoom }); }
+    if (zoom !== null) { e.preventDefault(); e.stopPropagation(); leaveNext = false; send({ type: 'ZoomCanvas', step: zoom }); }
   }, true);
 
   ta.addEventListener('keydown', (e) => {
