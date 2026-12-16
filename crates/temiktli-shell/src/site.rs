@@ -212,6 +212,46 @@ pub fn rel_key(rel: &str) -> String {
     rel.to_lowercase()
 }
 
+/// Clave de un archivo por su ruta absoluta: la misma para el mismo archivo por cualquier camino
+/// (`web/blog/../css/a.css` = `web/css/a.css`), sin el prefijo `\\?\` y, en Windows, en
+/// minúsculas. Si el archivo aún no existe, se resuelve la carpeta más profunda que exista y se le
+/// añade el resto, quitado `.` y `..`: la clave es la que tendrá cuando exista. Nunca falla.
+pub fn file_key(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut lexical = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !matches!(lexical.components().next_back(), None | Some(Component::RootDir | Component::Prefix(_))) {
+                    lexical.pop();
+                }
+            }
+            other => lexical.push(other.as_os_str()),
+        }
+    }
+    let mut base = lexical.as_path();
+    let mut rest = Vec::new();
+    let resolved = loop {
+        if let Ok(full) = base.canonicalize() {
+            break crate::recent::plain(&full);
+        }
+        match (base.parent(), base.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                base = parent;
+            }
+            _ => {
+                rest.clear();
+                break lexical.clone();
+            }
+        }
+    };
+    let mut key = resolved;
+    key.extend(rest.iter().rev());
+    if cfg!(windows) { PathBuf::from(key.to_string_lossy().to_lowercase()) } else { key }
+}
+
 fn escape_attr(v: &str) -> String {
     v.replace('&', "&amp;").replace('"', "&quot;")
 }
@@ -577,5 +617,28 @@ mod tests {
         assert_eq!(entry_named(&root, "otro.html"), None);
         assert_eq!(entry_named(&root.join("no-existe"), "x"), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn same_file_by_two_routes_is_one_key() {
+        let base = std::env::temp_dir().join(format!("tk-file-key-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let web = base.join("web");
+        fs::create_dir_all(web.join("css")).unwrap();
+        fs::create_dir_all(web.join("blog")).unwrap();
+        fs::write(web.join("css/a.css"), "p{}").unwrap();
+        let key = file_key(&web.join("css").join("a.css"));
+        assert_eq!(file_key(&web.join("blog").join("..").join("css").join("a.css")), key);
+        assert_eq!(file_key(&web.join(".").join("css").join("a.css")), key);
+        if cfg!(windows) {
+            assert_eq!(file_key(&base.join("WEB").join("CSS").join("A.CSS")), key);
+            assert!(!key.to_string_lossy().starts_with(r"\\?\"), "{key:?}");
+        }
+        // Un archivo que aún no existe tiene la misma clave que tendrá cuando exista.
+        let new = file_key(&web.join("blog").join("..").join("css").join("b.css"));
+        fs::write(web.join("css/b.css"), "").unwrap();
+        assert_eq!(new, file_key(&web.join("css").join("b.css")));
+        assert_ne!(new, key);
+        let _ = fs::remove_dir_all(&base);
     }
 }

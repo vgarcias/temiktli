@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 use eol::{Eol, from_disk, lf};
 use recent::Recent;
+use tabs::PageId;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use tao::dpi::LogicalSize;
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
@@ -291,8 +292,8 @@ struct Shared {
     /// Carpeta del documento dentro del sitio (`""` o `"Templates/"`): ahí se sirve el lienzo.
     canvas_dir: String,
     /// Hojas de estilo abiertas en la vista de código: lo que el lienzo debe ver aunque
-    /// aún no estén guardadas. Clave: `site::rel_key` de la ruta relativa.
-    overrides: HashMap<String, String>,
+    /// aún no estén guardadas. Clave: `site::file_key` del archivo.
+    overrides: HashMap<PathBuf, String>,
 }
 
 type SharedRef = Arc<Mutex<Shared>>;
@@ -318,7 +319,12 @@ fn serve(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u
             .expect("respuesta");
     }
 
-    if let Some(css) = shared.overrides.get(&site::rel_key(from_site_root(&path))) {
+    // Una ruta con unidad (`C:`) o barras invertidas no es del sitio: `join` la tomaría entera.
+    let wanted = from_site_root(&path);
+    let override_key = (!shared.overrides.is_empty() && !wanted.contains([':', '\\']))
+        .then(|| shared.site_root.as_deref().map(|root| site::file_key(&root.join(wanted))))
+        .flatten();
+    if let Some(css) = override_key.and_then(|k| shared.overrides.get(&k)) {
         return Response::builder()
             .status(200)
             .header(CONTENT_TYPE, "text/css; charset=utf-8")
@@ -1149,13 +1155,25 @@ fn unchecked_text(plan: &fileops::RenamePlan, not_checked: usize) -> String {
     t!("dialog.rename_only_unchecked", from = plan.from_rel, to = plan.to_rel, unchecked = tn("units.unchecked", not_checked))
 }
 
-/// Actualiza la ruta de las hojas en los pasos de deshacer/rehacer tras un renombrado, y la
-/// que nombran (`file`) para el Historial.
-fn remap_steps(steps: &mut [Step], from: &str, to: &str, is_dir: bool) {
+/// La clave (`site::file_key`) de un archivo cuando la de `old` pasa a ser `new`: él mismo o,
+/// si `is_dir`, algo de dentro de esa carpeta. `None` si el cambio no le afecta.
+fn rename_key(key: &Path, old: &Path, new: &Path, is_dir: bool) -> Option<PathBuf> {
+    if key == old {
+        Some(new.to_path_buf())
+    } else if is_dir {
+        key.strip_prefix(old).ok().map(|rest| new.join(rest))
+    } else {
+        None
+    }
+}
+
+/// Actualiza el archivo de los pasos de deshacer/rehacer tras renombrar `from` a `to` (rutas
+/// relativas, y sus claves en `keys`), y la ruta que nombran (`file`) para el Historial.
+fn remap_steps(steps: &mut [Step], (from, to): (&str, &str), (from_key, to_key): (&Path, &Path), is_dir: bool) {
     for step in steps {
         if let Step::Text(edit) = step {
-            if let Some(new_rel) = rename_open_path(&edit.rel, from, to, is_dir) {
-                edit.rel = new_rel;
+            if let Some(new_key) = rename_key(&edit.file, from_key, to_key, is_dir) {
+                edit.file = new_key;
             }
             for (_, value) in edit.name.args.iter_mut().filter(|(key, _)| key == "file") {
                 if let Some(new_value) = rename_open_path(value, from, to, is_dir) {
@@ -1196,7 +1214,12 @@ fn referrer_lines(referrers: &[fileops::Referrer]) -> String {
 
 // ---------- Aplicación ----------
 
-struct App {
+/// Lo que pertenece a una página abierta: su documento, su selección, su deshacer, su estado
+/// en la vista de código y en el panel. `App` lleva la página activa en `page`.
+struct Page {
+    /// Identifica la página en la fila de pestañas (`tabs::TabId::Page`).
+    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
+    id: PageId,
     doc: Document,
     history: History,
     selection: Option<NodeId>,
@@ -1204,6 +1227,68 @@ struct App {
     /// Raíz del sitio: se conserva mientras el documento abierto esté dentro de ella.
     root: Option<PathBuf>,
     dirty: bool,
+    /// Reglas de todos los `<style>` tal como se enviaron al lienzo para comprobar coincidencias.
+    probed_rules: Vec<RuleView>,
+    /// De ellas, las que afectan al elemento seleccionado (respuesta del lienzo).
+    matched_rules: Vec<RuleView>,
+    /// Sube con cada cambio del documento; invalida `span_index`.
+    doc_version: u32,
+    /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
+    /// servidor, para la versión del documento y el id dados (ver `selection_info`).
+    inner_cache: std::cell::RefCell<Option<(u32, NodeId, InnerShown)>>,
+    /// Elementos que fija la plantilla de la página y la versión del documento para la que se
+    /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
+    locks: Option<(u32, Vec<NodeId>)>,
+    /// ¿Se avisó ya de que el diseño de esta página de servidor está bloqueado? Se avisa una
+    /// vez cada vez que queda bloqueado (al abrirla, o al escribir en el código algo que lo
+    /// bloquea), no en cada pulsación.
+    lock_told: bool,
+    /// Última revisión y la versión del documento sobre la que se hizo (`None` = sin
+    /// revisión vigente). Los ids que contiene solo valen mientras el documento no cambie.
+    review: Option<(u32, Vec<Issue>)>,
+    /// Dónde está cada elemento en `code_text` (versión del documento, largo del texto, mapa).
+    /// Construirlo recorre todo el HTML, así que se reutiliza mientras nada cambie.
+    span_index: Option<(u32, usize, Option<SourceIndex>)>,
+    /// El documento cambió desde el último envío a la vista de código.
+    code_dirty: bool,
+    /// El próximo envío debe pisar el texto aunque el usuario tenga el foco allí.
+    code_force: bool,
+    /// El documento tal como lo conoce la vista de código: su texto, con sus fines de línea, la
+    /// última vez que se le envió o que ella lo devolvió. La vista no tiene este texto sino su
+    /// texto de vista (`eol::view_text`), sin ningún `\r`.
+    code_text: String,
+    /// El último fin de línea que tuvo `code_text`: el que recibe lo que vuelve de la vista
+    /// mientras el documento no tiene ningún salto de línea (vaciado en el código, por ejemplo).
+    doc_eol: eol::Eol,
+    /// El archivo del documento empezaba con la marca de orden de bytes (BOM). Se repone al guardar
+    /// solo si el tipo del archivo la conserva (`filekind::keeps_bom`).
+    doc_bom: bool,
+    /// Selección (línea, columna, largo) que la vista de código aplica al mostrar su próximo texto.
+    pending_goto: Option<(usize, usize, usize)>,
+    /// Orden en que se hicieron los cambios deshacibles (documento y hojas externas).
+    undo_log: Vec<Step>,
+    redo_log: Vec<Step>,
+    /// `doc_version` del último árbol enviado al panel (`None` = hay que enviarlo).
+    outline_sent: Option<u32>,
+    /// Nombres del Historial (deshacer, rehacer) enviados la última vez (`None` = enviarlos).
+    names_sent: SentNames,
+    /// Número de «Sin título N» si la página no tiene ruta.
+    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
+    untitled: Option<u32>,
+    /// Página de relleno cuando no hay ninguna pestaña: no se dibuja ni cuenta para cambios.
+    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
+    filler: bool,
+    /// Desplazamiento vertical del lienzo al dejar de ser la página activa.
+    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
+    canvas_scroll: f64,
+    /// Desplazamiento y cursor que devolvió la vista de código (opaco para Rust).
+    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
+    code_view: Option<String>,
+}
+
+struct App {
+    /// La página activa.
+    page: Page,
     status: String,
     /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
     status_seq: u64,
@@ -1222,10 +1307,6 @@ struct App {
     recent: Vec<Recent>,
     /// Se arrancó sin documento que abrir: en cuanto cargue la vista de menús, la pantalla de inicio.
     start_pending: bool,
-    /// Reglas de todos los `<style>` tal como se enviaron al lienzo para comprobar coincidencias.
-    probed_rules: Vec<RuleView>,
-    /// De ellas, las que afectan al elemento seleccionado (respuesta del lienzo).
-    matched_rules: Vec<RuleView>,
     /// Vista de código HTML bajo el lienzo; siempre disponible, visible por defecto.
     code: WebView,
     code_open: bool,
@@ -1266,21 +1347,6 @@ struct App {
     /// El ratón está sobre el divisor / se está arrastrando.
     over_divider: bool,
     dragging: bool,
-    /// Sube con cada cambio del documento; invalida `span_index`.
-    doc_version: u32,
-    /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
-    /// servidor, para la versión del documento y el id dados (ver `selection_info`).
-    inner_cache: std::cell::RefCell<Option<(u32, NodeId, InnerShown)>>,
-    /// Elementos que fija la plantilla de la página y la versión del documento para la que se
-    /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
-    locks: Option<(u32, Vec<NodeId>)>,
-    /// ¿Se avisó ya de que el diseño de esta página de servidor está bloqueado? Se avisa una
-    /// vez cada vez que queda bloqueado (al abrirla, o al escribir en el código algo que lo
-    /// bloquea), no en cada pulsación.
-    lock_told: bool,
-    /// Última revisión y la versión del documento sobre la que se hizo (`None` = sin
-    /// revisión vigente). Los ids que contiene solo valen mientras el documento no cambie.
-    review: Option<(u32, Vec<Issue>)>,
     /// Revisar el documento automáticamente después de guardar.
     auto_review: bool,
     /// Las preferencias del usuario, tal como están en `config.json`.
@@ -1295,44 +1361,18 @@ struct App {
     /// Cuándo guardar el zoom que cambió (Ctrl + rueda manda decenas de pasos): `config.json` se
     /// escribe una vez, al pararse. `None` = nada pendiente.
     zoom_save_due: Option<Instant>,
-    /// Dónde está cada elemento en `code_text` (versión del documento, largo del texto, mapa).
-    /// Construirlo recorre todo el HTML, así que se reutiliza mientras nada cambie.
-    span_index: Option<(u32, usize, Option<SourceIndex>)>,
-    /// El documento cambió desde el último envío a la vista de código.
-    code_dirty: bool,
-    /// El próximo envío debe pisar el texto aunque el usuario tenga el foco allí.
-    code_force: bool,
-    /// El documento tal como lo conoce la vista de código: su texto, con sus fines de línea, la
-    /// última vez que se le envió o que ella lo devolvió. La vista no tiene este texto sino su
-    /// texto de vista (`eol::view_text`), sin ningún `\r`.
-    code_text: String,
-    /// El último fin de línea que tuvo `code_text`: el que recibe lo que vuelve de la vista
-    /// mientras el documento no tiene ningún salto de línea (vaciado en el código, por ejemplo).
-    doc_eol: eol::Eol,
-    /// El archivo del documento empezaba con la marca de orden de bytes (BOM). Se repone al guardar
-    /// solo si el tipo del archivo la conserva (`filekind::keeps_bom`).
-    doc_bom: bool,
     /// Archivos abiertos como pestañas de la vista de código: hojas de estilo externas y
     /// `.html` del sitio que no son el documento (tras reemplazar en ellos).
     text_files: Vec<TextBuf>,
     /// El panel Estilos muestra todas las reglas de la página (diseñador de CSS).
     styles_all: bool,
-    /// Pestaña activa (ruta relativa del `.css`); `None` = el documento HTML.
-    active_file: Option<String>,
+    /// Pestaña de código activa (clave `site::file_key` del archivo); `None` = el documento HTML.
+    active_file: Option<PathBuf>,
     /// Contenido de la carpeta del sitio y si el panel necesita recibirlo de nuevo.
     site_files: Vec<FileEntry>,
     files_dirty: bool,
-    /// Selección (línea, columna, largo) que la vista de código aplica al mostrar su próximo texto.
-    pending_goto: Option<(usize, usize, usize)>,
-    /// Orden en que se hicieron los cambios deshacibles (documento y hojas externas).
-    undo_log: Vec<Step>,
-    redo_log: Vec<Step>,
     /// La sección DOM del panel está abierta: el estado lleva el árbol del documento.
     dom_open: bool,
-    /// `doc_version` del último árbol enviado al panel (`None` = hay que enviarlo).
-    outline_sent: Option<u32>,
-    /// Nombres del Historial (deshacer, rehacer) enviados la última vez (`None` = enviarlos).
-    names_sent: SentNames,
     canvas: WebView,
     panel: WebView,
 }
@@ -1341,8 +1381,12 @@ struct App {
 /// `.svg`…, o una página que no es el documento): lo editado en memoria frente a lo último
 /// guardado en disco. Qué tipos se abren lo dice `filekind`.
 struct TextBuf {
+    /// La ruta relativa a la raíz del sitio, con `/`: solo para mostrar.
     rel: String,
+    /// La ruta con la que se lee y se escribe el archivo.
     abs: PathBuf,
+    /// La identidad del archivo (`site::file_key` de `abs`): un único búfer por archivo.
+    key: PathBuf,
     /// Siempre con `\n` en cada línea, como lo tiene la vista de código.
     text: String,
     saved: String,
@@ -1366,7 +1410,8 @@ enum Step {
 }
 
 struct TextEdit {
-    rel: String,
+    /// El archivo del paso, por su clave (`TextBuf::key`).
+    file: PathBuf,
     before: String,
     after: String,
     /// Lo que hizo el paso, para el aviso de deshacer/rehacer y el panel Historial.
@@ -1411,7 +1456,8 @@ impl TextBuf {
 fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<&str>, text: &str, eol: Eol) -> TextBuf {
     let (saved, eol, bom) = on_disk.map_or((String::new(), eol, false), eol::from_disk_keeping_bom);
     let raw = on_disk.map_or(String::new(), |d| eol::without_bom(d).to_string());
-    TextBuf { rel: rel.to_string(), abs, text: lf(text), saved, raw, eol, bom }
+    let key = site::file_key(&abs);
+    TextBuf { rel: rel.to_string(), abs, key, text: lf(text), saved, raw, eol, bom }
 }
 
 /// ¿Se puede externalizar `id`? Un `<script>` de JavaScript sin `src` y con texto (mirado en el
@@ -1483,8 +1529,8 @@ fn search_order<'a>(files: &'a [FileEntry], doc_rel: &str) -> Vec<&'a FileEntry>
 /// Lo que el lienzo recibe de las pestañas en vez de lo que hay en disco: solo las hojas de
 /// estilo. Cualquier otra pestaña (una imagen `.svg`, un `.js`) le sigue llegando del disco,
 /// con su tipo: servida desde aquí saldría como hoja de estilo.
-fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<String, String> {
-    tabs.iter().filter(|c| filekind::is_sheet(&c.rel)).map(|c| (site::rel_key(&c.rel), c.text.clone())).collect()
+fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<PathBuf, String> {
+    tabs.iter().filter(|c| filekind::is_sheet(&c.rel)).map(|c| (c.key.clone(), c.text.clone())).collect()
 }
 
 /// El interior que Propiedades ofrece para editar y si era demasiado grande (`inner_html`, `inner_large`).
@@ -1526,7 +1572,7 @@ impl App {
     }
 
     fn file_name(&self) -> String {
-        self.path
+        self.page.path
             .as_ref()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
@@ -1535,7 +1581,7 @@ impl App {
 
     /// ¿Hay algo sin guardar, en el documento o en alguna hoja de estilo abierta?
     fn any_dirty(&self) -> bool {
-        self.dirty || self.text_files.iter().any(TextBuf::dirty)
+        self.page.dirty || self.text_files.iter().any(TextBuf::dirty)
     }
 
     fn title(&self) -> String {
@@ -1547,26 +1593,26 @@ impl App {
         let files = std::mem::take(&mut self.files_dirty).then(|| self.site_files.clone());
         // El árbol, igual: solo con la sección DOM abierta y si el documento cambió. El documento
         // siempre es HTML (uno en blanco si no hay archivo), así que siempre hay árbol que mandar.
-        let outline = (self.dom_open && self.outline_sent != Some(self.doc_version)).then(|| {
-            self.outline_sent = Some(self.doc_version);
-            self.doc.outline()
+        let outline = (self.dom_open && self.page.outline_sent != Some(self.page.doc_version)).then(|| {
+            self.page.outline_sent = Some(self.page.doc_version);
+            self.page.doc.outline()
         });
         let names = |list: Vec<StepName>| list.iter().map(StepName::text).collect();
         let (undo_names, redo_names) = names_to_send(
-            &mut self.names_sent,
-            names(history_names(&self.undo_log, &self.history.undo_names())),
-            names(history_names(self.redo_log.iter().rev(), &self.history.redo_names())),
+            &mut self.page.names_sent,
+            names(history_names(&self.page.undo_log, &self.page.history.undo_names())),
+            names(history_names(self.page.redo_log.iter().rev(), &self.page.history.redo_names())),
         );
         PanelState {
             outline,
             undo_names,
             redo_names,
-            selection: self.selection.and_then(|id| self.selection_info(id)),
-            can_undo: !self.undo_log.is_empty(),
-            can_redo: !self.redo_log.is_empty(),
+            selection: self.page.selection.and_then(|id| self.selection_info(id)),
+            can_undo: !self.page.undo_log.is_empty(),
+            can_redo: !self.page.redo_log.is_empty(),
             can_paste: self.clipboard.is_some(),
             can_export_table: self.selected_table().is_some(),
-            can_externalize: can_externalize(&self.doc, self.selection),
+            can_externalize: can_externalize(&self.page.doc, self.page.selection),
             review: self.review_counts(),
             dirty: self.any_dirty(),
             file_name: self.file_name(),
@@ -1577,22 +1623,22 @@ impl App {
             viewport: self.viewport,
             theme: self.theme.clone(),
             language: self.language.clone(),
-            rules: self.matched_rules.clone(),
+            rules: self.page.matched_rules.clone(),
             styles_all: self.styles_all,
             all_rules: if self.styles_all { self.all_rule_views() } else { Vec::new() },
             style_sources: if self.styles_all { self.style_sources() } else { Vec::new() },
             code_open: self.code_open,
             layout: self.arrangement.name().to_string(),
             files,
-            has_folder: self.path.is_some(),
+            has_folder: self.page.path.is_some(),
             css_open: self
                 .text_files
                 .iter()
                 .map(|c| OpenCss { path: c.rel.clone(), dirty: c.dirty() })
                 .collect(),
-            active_file: self.active_file.clone(),
-            active_lang: active_lang(self.active_file.as_deref()).to_string(),
-            server_page: self.doc.is_server(),
+            active_file: self.active_rel(),
+            active_lang: active_lang(self.active_rel().as_deref()).to_string(),
+            server_page: self.page.doc.is_server(),
             recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
             insert_where: insert_where(self.arrangement, self.last_focus).to_string(),
             prefs: self.prefs.clone(),
@@ -1753,20 +1799,20 @@ impl App {
     /// para editar es el escrito, con su código (el del núcleo lo trae vaciado), con el mismo
     /// límite de tamaño.
     fn selection_info(&self, id: NodeId) -> Option<SelectionInfo> {
-        let mut info = self.doc.selection_info(id)?;
-        if self.doc.is_server() && info.text.is_none() && info.can_delete {
+        let mut info = self.page.doc.selection_info(id)?;
+        if self.page.doc.is_server() && info.text.is_none() && info.can_delete {
             // Reanalizar la página en cada envío (también al arrastrar) es caro: se guarda por
             // (versión del documento, id).
-            let mut cache = self.inner_cache.borrow_mut();
-            let hit = cache.as_ref().filter(|(v, n, _)| *v == self.doc_version && *n == id);
+            let mut cache = self.page.inner_cache.borrow_mut();
+            let hit = cache.as_ref().filter(|(v, n, _)| *v == self.page.doc_version && *n == id);
             let inner = match hit {
                 Some((_, _, inner)) => inner.clone(),
                 None => {
-                    let inner = match self.doc.inner_source(&self.doc.to_saved_html().html, id) {
+                    let inner = match self.page.doc.inner_source(&self.page.doc.to_saved_html().html, id) {
                         Some(inner) if inner.len() > MAX_INNER_HTML => (None, true),
                         other => (other, false),
                     };
-                    *cache = Some((self.doc_version, id, inner.clone()));
+                    *cache = Some((self.page.doc_version, id, inner.clone()));
                     inner
                 }
             };
@@ -1790,14 +1836,14 @@ impl App {
 
     /// Raíz del sitio y carpeta del documento dentro de ella (ver `site_layout`).
     fn doc_layout(&self) -> (Option<PathBuf>, String) {
-        site_layout(self.path.as_deref(), self.root.as_deref())
+        site_layout(self.page.path.as_deref(), self.page.root.as_deref())
     }
 
     /// Cambia la ruta del documento y, si sale de la raíz actual, la raíz: la que ese archivo
     /// tenía en Recientes o, si no la hay, su carpeta (ver `pick_root`).
     fn set_path(&mut self, path: Option<PathBuf>) {
-        self.path = path;
-        self.root = pick_root(self.path.as_deref(), self.root.as_deref(), &self.recent);
+        self.page.path = path;
+        self.page.root = pick_root(self.page.path.as_deref(), self.page.root.as_deref(), &self.recent);
     }
 
     /// Ruta del documento dentro del sitio (`index.html`, `Templates/base.dwt`). Sin ruta
@@ -1823,10 +1869,44 @@ impl App {
         eval(&self.canvas, "window.__tk && window.__tk.refreshCss()");
     }
 
-    /// Posición de la pestaña abierta `rel` (sin distinguir mayúsculas: Windows tampoco).
+    /// Posición del búfer del archivo de clave `key` (`site::file_key`).
+    fn find_buf(&self, key: &Path) -> Option<usize> {
+        self.text_files.iter().position(|c| c.key == key)
+    }
+
+    /// La clave (`site::file_key`) del archivo `rel` del sitio de la página activa. Es el borde
+    /// entre lo que dicen los webviews (rutas relativas) y la identidad de los búferes.
+    fn file_key_of(&self, rel: &str) -> Option<PathBuf> {
+        self.site_root().map(|root| site::file_key(&root.join(rel)))
+    }
+
+    /// La ruta relativa que se muestra del búfer de clave `key`: la del búfer abierto o, si ya no
+    /// lo está, la que sale de la raíz del sitio (con las mayúsculas del árbol si figura en él).
+    fn rel_of_key(&self, key: &Path) -> Option<String> {
+        if let Some(i) = self.find_buf(key) {
+            return Some(self.text_files[i].rel.clone());
+        }
+        let root = site::file_key(&self.site_root()?);
+        let rel = key.strip_prefix(&root).ok()?;
+        let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let shown = self.site_files.iter().find(|f| site::rel_key(&f.path) == site::rel_key(&rel)).map(|f| f.path.clone());
+        Some(shown.unwrap_or(rel))
+    }
+
+    /// La ruta relativa de la pestaña de código activa (`None` = el documento HTML).
+    fn active_rel(&self) -> Option<String> {
+        self.active_file.as_deref().and_then(|k| self.find_buf(k)).map(|i| self.text_files[i].rel.clone())
+    }
+
+    /// Posición de la pestaña abierta `rel` (el mismo archivo por cualquier camino: `file_key`).
     fn tab_index(&self, rel: &str) -> Option<usize> {
-        let key = site::rel_key(rel);
-        self.text_files.iter().position(|c| site::rel_key(&c.rel) == key)
+        match self.file_key_of(rel) {
+            Some(key) => self.find_buf(&key),
+            None => {
+                let key = site::rel_key(rel);
+                self.text_files.iter().position(|c| site::rel_key(&c.rel) == key)
+            }
+        }
     }
 
     /// Carga un archivo de texto del sitio como pestaña (sin activarla) si aún no lo está: uno
@@ -1859,7 +1939,8 @@ impl App {
             Ok(Ok(raw)) => {
                 let (text, eol, bom) = eol::from_disk_keeping_bom(&raw);
                 let raw = eol::without_bom(&raw).to_string();
-                self.text_files.push(TextBuf { rel: rel.to_string(), abs, saved: text.clone(), text, raw, eol, bom });
+                let key = site::file_key(&abs);
+                self.text_files.push(TextBuf { rel: rel.to_string(), abs, key, saved: text.clone(), text, raw, eol, bom });
                 self.sync_overrides();
                 Some(self.text_files.len() - 1)
             }
@@ -1878,8 +1959,8 @@ impl App {
         let Some(i) = self.load_buffer(rel) else { return };
         // La vista de código tiene que estar a la vista para editar.
         self.show_code();
-        let rel = self.text_files[i].rel.clone();
-        self.activate(Some(rel));
+        let key = self.text_files[i].key.clone();
+        self.activate(Some(key));
     }
 
     /// Todas las reglas CSS del documento: las de sus `<style>` y las de las hojas
@@ -1889,7 +1970,7 @@ impl App {
         for source in self.style_sources() {
             match source.file {
                 None => {
-                    if let Some(css) = self.doc.style_css(source.style) {
+                    if let Some(css) = self.page.doc.style_css(source.style) {
                         out.extend(rule_views_for(&css, source.style, None));
                     }
                 }
@@ -1924,17 +2005,17 @@ impl App {
         // Un título con código de servidor (`text` da `None`) se enseña tal como está escrito;
         // al aceptar, si no se cambió no llega, y si se cambió se rechaza (`set_page_props`).
         let title = self
-            .doc
+            .page.doc
             .find_tag("title")
-            .and_then(|id| match self.doc.text(id) {
-                None if self.doc.has_server_code(id) => self.doc.inner_source(&self.doc.to_saved_html().html, id),
+            .and_then(|id| match self.page.doc.text(id) {
+                None if self.page.doc.has_server_code(id) => self.page.doc.inner_source(&self.page.doc.to_saved_html().html, id),
                 text => text,
             })
             .unwrap_or_default();
         let sources = self.style_sources();
         let (css, target) = match page_style_target(&sources) {
             Some(StyleSource { file: Some(rel), .. }) => (self.sheet_text(rel), rel.clone()),
-            Some(s) => (self.doc.style_css(s.style), "<style>".to_string()),
+            Some(s) => (self.page.doc.style_css(s.style), "<style>".to_string()),
             None => (None, "<style>".to_string()),
         };
         let style = css.as_deref().map(page_style).unwrap_or_default();
@@ -1951,7 +2032,7 @@ impl App {
         if self.server_refuses(Some(ServerCheck::NeedsHead)) {
             return;
         }
-        if let Some(id) = self.doc.find_tag("title").filter(|_| title.is_some())
+        if let Some(id) = self.page.doc.find_tag("title").filter(|_| title.is_some())
             && self.server_refuses(Some(ServerCheck::Text(id)))
         {
             return;
@@ -1979,7 +2060,7 @@ impl App {
                 }
                 Some(_) => {}
                 None => {
-                    if site::insert_in_head(&self.doc.to_saved_html().html, "<style></style>").is_none() {
+                    if site::insert_in_head(&self.page.doc.to_saved_html().html, "<style></style>").is_none() {
                         self.status = t("status.css_no_head");
                         return;
                     }
@@ -2006,9 +2087,9 @@ impl App {
                 }),
                 None => {
                     let css = with_page_style("", &style, &css_style).unwrap_or_default();
-                    let html = self.doc.to_saved_html().html;
+                    let html = self.page.doc.to_saved_html().html;
                     match site::insert_in_head(&html, &format!("<style>\n{css}</style>")) {
-                        Some(out) => self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.page_props")))).is_some(),
+                        Some(out) => self.run(Box::new(ReplaceDocument::new(&out, self.page.doc.dialect()).named(StepName::new("step.page_props")))).is_some(),
                         None => {
                             self.status = t("status.css_no_head");
                             return;
@@ -2029,14 +2110,14 @@ impl App {
     /// Pone el título de la página: el texto de su `<title>` o, si no tiene, uno nuevo en el
     /// `<head>`. `false` (con el aviso) si no se pudo.
     fn set_page_title(&mut self, title: &str) -> bool {
-        match self.doc.find_tag("title") {
+        match self.page.doc.find_tag("title") {
             Some(id) => self.run(Box::new(SetText::new(id, title.to_string()))).is_some(),
             None if title.is_empty() => true,
             None => {
-                let html = self.doc.to_saved_html().html;
+                let html = self.page.doc.to_saved_html().html;
                 let escaped = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
                 match site::insert_in_head(&html, &format!("<title>{escaped}</title>")) {
-                    Some(out) => self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.page_props")))).is_some(),
+                    Some(out) => self.run(Box::new(ReplaceDocument::new(&out, self.page.doc.dialect()).named(StepName::new("step.page_props")))).is_some(),
                     None => {
                         self.status = t("status.css_no_head");
                         false
@@ -2050,7 +2131,7 @@ impl App {
     /// (el enlace se resuelve desde la carpeta del documento: en una plantilla, `../css/…`).
     fn style_sources(&self) -> Vec<StyleSource> {
         let doc_rel = self.doc_rel();
-        self.doc
+        self.page.doc
             .sheets()
             .into_iter()
             .filter_map(|sheet| match sheet {
@@ -2071,14 +2152,14 @@ impl App {
                 let Some(i) = self.load_buffer(rel) else { return false };
                 let Some(new) = edit(&self.text_files[i].text) else { return false };
                 self.commit_text(i, new, StepName::new(key).arg("file", rel));
-                self.code_dirty = true;
+                self.page.code_dirty = true;
                 true
             }
             None => {
                 if self.server_refuses(Some(ServerCheck::Text(style))) {
                     return false;
                 }
-                let Some(new) = self.doc.style_css(style).and_then(|css| edit(&css)) else { return false };
+                let Some(new) = self.page.doc.style_css(style).and_then(|css| edit(&css)) else { return false };
                 self.run(Box::new(SetText::new(style, new))).is_some()
             }
         }
@@ -2088,7 +2169,7 @@ impl App {
     fn sheet_rule(&mut self, style: NodeId, file: Option<&str>, index: usize) -> Option<temiktli_core::CssRule> {
         let css = match file {
             Some(rel) => self.load_buffer(rel).map(|i| self.text_files[i].text.clone()),
-            None => self.doc.style_css(style),
+            None => self.page.doc.style_css(style),
         }?;
         parse_rules(&css).into_iter().nth(index)
     }
@@ -2127,10 +2208,10 @@ impl App {
         if self.server_refuses(Some(ServerCheck::NeedsHead)) {
             return;
         }
-        let html = self.doc.to_saved_html().html;
+        let html = self.page.doc.to_saved_html().html;
         match site::insert_in_head(&html, "<style>\n</style>") {
             Some(out) => {
-                if self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.add_style_block")))).is_some() {
+                if self.run(Box::new(ReplaceDocument::new(&out, self.page.doc.dialect()).named(StepName::new("step.add_style_block")))).is_some() {
                     self.status = t("status.style_added");
                 }
             }
@@ -2150,7 +2231,7 @@ impl App {
             return;
         };
         self.commit_text(i, new, StepName::new("step.set_decl").arg("prop", name).arg("file", rel));
-        self.code_dirty = true; // si esa hoja está en pantalla, se actualiza
+        self.page.code_dirty = true; // si esa hoja está en pantalla, se actualiza
     }
 
     /// Cambia el texto de la pestaña abierta `i` dejando el cambio en el historial. Lo que llega
@@ -2159,8 +2240,8 @@ impl App {
     fn commit_text(&mut self, i: usize, new: String, name: StepName) {
         let new = if new.contains('\r') { lf(&new) } else { new };
         let before = std::mem::replace(&mut self.text_files[i].text, new.clone());
-        self.undo_log.push(Step::Text(TextEdit { rel: self.text_files[i].rel.clone(), before, after: new, name }));
-        self.redo_log.clear();
+        self.page.undo_log.push(Step::Text(TextEdit { file: self.text_files[i].key.clone(), before, after: new, name }));
+        self.page.redo_log.clear();
         self.tab_text_changed(i);
     }
 
@@ -2199,12 +2280,12 @@ impl App {
             if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
                 // El menú leyó el texto de vista del documento: con él se mide, y lo que
                 // devuelve recibe el fin de línea del documento.
-                match eol::replacement(&self.doc.to_saved_html().html, f.from_len, &f.text) {
+                match eol::replacement(&self.page.doc.to_saved_html().html, f.from_len, &f.text) {
                     None => stale += 1,
                     Some(text) => {
-                        let step = ReplaceDocument::new(&text, self.doc.dialect()).named(StepName::new("step.replace_in_site"));
+                        let step = ReplaceDocument::new(&text, self.page.doc.dialect()).named(StepName::new("step.replace_in_site"));
                         if self.run_guarded(Box::new(step), Guard::Typed).is_some() {
-                            self.code_force = true;
+                            self.page.code_force = true;
                             done += 1;
                         }
                     }
@@ -2219,7 +2300,7 @@ impl App {
                 }
             }
         }
-        self.code_dirty = true;
+        self.page.code_dirty = true;
         // Si el documento abierto rechazó el cambio, su aviso va detrás del resultado.
         let refused = self.status == t("status.template_locked");
         let mut msg = t!("status.replaced_in_files", n = done);
@@ -2235,28 +2316,38 @@ impl App {
     /// Fija el texto de una pestaña (abriéndola si hace falta) como resultado de deshacer o
     /// rehacer; si no es lo que se esperaba, no la toca: hay ediciones posteriores que se perderían.
     fn restore_text(&mut self, edit: &TextEdit, from: &str, to: &str) -> bool {
-        let Some(i) = self.load_buffer(&edit.rel) else { return false };
+        let i = match self.find_buf(&edit.file) {
+            Some(i) => i,
+            None => {
+                let Some(rel) = self.rel_of_key(&edit.file) else {
+                    self.status = t("status.css_no_folder");
+                    return false;
+                };
+                let Some(i) = self.load_buffer(&rel) else { return false };
+                i
+            }
+        };
         if self.text_files[i].text != from {
-            self.status = t!("status.css_changed_since", path = edit.rel);
+            self.status = t!("status.css_changed_since", path = self.text_files[i].rel);
             return false;
         }
         self.text_files[i].text = to.to_string();
         self.tab_text_changed(i);
-        self.code_dirty = true;
-        self.code_force = true;
+        self.page.code_dirty = true;
+        self.page.code_force = true;
         true
     }
 
     /// Posición estructural de la selección: sobrevive a un reemplazo del documento entero.
     fn selection_key(&self) -> Option<Vec<usize>> {
-        self.selection.and_then(|id| self.doc.structural_key(id))
+        self.page.selection.and_then(|id| self.page.doc.structural_key(id))
     }
 
     /// Si el paso recargó el documento (los ids ya no valen), vuelve a seleccionar lo que
     /// ocupa la misma posición. Para cambios puntuales la selección ya se conserva por id.
     fn restore_selection(&mut self, patches: &[Patch], key: Option<Vec<usize>>) {
         if patches.contains(&Patch::Reload) {
-            self.selection = key.and_then(|k| self.doc.node_at_key(&k));
+            self.page.selection = key.and_then(|k| self.page.doc.node_at_key(&k));
             self.highlight();
         }
     }
@@ -2266,20 +2357,20 @@ impl App {
     /// deshacer o el paso no se pudo aplicar: entonces sigue siendo el último y `restore_text`
     /// dejó el aviso.
     fn step_back(&mut self) -> Option<(StepName, Option<Vec<Patch>>)> {
-        match self.undo_log.pop()? {
+        match self.page.undo_log.pop()? {
             Step::Doc => {
-                let (name, patches) = self.history.undo(&mut self.doc)?;
-                self.redo_log.push(Step::Doc);
+                let (name, patches) = self.page.history.undo(&mut self.page.doc)?;
+                self.page.redo_log.push(Step::Doc);
                 Some((name, Some(patches)))
             }
             Step::Text(e) => {
                 if self.restore_text(&e, &e.after, &e.before) {
                     let name = e.name.clone();
-                    self.redo_log.push(Step::Text(e));
+                    self.page.redo_log.push(Step::Text(e));
                     Some((name, None))
                 } else {
                     // No se pudo aplicar (la hoja cambió después): el paso sigue siendo el último.
-                    self.undo_log.push(Step::Text(e));
+                    self.page.undo_log.push(Step::Text(e));
                     None
                 }
             }
@@ -2288,19 +2379,19 @@ impl App {
 
     /// Como `step_back`, rehaciendo el próximo paso.
     fn step_forward(&mut self) -> Option<(StepName, Option<Vec<Patch>>)> {
-        match self.redo_log.pop()? {
+        match self.page.redo_log.pop()? {
             Step::Doc => {
-                let (name, patches) = self.history.redo(&mut self.doc)?;
-                self.undo_log.push(Step::Doc);
+                let (name, patches) = self.page.history.redo(&mut self.page.doc)?;
+                self.page.undo_log.push(Step::Doc);
                 Some((name, Some(patches)))
             }
             Step::Text(e) => {
                 if self.restore_text(&e, &e.before, &e.after) {
                     let name = e.name.clone();
-                    self.undo_log.push(Step::Text(e));
+                    self.page.undo_log.push(Step::Text(e));
                     Some((name, None))
                 } else {
-                    self.redo_log.push(Step::Text(e));
+                    self.page.redo_log.push(Step::Text(e));
                     None
                 }
             }
@@ -2308,7 +2399,7 @@ impl App {
     }
 
     fn undo(&mut self) {
-        if self.undo_log.is_empty() {
+        if self.page.undo_log.is_empty() {
             self.status = t("status.nothing_to_undo");
             return;
         }
@@ -2324,7 +2415,7 @@ impl App {
     }
 
     fn redo(&mut self) {
-        if self.redo_log.is_empty() {
+        if self.page.redo_log.is_empty() {
             self.status = t("status.nothing_to_redo");
             return;
         }
@@ -2344,7 +2435,7 @@ impl App {
     /// (una recarga si cambió más de un paso del documento) y la selección se busca por la
     /// posición que tenía antes. Si un paso no se puede aplicar, se para ahí con su aviso.
     fn history_go_to(&mut self, done: usize) {
-        let Some((back, n)) = history_moves(self.undo_log.len(), done, self.redo_log.len()) else { return };
+        let Some((back, n)) = history_moves(self.page.undo_log.len(), done, self.page.redo_log.len()) else { return };
         let key = self.selection_key();
         let mut doc_patches = Vec::new();
         let mut doc_steps = 0;
@@ -2366,7 +2457,7 @@ impl App {
         let status = if stopped {
             self.status.clone()
         } else {
-            match history_names(&self.undo_log, &self.history.undo_names()).last() {
+            match history_names(&self.page.undo_log, &self.page.history.undo_names()).last() {
                 Some(name) => t!("status.history_jump", name = name.text()),
                 None => t("status.history_start"),
             }
@@ -2380,30 +2471,50 @@ impl App {
         }
     }
 
-    fn activate(&mut self, rel: Option<String>) {
-        if rel.as_ref().is_some_and(|r| !self.text_files.iter().any(|c| &c.rel == r)) {
+    /// Activa la pestaña del búfer de clave `key` (`None` = el documento HTML).
+    fn activate(&mut self, key: Option<PathBuf>) {
+        if key.as_deref().is_some_and(|k| self.find_buf(k).is_none()) {
             return;
         }
-        self.active_file = rel;
-        self.code_dirty = true;
-        self.code_force = true;
+        self.active_file = key;
+        self.page.code_dirty = true;
+        self.page.code_force = true;
+    }
+
+    /// La pestaña de la ruta `rel` que manda un webview: la que se muestra así o, si no, la del
+    /// mismo archivo por otro camino.
+    fn shown_tab(&self, rel: &str) -> Option<usize> {
+        self.text_files.iter().position(|c| c.rel == rel).or_else(|| self.tab_index(rel))
+    }
+
+    /// Activa la pestaña de la ruta `rel` que manda un webview (`None` = el documento HTML).
+    fn activate_rel(&mut self, rel: Option<String>) {
+        match rel {
+            None => self.activate(None),
+            Some(rel) => {
+                if let Some(i) = self.shown_tab(&rel) {
+                    let key = self.text_files[i].key.clone();
+                    self.activate(Some(key));
+                }
+            }
+        }
     }
 
     fn close_tab(&mut self, rel: &str) {
-        let Some(i) = self.text_files.iter().position(|c| c.rel == rel) else { return };
+        let Some(i) = self.shown_tab(rel) else { return };
         if self.text_files[i].dirty() {
-            self.status = t!("status.css_close_dirty", path = rel);
+            self.status = t!("status.css_close_dirty", path = self.text_files[i].rel);
             return;
         }
-        self.text_files.remove(i);
+        let gone = self.text_files.remove(i);
         self.sync_overrides();
-        if self.active_file.as_deref() == Some(rel) {
+        if self.active_file.as_deref() == Some(gone.key.as_path()) {
             self.activate(None);
         }
     }
 
     fn set_file_text(&mut self, rel: &str, text: String) {
-        let Some(i) = self.text_files.iter().position(|c| c.rel == rel) else { return };
+        let Some(i) = self.shown_tab(rel) else { return };
         if self.text_files[i].text == text {
             return;
         }
@@ -2415,13 +2526,13 @@ impl App {
         if self.server_refuses(Some(ServerCheck::NeedsHead)) {
             return;
         }
-        let html = self.doc.to_saved_html().html;
+        let html = self.page.doc.to_saved_html().html;
         // Desde la carpeta del documento (una plantilla está en Templates/).
         let href = relink::href_from(&self.doc_rel(), rel);
         if site::is_linked(&html, &href) {
             self.status = t!("status.css_already_linked", path = rel);
         } else if let Some(linked) = site::insert_link(&html, &href) {
-            if self.run(Box::new(ReplaceDocument::new(&linked, self.doc.dialect()).named(StepName::new("step.link_css").arg("file", rel)))).is_some() {
+            if self.run(Box::new(ReplaceDocument::new(&linked, self.page.doc.dialect()).named(StepName::new("step.link_css").arg("file", rel)))).is_some() {
                 self.status = t!("status.css_linked", path = rel);
                 // Se muestra el HTML para que se vea la etiqueta insertada.
                 self.show_code();
@@ -2455,7 +2566,7 @@ impl App {
     /// documento y las pestañas abiertas cuentan con sus cambios sin guardar.
     fn check_links(&mut self) {
         let report = self.site_root().map(|root| {
-            let mut open = vec![(self.doc_rel(), self.doc.to_saved_html().html)];
+            let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
             open.extend(self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
             fileops::check_site_links(&root, &open)
         });
@@ -2468,7 +2579,7 @@ impl App {
     /// Envía al panel los recursos del sitio (con lo abierto y sin guardar incluido).
     fn list_assets(&mut self) {
         let report = self.site_root().map(|root| {
-            let mut open = vec![(self.doc_rel(), self.doc.to_saved_html().html)];
+            let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
             open.extend(self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
             fileops::site_assets(&root, &open)
         });
@@ -2506,12 +2617,12 @@ impl App {
         if self.server_refuses(Some(ServerCheck::NeedsBody)) {
             return;
         }
-        let html = self.doc.to_saved_html().html;
+        let html = self.page.doc.to_saved_html().html;
         let src = relink::href_from(&self.doc_rel(), rel);
         if site::has_script(&html, &src) {
             self.status = t!("status.script_already", path = rel);
         } else if let Some(out) = site::insert_script(&html, &src) {
-            if self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(StepName::new("step.add_script").arg("file", rel)))).is_some() {
+            if self.run(Box::new(ReplaceDocument::new(&out, self.page.doc.dialect()).named(StepName::new("step.add_script").arg("file", rel)))).is_some() {
                 self.status = t!("status.script_added", path = rel);
             }
         } else {
@@ -2522,7 +2633,7 @@ impl App {
     // ---------- Plantillas ----------
 
     fn is_template(&self) -> bool {
-        self.path
+        self.page.path
             .as_deref()
             .and_then(Path::extension)
             .is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT))
@@ -2556,7 +2667,7 @@ impl App {
         if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT)) {
             target.set_extension(template::TEMPLATE_EXT);
         }
-        let html = self.doc.to_saved_html().html;
+        let html = self.page.doc.to_saved_html().html;
         let mut tpl = match template::make_template(&html) {
             Ok(t) => t,
             Err(e) => {
@@ -2565,7 +2676,7 @@ impl App {
             }
         };
         // Desde la carpeta de la plantilla, los enlaces relativos siguen apuntando a lo mismo.
-        let (new_root, new_dir) = site_layout(Some(&target), self.root.as_deref());
+        let (new_root, new_dir) = site_layout(Some(&target), self.page.root.as_deref());
         if let (Some(new_root), Some(name)) = (new_root, target.file_name())
             && same_dir(&new_root, &root)
         {
@@ -2575,7 +2686,7 @@ impl App {
         if tpl != html {
             let key = self.selection_key();
             // Las marcas de página pasan a ser de plantilla: no es editar lo bloqueado.
-            if let Some(patches) = self.run_unlocked(Box::new(ReplaceDocument::new(&tpl, self.doc.dialect()).named(StepName::new("step.make_template")))) {
+            if let Some(patches) = self.run_unlocked(Box::new(ReplaceDocument::new(&tpl, self.page.doc.dialect()).named(StepName::new("step.make_template")))) {
                 self.restore_selection(&patches, key);
             }
         }
@@ -2666,13 +2777,13 @@ impl App {
             self.status = t("status.region_only_template");
             return;
         }
-        let Some(id) = self.selection else {
+        let Some(id) = self.page.selection else {
             self.status = t("status.region_select");
             return;
         };
-        let html = self.doc.to_saved_html().html;
-        let tag = self.doc.tag(id).unwrap_or_default();
-        let range = self.doc.source_index(&html).and_then(|index| match tag.as_str() {
+        let html = self.page.doc.to_saved_html().html;
+        let tag = self.page.doc.tag(id).unwrap_or_default();
+        let range = self.page.doc.source_index(&html).and_then(|index| match tag.as_str() {
             "html" | "head" => None,
             "body" => index.inner_range(id),
             _ => index.outer_range(id),
@@ -2685,7 +2796,7 @@ impl App {
             Ok(out) => {
                 let key = self.selection_key();
                 let step = StepName::new("step.make_region").arg("name", name.trim());
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out, self.doc.dialect()).named(step))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out, self.page.doc.dialect()).named(step))) {
                     self.restore_selection(&patches, key);
                 }
                 self.status = t!("status.region_created", name = name.trim());
@@ -2699,7 +2810,7 @@ impl App {
     fn update_template_pages(&mut self) {
         let Some(root) = self.site_root() else { return };
         let tpl_rel = self.doc_rel();
-        let tpl_text = self.doc.to_saved_html().html;
+        let tpl_text = self.page.doc.to_saved_html().html;
         if let Err(e) = template::regions(&tpl_text, template::Marks::Template) {
             self.status.push_str(&format!(" ⚠ {e}"));
             return;
@@ -2728,7 +2839,7 @@ impl App {
         }
         if updated > 0 {
             self.status.push_str(&t!("status.template_pages_updated", n = updated));
-            self.code_dirty = true;
+            self.page.code_dirty = true;
         }
         if !dropped.is_empty() {
             self.status.push_str(&t!("status.template_pages_dropped", list = dropped.join("; ")));
@@ -2750,7 +2861,7 @@ impl App {
         let cur = self.doc_rel();
         // El documento va como lo tiene la vista de código (su texto de vista): las posiciones
         // y los largos que calcula el menú tienen que valer allí.
-        let doc_html = self.doc.to_saved_html().html;
+        let doc_html = self.page.doc.to_saved_html().html;
         let mut files = vec![serde_json::json!({ "path": cur, "text": eol::view_text(&doc_html) })];
         let mut total = files[0]["text"].as_str().map_or(0, str::len);
         let mut skipped = 0usize;
@@ -2785,8 +2896,8 @@ impl App {
         self.note_pref(PrefChange::Layout(a));
         self.code_open = a.code_visible();
         // Una vista que acaba de aparecer necesita el texto actual.
-        self.code_dirty = self.code_open;
-        self.code_force = self.code_open;
+        self.page.code_dirty = self.code_open;
+        self.page.code_force = self.code_open;
     }
 
     /// Muestra la vista de código; si estaba oculta, vuelve a la disposición de abajo.
@@ -2799,7 +2910,7 @@ impl App {
 
     /// ¿Muestra la vista de código el HTML del documento, tal como lo conoce Rust?
     fn code_shows_html(&self) -> bool {
-        self.code_open && self.active_file.is_none() && !self.code_dirty
+        self.code_open && self.active_file.is_none() && !self.page.code_dirty
     }
 
     // ---------- Menús desplegables y portapapeles de elementos ----------
@@ -2862,17 +2973,17 @@ impl App {
 
     /// Guarda el texto original del elemento seleccionado para pegarlo después.
     fn copy_selection(&mut self) {
-        let Some(id) = self.selection else {
+        let Some(id) = self.page.selection else {
             self.status = t("status.copy_select");
             return;
         };
-        let tag = self.doc.tag(id).unwrap_or_default();
+        let tag = self.page.doc.tag(id).unwrap_or_default();
         if matches!(tag.as_str(), "html" | "head" | "body") {
             self.status = t!("status.copy_forbidden", tag = tag);
             return;
         }
-        let html = self.doc.to_saved_html().html;
-        match self.doc.outer_source(&html, id) {
+        let html = self.page.doc.to_saved_html().html;
+        match self.page.doc.outer_source(&html, id) {
             Some((text, elements)) => {
                 self.clipboard = Some((text, elements));
                 self.status = t!("status.copied", tag = tag);
@@ -2887,11 +2998,11 @@ impl App {
             self.status = t("status.nothing_to_paste");
             return;
         };
-        let Some(target) = self.selection else {
+        let Some(target) = self.page.selection else {
             self.status = t("status.paste_select");
             return;
         };
-        let had_code = self.doc.is_server() && fragment_has_server_code(&fragment);
+        let had_code = self.page.doc.is_server() && fragment_has_server_code(&fragment);
         if self.paste_fragment(target, &fragment, elements, &t("status.pasted"), StepName::new("step.paste")) {
             self.warn_copied_code(had_code);
         }
@@ -2905,8 +3016,8 @@ impl App {
         if self.server_refuses(None) {
             return false;
         }
-        let current = self.doc.to_saved_html().html;
-        let new = match self.doc.with_pasted(&current, target, fragment, elements) {
+        let current = self.page.doc.to_saved_html().html;
+        let new = match self.page.doc.with_pasted(&current, target, fragment, elements) {
             Ok(new) => new,
             Err(e) => {
                 self.status = format!("⚠ {e}");
@@ -2915,17 +3026,17 @@ impl App {
         };
         // La copia queda justo después del elemento (o al final del cuerpo): su posición es
         // la del elemento con el último índice sumado en uno.
-        let is_body = self.doc.tag(target).as_deref() == Some("body");
-        let mut key = self.doc.structural_key(target);
+        let is_body = self.page.doc.tag(target).as_deref() == Some("body");
+        let mut key = self.page.doc.structural_key(target);
         if let Some(k) = key.as_mut().filter(|_| !is_body)
             && let Some(last) = k.last_mut()
         {
             *last += 1;
         }
-        match self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(name))) {
+        match self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(name))) {
             Some(patches) => {
                 self.restore_selection(&patches, key);
-                self.code_force = true;
+                self.page.code_force = true;
                 self.status = done.into();
                 true
             }
@@ -3012,17 +3123,17 @@ impl App {
                 return;
             }
         };
-        let Some(id) = self.selection else {
+        let Some(id) = self.page.selection else {
             self.status = t("status.snippet_select");
             return;
         };
-        let tag = self.doc.tag(id).unwrap_or_default();
+        let tag = self.page.doc.tag(id).unwrap_or_default();
         if matches!(tag.as_str(), "html" | "head" | "body") {
             self.status = t!("status.snippet_root_forbidden", tag = tag);
             return;
         }
-        let saved = self.doc.to_saved_html().html;
-        let Some((html, elements)) = self.doc.outer_source(&saved, id) else {
+        let saved = self.page.doc.to_saved_html().html;
+        let Some((html, elements)) = self.page.doc.outer_source(&saved, id) else {
             self.status = t("status.element_not_located");
             return;
         };
@@ -3037,7 +3148,7 @@ impl App {
             self.status = t!("status.snippet_builtin_name", name = name);
             return;
         }
-        if temiktli_core::fragment_elements(&html, self.doc.dialect()) != elements {
+        if temiktli_core::fragment_elements(&html, self.page.doc.dialect()) != elements {
             self.status = t!("status.snippet_needs_parent", tag = tag);
             return;
         }
@@ -3061,13 +3172,13 @@ impl App {
 
     /// La tabla seleccionada o la que contiene la selección.
     fn selected_table(&self) -> Option<NodeId> {
-        self.selection.filter(|&id| self.doc.is_attached(id)).and_then(|id| self.doc.closest(id, "table"))
+        self.page.selection.filter(|&id| self.page.doc.is_attached(id)).and_then(|id| self.page.doc.closest(id, "table"))
     }
 
     /// Etiquetas → Tabla desde CSV: el archivo elegido, como tabla donde iría una `<table>` nueva.
     fn insert_csv_table(&mut self) {
         let mut dialog = FileDialog::new().add_filter(t("dialog.csv_filter"), &["csv", "tsv", "txt"]);
-        if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
+        if let Some(dir) = self.page.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
         let Some(file) = dialog.pick_file() else { return };
@@ -3088,24 +3199,24 @@ impl App {
                 return;
             }
         };
-        let (parent, index) = match self.doc.insertion_point("table", self.selection) {
+        let (parent, index) = match self.page.doc.insertion_point("table", self.page.selection) {
             Ok(spot) => spot,
             Err(why) => {
                 self.status = format!("⚠ {why}");
                 return;
             }
         };
-        let current = self.doc.to_saved_html().html;
-        let (new, key) = match self.doc.with_inserted(&current, parent, index, &table.html, table.elements) {
+        let current = self.page.doc.to_saved_html().html;
+        let (new, key) = match self.page.doc.with_inserted(&current, parent, index, &table.html, table.elements) {
             Ok(r) => r,
             Err(e) => {
                 self.status = format!("⚠ {e}");
                 return;
             }
         };
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.insert_csv_table")))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(StepName::new("step.insert_csv_table")))) {
             self.restore_selection(&patches, Some(key));
-            self.code_force = true;
+            self.page.code_force = true;
             self.status = t!("status.csv_inserted", rows = table.rows, cols = table.cols);
         }
     }
@@ -3121,7 +3232,7 @@ impl App {
         let mut dialog = FileDialog::new()
             .add_filter("CSV", &["csv"])
             .set_file_name(format!("{}.csv", t!("dialog.csv_table_name", page = stem)));
-        if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
+        if let Some(dir) = self.page.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
         let Some(target) = dialog.save_file() else { return };
@@ -3132,7 +3243,7 @@ impl App {
                 return;
             }
         };
-        let text = format!("\u{feff}{}", temiktli_core::csv::to_csv(&self.doc.table_rows(table)));
+        let text = format!("\u{feff}{}", temiktli_core::csv::to_csv(&self.page.doc.table_rows(table)));
         self.status = match std::fs::write(&target, text) {
             Ok(()) => {
                 self.refresh_files();
@@ -3168,8 +3279,8 @@ impl App {
             None
         };
         let buf = new_text_buf(rel, abs, on_disk.as_deref(), text, eol::default_eol(&self.prefs));
-        self.undo_log.push(Step::Text(TextEdit { rel: buf.rel.clone(), before: buf.saved.clone(), after: buf.text.clone(), name }));
-        self.redo_log.clear();
+        self.page.undo_log.push(Step::Text(TextEdit { file: buf.key.clone(), before: buf.saved.clone(), after: buf.text.clone(), name }));
+        self.page.redo_log.clear();
         self.text_files.push(buf);
         Some(self.text_files.len() - 1)
     }
@@ -3179,22 +3290,22 @@ impl App {
     /// vacío, en un solo paso.
     fn externalize_script(&mut self) {
         // Un `<script>` con código de servidor no sale de la página: antes de abrir nada.
-        if let Some(id) = self.selection.filter(|&id| self.doc.tag(id).as_deref() == Some("script"))
+        if let Some(id) = self.page.selection.filter(|&id| self.page.doc.tag(id).as_deref() == Some("script"))
             && self.server_refuses(Some(ServerCheck::Text(id)))
         {
             return;
         }
-        let Some(id) = self.selection.filter(|_| can_externalize(&self.doc, self.selection)) else {
+        let Some(id) = self.page.selection.filter(|_| can_externalize(&self.page.doc, self.page.selection)) else {
             self.status = t("status.externalize_not_script");
             return;
         };
-        let Some(root) = self.site_root().filter(|_| self.path.is_some()) else {
+        let Some(root) = self.site_root().filter(|_| self.page.path.is_some()) else {
             self.status = t("status.externalize_needs_save");
             return;
         };
         let stem = Path::new(&self.file_name()).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let js_dir = site::resolve_in_root(&root, "js").filter(|d| d.is_dir());
-        let dir = js_dir.or_else(|| self.path.as_deref().and_then(Path::parent).map(Path::to_path_buf));
+        let dir = js_dir.or_else(|| self.page.path.as_deref().and_then(Path::parent).map(Path::to_path_buf));
         let mut dialog = FileDialog::new().add_filter("JavaScript", &["js"]).set_file_name(format!("{stem}.js"));
         if let Some(dir) = dir {
             dialog = dialog.set_directory(dir);
@@ -3209,8 +3320,8 @@ impl App {
             return;
         }
         let src = relink::href_from(&self.doc_rel(), &rel);
-        let current = self.doc.to_saved_html().html;
-        let new = match self.doc.with_script_externalized(&current, id, &src) {
+        let current = self.page.doc.to_saved_html().html;
+        let new = match self.page.doc.with_script_externalized(&current, id, &src) {
             Ok(new) => new,
             Err(e) => {
                 self.status = format!("⚠ {e}");
@@ -3218,26 +3329,26 @@ impl App {
             }
         };
         // `can_externalize` ya exige texto; si faltara, no se escribe un `.js` vacío.
-        let Some(text) = self.doc.text(id) else {
+        let Some(text) = self.page.doc.text(id) else {
             self.status = t("status.externalize_not_script");
             return;
         };
-        let key = self.doc.structural_key(id);
+        let key = self.page.doc.structural_key(id);
         // El código va primero a la pestaña: si algo falla después, no se ha perdido.
         let step = StepName::new("step.externalize_script");
         let existing = self.tab_index(&rel).map(|j| (j, self.text_files[j].text.clone()));
-        let redo = std::mem::take(&mut self.redo_log);
+        let redo = std::mem::take(&mut self.page.redo_log);
         let Some(i) = self.load_new_buffer(&rel, target, &text, step.clone()) else {
-            self.redo_log = redo;
+            self.page.redo_log = redo;
             return;
         };
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(step))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(step))) {
             self.restore_selection(&patches, key);
-            self.code_force = true;
+            self.page.code_force = true;
             self.status = t!("status.script_externalized", path = self.text_files[i].rel.clone());
         } else {
             // La página no cambió (el aviso ya está en la barra): la pestaña tampoco se queda.
-            self.undo_log.pop();
+            self.page.undo_log.pop();
             match existing {
                 Some((j, prior)) => {
                     self.text_files[j].text = prior;
@@ -3247,8 +3358,8 @@ impl App {
                     self.text_files.pop();
                 }
             }
-            self.redo_log = redo;
-            self.code_dirty = true;
+            self.page.redo_log = redo;
+            self.page.code_dirty = true;
         }
     }
 
@@ -3288,7 +3399,7 @@ impl App {
                 if self.server_refuses(Some(ServerCheck::NeedsHead)) {
                     return;
                 }
-                let new = match head_with_piece(&self.doc, &piece) {
+                let new = match head_with_piece(&self.page.doc, &piece) {
                     Ok(new) => new,
                     Err(e) => {
                         self.status = e;
@@ -3296,9 +3407,9 @@ impl App {
                     }
                 };
                 let key = self.selection_key();
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(step))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(step))) {
                     self.restore_selection(&patches, key);
-                    self.code_force = true;
+                    self.page.code_force = true;
                     self.status = done;
                 }
             }
@@ -3309,12 +3420,12 @@ impl App {
     /// Una pieza de HTML en el lienzo (ver `plan_in_tree`): envolviendo la selección o pegada
     /// como bloque.
     fn insert_piece_in_tree(&mut self, piece: &ReadyPiece, done: &str, name: StepName) {
-        match plan_in_tree(&self.doc, self.selection, piece) {
+        match plan_in_tree(&self.page.doc, self.page.selection, piece) {
             Err(e) => self.status = e,
             Ok(TreePlan::Wrapped { html, key }) => {
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html, self.doc.dialect()).named(name))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html, self.page.doc.dialect()).named(name))) {
                     self.restore_selection(&patches, key);
-                    self.code_force = true;
+                    self.page.code_force = true;
                     self.status = done.into();
                 }
             }
@@ -3390,10 +3501,10 @@ impl App {
             return;
         }
         let selected = self
-            .selection
-            .filter(|&id| self.doc.is_attached(id) && !matches!(self.doc.tag(id).as_deref(), Some("html" | "head" | "body") | None));
+            .page.selection
+            .filter(|&id| self.page.doc.is_attached(id) && !matches!(self.page.doc.tag(id).as_deref(), Some("html" | "head" | "body") | None));
         let before = selected
-            .and_then(|id| self.doc.outer_source(&self.doc.to_saved_html().html, id))
+            .and_then(|id| self.page.doc.outer_source(&self.page.doc.to_saved_html().html, id))
             .map(|(html, _)| html)
             .unwrap_or_default();
         self.send_draft(&before);
@@ -3412,8 +3523,8 @@ impl App {
         if self.server_refuses(None) {
             return;
         }
-        let current = self.doc.to_saved_html().html;
-        let new = match self.doc.with_inner_html(&current, id, inner) {
+        let current = self.page.doc.to_saved_html().html;
+        let new = match self.page.doc.with_inner_html(&current, id, inner) {
             Ok(new) => new,
             Err(e) => {
                 self.status = format!("⚠ {e}");
@@ -3423,10 +3534,10 @@ impl App {
         if new == current {
             return;
         }
-        let key = self.doc.structural_key(id);
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.set_inner_html")))) {
+        let key = self.page.doc.structural_key(id);
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(StepName::new("step.set_inner_html")))) {
             self.restore_selection(&patches, key);
-            self.code_force = true;
+            self.page.code_force = true;
         }
     }
 
@@ -3436,20 +3547,20 @@ impl App {
         if self.server_refuses(Some(ServerCheck::Unavailable)) {
             return;
         }
-        let Some(body) = self.doc.find_tag("body") else {
+        let Some(body) = self.page.doc.find_tag("body") else {
             self.status = t("status.no_body");
             return;
         };
         let selected = self
-            .selection
-            .filter(|&id| self.doc.is_attached(id))
-            .filter(|&id| !matches!(self.doc.tag(id).as_deref(), Some("html" | "head")));
+            .page.selection
+            .filter(|&id| self.page.doc.is_attached(id))
+            .filter(|&id| !matches!(self.page.doc.tag(id).as_deref(), Some("html" | "head")));
         let (target, whole) = match selected {
             Some(id) => (id, false),
             None => (body, true),
         };
-        let current = self.doc.to_saved_html().html;
-        let (new, report) = match self.doc.with_cleaned_inner(&current, target) {
+        let current = self.page.doc.to_saved_html().html;
+        let (new, report) = match self.page.doc.with_cleaned_inner(&current, target) {
             Ok(done) => done,
             Err(e) => {
                 self.status = format!("⚠ {e}");
@@ -3461,10 +3572,10 @@ impl App {
             self.status = t!("status.clean_nothing", scope = scope);
             return;
         }
-        let key = self.doc.structural_key(target);
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.clean_html")))) {
+        let key = self.page.doc.structural_key(target);
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(StepName::new("step.clean_html")))) {
             self.restore_selection(&patches, key);
-            self.code_force = true;
+            self.page.code_force = true;
             self.status = t!("status.clean_done", scope = scope, report = report.describe());
         }
     }
@@ -3475,16 +3586,16 @@ impl App {
         if self.server_refuses(Some(ServerCheck::Unavailable)) {
             return;
         }
-        let current = self.doc.to_saved_html().html;
+        let current = self.page.doc.to_saved_html().html;
         let new = format(&current);
         if new == current {
             self.status = t!("status.reformat_nothing", done = done);
             return;
         }
         let key = self.selection_key();
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(name))) {
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(name))) {
             self.restore_selection(&patches, key);
-            self.code_force = true;
+            self.page.code_force = true;
             self.status = t!("status.reformat_done", done = done, sizes = size_summary(current.len(), new.len()));
         }
     }
@@ -3492,7 +3603,7 @@ impl App {
     /// Revisa el documento: las reglas de HTML salen al instante y el contraste, que lo mide
     /// el lienzo, llega después en `Contrast`.
     fn start_review(&mut self) {
-        self.review = Some((self.doc_version, self.doc.lint()));
+        self.page.review = Some((self.page.doc_version, self.page.doc.lint()));
         self.send_review(None);
         eval(&self.canvas, "window.__tk && window.__tk.contrast()");
     }
@@ -3511,14 +3622,14 @@ impl App {
 
     /// Resultado de la última revisión, mientras siga vigente.
     fn review_counts(&self) -> Option<ReviewCounts> {
-        self.review.as_ref().filter(|(v, _)| *v == self.doc_version).map(|(_, issues)| ReviewCounts::of(issues))
+        self.page.review.as_ref().filter(|(v, _)| *v == self.page.doc_version).map(|(_, issues)| ReviewCounts::of(issues))
     }
 
     /// Aplica el arreglo de un clic del aviso `index` de la última revisión y vuelve a revisar, para
     /// que la lista refleje el resultado. Cuenta como cualquier otra edición: se puede deshacer.
     fn fix_issue(&mut self, index: usize) {
-        let (fix, issue) = match &self.review {
-            Some((v, issues)) if *v == self.doc_version => match issues.get(index) {
+        let (fix, issue) = match &self.page.review {
+            Some((v, issues)) if *v == self.page.doc_version => match issues.get(index) {
                 Some(i) => (i.fix.clone(), i.message.clone()),
                 None => return,
             },
@@ -3536,19 +3647,19 @@ impl App {
                     && self.run(Box::new(SetAttr::new(*id, name.clone(), value.clone()))).is_some()
             }
             FixAction::InsertInHead { .. } | FixAction::AddDoctype => {
-                let current = self.doc.to_saved_html().html;
+                let current = self.page.doc.to_saved_html().html;
                 let edited = match &fix.action {
-                    FixAction::InsertInHead { html } => self.doc.with_head_prepended(&current, html),
-                    _ => self.doc.with_doctype(&current),
+                    FixAction::InsertInHead { html } => self.page.doc.with_head_prepended(&current, html),
+                    _ => self.page.doc.with_doctype(&current),
                 };
                 match edited {
                     Ok(new) => {
                         // Los ids cambian al reemplazar el texto: la selección se conserva por posición.
                         let key = self.selection_key();
-                        match self.run(Box::new(ReplaceDocument::new(&new, self.doc.dialect()).named(StepName::new("step.fix_issue").arg("issue", &issue)))) {
+                        match self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(StepName::new("step.fix_issue").arg("issue", &issue)))) {
                             Some(patches) => {
                                 self.restore_selection(&patches, key);
-                                self.code_force = true;
+                                self.page.code_force = true;
                                 true
                             }
                             None => false,
@@ -3569,8 +3680,8 @@ impl App {
 
     /// Añade a la revisión los textos de poco contraste que midió el lienzo.
     fn finish_review(&mut self, items: Vec<ContrastItem>, checked: usize, skipped: usize) {
-        let version = self.doc_version;
-        let Some((_, issues)) = self.review.as_mut().filter(|(v, _)| *v == version) else {
+        let version = self.page.doc_version;
+        let Some((_, issues)) = self.page.review.as_mut().filter(|(v, _)| *v == version) else {
             return; // llegó tarde: el documento ya cambió
         };
         for it in items {
@@ -3591,7 +3702,7 @@ impl App {
 
     /// Envía la revisión al panel. `contrast` es `None` mientras el lienzo aún mide.
     fn send_review(&self, contrast: Option<(usize, usize)>) {
-        let Some((_, issues)) = &self.review else { return };
+        let Some((_, issues)) = &self.page.review else { return };
         let json = serde_json::json!({
             "issues": issues,
             "contrast": contrast.map(|(checked, skipped)| serde_json::json!({ "checked": checked, "skipped": skipped })),
@@ -3601,20 +3712,20 @@ impl App {
 
     /// Si el documento cambió desde la revisión, sus ids ya no valen: se avisa al panel.
     fn expire_review(&mut self) {
-        if self.review.as_ref().is_some_and(|(v, _)| *v != self.doc_version) {
-            self.review = None;
+        if self.page.review.as_ref().is_some_and(|(v, _)| *v != self.page.doc_version) {
+            self.page.review = None;
             eval(&self.popup, "window.__popup && window.__popup.reviewStale()");
         }
     }
 
     /// Mapa de posiciones de `code_text`, reutilizado mientras el documento y el texto no cambien.
     fn source_index(&mut self) -> Option<&SourceIndex> {
-        let key = (self.doc_version, self.code_text.len());
-        if self.span_index.as_ref().is_none_or(|c| (c.0, c.1) != key) {
-            let ix = self.doc.source_index(&self.code_text);
-            self.span_index = Some((key.0, key.1, ix));
+        let key = (self.page.doc_version, self.page.code_text.len());
+        if self.page.span_index.as_ref().is_none_or(|c| (c.0, c.1) != key) {
+            let ix = self.page.doc.source_index(&self.page.code_text);
+            self.page.span_index = Some((key.0, key.1, ix));
         }
-        self.span_index.as_ref().and_then(|c| c.2.as_ref())
+        self.page.span_index.as_ref().and_then(|c| c.2.as_ref())
     }
 
     /// Marca en la vista de código la etiqueta de inicio del elemento seleccionado en el lienzo.
@@ -3624,8 +3735,8 @@ impl App {
         }
         let Some(r) = self.source_index().and_then(|ix| ix.tag_range(id)) else { return };
         // La vista tiene el texto de vista (sin `\r`): la posición y el largo se dan sobre él.
-        let (line, col) = eol::view_line_col(&self.code_text, r.start);
-        let len = eol::view_len(&self.code_text[r]);
+        let (line, col) = eol::view_line_col(&self.page.code_text, r.start);
+        let len = eol::view_len(&self.page.code_text[r]);
         eval(&self.code, &format!("window.__code && window.__code.show({line}, {col}, {len})"));
     }
 
@@ -3634,11 +3745,11 @@ impl App {
         if !self.code_shows_html() {
             return;
         }
-        let pos = eol::view_offset_to_byte(&self.code_text, offset);
+        let pos = eol::view_offset_to_byte(&self.page.code_text, offset);
         if let Some(id) = self.source_index().and_then(|ix| ix.element_at(pos))
-            && self.selection != Some(id)
+            && self.page.selection != Some(id)
         {
-            self.selection = Some(id);
+            self.page.selection = Some(id);
             self.clear_notice();
             self.highlight();
             eval(&self.canvas, &format!("window.__tk && window.__tk.reveal({id})"));
@@ -3656,8 +3767,8 @@ impl App {
         } else if let Some(i) = self.tab_index(rel) {
             // Un .html con cambios pendientes en su pestaña: se muestra esa pestaña.
             self.show_code();
-            let rel = self.text_files[i].rel.clone();
-            self.activate(Some(rel));
+            let key = self.text_files[i].key.clone();
+            self.activate(Some(key));
         } else if site::rel_key(rel) != site::rel_key(&self.doc_rel()) {
             self.open_path(rel);
             if site::rel_key(rel) != site::rel_key(&self.doc_rel()) {
@@ -3669,15 +3780,15 @@ impl App {
             self.show_code();
             self.activate(None);
         }
-        self.pending_goto = Some((line, col, len));
+        self.page.pending_goto = Some((line, col, len));
     }
 
     /// Pestañas de la vista de código (solo se redibujan si cambian).
     fn push_tabs(&self) {
         let tabs = serde_json::json!({
-            "main": { "name": self.file_name(), "dirty": self.dirty },
+            "main": { "name": self.file_name(), "dirty": self.page.dirty },
             "files": self.text_files.iter().map(|c| serde_json::json!({ "path": c.rel, "dirty": c.dirty() })).collect::<Vec<_>>(),
-            "active": self.active_file,
+            "active": self.active_rel(),
         });
         eval(&self.code, &format!("window.__code && window.__code.tabs({tabs})"));
     }
@@ -3686,7 +3797,7 @@ impl App {
     /// si el documento entero cambió (la selección deja de ser válida).
     fn project(&mut self, patches: &[Patch]) {
         if patches.contains(&Patch::Reload) {
-            self.selection = None;
+            self.page.selection = None;
             self.sync_shared();
             self.reload_canvas();
         } else {
@@ -3700,30 +3811,30 @@ impl App {
 
     /// Envía el HTML actual a la vista de código si cambió desde el último envío.
     fn push_code(&mut self) {
-        if !self.code_open || !self.code_dirty {
+        if !self.code_open || !self.page.code_dirty {
             return;
         }
         // Lo que se muestra es la pestaña activa (en el lenguaje de su tipo) o el documento.
-        let (text, kind, server) = match self.active_file.as_ref().and_then(|a| self.text_files.iter().find(|c| &c.rel == a)) {
+        let (text, kind, server) = match self.active_file.as_deref().and_then(|k| self.find_buf(k)).map(|i| &self.text_files[i]) {
             // Una pestaña con la extensión de una página de servidor (la que deja «Reemplazar en el
             // sitio») también pinta sus bloques de servidor.
             Some(buf) => (buf.text.clone(), active_lang(Some(&buf.rel)), site::is_server_page(&buf.rel)),
             None => {
                 // `code_text` es el documento tal cual, con sus fines de línea; a la vista va su
                 // texto de vista, que es lo que el cuadro de texto tendrá y devolverá.
-                self.code_text = self.doc.to_saved_html().html;
-                self.doc_eol = eol::eol_or(&self.code_text, self.doc_eol);
-                (eol::view_text(&self.code_text).into_owned(), "html", self.doc.is_server())
+                self.page.code_text = self.page.doc.to_saved_html().html;
+                self.page.doc_eol = eol::eol_or(&self.page.code_text, self.page.doc_eol);
+                (eol::view_text(&self.page.code_text).into_owned(), "html", self.page.doc.is_server())
             }
         };
         let json = serde_json::to_string(&text).expect("json");
         eval(
             &self.code,
-            &format!("window.__code && window.__code.set({json}, {}, '{kind}', {server})", self.code_force),
+            &format!("window.__code && window.__code.set({json}, {}, '{kind}', {server})", self.page.code_force),
         );
-        self.code_dirty = false;
-        self.code_force = false;
-        if let Some((line, col, len)) = self.pending_goto.take() {
+        self.page.code_dirty = false;
+        self.page.code_force = false;
+        if let Some((line, col, len)) = self.page.pending_goto.take() {
             eval(&self.code, &format!("window.__code && window.__code.goto({line}, {col}, {len})"));
         }
     }
@@ -3734,44 +3845,44 @@ impl App {
     }
 
     fn highlight(&self) {
-        self.send_patch(&Patch::Highlight { id: self.selection });
+        self.send_patch(&Patch::Highlight { id: self.page.selection });
         self.send_insert_mark();
     }
 
     /// Envía al lienzo qué elementos fija la plantilla, si el documento cambió desde el último
     /// envío.
     fn push_locks(&mut self) {
-        if self.locks.as_ref().is_some_and(|(v, _)| *v == self.doc_version) {
+        if self.page.locks.as_ref().is_some_and(|(v, _)| *v == self.page.doc_version) {
             return;
         }
         // En una página de servidor no hay plantilla que valga: si su diseño está bloqueado, lo
         // está entero.
-        let ids = if self.doc.is_server() {
-            if self.design_locked() { self.doc.outline().into_iter().filter(|i| !i.text).map(|i| i.id).collect() } else { Vec::new() }
+        let ids = if self.page.doc.is_server() {
+            if self.design_locked() { self.page.doc.outline().into_iter().filter(|i| !i.text).map(|i| i.id).collect() } else { Vec::new() }
         } else {
-            self.doc.template_locked(&self.doc.to_saved_html().html)
+            self.page.doc.template_locked(&self.page.doc.to_saved_html().html)
         };
         let json = serde_json::to_string(&ids).expect("json");
         eval(&self.canvas, &format!("window.__tk && window.__tk.setLocked({json})"));
-        self.locks = Some((self.doc_version, ids));
+        self.page.locks = Some((self.page.doc_version, ids));
     }
 
     /// ¿Es una página de servidor cuyo diseño no se puede editar sin arriesgar su texto?
     fn design_locked(&self) -> bool {
-        self.doc.is_server() && !self.doc.design_editable()
+        self.page.doc.is_server() && !self.page.doc.design_editable()
     }
 
     /// Antes de una orden del diseño en una página de servidor: si su diseño está bloqueado o
     /// `check` (si la hay) la impide, deja el aviso y da `true`. En HTML, siempre `false`.
     fn server_refuses(&mut self, check: Option<ServerCheck>) -> bool {
-        if !self.doc.is_server() {
+        if !self.page.doc.is_server() {
             return false;
         }
         // Lo que no se ofrece en una página de servidor no se ofrece, esté o no bloqueado su diseño.
         let why = match check {
-            Some(c @ ServerCheck::Unavailable) => server_precheck(&self.doc, "", c),
+            Some(c @ ServerCheck::Unavailable) => server_precheck(&self.page.doc, "", c),
             _ if self.design_locked() => Some(t("status.server_locked_design")),
-            Some(c) => server_precheck(&self.doc, &self.doc.to_saved_html().html, c),
+            Some(c) => server_precheck(&self.page.doc, &self.page.doc.to_saved_html().html, c),
             None => None,
         };
         match why {
@@ -3787,13 +3898,13 @@ impl App {
     /// cuando el texto escrito en el código la deja así. El aviso va detrás del que haya.
     fn notice_locked_design(&mut self) {
         if !self.design_locked() {
-            self.lock_told = false;
+            self.page.lock_told = false;
             return;
         }
-        if self.lock_told {
+        if self.page.lock_told {
             return;
         }
-        self.lock_told = true;
+        self.page.lock_told = true;
         let notice = t("status.server_locked_design");
         if self.status.is_empty() {
             self.status = notice;
@@ -3805,7 +3916,7 @@ impl App {
     /// Por qué no se puede soltar sobre un elemento bloqueado: lo fija la plantilla o, en una
     /// página de servidor, su diseño está bloqueado (sin el «⚠», que pone quien lo cuenta).
     fn locked_notice(&self) -> String {
-        if self.doc.is_server() {
+        if self.page.doc.is_server() {
             t("status.server_locked_design").trim_start_matches('⚠').trim_start().to_string()
         } else {
             t("status.template_locked_select")
@@ -3814,7 +3925,7 @@ impl App {
 
     /// ¿Lo fija la plantilla? (Según lo último enviado al lienzo, que es lo que ve el usuario.)
     fn is_locked(&self, id: NodeId) -> bool {
-        self.locks.as_ref().is_some_and(|(_, ids)| ids.contains(&id))
+        self.page.locks.as_ref().is_some_and(|(_, ids)| ids.contains(&id))
     }
 
     /// Dónde caería `id` soltado en `place` de `target` (padre y posición), o por qué no se puede:
@@ -3823,7 +3934,7 @@ impl App {
         if self.is_locked(id) || self.is_locked(target) {
             return Err(self.locked_notice());
         }
-        self.doc.resolve_drop(id, target, place)
+        self.page.doc.resolve_drop(id, target, place)
     }
 
     fn drag_over(&mut self, id: NodeId, target: NodeId, place: &str) {
@@ -3852,7 +3963,7 @@ impl App {
     /// etiqueta; queda seleccionado el primer hijo que sube o, si no sube ninguno, el padre) o
     /// `delete`. Una orden desconocida (un panel más nuevo) se ignora.
     fn tree_action(&mut self, id: NodeId, action: &str) {
-        let Some(tag) = self.doc.tag(id).filter(|_| self.doc.is_attached(id)) else {
+        let Some(tag) = self.page.doc.tag(id).filter(|_| self.page.doc.is_attached(id)) else {
             self.status = format!("⚠ {}", t("command.element_gone"));
             return;
         };
@@ -3862,15 +3973,15 @@ impl App {
         match action {
             "duplicate" => {
                 // Ni `html`, `head`, `body`, ni lo único del `<head>` (título, base, juego de caracteres).
-                if !self.doc.duplicate_allowed(id) {
+                if !self.page.doc.duplicate_allowed(id) {
                     self.status = t!("status.duplicate_forbidden", tag = tag);
                     return;
                 }
-                let html = self.doc.to_saved_html().html;
-                match self.doc.outer_source(&html, id) {
+                let html = self.page.doc.to_saved_html().html;
+                match self.page.doc.outer_source(&html, id) {
                     Some((fragment, elements)) => {
                         let done = t!("status.duplicated", tag = tag);
-                        let had_code = self.doc.has_server_code(id);
+                        let had_code = self.page.doc.has_server_code(id);
                         if self.paste_fragment(id, &fragment, elements, &done, StepName::new("step.duplicate").arg("tag", &tag)) {
                             self.warn_copied_code(had_code);
                         }
@@ -3879,21 +3990,21 @@ impl App {
                 }
             }
             "wrap" => {
-                let html = self.doc.to_saved_html().html;
+                let html = self.page.doc.to_saved_html().html;
                 // El `<div>` ocupa el sitio del elemento.
-                let key = self.doc.structural_key(id);
-                let wrapped = self.doc.with_wrapped_in_div(&html, id);
+                let key = self.page.doc.structural_key(id);
+                let wrapped = self.page.doc.with_wrapped_in_div(&html, id);
                 self.replace_from_tree(wrapped, StepName::new("step.wrap").arg("tag", &tag), key);
             }
             "unwrap" => {
-                let html = self.doc.to_saved_html().html;
+                let html = self.page.doc.to_saved_html().html;
                 // Con hijos elemento, el primero sube al sitio del elemento; si no, el padre.
-                let has_kids = self.doc.outer_source(&html, id).is_some_and(|(_, elements)| elements > 1);
-                let mut key = self.doc.structural_key(id);
+                let has_kids = self.page.doc.outer_source(&html, id).is_some_and(|(_, elements)| elements > 1);
+                let mut key = self.page.doc.structural_key(id);
                 if let Some(k) = key.as_mut().filter(|_| !has_kids) {
                     k.pop();
                 }
-                let unwrapped = self.doc.with_unwrapped(&html, id);
+                let unwrapped = self.page.doc.with_unwrapped(&html, id);
                 self.replace_from_tree(unwrapped, StepName::new("step.unwrap").arg("tag", &tag), key);
             }
             "delete" => self.delete_node(id),
@@ -3903,10 +4014,10 @@ impl App {
 
     /// Elimina `id` y deja la selección vacía.
     fn delete_node(&mut self, id: NodeId) {
-        if self.doc.is_server() {
+        if self.page.doc.is_server() {
             self.delete_by_text(id);
         } else if self.run(Box::new(DeleteNode::new(id))).is_some() {
-            self.selection = None;
+            self.page.selection = None;
             self.highlight();
         }
     }
@@ -3917,21 +4028,21 @@ impl App {
         if self.server_refuses(None) {
             return;
         }
-        let tag = self.doc.tag(id).unwrap_or_default();
-        let had_code = self.doc.has_server_code(id);
-        let saved = self.doc.to_saved_html().html;
-        let removed = match self.doc.with_removed(&saved, id) {
+        let tag = self.page.doc.tag(id).unwrap_or_default();
+        let had_code = self.page.doc.has_server_code(id);
+        let saved = self.page.doc.to_saved_html().html;
+        let removed = match self.page.doc.with_removed(&saved, id) {
             Ok(removed) => removed,
             Err(e) => {
                 self.status = format!("⚠ {e}");
                 return;
             }
         };
-        let step = ReplaceDocument::new(&removed, self.doc.dialect()).named(StepName::new("step.delete_element").arg("tag", &tag));
+        let step = ReplaceDocument::new(&removed, self.page.doc.dialect()).named(StepName::new("step.delete_element").arg("tag", &tag));
         if self.run(Box::new(step)).is_some() {
-            self.selection = None;
+            self.page.selection = None;
             self.highlight();
-            self.code_force = true;
+            self.page.code_force = true;
             if had_code {
                 self.status = t("status.server_deleted_with_code");
             }
@@ -3943,9 +4054,9 @@ impl App {
     fn replace_from_tree(&mut self, html: Result<String, String>, name: StepName, key: Option<Vec<usize>>) {
         match html {
             Ok(html) => {
-                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html, self.doc.dialect()).named(name))) {
+                if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&html, self.page.doc.dialect()).named(name))) {
                     self.restore_selection(&patches, key);
-                    self.code_force = true;
+                    self.page.code_force = true;
                 }
             }
             Err(e) => self.status = format!("⚠ {e}"),
@@ -3958,14 +4069,14 @@ impl App {
         match self.drop_check(id, target, place) {
             Ok((parent, index)) => {
                 let same_place =
-                    self.doc.parent_and_index(id).is_some_and(|(p, i)| p == parent && (index == i || index == i + 1));
+                    self.page.doc.parent_and_index(id).is_some_and(|(p, i)| p == parent && (index == i || index == i + 1));
                 if same_place {
                     self.status = t("status.moved_same_place");
-                } else if self.doc.is_server() {
+                } else if self.page.doc.is_server() {
                     self.move_by_text(id, parent, index);
                 } else if self.run(Box::new(MoveNode::new(id, parent, index))).is_some() {
-                    self.selection = Some(id);
-                    self.status = t!("status.moved", path = self.doc.path(id).unwrap_or_default());
+                    self.page.selection = Some(id);
+                    self.status = t!("status.moved", path = self.page.doc.path(id).unwrap_or_default());
                 }
             }
             Err(why) => self.status = t!("status.move_rejected", why = why),
@@ -3979,27 +4090,27 @@ impl App {
         if self.server_refuses(None) {
             return;
         }
-        let tag = self.doc.tag(id).unwrap_or_default();
-        let saved = self.doc.to_saved_html().html;
-        let (moved, key) = match self.doc.with_moved(&saved, id, parent, index) {
+        let tag = self.page.doc.tag(id).unwrap_or_default();
+        let saved = self.page.doc.to_saved_html().html;
+        let (moved, key) = match self.page.doc.with_moved(&saved, id, parent, index) {
             Ok(done) => done,
             Err(why) => {
                 self.status = t!("status.move_rejected", why = why);
                 return;
             }
         };
-        let step = ReplaceDocument::new(&moved, self.doc.dialect()).named(StepName::new("step.move_element").arg("tag", &tag));
+        let step = ReplaceDocument::new(&moved, self.page.doc.dialect()).named(StepName::new("step.move_element").arg("tag", &tag));
         if let Some(patches) = self.run(Box::new(step)) {
             self.restore_selection(&patches, Some(key));
-            self.code_force = true;
-            let path = self.selection.and_then(|id| self.doc.path(id)).unwrap_or_default();
+            self.page.code_force = true;
+            let path = self.page.selection.and_then(|id| self.page.doc.path(id)).unwrap_or_default();
             self.status = t!("status.moved", path = path);
         }
     }
 
     /// Pinta en el lienzo dónde caerá el próximo elemento.
     fn send_insert_mark(&self) {
-        self.send_patch(&insert_mark(&self.doc, self.selection));
+        self.send_patch(&insert_mark(&self.page.doc, self.page.selection));
     }
 
     /// Ejecuta un comando y proyecta sus parches al lienzo.
@@ -4015,8 +4126,8 @@ impl App {
 
     fn run_guarded(&mut self, cmd: Box<dyn Command>, guard: Guard) -> Option<Vec<Patch>> {
         // Una página de servidor con el diseño bloqueado solo se edita en la vista de código.
-        let server = self.doc.is_server();
-        if server && guard == Guard::Design && !self.doc.design_editable() {
+        let server = self.page.doc.is_server();
+        if server && guard == Guard::Design && !self.page.doc.design_editable() {
             self.status = t("status.server_locked_design");
             return None;
         }
@@ -4025,9 +4136,9 @@ impl App {
         // las marcas de plantilla son comentarios corrientes; lo que se vigila es que el
         // resultado de una orden del diseño se pueda guardar conservando el texto.
         let checked = if server { guard == Guard::Design } else { guard != Guard::Unlocked };
-        let before = if checked { self.doc.to_saved_html().html } else { String::new() };
+        let before = if checked { self.page.doc.to_saved_html().html } else { String::new() };
         let locked = checked && !server && template::locked_text(&before).is_some();
-        let patches = match self.history.execute(&mut self.doc, cmd) {
+        let patches = match self.page.history.execute(&mut self.page.doc, cmd) {
             Ok(patches) => patches,
             Err(e) => {
                 self.status = format!("⚠ {e}");
@@ -4035,15 +4146,15 @@ impl App {
             }
         };
         let refusal = if locked {
-            guard_locked(&before, &self.doc.to_saved_html().html).err()
+            guard_locked(&before, &self.page.doc.to_saved_html().html).err()
         } else if server && checked {
-            server_refusal(&before, &self.doc.to_saved_html(), self.doc.design_editable())
+            server_refusal(&before, &self.page.doc.to_saved_html(), self.page.doc.design_editable())
         } else {
             None
         };
         match refusal {
             Some(why) => {
-                let back = self.history.discard_last(&mut self.doc).unwrap_or_default();
+                let back = self.page.history.discard_last(&mut self.page.doc).unwrap_or_default();
                 // El lienzo pudo mostrar ya el cambio (texto escrito en él): se le envía y se
                 // deshace (una recarga basta si alguno recarga), y la vista de código vuelve al
                 // texto del documento. Lo que se podía rehacer sigue igual (`discard_last`).
@@ -4052,19 +4163,19 @@ impl App {
                 }
                 self.project(&back);
                 // Los nodos vueltos a crear en el lienzo no llevan las marcas de bloqueo.
-                self.locks = None;
-                self.code_dirty = true;
-                self.code_force = true;
+                self.page.locks = None;
+                self.page.code_dirty = true;
+                self.page.code_force = true;
                 self.status = why;
                 None
             }
             None => {
-                self.doc_version += 1;
-                self.undo_log.push(Step::Doc);
-                self.redo_log.clear();
+                self.page.doc_version += 1;
+                self.page.undo_log.push(Step::Doc);
+                self.page.redo_log.clear();
                 self.project(&patches);
-                self.dirty = true;
-                self.code_dirty = true;
+                self.page.dirty = true;
+                self.page.code_dirty = true;
                 self.status.clear();
                 Some(patches)
             }
@@ -4095,17 +4206,17 @@ impl App {
         let status_before = self.status.clone();
         match msg {
             FromWebview::Ready => {
-                self.locks = None; // un lienzo recién cargado no tiene las marcas
+                self.page.locks = None; // un lienzo recién cargado no tiene las marcas
                 self.highlight();
                 // Cualquier vista que termina de cargar necesita el código actual.
-                self.code_dirty = true;
-                self.code_force = true;
+                self.page.code_dirty = true;
+                self.page.code_force = true;
                 self.files_dirty = true;
                 // El árbol no se vuelve a mandar aquí: `Ready` no dice qué vista lo envía y el
                 // lienzo lo manda tras cada recarga. Un panel recargado manda `SetDomOpen` justo
                 // después, y eso basta para que reciba el árbol.
                 // Los nombres del Historial sí: son pocos datos y un panel recargado no los tiene.
-                self.names_sent = None;
+                self.page.names_sent = None;
                 self.send_snippets();
                 self.send_catalog();
                 // Las vistas traen las preferencias, el tema y el acento de serie desde el arranque;
@@ -4115,7 +4226,7 @@ impl App {
             }
             // `push_locks`, al final de `handle`, le manda las marcas a la página ya cargada.
             FromWebview::CanvasLoaded => {
-                self.locks = None;
+                self.page.locks = None;
                 // El documento nuevo nace con el acento con que se creó el lienzo: se le pone el de ahora.
                 eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
             }
@@ -4128,7 +4239,7 @@ impl App {
             FromWebview::NewFile { path } => self.new_file(&path),
             FromWebview::OpenPath { path } => self.open_path(&path),
             FromWebview::OpenCss { path } => self.open_tab(&path),
-            FromWebview::ActivateFile { path } => self.activate(path),
+            FromWebview::ActivateFile { path } => self.activate_rel(path),
             FromWebview::CloseFile { path } => self.close_tab(&path),
             FromWebview::SetFileText { path, text } => self.set_file_text(&path, text),
             FromWebview::LinkCss { path } => self.link_css(&path),
@@ -4169,23 +4280,23 @@ impl App {
             FromWebview::SetSource { html } => {
                 // Lo que ya muestra la vista de código no es un cambio. Lo que sí lo es vuelve
                 // con `\n` en cada línea: recibe el fin de línea del documento.
-                if let Some(html) = eol::from_view(&self.code_text, &html, self.doc_eol) {
+                if let Some(html) = eol::from_view(&self.page.code_text, &html, self.page.doc_eol) {
                     // Los ids cambian al reemplazar el documento: la selección se conserva
                     // por posición para que el lienzo no «olvide» lo que se estaba mirando.
                     let key = self.selection_key();
-                    let step = ReplaceDocument::new(&html, self.doc.dialect()).named(StepName::new("step.type_code"));
+                    let step = ReplaceDocument::new(&html, self.page.doc.dialect()).named(StepName::new("step.type_code"));
                     let done = self.run_guarded(Box::new(step), Guard::Typed);
                     if let Some(patches) = &done {
                         self.restore_selection(patches, key);
                     }
                     // Rechazado por tocar lo que fija la plantilla: `run` pidió devolver a la
                     // vista el texto del documento, que no cambió.
-                    let refused = done.is_none() && self.code_force;
+                    let refused = done.is_none() && self.page.code_force;
                     if !refused {
-                        self.code_text = html;
-                        self.doc_eol = eol::eol_or(&self.code_text, self.doc_eol);
+                        self.page.code_text = html;
+                        self.page.doc_eol = eol::eol_or(&self.page.code_text, self.page.doc_eol);
                         // El texto escrito es ya el de la vista: no hace falta devolvérselo.
-                        self.code_dirty = false;
+                        self.page.code_dirty = false;
                     }
                 }
             }
@@ -4204,12 +4315,12 @@ impl App {
                 None => self.status = t!("status.layout_unsupported", layout = layout),
             },
             FromWebview::Select { id } => {
-                if self.doc.contains(id) {
+                if self.page.doc.contains(id) {
                     self.close_menu(); // si viene de un aviso de Revisión, se ve el elemento
-                    self.selection = Some(id);
+                    self.page.selection = Some(id);
                     self.clear_notice();
                     if self.is_locked(id) {
-                        self.status = if self.doc.is_server() {
+                        self.status = if self.page.doc.is_server() {
                             t("status.server_locked_design")
                         } else {
                             t("status.template_locked_select")
@@ -4342,17 +4453,17 @@ impl App {
                     // que ya muestra lo tecleado, vuelve a cargar el documento, que no cambió.
                     self.sync_shared();
                     self.reload_canvas();
-                } else if self.doc.text(id).as_deref() != Some(text.as_str())
+                } else if self.page.doc.text(id).as_deref() != Some(text.as_str())
                     && self.run(Box::new(SetText::new(id, text))).is_none()
                 {
                     // El lienzo ya muestra el texto editado: devolverle el real.
-                    if let Some(real) = self.doc.text(id) {
+                    if let Some(real) = self.page.doc.text(id) {
                         self.send_patch(&Patch::SetText { id, text: real });
                     }
                 }
             }
             FromWebview::SetAttr { id, name, value } => {
-                if self.doc.attr(id, &name.to_ascii_lowercase()) != value
+                if self.page.doc.attr(id, &name.to_ascii_lowercase()) != value
                     && !self.server_refuses(Some(ServerCheck::Attr(id, &name, value.as_deref())))
                 {
                     self.run(Box::new(SetAttr::new(id, name, value)));
@@ -4362,7 +4473,7 @@ impl App {
                 self.insert(tag);
                 self.reveal_section("insert");
             }
-            FromWebview::Delete => match self.selection {
+            FromWebview::Delete => match self.page.selection {
                 Some(id) => self.delete_node(id),
                 None => self.status = t("status.delete_select"),
             },
@@ -4373,7 +4484,7 @@ impl App {
                 self.dom_open = open;
                 // Al abrir, el árbol viaja en este mismo ciclo aunque el documento no cambiara.
                 if open {
-                    self.outline_sent = None;
+                    self.page.outline_sent = None;
                 }
             }
             FromWebview::TreeAction { id, action } => self.tree_action(id, &action),
@@ -4449,7 +4560,7 @@ impl App {
             FromWebview::SetDecl { style, rule, name, value } => {
                 // Un `<style>` con código de servidor no se toca desde Estilos.
                 if !self.server_refuses(Some(ServerCheck::Text(style))) {
-                    match self.doc.css_with_decl(style, rule, &name, value.as_deref(), &self.css_style()) {
+                    match self.page.doc.css_with_decl(style, rule, &name, value.as_deref(), &self.css_style()) {
                         Some(css) => {
                             self.run(Box::new(SetText::new(style, css)));
                         }
@@ -4459,9 +4570,9 @@ impl App {
             }
             FromWebview::Matches { id, rules } => {
                 // Una respuesta tardía (otra selección, o CSS ya cambiado) se descarta.
-                if Some(id) == self.selection && rules.len() == self.probed_rules.len() {
-                    self.matched_rules = self
-                        .probed_rules
+                if Some(id) == self.page.selection && rules.len() == self.page.probed_rules.len() {
+                    self.page.matched_rules = self
+                        .page.probed_rules
                         .iter()
                         .zip(rules)
                         .filter_map(|(r, hit)| hit.then(|| r.clone()))
@@ -4474,8 +4585,8 @@ impl App {
         }
         // Un cambio que no nació en el editor de código se muestra siempre: el usuario no
         // está escribiendo ahí (aunque ese webview aún crea tener el foco).
-        if !from_code && self.code_dirty {
-            self.code_force = true;
+        if !from_code && self.page.code_dirty {
+            self.page.code_force = true;
         }
         self.notice_locked_design();
         if !self.status.is_empty() && (reports || self.status != status_before) {
@@ -4491,14 +4602,14 @@ impl App {
     /// Pide al lienzo qué reglas CSS afectan al elemento seleccionado; la respuesta llega
     /// como `Matches`.
     fn request_matches(&mut self) {
-        let Some(id) = self.selection else {
-            self.probed_rules.clear();
-            self.matched_rules.clear();
+        let Some(id) = self.page.selection else {
+            self.page.probed_rules.clear();
+            self.page.matched_rules.clear();
             return;
         };
-        self.probed_rules = self.all_rule_views();
+        self.page.probed_rules = self.all_rule_views();
         let probe: Vec<_> = self
-            .probed_rules
+            .page.probed_rules
             .iter()
             .map(|r| serde_json::json!({ "selector": r.selector, "context": r.context }))
             .collect();
@@ -4693,16 +4804,16 @@ impl App {
     }
 
     fn after_history(&mut self, status: &str, patches: &[Patch]) {
-        self.doc_version += 1;
+        self.page.doc_version += 1;
         self.project(patches);
-        self.dirty = true;
+        self.page.dirty = true;
         // Deshacer/rehacer puede cambiar el código por debajo del cursor: se fuerza.
-        self.code_dirty = true;
-        self.code_force = true;
+        self.page.code_dirty = true;
+        self.page.code_force = true;
         self.status = status.into();
         // Deshacer una inserción deja la selección apuntando a un nodo descolgado.
-        if self.selection.is_some_and(|id| !self.doc.is_attached(id)) {
-            self.selection = None;
+        if self.page.selection.is_some_and(|id| !self.page.doc.is_attached(id)) {
+            self.page.selection = None;
         }
         self.highlight();
     }
@@ -4787,7 +4898,7 @@ impl App {
     /// tiene ruta o no está dentro de `root`. Se canonicaliza para que coincida con las rutas
     /// del panel aunque Windows las escriba distinto.
     fn open_rel(&self, root: &Path) -> Option<String> {
-        rel_within(root, self.path.as_deref()?)
+        rel_within(root, self.page.path.as_deref()?)
     }
 
     /// Envía a la Papelera un archivo o carpeta del sitio tras confirmarlo (con el detalle de
@@ -4820,25 +4931,27 @@ impl App {
         if answer != MessageDialogResult::Ok {
             return;
         }
+        let gone_key = site::file_key(&root.join(rel));
         if let Err(e) = fileops::delete_to_trash(&root, rel, &fileops::SystemTrash) {
             self.status = format!("⚠ {e}");
             return;
         }
         // Las pestañas abiertas dentro de lo borrado se cierran (sus pasos de deshacer, también).
         let gone = |r: &str| relink::points_into(r, rel, is_dir);
-        self.text_files.retain(|c| !gone(&c.rel));
-        let keep = |s: &Step| !matches!(s, Step::Text(e) if gone(&e.rel));
-        self.undo_log.retain(keep);
-        self.redo_log.retain(keep);
+        let gone_file = |k: &Path| rename_key(k, &gone_key, &gone_key, is_dir).is_some();
+        self.text_files.retain(|c| !gone_file(&c.key));
+        let keep = |s: &Step| !matches!(s, Step::Text(e) if gone_file(&e.file));
+        self.page.undo_log.retain(keep);
+        self.page.redo_log.retain(keep);
         self.sync_overrides();
         self.refresh_canvas_css();
-        if self.active_file.as_deref().is_some_and(gone) {
+        if self.active_file.as_deref().is_some_and(gone_file) {
             self.activate(None);
         }
         // Lo borrado deja de ofrecerse en Recientes. El documento abierto, también por su propia
         // ruta: puede estar escrita de otra forma que la del panel.
         let gone_abs = rel.split('/').fold(root.clone(), |p, seg| p.join(seg));
-        let doc_gone = if open_rel.as_deref().is_some_and(gone) { self.path.clone() } else { None };
+        let doc_gone = if open_rel.as_deref().is_some_and(gone) { self.page.path.clone() } else { None };
         let saved = self.update_recent(|list| {
             let list = recent::forget_under(list, &gone_abs);
             match &doc_gone {
@@ -4853,9 +4966,9 @@ impl App {
         // pide dónde guardarlo (el archivo borrado no se recrea solo).
         if open_rel.as_deref().is_some_and(gone) {
             self.set_path(None);
-            self.dirty = true;
-            self.code_dirty = true;
-            self.code_force = true;
+            self.page.dirty = true;
+            self.page.code_dirty = true;
+            self.page.code_force = true;
             self.sync_shared();
             self.reload_canvas();
         }
@@ -4927,6 +5040,7 @@ impl App {
         }
         // Antes de mover nada: dónde está el documento abierto, relativo al sitio.
         let doc_old = self.open_rel(&root);
+        let (from_key, to_key) = (site::file_key(&root.join(&plan.from_rel)), site::file_key(&root.join(&plan.to_rel)));
         if let Err(e) = fileops::apply_rename(&plan, plan.exists, &fileops::SystemTrash) {
             self.status = format!("⚠ {e}");
             return;
@@ -4936,19 +5050,20 @@ impl App {
         // Lo que estaba abierto y fue reemplazado (ya está en la Papelera) se cierra; el
         // documento queda sin ruta, con sus cambios.
         let replaced = |r: &str| plan.exists && relink::points_into(r, to, plan.exists_is_dir);
-        let active_replaced = self.active_file.as_deref().is_some_and(replaced);
-        self.text_files.retain(|c| !replaced(&c.rel));
-        let keep = |s: &Step| !matches!(s, Step::Text(e) if replaced(&e.rel));
-        self.undo_log.retain(keep);
-        self.redo_log.retain(keep);
+        let replaced_file = |k: &Path| plan.exists && rename_key(k, &to_key, &to_key, plan.exists_is_dir).is_some();
+        let active_replaced = self.active_file.as_deref().is_some_and(replaced_file);
+        self.text_files.retain(|c| !replaced_file(&c.key));
+        let keep = |s: &Step| !matches!(s, Step::Text(e) if replaced_file(&e.file));
+        self.page.undo_log.retain(keep);
+        self.page.redo_log.retain(keep);
         if active_replaced {
             self.activate(None);
         }
-        let path_before = self.path.clone();
+        let path_before = self.page.path.clone();
         let mut doc_now = doc_old.clone();
         if doc_old.as_deref().is_some_and(replaced) {
             self.set_path(None);
-            self.dirty = true;
+            self.page.dirty = true;
             doc_now = None;
         } else if let Some(new_rel) = doc_old.as_deref().and_then(|o| rename_open_path(o, from, to, is_dir)) {
             self.set_path(Some(new_rel.split('/').fold(root.clone(), |p, seg| p.join(seg))));
@@ -4959,7 +5074,7 @@ impl App {
         // estar escrita de otra forma que la del panel.
         let in_site = |rel: &str| rel.split('/').fold(root.clone(), |p, seg| p.join(seg));
         let (old_abs, new_abs) = (in_site(from), in_site(to));
-        let doc_move = match (path_before, self.path.clone()) {
+        let doc_move = match (path_before, self.page.path.clone()) {
             (Some(a), Some(b)) if a != b => Some((a, b)),
             _ => None,
         };
@@ -4975,21 +5090,27 @@ impl App {
         }
         // Rutas nuevas de las pestañas abiertas (y la activa).
         let mut moved: Vec<(String, String)> = Vec::new();
+        let mut active_now = None;
         for c in &mut self.text_files {
             if let Some(n) = rename_open_path(&c.rel, from, to, is_dir) {
                 moved.push((c.rel.clone(), n.clone()));
                 if let Some(abs) = site::resolve_in_root(&root, &n) {
                     c.abs = abs;
                 }
+                let key = site::file_key(&root.join(&n));
+                if self.active_file.as_ref() == Some(&c.key) {
+                    active_now = Some(key.clone());
+                }
+                c.key = key;
                 c.rel = n;
             }
         }
-        if let Some(n) = self.active_file.as_deref().and_then(|a| rename_open_path(a, from, to, is_dir)) {
-            self.active_file = Some(n);
+        if active_now.is_some() {
+            self.active_file = active_now;
         }
         // Deshacer / rehacer deben apuntar a la hoja con su nombre nuevo.
-        remap_steps(&mut self.undo_log, from, to, is_dir);
-        remap_steps(&mut self.redo_log, from, to, is_dir);
+        remap_steps(&mut self.page.undo_log, (from, to), (&from_key, &to_key), is_dir);
+        remap_steps(&mut self.page.redo_log, (from, to), (&from_key, &to_key), is_dir);
 
         let mut report = fileops::RelinkReport::default();
         let mut in_memory = 0;
@@ -5012,11 +5133,11 @@ impl App {
             }
             if let Some(now) = &doc_now {
                 let old = doc_old.clone().unwrap_or_else(|| now.clone());
-                let html = self.doc.to_saved_html().html;
+                let html = self.page.doc.to_saved_html().html;
                 let (new_html, n) = relink::retarget(&html, relink::Kind::Html, &old, now, from, to, is_dir);
                 // Reajustar enlaces no es editar lo que fija la plantilla: la plantilla y las
                 // demás páginas reciben el mismo cambio.
-                if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html, self.doc.dialect()).named(StepName::new("step.relink")))).is_some() {
+                if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html, self.page.doc.dialect()).named(StepName::new("step.relink")))).is_some() {
                     in_memory += n;
                 }
             }
@@ -5026,8 +5147,8 @@ impl App {
         self.sync_shared();
         self.refresh_canvas_css();
         self.reload_canvas();
-        self.code_dirty = true;
-        self.code_force = true;
+        self.page.code_dirty = true;
+        self.page.code_force = true;
         self.refresh_files();
         self.status = t!("status.renamed", from = from, to = to);
         if update_links {
@@ -5047,14 +5168,14 @@ impl App {
     fn insert_with(&mut self, tag: String, attrs: Vec<(String, String)>) -> bool {
         // Dónde cae lo decide el núcleo según lo seleccionado (una celda en una fila, un
         // <title> en el <head>…); si no hay sitio válido, dice qué hay que seleccionar.
-        let (parent, index) = match self.doc.insertion_point(&tag, self.selection) {
+        let (parent, index) = match self.page.doc.insertion_point(&tag, self.page.selection) {
             Ok(spot) => spot,
             Err(why) => {
                 self.status = format!("⚠ {why}");
                 return false;
             }
         };
-        if self.doc.is_server() {
+        if self.page.doc.is_server() {
             return self.insert_by_text(&tag, &attrs, parent, index);
         }
 
@@ -5062,8 +5183,8 @@ impl App {
             return false;
         };
         if let Some(Patch::Insert { parent, index, .. }) = patches.first() {
-            if let Some(id) = self.doc.child_at(*parent, *index) {
-                self.selection = Some(id);
+            if let Some(id) = self.page.doc.child_at(*parent, *index) {
+                self.page.selection = Some(id);
                 self.highlight();
             }
         }
@@ -5080,19 +5201,19 @@ impl App {
             self.status = format!("⚠ {}", t!("command.cannot_insert_tag", tag = tag));
             return false;
         };
-        let elements = temiktli_core::fragment_elements(&fragment, self.doc.dialect());
-        let saved = self.doc.to_saved_html().html;
-        let (inserted, key) = match self.doc.with_inserted(&saved, parent, index, &fragment, elements) {
+        let elements = temiktli_core::fragment_elements(&fragment, self.page.doc.dialect());
+        let saved = self.page.doc.to_saved_html().html;
+        let (inserted, key) = match self.page.doc.with_inserted(&saved, parent, index, &fragment, elements) {
             Ok(done) => done,
             Err(e) => {
                 self.status = format!("⚠ {e}");
                 return false;
             }
         };
-        let step = ReplaceDocument::new(&inserted, self.doc.dialect()).named(StepName::new("step.insert_element").arg("tag", tag));
+        let step = ReplaceDocument::new(&inserted, self.page.doc.dialect()).named(StepName::new("step.insert_element").arg("tag", tag));
         let Some(patches) = self.run(Box::new(step)) else { return false };
         self.restore_selection(&patches, Some(key));
-        self.code_force = true;
+        self.page.code_force = true;
         true
     }
 
@@ -5100,7 +5221,7 @@ impl App {
 
     fn sync_shared(&self) {
         let mut s = self.shared.lock().expect("estado compartido");
-        s.canvas_html = self.doc.to_canvas_html();
+        s.canvas_html = self.page.doc.to_canvas_html();
         (s.site_root, s.canvas_dir) = self.doc_layout();
     }
 
@@ -5126,7 +5247,7 @@ impl App {
             return;
         }
         let mut dialog = FileDialog::new().add_filter("HTML", &PAGE_FILTER);
-        if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
+        if let Some(dir) = self.page.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
         let Some(path) = dialog.pick_file() else { return };
@@ -5148,11 +5269,11 @@ impl App {
     /// puede deshacer (el historial del documento queda vacío), así que con cambios sin guardar
     /// se pregunta antes. Si el archivo no se puede leer, el documento no se toca.
     fn revert(&mut self) {
-        let Some(path) = self.path.clone() else {
+        let Some(path) = self.page.path.clone() else {
             self.status = t("status.revert_no_file");
             return;
         };
-        if self.dirty && !confirm(&t("dialog.revert_title"), t!("dialog.revert_text", name = self.file_name())) {
+        if self.page.dirty && !confirm(&t("dialog.revert_title"), t!("dialog.revert_text", name = self.file_name())) {
             return;
         }
         let (text, bom) = match read_page(&path) {
@@ -5162,7 +5283,7 @@ impl App {
                 return;
             }
         };
-        self.doc_bom = bom;
+        self.page.doc_bom = bom;
         self.reparse_document(&text, Dialect::of_path(&path.to_string_lossy()));
         self.status = t!("status.reverted", path = path.display());
     }
@@ -5171,21 +5292,21 @@ impl App {
     /// cambios, sin historial ni selección. Lo hacen Revertir y «Guardar como» con otra extensión
     /// (que cambia cómo se lee el archivo). Las pestañas y sus pasos de deshacer siguen valiendo.
     fn reparse_document(&mut self, text: &str, dialect: Dialect) {
-        self.doc = Document::parse_in(text, dialect);
-        self.doc_version += 1;
-        self.history = History::default();
-        self.lock_told = false;
+        self.page.doc = Document::parse_in(text, dialect);
+        self.page.doc_version += 1;
+        self.page.history = History::default();
+        self.page.lock_told = false;
         // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
-        self.undo_log.retain(|s| matches!(s, Step::Text(_)));
-        self.redo_log.retain(|s| matches!(s, Step::Text(_)));
+        self.page.undo_log.retain(|s| matches!(s, Step::Text(_)));
+        self.page.redo_log.retain(|s| matches!(s, Step::Text(_)));
         // Documento nuevo: árbol nuevo aunque la versión coincidiera.
-        self.outline_sent = None;
-        self.selection = None;
-        self.dirty = false;
-        self.code_dirty = true;
-        self.code_force = true;
+        self.page.outline_sent = None;
+        self.page.selection = None;
+        self.page.dirty = false;
+        self.page.code_dirty = true;
+        self.page.code_force = true;
         // El fin de línea vuelve a ser el del disco, no el que se recordaba de lo descartado.
-        self.doc_eol = eol::eol_of(text);
+        self.page.doc_eol = eol::eol_of(text);
         self.sync_shared();
         self.reload_canvas_fresh();
     }
@@ -5203,7 +5324,7 @@ impl App {
         let new_eol = eol::default_eol(&self.prefs);
         let html = eol::to_disk(&starters::starter_html(layout).unwrap_or_else(blank_html), new_eol);
         self.install_document(Document::parse(&html), None, false);
-        self.doc_eol = new_eol;
+        self.page.doc_eol = new_eol;
         self.status = t!("status.new_document", name = t(name));
     }
 
@@ -5230,8 +5351,8 @@ impl App {
     /// Apunta el documento abierto, con su raíz de sitio, como el más reciente. No es una orden
     /// del usuario: si no se puede guardar, no se avisa en la barra de estado.
     fn remember_current(&mut self) {
-        let Some(path) = self.path.clone() else { return };
-        let entry = Recent::of(&path, self.root.as_deref());
+        let Some(path) = self.page.path.clone() else { return };
+        let entry = Recent::of(&path, self.page.root.as_deref());
         if let Err(e) = self.update_recent(|list| recent::remember(list, entry)) {
             eprintln!("no se pudo guardar la lista de recientes: {e}");
         }
@@ -5253,11 +5374,11 @@ impl App {
             return;
         }
         // Al cargar se conserva la raíz actual si el archivo está dentro: se le da la que tenía.
-        let root_before = std::mem::replace(&mut self.root, entry.root.clone());
+        let root_before = std::mem::replace(&mut self.page.root, entry.root.clone());
         match self.load_file(&entry.path) {
             Ok(()) => self.status = t!("status.opened", path = entry.path.display()),
             Err(e) => {
-                self.root = root_before;
+                self.page.root = root_before;
                 self.status = format!("⚠ {e}");
             }
         }
@@ -5279,31 +5400,31 @@ impl App {
         let name = self.file_name();
         let new_eol = eol::default_eol(&self.prefs);
         self.install_document(Document::parse(&eol::to_disk(&blank_html(), new_eol)), None, false);
-        self.doc_eol = new_eol;
+        self.page.doc_eol = new_eol;
         self.status = t!("status.closed", name = name);
     }
 
     /// Sustituye el documento actual por otro, con historial, selección y pestañas abiertas a cero.
     fn install_document(&mut self, doc: Document, path: Option<PathBuf>, bom: bool) {
-        self.doc = doc;
-        self.doc_bom = bom;
-        self.doc_version += 1;
-        self.history = History::default();
+        self.page.doc = doc;
+        self.page.doc_bom = bom;
+        self.page.doc_version += 1;
+        self.page.history = History::default();
         // Otro documento: si su diseño está bloqueado, se avisa de nuevo.
-        self.lock_told = false;
-        self.undo_log.clear();
-        self.redo_log.clear();
+        self.page.lock_told = false;
+        self.page.undo_log.clear();
+        self.page.redo_log.clear();
         // Documento nuevo: árbol nuevo aunque la versión coincidiera.
-        self.outline_sent = None;
-        self.selection = None;
+        self.page.outline_sent = None;
+        self.page.selection = None;
         self.set_path(path);
         self.remember_current();
-        self.dirty = false;
-        self.code_dirty = true;
-        self.code_force = true;
+        self.page.dirty = false;
+        self.page.code_dirty = true;
+        self.page.code_force = true;
         // Otro documento: su fin de línea es el suyo (`push_code` lo toma de su texto), no el que
         // recordaba el anterior.
-        self.doc_eol = eol::Eol::Lf;
+        self.page.doc_eol = eol::Eol::Lf;
         // Otro documento: sus pestañas abiertas y su carpeta son otras.
         self.text_files.clear();
         self.active_file = None;
@@ -5327,7 +5448,7 @@ impl App {
         if !self.save(false) {
             return;
         }
-        if let Some(path) = self.path.clone() {
+        if let Some(path) = self.page.path.clone() {
             let note = preview_note(backups::open_in_system(&recent::plain(&path)));
             self.status.push_str(&note);
         }
@@ -5335,17 +5456,17 @@ impl App {
 
     fn save(&mut self, as_new: bool) -> bool {
         // Antes de preguntar dónde: si no se va a guardar, el diálogo sobra.
-        let saved = self.doc.to_saved_html();
+        let saved = self.page.doc.to_saved_html();
         if self.server_save_refused(&saved) {
             return false;
         }
-        let target = match (&self.path, as_new) {
+        let target = match (&self.page.path, as_new) {
             (Some(p), false) => p.clone(),
             _ => {
                 let mut dialog = FileDialog::new()
                     .add_filter("HTML", &PAGE_FILTER)
                     .set_file_name(self.file_name());
-                if let Some(dir) = self.path.as_deref().and_then(Path::parent) {
+                if let Some(dir) = self.page.path.as_deref().and_then(Path::parent) {
                     dialog = dialog.set_directory(dir);
                 }
                 match dialog.save_file() {
@@ -5360,7 +5481,7 @@ impl App {
     /// Guarda el documento en `target` (y las pestañas con cambios). Si es una plantilla,
     /// actualiza las páginas hechas con ella, que quedan como pestañas sin guardar.
     fn save_to(&mut self, target: PathBuf) -> bool {
-        let saved = self.doc.to_saved_html();
+        let saved = self.page.doc.to_saved_html();
         self.write_saved(target, saved)
     }
 
@@ -5380,7 +5501,7 @@ impl App {
                 return false;
             }
         };
-        match write_page(&target, &saved.html, self.doc_bom) {
+        match write_page(&target, &saved.html, self.page.doc_bom) {
             Ok(()) => {
                 // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
                 // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
@@ -5389,11 +5510,11 @@ impl App {
                 let moved = before != self.doc_layout();
                 // Un documento nuevo, o guardado con otro nombre, pasa a ser un archivo reciente.
                 self.remember_current();
-                self.dirty = false;
+                self.page.dirty = false;
                 // Lo guardado es ahora el punto de partida de las próximas ediciones.
                 let dialect = Dialect::of_path(&target.to_string_lossy());
-                if dialect == self.doc.dialect() {
-                    self.doc.rebase_source(&saved.html);
+                if dialect == self.page.doc.dialect() {
+                    self.page.doc.rebase_source(&saved.html);
                 } else {
                     // Guardado con otra extensión (de `.html` a `.aspx`, o al revés): el archivo se
                     // lee de otra manera, así que el documento se rehace desde lo guardado.
@@ -5405,11 +5526,11 @@ impl App {
                     // Cambió la carpeta: los recursos relativos deben resolverse desde la nueva,
                     // y las pestañas abiertas (ya guardadas donde estaban) dejan de ser de este sitio.
                     self.text_files.clear();
-                    self.undo_log.retain(|s| matches!(s, Step::Doc));
-                    self.redo_log.retain(|s| matches!(s, Step::Doc));
+                    self.page.undo_log.retain(|s| matches!(s, Step::Doc));
+                    self.page.redo_log.retain(|s| matches!(s, Step::Doc));
                     self.active_file = None;
-                    self.code_dirty = true;
-                    self.code_force = true;
+                    self.page.code_dirty = true;
+                    self.page.code_force = true;
                     self.sync_overrides();
                     self.sync_shared();
                     self.reload_canvas();
@@ -5432,7 +5553,7 @@ impl App {
 
     /// `true` (con el aviso en la barra) si `saved` no se debe guardar: `server_save_refusal`.
     fn server_save_refused(&mut self, saved: &SavedHtml) -> bool {
-        match server_save_refusal(&self.doc, saved) {
+        match server_save_refusal(&self.page.doc, saved) {
             Some(msg) => {
                 self.status = msg;
                 true
@@ -5861,7 +5982,7 @@ mod tests {
             let abs = root.join(name);
             std::fs::write(&abs, raw).unwrap();
             let (text, eol, bom) = eol::from_disk_keeping_bom(raw);
-            let tab = TextBuf { rel: name.into(), abs: abs.clone(), saved: text.clone(), text: text.replace("uno", edit), raw: eol::without_bom(raw).to_string(), eol, bom };
+            let tab = TextBuf { rel: name.into(), abs: abs.clone(), key: site::file_key(&abs), saved: text.clone(), text: text.replace("uno", edit), raw: eol::without_bom(raw).to_string(), eol, bom };
             std::fs::write(&abs, tab_on_disk(&tab)).unwrap();
             std::fs::read_to_string(&abs).unwrap()
         };
@@ -6029,18 +6150,24 @@ mod tests {
 
     #[test]
     fn undo_steps_follow_a_renamed_sheet() {
-        let css = |rel: &str| Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into(), name: StepName::new("step.set_decl") });
-        let rel_of = |s: &Step| match s {
-            Step::Text(e) => e.rel.clone(),
+        // Las claves de los pasos son rutas absolutas (`site::file_key`) bajo la raíz `/s`.
+        let key = |rel: &str| Path::new("/s").join(rel);
+        let css = |rel: &str| Step::Text(TextEdit { file: key(rel), before: "a".into(), after: "b".into(), name: StepName::new("step.set_decl") });
+        let file_of = |s: &Step| match s {
+            Step::Text(e) => e.file.clone(),
             Step::Doc => "doc".into(),
         };
-        let mut steps = vec![css("css/main.css"), Step::Doc, css("img2/x.css"), css("css/sub/b.css")];
-        remap_steps(&mut steps, "css", "estilos", true);
-        let rels: Vec<_> = steps.iter().map(rel_of).collect();
-        assert_eq!(rels, ["estilos/main.css", "doc", "img2/x.css", "estilos/sub/b.css"]);
-        let mut one = vec![css("a.css")];
-        remap_steps(&mut one, "a.css", "b.css", false);
-        assert_eq!(rel_of(&one[0]), "b.css");
+        let mut steps = vec![css("css/main.css"), Step::Doc, css("img2/x.css"), css("css/sub/b.css"), css("cssx/c.css")];
+        remap_steps(&mut steps, ("css", "estilos"), (&key("css"), &key("estilos")), true);
+        let files: Vec<_> = steps.iter().map(file_of).collect();
+        assert_eq!(
+            files,
+            [key("estilos/main.css"), "doc".into(), key("img2/x.css"), key("estilos/sub/b.css"), key("cssx/c.css")]
+        );
+        let mut one = vec![css("a.css"), css("a.css.bak")];
+        remap_steps(&mut one, ("a.css", "b.css"), (&key("a.css"), &key("b.css")), false);
+        assert_eq!(file_of(&one[0]), key("b.css"));
+        assert_eq!(file_of(&one[1]), key("a.css.bak"));
     }
 
     #[test]
@@ -6049,14 +6176,14 @@ mod tests {
         // el nombre dice la ruta nueva; los demás argumentos y las otras hojas no cambian.
         let named = |rel: &str| {
             let name = StepName::new("step.set_decl").arg("prop", "color").arg("file", rel);
-            Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into(), name })
+            Step::Text(TextEdit { file: Path::new("/s").join(rel), before: "a".into(), after: "b".into(), name })
         };
         let args_of = |s: &Step| match s {
             Step::Text(e) => e.name.args.clone(),
             Step::Doc => Vec::new(),
         };
         let mut steps = vec![named("css/a.css"), named("otra/b.css")];
-        remap_steps(&mut steps, "css", "estilos", true);
+        remap_steps(&mut steps, ("css", "estilos"), (Path::new("/s/css"), Path::new("/s/estilos")), true);
         let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
         assert_eq!(args_of(&steps[0]), vec![pair("prop", "color"), pair("file", "estilos/a.css")]);
         assert_eq!(args_of(&steps[1]), vec![pair("prop", "color"), pair("file", "otra/b.css")]);
@@ -6088,7 +6215,7 @@ mod tests {
     }
 
     fn sheet_step(rel: &str, key: &str) -> Step {
-        Step::Text(TextEdit { rel: rel.into(), before: "a".into(), after: "b".into(), name: StepName::new(key) })
+        Step::Text(TextEdit { file: PathBuf::from(rel), before: "a".into(), after: "b".into(), name: StepName::new(key) })
     }
 
     #[test]
@@ -7820,8 +7947,10 @@ mod tests {
         let _ = fs::remove_dir_all(base);
     }
 
-    fn tab(rel: &str, text: &str) -> TextBuf {
-        TextBuf { rel: rel.into(), abs: PathBuf::new(), text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, bom: false }
+    fn tab(root: &Path, rel: &str, text: &str) -> TextBuf {
+        let abs = root.join(rel);
+        let key = site::file_key(&abs);
+        TextBuf { rel: rel.into(), abs, key, text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, bom: false }
     }
 
     #[test]
@@ -7904,10 +8033,11 @@ mod tests {
 
     #[test]
     fn only_sheets_reach_the_canvas() {
-        let tabs = [tab("css/Main.css", "p{}"), tab("img/logo.svg", "<svg/>"), tab("js/app.js", "x"), tab("otra.html", "<p>")];
+        let root = std::env::temp_dir().join("tk-sheets-only");
+        let tabs = [tab(&root, "css/Main.css", "p{}"), tab(&root, "img/logo.svg", "<svg/>"), tab(&root, "js/app.js", "x"), tab(&root, "otra.html", "<p>")];
         let served = sheet_overrides(&tabs);
         assert_eq!(served.len(), 1, "{served:?}");
-        assert_eq!(served.get(&site::rel_key("css/main.css")).map(String::as_str), Some("p{}"));
+        assert_eq!(served.get(&site::file_key(&root.join("css/Main.css"))).map(String::as_str), Some("p{}"));
     }
 
     #[test]
@@ -7915,7 +8045,7 @@ mod tests {
         let (base, site) = fixture("svgtab");
         fs::create_dir_all(site.join("img")).unwrap();
         fs::write(site.join("img/logo.svg"), "<svg>disco</svg>").unwrap();
-        let tabs = [tab("img/logo.svg", "<svg>sin guardar</svg>"), tab("index.css", "p{}")];
+        let tabs = [tab(&site, "img/logo.svg", "<svg>sin guardar</svg>"), tab(&site, "index.css", "p{}")];
         let shared: SharedRef = Arc::new(Mutex::new(Shared {
             canvas_html: String::new(),
             site_root: Some(site.clone()),
@@ -7936,6 +8066,10 @@ mod tests {
         let (body, mime) = get("/index.css");
         assert_eq!(body, "p{}");
         assert!(mime.starts_with("text/css"), "{mime}");
+        // La hoja se busca por su archivo, no por cómo se escribió la ruta.
+        if cfg!(windows) {
+            assert_eq!(get("/INDEX.css").0, "p{}");
+        }
         let _ = fs::remove_dir_all(base);
     }
 
@@ -8917,12 +9051,39 @@ fn run() -> wry::Result<()> {
         .build_as_child(&window)?;
 
     let mut app = App {
-        doc,
-        history: History::default(),
-        selection: None,
-        root,
-        path,
-        dirty: false,
+        page: Page {
+            id: 0,
+            doc,
+            history: History::default(),
+            selection: None,
+            root,
+            path,
+            dirty: false,
+            probed_rules: Vec::new(),
+            matched_rules: Vec::new(),
+            pending_goto: None,
+            undo_log: Vec::new(),
+            redo_log: Vec::new(),
+            outline_sent: None,
+            names_sent: None,
+            doc_version: 0,
+            inner_cache: std::cell::RefCell::new(None),
+            locks: None,
+            lock_told: false,
+            review: None,
+            span_index: None,
+            code_dirty: true,
+            code_force: true,
+            code_text: String::new(),
+            // Un archivo abierto trae el suyo (`push_code` lo toma de su texto); el documento en
+            // blanco, el de Preferencias.
+            doc_eol: if opened_file { eol::Eol::Lf } else { new_eol },
+            doc_bom,
+            untitled: None,
+            filler: false,
+            canvas_scroll: 0.0,
+            code_view: None,
+        },
         status,
         status_seq: 0,
         shared,
@@ -8933,19 +9094,12 @@ fn run() -> wry::Result<()> {
         config_path,
         recent: cfg.recent,
         start_pending,
-        probed_rules: Vec::new(),
-        matched_rules: Vec::new(),
         text_files: Vec::new(),
         styles_all: false,
         active_file: None,
         site_files: Vec::new(),
         files_dirty: true,
-        pending_goto: None,
-        undo_log: Vec::new(),
-        redo_log: Vec::new(),
         dom_open: false,
-        outline_sent: None,
-        names_sent: None,
         code,
         code_open: arrangement.code_visible(),
         arrangement,
@@ -8971,25 +9125,12 @@ fn run() -> wry::Result<()> {
         fractions,
         over_divider: false,
         dragging: false,
-        doc_version: 0,
-        inner_cache: std::cell::RefCell::new(None),
-        locks: None,
-        lock_told: false,
-        review: None,
         auto_review: cfg.prefs.review_on_save(),
         prefs: cfg.prefs.clone(),
         prefs_view: None,
         want_prefs_window: false,
         prefs_save_warned: false,
         zoom_save_due: None,
-        span_index: None,
-        code_dirty: true,
-        code_force: true,
-        code_text: String::new(),
-        // Un archivo abierto trae el suyo (`push_code` lo toma de su texto); el documento en
-        // blanco, el de Preferencias.
-        doc_eol: if opened_file { eol::Eol::Lf } else { new_eol },
-        doc_bom,
         canvas,
         panel,
     };
