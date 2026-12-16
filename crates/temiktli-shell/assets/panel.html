@@ -1683,6 +1683,9 @@
     // Ctrl + `+`, `-` y `0`: el zoom del lienzo, desde cualquier vista (la regla, `zoom-key.js`).
     const zoom = window.__zoomKey(e);
     if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
+    // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas de la fila; Ctrl+W cierra la activa.
+    if (mod && e.key === 'Tab') { e.preventDefault(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
+    if (mod && k === 'w') { e.preventDefault(); send({ type: 'CloseActiveTab' }); return; }
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';

@@ -410,6 +410,14 @@
     }
   },
 
+  "tabs": {
+    "new": "Nowa strona",
+    "close": "Zamknij",
+    "not_saved": "Jeszcze nie zapisano",
+    "untitled": "Bez tytułu {n}",
+    "label": "Otwarte strony i pliki"
+  },
+
   "code": {
     "goto": {
       "label": "Przejdź do wiersza",
@@ -418,9 +426,6 @@
     },
     "editor_label": "Kod źródłowy. Tab wstawia wcięcie: aby wyjść z edytora, naciśnij Esc, a potem Tab.",
     "page_title": "Kod",
-    "tab_main": "Kod",
-    "tab_document_title": "Dokument HTML",
-    "tab_close": "Zamknij",
     "wrap": "Zawijaj wiersze",
     "wrap_title": "Łamie długie wiersze, aby były widoczne bez przewijania w bok",
     "state_synced": "Zsynchronizowano",

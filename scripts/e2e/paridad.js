@@ -145,7 +145,10 @@ async function close(s) {
 
 const openMenu = (s, name) => s.toolbar.click(`[data-menu="${name}"]`);
 const codeText = (s) => s.code.$eval('#src', (t) => t.value);
-const codeTabs = (s) => s.code.$$eval('#tabs .tab', (ts) => ts.map((t) => t.textContent));
+// La fila de pestañas de páginas y archivos vive en la franja superior (toolbar.html).
+const codeTabs = (s) => s.toolbar.$$eval('#tabs .tab', (ts) => ts.map((t) => t.textContent));
+const showFileTab = (s, name) => s.toolbar.click(`#tabs .tab:has-text("${name}")`);
+const showDocTab = (s) => s.toolbar.click('#tabs .tab[data-tab^="p:"]');
 // En la vista de código: pone el cursor en `needle` (más `offset`), selecciona `needle` entero, y
 // lee lo seleccionado.
 const codeCaret = (s, needle, offset = 0) => s.code.evaluate(([n, o]) => {
@@ -288,7 +291,7 @@ async function scenarioTemplate(root) {
     const tabs = await until(async () => { const t = await codeTabs(s); return t.some((x) => x.includes('index.html')) && t; });
     ok('al guardar la plantilla, index.html queda en una pestaña sin guardar', tabs && tabs.some((x) => x.includes('index.html') && x.includes('●')), (tabs || []).join(' | '));
     if (tabs) {
-      await s.code.click('#tabs .tab:has-text("index.html")');
+      await showFileTab(s, 'index.html');
       const page = await until(async () => { const t = await codeText(s); return t.includes('InstanceBeginEditable name="pie"') && t; });
       ok('la página recibe la región nueva', page);
       ok('la página conserva su contenido propio', page && page.includes('Contenido propio del inicio') && page.includes('<title>Inicio</title>'));
@@ -894,7 +897,7 @@ async function scenarioTypes(root) {
   const s = await launch(APP, path.join(root, 'normal.html'), root);
   const status = () => s.toolbar.textContent('#status');
   const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
-  const activeTab = () => s.code.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
+  const activeTab = () => s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
   const hasTab = async (name) => (await codeTabs(s)).some((x) => x.includes(name));
   // Abre `rel` en su pestaña (el mensaje que manda el panel Archivos) y espera a verla activa.
   const openTab = async (rel) => {
@@ -1136,7 +1139,7 @@ async function scenarioBackups(root) {
   const s = await launch(APP, page, root);
   const status = () => s.toolbar.textContent('#status');
   const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
-  const activeTab = () => s.code.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
+  const activeTab = () => s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
   const openTab = async (rel) => {
     await post({ type: 'OpenCss', path: rel });
     return !!(await until(async () => (await activeTab()).includes(rel.split('/').pop()), 4000));
@@ -1574,7 +1577,7 @@ async function scenarioInsert(root) {
       JSON.stringify((await codeText(s)).slice(-60)));
 
     // 2. En el documento, con «Hola» seleccionado: el enlace lo envuelve y el cursor queda en href.
-    await post({ type: 'ActivateFile', path: null });
+    await showDocTab(s);
     await until(async () => (await codeText(s)).includes('<p class="intro">Hola</p>'), 4000);
     await s.code.focus('#src');
     await codeSelect(s, 'Hola');
@@ -2184,7 +2187,7 @@ async function scenarioHistory(root) {
 
     // Editar la hoja a mano y saltar atrás: el paso de la hoja ya no coincide con su texto (no se
     // pisa lo escrito); el salto se para ahí y ese paso se descarta, con su aviso.
-    await post({ type: 'ActivateFile', path: 'css/hist.css' });
+    await showFileTab(s, 'hist.css');
     await until(async () => (await codeText(s)).startsWith('.x {'), 4000);
     await s.code.focus('#src');
     await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.setSelectionRange(ta.value.length, ta.value.length); });
@@ -2275,7 +2278,7 @@ async function scenarioServer(root) {
   w('App_Code/Util.cs', UTIL);
 
   const post = (s, msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
-  const activeTab = (s) => s.code.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
+  const activeTab = (s) => s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
   const statusOf = (s) => s.toolbar.textContent('#status');
   // Espera a que la barra de estado contenga `part` (los avisos a veces se suman a otro con « · »).
   const said = (s, part, ms = 4000) => until(async () => (await statusOf(s)).includes(part), ms);
@@ -3090,11 +3093,96 @@ async function scenarioScale(root) {
   } finally { await close(s); }
 }
 
+// La fila de pestañas de páginas y archivos de la franja superior: abrir varias páginas, volver a
+// una con su selección y su desplazamiento, un cambio de hoja hecho desde otra página, Ctrl+Tab, el
+// clic central y el botón +.
+async function scenarioTabs(root) {
+  console.log('\n● Fila de pestañas (index.html, contacto.html)');
+  fs.writeFileSync(path.join(root, 'index.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Inicio</title>\n'
+    + '<link rel="stylesheet" href="css/main.css">\n</head>\n<body>\n<h1 class="titulo">Inicio</h1>\n<p id="fin">Texto</p>\n'
+    + '<div style="height:3000px"></div>\n<p id="pie">Pie</p>\n</body>\n</html>\n');
+  fs.writeFileSync(path.join(root, 'contacto.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Contacto</title>\n'
+    + '<link rel="stylesheet" href="css/main.css">\n</head>\n<body>\n<h2>Contacto</h2>\n</body>\n</html>\n');
+  const s = await launch(APP, path.join(root, 'index.html'), root);
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const titleColor = () => s.canvas.$eval('h1.titulo', (h) => getComputedStyle(h).color).catch(() => '');
+  const scrollY = () => s.canvas.evaluate(() => Math.round(window.scrollY)).catch(() => -1);
+  const names = async () => (await codeTabs(s)).map((t) => t.replace(/[●×]/g, ''));
+  try {
+    await until(() => s.canvas.$('p#fin'));
+    ok('al abrir index.html hay una pestaña de página', (await names()).join() === 'index.html', (await names()).join());
+    ok('…y la fila ya no está en la vista de código', !(await s.code.$('#tabs')));
+
+    // Abrir contacto.html desde Archivos: segunda pestaña de página, y el lienzo la muestra.
+    await post({ type: 'OpenPath', path: 'contacto.html' });
+    await until(() => s.canvas.$('h2'));
+    ok('abrir contacto.html desde Archivos: dos pestañas de página', (await names()).join() === 'index.html,contacto.html', (await names()).join());
+    ok('…la activa es contacto.html', (await s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent)).includes('contacto.html'));
+
+    // Selección y desplazamiento de index.html: se conservan al ir a contacto.html y volver.
+    await showFileTab(s, 'index.html');
+    await until(() => s.canvas.$('p#fin'));
+    await s.canvas.click('p#fin');
+    ok('seleccionar un elemento en index.html', await until(async () => (await domSelected(s)) === 'p#fin'), await domSelected(s));
+    await s.canvas.evaluate(() => window.scrollTo(0, 500));
+    await until(async () => (await scrollY()) === 500, 3000);
+    await sleep(500);   // el lienzo informa de su desplazamiento
+    await showFileTab(s, 'contacto.html');
+    await until(() => s.canvas.$('h2'));
+    ok('contacto.html no hereda la selección de index.html', (await domSelected(s)) !== 'p#fin', await domSelected(s));
+    await showFileTab(s, 'index.html');
+    await until(() => s.canvas.$('p#fin'));
+    ok('al volver a index.html la selección sigue', await until(async () => (await domSelected(s)) === 'p#fin', 4000), await domSelected(s));
+    ok('…y el lienzo recupera su desplazamiento', await until(async () => Math.abs((await scrollY()) - 500) <= 2, 4000), String(await scrollY()));
+
+    // Abrir una hoja y cambiar un color estando en contacto.html: index.html lo muestra al volver.
+    await post({ type: 'OpenCss', path: 'css/main.css' });
+    await until(async () => (await names()).includes('main.css'));
+    ok('abrir css/main.css añade una pestaña de archivo tras las páginas', (await names()).join() === 'index.html,contacto.html,main.css', (await names()).join());
+    await showFileTab(s, 'contacto.html');
+    await until(() => s.canvas.$('h2'));
+    await post({ type: 'SetFileDecl', path: 'css/main.css', rule: 0, name: 'color', value: '#ff0000' });
+    await until(async () => (await codeTabs(s)).some((x) => x.includes('main.css') && x.includes('●')), 4000);
+    ok('el cambio de la hoja deja su pestaña con el punto de cambios', (await codeTabs(s)).some((x) => x.includes('main.css') && x.includes('●')));
+    await showFileTab(s, 'index.html');
+    ok('index.html muestra el color nuevo de la hoja al volver', await until(async () => (await titleColor()) === 'rgb(255, 0, 0)', 4000), await titleColor());
+
+    // Ctrl+Tab recorre la fila (circular) y Ctrl+Mayús+Tab al revés.
+    const active = () => s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent.replace(/[●×]/g, '')).catch(() => '');
+    await s.toolbar.focus('#tabs .tab.active');
+    await s.toolbar.keyboard.press('Control+Tab');
+    ok('Ctrl+Tab pasa a la pestaña siguiente', await until(async () => (await active()) === 'contacto.html', 3000), await active());
+    await s.toolbar.keyboard.press('Control+Tab');
+    ok('…y a la siguiente (la hoja)', await until(async () => (await active()) === 'main.css', 3000), await active());
+    await s.toolbar.keyboard.press('Control+Tab');
+    ok('…y tras la última vuelve a la primera', await until(async () => (await active()) === 'index.html', 3000), await active());
+    await s.toolbar.keyboard.press('Control+Shift+Tab');
+    ok('Ctrl+Mayús+Tab va a la anterior (circular)', await until(async () => (await active()) === 'main.css', 3000), await active());
+
+    // El clic central cierra una pestaña sin cambios (contacto.html).
+    await s.toolbar.click('#tabs .tab:has-text("contacto.html")', { button: 'middle' });
+    ok('el clic central cierra la pestaña', await until(async () => (await names()).join() === 'index.html,main.css', 3000), (await names()).join());
+
+    // Ctrl+W: la hoja sin guardar no se cierra (avisa); la página sí.
+    await s.toolbar.keyboard.press('Control+w');
+    ok('Ctrl+W con la hoja activa y sin guardar no la cierra y lo dice', await until(async () => /main\.css/.test(await s.toolbar.textContent('#status')) && (await names()).includes('main.css'), 3000));
+    await showFileTab(s, 'index.html');
+    await until(async () => (await active()) === 'index.html', 3000);
+
+    // El botón + abre el diálogo Nuevo; elegir una maqueta añade «Sin título 1».
+    await s.toolbar.click('#newtab');
+    ok('el botón + abre el diálogo Nuevo', await until(() => s.popup.evaluate(() => !document.getElementById('m-start').hidden), 3000));
+    await s.popup.locator('#m-start .item.starter').nth(0).click();
+    ok('…y la maqueta elegida es una página «Sin título 1» en la fila', await until(async () => (await names()).includes('Sin título 1'), 4000), (await names()).join());
+    ok('…con «Sin guardar todavía» de descripción', (await s.toolbar.$$eval('#tabs .tab', (ts) => ts.some((t) => t.textContent.includes('Sin título 1') && t.title.startsWith('Sin guardar todavía')))));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

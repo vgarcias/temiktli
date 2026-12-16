@@ -410,6 +410,14 @@
     }
   },
 
+  "tabs": {
+    "new": "New page",
+    "close": "Close",
+    "not_saved": "Not saved yet",
+    "untitled": "Untitled {n}",
+    "label": "Open pages and files"
+  },
+
   "code": {
     "goto": {
       "label": "Go to line",
@@ -418,9 +426,6 @@
     },
     "editor_label": "Source code. Tab indents: to leave the editor press Esc, then Tab.",
     "page_title": "Code",
-    "tab_main": "Code",
-    "tab_document_title": "HTML document",
-    "tab_close": "Close",
     "wrap": "Wrap lines",
     "wrap_title": "Breaks long lines so they show without scrolling sideways",
     "state_synced": "In sync",

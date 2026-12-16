@@ -410,6 +410,14 @@
     }
   },
 
+  "tabs": {
+    "new": "Nova página",
+    "close": "Fechar",
+    "not_saved": "Ainda não salva",
+    "untitled": "Sem título {n}",
+    "label": "Páginas e arquivos abertos"
+  },
+
   "code": {
     "goto": {
       "label": "Ir para a linha",
@@ -418,9 +426,6 @@
     },
     "editor_label": "Código-fonte. Tab insere recuo: para sair do editor, prima Esc e depois Tab.",
     "page_title": "Código",
-    "tab_main": "Código",
-    "tab_document_title": "Documento HTML",
-    "tab_close": "Fechar",
     "wrap": "Quebrar linha",
     "wrap_title": "Quebra as linhas longas para vê-las sem rolar para os lados",
     "state_synced": "Sincronizado",

@@ -410,6 +410,14 @@
     }
   },
 
+  "tabs": {
+    "new": "Nueva página",
+    "close": "Cerrar",
+    "not_saved": "Sin guardar todavía",
+    "untitled": "Sin título {n}",
+    "label": "Páginas y archivos abiertos"
+  },
+
   "code": {
     "goto": {
       "label": "Ir a línea",
@@ -418,9 +426,6 @@
     },
     "editor_label": "Código fuente. Tab pone sangría: para salir del editor pulsa Esc y después Tab.",
     "page_title": "Código",
-    "tab_main": "Código",
-    "tab_document_title": "Documento HTML",
-    "tab_close": "Cerrar",
     "wrap": "Ajustar línea",
     "wrap_title": "Parte las líneas largas para que se vean sin desplazarse a los lados",
     "state_synced": "Sincronizado",

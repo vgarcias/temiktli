@@ -410,6 +410,14 @@
     }
   },
 
+  "tabs": {
+    "new": "Nuova pagina",
+    "close": "Chiudi",
+    "not_saved": "Non ancora salvata",
+    "untitled": "Senza titolo {n}",
+    "label": "Pagine e file aperti"
+  },
+
   "code": {
     "goto": {
       "label": "Vai alla riga",
@@ -418,9 +426,6 @@
     },
     "editor_label": "Codice sorgente. Tab inserisce il rientro: per uscire dall'editor premi Esc e poi Tab.",
     "page_title": "Codice",
-    "tab_main": "Codice",
-    "tab_document_title": "Documento HTML",
-    "tab_close": "Chiudi",
     "wrap": "A capo automatico",
     "wrap_title": "Spezza le righe lunghe per vederle senza scorrere lateralmente",
     "state_synced": "Sincronizzato",

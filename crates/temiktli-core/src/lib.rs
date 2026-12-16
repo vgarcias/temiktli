@@ -828,8 +828,12 @@ mod tests {
         assert!(matches!(m, FromWebview::SetSource { ref html, ref tab } if html == "<p>x</p>" && tab == "p:0"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SetCodeView","open":false}"#).unwrap();
         assert!(matches!(m, FromWebview::SetCodeView { open: false }));
-        let m: FromWebview = serde_json::from_str(r#"{"type":"ActivateFile","path":null}"#).unwrap();
-        assert!(matches!(m, FromWebview::ActivateFile { path: None }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CloseTab","tab":"f:C:\\web\\a.css"}"#).unwrap();
+        assert!(matches!(m, FromWebview::CloseTab { ref tab } if tab == r"f:C:\web\a.css"));
+        assert!(matches!(serde_json::from_str(r#"{"type":"NewTab"}"#), Ok(FromWebview::NewTab)));
+        assert!(matches!(serde_json::from_str(r#"{"type":"CloseActiveTab"}"#), Ok(FromWebview::CloseActiveTab)));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CycleTab","step":-1}"#).unwrap();
+        assert!(matches!(m, FromWebview::CycleTab { step: -1 }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"OpenCss","path":"css/a.css"}"#).unwrap();
         assert!(matches!(m, FromWebview::OpenCss { ref path } if path == "css/a.css"));
         let m: FromWebview =

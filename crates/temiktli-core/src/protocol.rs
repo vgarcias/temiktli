@@ -105,14 +105,17 @@ pub enum FromWebview {
     /// Abre un archivo de texto del sitio como pestaña de la vista de código: una hoja de
     /// estilo o cualquier otro tipo que el editor trate (el nombre viene de cuando solo eran `.css`).
     OpenCss { path: String },
-    /// Cambia de pestaña en la vista de código: `None` es el documento HTML.
-    ActivateFile { path: Option<String> },
-    /// Cierra la pestaña de un archivo (solo si no tiene cambios sin guardar).
-    CloseFile { path: String },
     /// Activa la pestaña `tab` de la fila (`TabId::encode`): una página o un archivo.
     ActivateTab { tab: String },
     /// Cierra la pestaña `tab` de la fila (solo si no tiene cambios sin guardar).
     CloseTab { tab: String },
+    /// El botón `+` de la fila: el diálogo Nuevo.
+    NewTab,
+    /// Ctrl+Tab (`step` 1) o Ctrl+Mayús+Tab (`step` -1): la pestaña siguiente o la anterior de la
+    /// fila, de forma circular.
+    CycleTab { step: i32 },
+    /// Ctrl+W: cierra la pestaña activa.
+    CloseActiveTab,
     /// Desde la vista de código: el usuario editó el archivo de la pestaña `tab` (`TabId::encode`).
     /// Si ya no es la activa, se ignora (como `SetSource`).
     SetFileText { tab: String, text: String },

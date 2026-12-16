@@ -113,9 +113,25 @@ impl TabRow {
         &self.order
     }
 
-    #[allow(dead_code)] // la fila de la franja superior (Tarea 4) la dibuja; hasta entonces, las pruebas
+    #[cfg(test)]
     pub fn active(&self) -> Option<&TabId> {
         self.active.as_ref()
+    }
+
+    /// La pestaña que queda `step` lugares después (o antes, si es negativo) de `from`, de forma
+    /// circular. Si `from` no está en la fila (la página de relleno), adelante da la primera y
+    /// atrás la última; `None` si la fila está vacía.
+    pub fn step(&self, from: &TabId, step: i32) -> Option<TabId> {
+        let n = self.order.len() as i64;
+        if n == 0 {
+            return None;
+        }
+        let to = match self.order.iter().position(|t| t == from) {
+            Some(i) => (i as i64 + i64::from(step)).rem_euclid(n),
+            None if step < 0 => n - 1,
+            None => 0,
+        };
+        self.order.get(to as usize).cloned()
     }
 
     pub fn last_page(&self) -> Option<PageId> {
@@ -301,6 +317,22 @@ mod tests {
         assert_eq!(row.order(), &[p(1), f("c.css")]);
         assert_eq!(row.active(), None);
         assert_eq!(row.last_page(), Some(1));
+    }
+
+    #[test]
+    fn stepping_walks_the_row_in_a_circle() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(f("a.css"));
+        row.open(p(2));
+        assert_eq!(row.step(&p(1), 1), Some(f("a.css")));
+        assert_eq!(row.step(&p(2), 1), Some(p(1)), "tras la última, la primera");
+        assert_eq!(row.step(&p(1), -1), Some(p(2)), "antes de la primera, la última");
+        assert_eq!(row.step(&p(2), -1), Some(f("a.css")));
+        // Una pestaña que no está en la fila (la página de relleno): adelante, la primera; atrás, la última.
+        assert_eq!(row.step(&p(9), 1), Some(p(1)));
+        assert_eq!(row.step(&p(9), -1), Some(p(2)));
+        assert_eq!(TabRow::default().step(&p(1), 1), None);
     }
 
     #[test]

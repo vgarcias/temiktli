@@ -18,21 +18,7 @@
     padding: 4px 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
     background: var(--panel); color: var(--muted); font-size: 12px;
   }
-  header strong { color: var(--fg); font-weight: 600; }
   #state.busy { color: var(--accent); }
-  /* Si hay más pestañas de las que caben, la fila se desplaza (rueda o flechas); sin barra a la vista. */
-  .tabs { display: flex; gap: 2px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .tab { flex: none; }
-  .tab {
-    display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 1px 8px; border-radius: 4px;
-    border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer;
-    font: inherit; white-space: nowrap;
-  }
-  .tab:hover { border-color: var(--line); }
-  .tab.active { color: var(--fg); background: var(--bg); border-color: var(--line); font-weight: 600; }
-  .tab .x { padding: 0 3px; border-radius: 3px; }
-  .tab .x:hover { color: var(--fg); background: var(--line); }
-  .tab .dot { color: var(--accent); }
   .left { display: flex; align-items: center; gap: 14px; min-width: 0; }
   .wrapopt { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px;
              cursor: pointer; white-space: nowrap; flex: none; }
@@ -136,7 +122,6 @@
 <body>
 <header>
   <div class="left">
-    <div id="tabs" class="tabs" role="tablist"><strong data-i18n="code.tab_main"></strong></div>
     <label class="wrapopt" data-i18n-title="code.wrap_title">
       <input type="checkbox" id="wrap"> <span data-i18n="code.wrap"></span>
     </label>
@@ -204,15 +189,6 @@
   // Los botones de un solo signo (Aa, ↑, ×) y los campos se nombran con su descripción.
   document.querySelectorAll('button[title]').forEach((b) => { if (b.textContent.trim().length <= 2) b.setAttribute('aria-label', b.title); });
   document.querySelectorAll('input[placeholder]').forEach((i) => i.setAttribute('aria-label', i.placeholder));
-  $('tabs').addEventListener('focusin', (e) => e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
-  $('tabs').addEventListener('keydown', (e) => {
-    const all = [...$('tabs').querySelectorAll('.tab')];
-    const i = all.indexOf(document.activeElement);
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (i < 0 || !step || all.length < 2) return;
-    e.preventDefault();
-    all[(i + step + all.length) % all.length].focus();
-  });
   const DELAY_MS = 600;
   // Medidas del editor: deben coincidir con el CSS (padding y line-height).
   const PAD_L = 10, PAD_T = 8;
@@ -228,7 +204,6 @@
   // La pestaña (`p:<id>` o `f:<ruta>`) a la que pertenece el texto del cuadro: la que Rust dio con
   // él en `set`. Lo escrito vuelve con ella; si entretanto se cambió de pestaña, Rust lo ignora.
   let textTab = '';
-  let lastTabs = '';
   const complOpts = () => ({ css: mode === 'css' });
   // ¿Tiene etiquetas el lenguaje de la pestaña? (padre, hija y pareja valen en HTML y en XML.)
   const tagged = () => mode === 'html' || mode === 'xml';
@@ -958,14 +933,18 @@
   ta.addEventListener('blur', () => { leaveNext = false; });
 
   // Ctrl+, y el zoom valen con el foco en cualquier parte de la vista (el texto, buscar, reemplazar,
-  // ir a línea, las pestañas): se miran en `document`, en captura, antes que nadie.
+  // ir a línea): se miran en `document`, en captura, antes que nadie.
   document.addEventListener('keydown', (e) => {
     // Ctrl+, abre la ventana Preferencias; primero llega lo escrito.
     // Lo que se ataja aquí no llega al texto: el Esc de antes ya no vale para salir con Tab.
     if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'OpenPreferences' }); return; }
     // Ctrl + `+`, `-` y `0`: el zoom del lienzo, no el de esta vista (la regla, `zoom-key.js`). No toca el texto.
     const zoom = window.__zoomKey(e);
-    if (zoom !== null) { e.preventDefault(); e.stopPropagation(); leaveNext = false; send({ type: 'ZoomCanvas', step: zoom }); }
+    if (zoom !== null) { e.preventDefault(); e.stopPropagation(); leaveNext = false; send({ type: 'ZoomCanvas', step: zoom }); return; }
+    // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas de la fila y Ctrl+W cierra la activa
+    // (la fila vive en la franja superior); primero llega lo escrito.
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'CloseActiveTab' }); }
   }, true);
 
   ta.addEventListener('keydown', (e) => {
@@ -1015,50 +994,6 @@
   // Rust empuja el texto del documento. No se pisa lo que el usuario está escribiendo,
   // salvo que sea un cambio de fondo (deshacer, abrir) y se pida con `force`.
   window.__code = {
-    // Pestañas: el documento del lienzo, las demás páginas abiertas y los archivos abiertos.
-    // Solo se redibujan si cambian.
-    tabs(data) {
-      const sig = JSON.stringify(data);
-      if (sig === lastTabs) return;
-      lastTabs = sig;
-      const bar = $('tabs');
-      bar.replaceChildren();
-      // `active`: ¿es la pestaña activa? `title`: lo que dice al pasar por encima. `activate` y
-      // `close` (este, si se puede cerrar): los mensajes de pulsarla y de cerrarla.
-      const add = (label, dirty, active, title, activate, close) => {
-        const tab = document.createElement('button');
-        tab.className = 'tab' + (active ? ' active' : '');
-        tab.setAttribute('role', 'tab');
-        tab.setAttribute('aria-selected', String(active));
-        tab.tabIndex = active ? 0 : -1;   // una parada de Tab; las flechas pasan de una pestaña a otra
-        tab.title = title;
-        if (dirty) {
-          const dot = document.createElement('span');
-          dot.className = 'dot'; dot.textContent = '●';
-          tab.append(dot);
-        }
-        tab.append(label);
-        if (close) {
-          const x = document.createElement('span');
-          x.className = 'x'; x.textContent = '×'; x.title = t('code.tab_close');
-          x.setAttribute('aria-hidden', 'true');
-          x.addEventListener('click', (ev) => { ev.stopPropagation(); send(close); });
-          // Con el teclado, Supr sobre la pestaña la cierra (la × solo se alcanza con el ratón).
-          tab.addEventListener('keydown', (ev) => { if (ev.key === 'Delete') { ev.preventDefault(); send(close); } });
-          tab.title = title + ' · ' + t('code.tab_close') + ': ' + t('keys.delete');
-          tab.append(x);
-        }
-        tab.addEventListener('click', () => { if (!active) send(activate); });
-        bar.append(tab);
-      };
-      add(data.main.name, data.main.dirty, data.active === null, t('code.tab_document_title'), { type: 'ActivateFile', path: null }, null);
-      (data.pages || []).forEach((p) => add(p.name, p.dirty, false, p.name,
-        { type: 'ActivateTab', tab: p.tab }, { type: 'CloseTab', tab: p.tab }));
-      data.files.forEach((f) => add(f.path.split('/').pop(), f.dirty, f.path === data.active, f.path,
-        { type: 'ActivateFile', path: f.path }, { type: 'CloseFile', path: f.path }));
-      const active = bar.querySelector('.tab.active');
-      if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    },
     // Marca (sin enfocar) la etiqueta del elemento elegido en el lienzo y la trae a la vista.
     show(line, col, len) {
       const lines = ta.value.split('\n');

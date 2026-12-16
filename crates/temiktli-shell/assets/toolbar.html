@@ -12,7 +12,8 @@
     background: var(--panel); color: var(--fg); font: 13px/1 system-ui, "Segoe UI", sans-serif;
     border-bottom: 1px solid var(--line); display: flex; flex-direction: column; user-select: none;
   }
-  /* Dos filas: los menús (38 px, como dice Rust en MENU_ROW_LOGICAL) y la franja de avisos. */
+  /* Tres filas: los menús (38 px, como dice Rust en MENU_ROW_LOGICAL), las pestañas (30 px,
+     TABS_ROW_LOGICAL) y la franja de avisos. */
   #bar { flex: none; height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
   button { font: inherit; color: var(--fg); background: none; cursor: pointer; white-space: nowrap; }
   :focus-visible { outline-offset: -2px; }
@@ -32,6 +33,25 @@
   .badge.ok { background: var(--ok); }
   .badge[hidden] { display: none; }
   .badge svg { display: block; width: 8px; height: 8px; margin: 1px auto; }
+
+  /* Las pestañas de páginas y archivos, en una sola fila. Si hay más de las que caben, la fila se
+     desplaza (Mayús + rueda, gesto táctil o flechas; sin barra a la vista) y la pestaña activa se lleva a la vista. */
+  #tabrow { flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 8px;
+            border-top: 1px solid var(--line); }
+  #tabs { display: flex; gap: 2px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tab {
+    flex: none; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px;
+    border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--muted);
+    white-space: nowrap;
+  }
+  .tab:hover { border-color: var(--line); }
+  .tab.active { color: var(--fg); background: var(--bg); border-color: var(--line); font-weight: 600; }
+  .tab .x { padding: 0 3px; border-radius: 3px; }
+  .tab .x:hover { color: var(--fg); background: var(--line); }
+  .tab .dot { color: var(--accent); }
+  #newtab { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
+            border: 1px solid transparent; border-radius: var(--radius); color: var(--muted); font-size: 16px; }
+  #newtab:hover { background: var(--bg); border-color: var(--line); color: var(--fg); }
 
   /* Lo que acaba de pasar (guardado y dónde quedó la copia, vinculado, un error): una franja propia
      a todo el ancho de la ventana. El aviso se queda, entero, hasta la siguiente acción; no se
@@ -88,6 +108,10 @@
     <button role="radio" data-width="768" data-label="menu.view.viewport_tablet"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2" width="11" height="12" rx="1.5"/><path d="M7 11.5h2"/></svg></button>
     <button role="radio" data-width="1024" data-label="menu.view.viewport_desktop"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M5.5 14h5M8 11v3"/></svg></button>
   </div>
+ </div>
+ <div id="tabrow">
+  <div id="tabs" role="tablist"></div>
+  <button id="newtab" type="button" data-i18n-title="tabs.new">+</button>
  </div>
  <div id="status" role="status"><span></span><span id="cliptag" hidden></span><span id="zoomtag" hidden></span></div>
 
@@ -239,8 +263,72 @@
     refit();
   }
 
+  // ---------- Pestañas de páginas y archivos ----------
+  // Rust manda la fila entera con `window.__toolbar.tabs({ tabs, active })`; solo se redibuja si
+  // cambia. Cada pestaña: `id` (`p:<id>` o `f:<ruta>`), `name`, `title` (la ruta, o que no está
+  // guardada), `dirty` y `page`. El teclado de la fila: flechas entre pestañas y Supr la cierra.
+  const tabsBox = $('tabs');
+  tabsBox.setAttribute('aria-label', t('tabs.label'));
+  $('newtab').setAttribute('aria-label', t('tabs.new'));
+  $('newtab').addEventListener('click', () => send({ type: 'NewTab' }));
+  let lastTabs = '';
+  const tabButtons = () => [...tabsBox.querySelectorAll('.tab')];
+  function showTabs(data) {
+    const sig = JSON.stringify(data);
+    if (sig === lastTabs) return;
+    lastTabs = sig;
+    // Si el foco estaba en una pestaña, sigue en la misma (si aún existe) tras redibujar.
+    const focused = tabsBox.contains(document.activeElement) ? document.activeElement.dataset.tab : null;
+    tabsBox.replaceChildren();
+    data.tabs.forEach((e) => {
+      const active = e.id === data.active;
+      const tab = document.createElement('button');
+      tab.className = 'tab' + (active ? ' active' : '');
+      tab.dataset.tab = e.id;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;   // una parada de Tab; las flechas pasan de una pestaña a otra
+      tab.title = e.title + ' · ' + t('tabs.close') + ': ' + t('keys.delete');
+      if (e.dirty) {
+        const dot = document.createElement('span');
+        dot.className = 'dot'; dot.textContent = '●';
+        tab.append(dot);
+      }
+      tab.append(e.name);
+      const x = document.createElement('span');
+      x.className = 'x'; x.textContent = '×'; x.title = t('tabs.close');
+      x.setAttribute('aria-hidden', 'true');
+      x.addEventListener('click', (ev) => { ev.stopPropagation(); send({ type: 'CloseTab', tab: e.id }); });
+      tab.append(x);
+      tab.addEventListener('click', () => { if (!active) send({ type: 'ActivateTab', tab: e.id }); });
+      // Clic central: cierra (sin el desplazamiento automático del navegador).
+      tab.addEventListener('mousedown', (ev) => { if (ev.button === 1) ev.preventDefault(); });
+      tab.addEventListener('auxclick', (ev) => { if (ev.button === 1) { ev.preventDefault(); send({ type: 'CloseTab', tab: e.id }); } });
+      tabsBox.append(tab);
+    });
+    const buttons = tabButtons();
+    // Sin ninguna activa (la página de relleno), la primera es la parada de Tab.
+    if (buttons.length && !buttons.some((b) => b.tabIndex === 0)) buttons[0].tabIndex = 0;
+    const keep = focused && buttons.find((b) => b.dataset.tab === focused);
+    if (keep) keep.focus({ preventScroll: true });
+    const on = tabsBox.querySelector('.tab.active');
+    if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  tabsBox.addEventListener('focusin', (e) => e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  tabsBox.addEventListener('keydown', (e) => {
+    const all = tabButtons();
+    const i = all.indexOf(document.activeElement);
+    if (i < 0) return;
+    if (e.key === 'Delete') { e.preventDefault(); send({ type: 'CloseTab', tab: all[i].dataset.tab }); return; }
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step || all.length < 2) return;
+    e.preventDefault();
+    all[(i + step + all.length) % all.length].focus();
+  });
+
   let lastMenu = null;
   window.__toolbar = {
+    tabs: showTabs,
     update(s) {
       showReview(s.review);
       showZoom(s.prefs);
@@ -282,6 +370,9 @@
     // Ctrl + `+`, `-` y `0`: el zoom del lienzo, desde cualquier vista (la regla, `zoom-key.js`).
     const zoom = window.__zoomKey(e);
     if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
+    // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas; Ctrl+W cierra la activa.
+    if (mod && e.key === 'Tab') { e.preventDefault(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
+    if (mod && k === 'w') { e.preventDefault(); send({ type: 'CloseActiveTab' }); return; }
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';

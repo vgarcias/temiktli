@@ -410,6 +410,14 @@
     }
   },
 
+  "tabs": {
+    "new": "Neue Seite",
+    "close": "Schließen",
+    "not_saved": "Noch nicht gespeichert",
+    "untitled": "Unbenannt {n}",
+    "label": "Geöffnete Seiten und Dateien"
+  },
+
   "code": {
     "goto": {
       "label": "Gehe zu Zeile",
@@ -418,9 +426,6 @@
     },
     "editor_label": "Quellcode. Tab rückt ein: Zum Verlassen des Editors Esc und dann Tab drücken.",
     "page_title": "Code",
-    "tab_main": "Code",
-    "tab_document_title": "HTML-Dokument",
-    "tab_close": "Schließen",
     "wrap": "Zeilenumbruch",
     "wrap_title": "Bricht lange Zeilen um, damit sie ohne seitlichen Bildlauf sichtbar sind",
     "state_synced": "Synchron",

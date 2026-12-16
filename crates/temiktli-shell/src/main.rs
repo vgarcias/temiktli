@@ -1328,13 +1328,14 @@ impl Page {
         }
     }
 
-    /// El nombre de la página: el de su archivo o, sin ruta, el provisional.
+    /// El nombre de la página: el de su archivo o, sin ruta, «Sin título N» (la de relleno, que no
+    /// tiene número, lleva el nombre de un archivo nuevo).
     fn name(&self) -> String {
-        self.path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| t("app.new_file_name"))
+        match (self.path.as_ref().and_then(|p| p.file_name()), self.untitled) {
+            (Some(n), _) => n.to_string_lossy().into_owned(),
+            (None, Some(n)) => t!("tabs.untitled", n = n),
+            (None, None) => t("app.new_file_name"),
+        }
     }
 }
 
@@ -2617,30 +2618,6 @@ impl App {
         self.active_file = key;
         self.page.code_dirty = true;
         self.page.code_force = true;
-    }
-
-    /// La pestaña de la ruta `rel` que manda un webview: la que se muestra así o, si no, la del
-    /// mismo archivo por otro camino.
-    fn shown_tab(&self, rel: &str) -> Option<usize> {
-        self.text_files.iter().position(|c| c.rel == rel).or_else(|| self.tab_index(rel))
-    }
-
-    /// Activa la pestaña de la ruta `rel` que manda un webview (`None` = el documento HTML).
-    fn activate_rel(&mut self, rel: Option<String>) {
-        match rel {
-            None => self.activate(None),
-            Some(rel) => {
-                if let Some(i) = self.shown_tab(&rel) {
-                    let key = self.text_files[i].key.clone();
-                    self.activate(Some(key));
-                }
-            }
-        }
-    }
-
-    /// La pestaña de la ruta `rel` que manda un webview, como pestaña de la fila.
-    fn file_tab(&self, rel: &str) -> Option<tabs::TabId> {
-        self.shown_tab(rel).map(|i| tabs::TabId::File(self.text_files[i].key.clone()))
     }
 
     /// La pestaña activa: el archivo de código activo o, si no hay, la página del lienzo (aunque
@@ -4138,26 +4115,32 @@ impl App {
         self.page.pending_goto = Some((line, col, len));
     }
 
-    /// Pestañas de la vista de código (solo se redibujan si cambian): la página del lienzo, las
-    /// demás páginas abiertas (en el orden de la fila) y los archivos.
+    /// La fila de pestañas de la franja superior (solo se redibuja si cambia): páginas y archivos
+    /// en el orden de apertura. `name` es lo que se lee en la pestaña y `title` lo que dice al
+    /// pasar por encima (la ruta completa, o que no se guardó todavía).
     fn push_tabs(&self) {
-        let pages: Vec<_> = self
+        let entries: Vec<_> = self
             .tabs
             .order()
             .iter()
-            .filter_map(|tab| match tab {
-                tabs::TabId::Page(id) if *id != self.page.id => self.pages.iter().find(|p| p.id == *id),
-                _ => None,
+            .filter_map(|tab| {
+                let (name, title, dirty, page) = match tab {
+                    tabs::TabId::Page(id) => {
+                        let p = if *id == self.page.id { &self.page } else { self.pages.iter().find(|p| p.id == *id)? };
+                        let title = p.path.as_ref().map_or_else(|| t("tabs.not_saved"), |path| recent::plain(path).display().to_string());
+                        (p.name(), title, p.dirty, true)
+                    }
+                    tabs::TabId::File(key) => {
+                        let buf = &self.text_files[self.find_buf(key)?];
+                        let name = buf.rel.rsplit('/').next().unwrap_or(&buf.rel).to_string();
+                        (name, recent::plain(key).display().to_string(), buf.dirty(), false)
+                    }
+                };
+                Some(serde_json::json!({ "id": tab.encode(), "name": name, "title": title, "dirty": dirty, "page": page }))
             })
-            .map(|p| serde_json::json!({ "tab": tabs::TabId::Page(p.id).encode(), "name": p.name(), "dirty": p.dirty }))
             .collect();
-        let tabs = serde_json::json!({
-            "main": { "name": self.file_name(), "dirty": self.page.dirty },
-            "pages": pages,
-            "files": self.text_files.iter().map(|c| serde_json::json!({ "path": c.rel, "dirty": c.dirty() })).collect::<Vec<_>>(),
-            "active": self.active_rel(),
-        });
-        eval(&self.code, &format!("window.__code && window.__code.tabs({tabs})"));
+        let tabs = serde_json::json!({ "tabs": entries, "active": self.active_tab_id().encode() });
+        eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.tabs({tabs})"));
     }
 
     /// Lleva al lienzo el resultado de un comando: parches puntuales, o recarga completa
@@ -4633,11 +4616,15 @@ impl App {
             FromWebview::NewFile { path } => self.new_file(&path),
             FromWebview::OpenPath { path } => self.open_path(&path),
             FromWebview::OpenCss { path } => self.open_tab(&path),
-            FromWebview::ActivateFile { path } => self.activate_rel(path),
-            FromWebview::CloseFile { path } => {
-                if let Some(tab) = self.file_tab(&path) {
-                    self.close_tab(&tab);
+            FromWebview::NewTab => self.open_menu(START_MENU.to_string(), 0.0),
+            FromWebview::CycleTab { step } => {
+                if let Some(tab) = self.tabs.step(&self.active_tab_id(), step) {
+                    self.activate_tab(&tab);
                 }
+            }
+            FromWebview::CloseActiveTab => {
+                let tab = self.active_tab_id();
+                self.close_tab(&tab);
             }
             FromWebview::ActivateTab { tab } => {
                 if let Some(tab) = tabs::TabId::decode(&tab) {
@@ -7186,19 +7173,52 @@ mod tests {
     }
 
     #[test]
+    fn the_toolbar_grows_by_the_tabs_row() {
+        assert_eq!(toolbar_logical(false), 38.0 + 30.0 + 24.0);
+        assert_eq!(toolbar_logical(true), 38.0 + 30.0 + 24.0 + 24.0);
+        // Las zonas de la ventana cuentan con la fila: la barra mide lo que dice la función.
+        let z = boxes((1600, 1000), 1.0, &shape(Arrangement::Below, Fractions::default(), PANEL_WIDTH_LOGICAL));
+        assert_eq!(z.toolbar.3, 92);
+        assert_eq!(z.canvas.1, 92, "el lienzo empieza donde acaba la barra");
+    }
+
+    #[test]
+    fn the_tabs_row_is_drawn_by_the_toolbar_and_not_by_the_code_view() {
+        assert!(TOOLBAR_HTML.contains("__toolbar.tabs") && TOOLBAR_HTML.contains("type: 'ActivateTab'"));
+        assert!(TOOLBAR_HTML.contains("type: 'CloseTab'") && TOOLBAR_HTML.contains("type: 'NewTab'"));
+        // Ctrl+Tab y Ctrl+W valen con el foco en cualquier vista.
+        for (name, src) in [("toolbar", TOOLBAR_HTML), ("code", CODE_HTML), ("panel", PANEL_HTML_SRC), ("canvas", include_str!("../assets/editor-inject.js"))] {
+            assert!(src.contains("type: 'CycleTab'") && src.contains("type: 'CloseActiveTab'"), "{name}: sin los atajos de pestañas");
+        }
+        assert!(!CODE_HTML.contains("CloseFile") && !CODE_HTML.contains("ActivateFile") && !CODE_HTML.contains("id=\"tabs\""));
+        assert!(!CODE_HTML.contains("__code.tabs") && !CODE_HTML.contains("tabs(data)"));
+    }
+
+    #[test]
+    fn an_untitled_page_is_named_by_its_number() {
+        let mut page = Page::new(2, Document::parse("<p>x</p>"), None, None, false, Eol::Lf);
+        assert_eq!(page.name(), t("app.new_file_name"), "sin número, el nombre de archivo nuevo");
+        page.untitled = Some(3);
+        assert_eq!(page.name(), t!("tabs.untitled", n = 3));
+        assert!(page.name().contains('3') && !page.name().contains("tabs."), "{}", page.name());
+        page.path = Some(PathBuf::from("web/contacto.html"));
+        assert_eq!(page.name(), "contacto.html", "con ruta, el nombre del archivo");
+    }
+
+    #[test]
     fn ui_scale_grows_the_bar_the_panel_and_the_divider() {
         let (w, h) = (1600, 1000);
         let ui = 1.6;
         let s = Shape { ui, ..shape(Arrangement::Side, Fractions::default(), PANEL_WIDTH_LOGICAL) };
         let z = boxes((w, h), 1.0, &s);
-        assert_eq!(z.toolbar.3, (TOOLBAR_LOGICAL * ui).round() as u32);
+        assert_eq!(z.toolbar.3, (toolbar_logical(false) * ui).round() as u32);
         assert_eq!(z.panel.2, (PANEL_WIDTH_LOGICAL * ui) as u32);
         let gap = (DIVIDER_LOGICAL * ui).round() as u32;
         assert_eq!(z.divider.unwrap().2, gap);
         assert_eq!(z.canvas.2 + gap + z.code.2 + z.panel.2, w);
         // Con el factor del sistema, se multiplican los dos.
         let z = boxes((w, h), 1.25, &s);
-        assert_eq!(z.toolbar.3, (TOOLBAR_LOGICAL * 1.25 * ui).round() as u32);
+        assert_eq!(z.toolbar.3, (toolbar_logical(false) * 1.25 * ui).round() as u32);
         // El ancho de página del lienzo es del sitio, no de la interfaz: solo el factor del sistema.
         let narrow = Shape { viewport: Some(375), ..s };
         assert_eq!(boxes((w, h), 1.0, &narrow).canvas.2, 375);
@@ -8820,8 +8840,17 @@ const MENU_ROW_LOGICAL: f64 = 38.0;
 /// Alto (lógico) de la franja de avisos, bajo los menús: el último aviso se queda ahí, entero,
 /// hasta la siguiente acción.
 const STATUS_ROW_LOGICAL: f64 = 24.0;
-/// Alto (lógico) de la barra de herramientas: las dos filas.
-const TOOLBAR_LOGICAL: f64 = MENU_ROW_LOGICAL + STATUS_ROW_LOGICAL;
+/// Alto (lógico) de la fila de pestañas de páginas y archivos, bajo los menús.
+const TABS_ROW_LOGICAL: f64 = 30.0;
+/// Alto (lógico) de la fila de archivos enlazados de la página activa, bajo las pestañas (solo
+/// está cuando la página enlaza algo).
+const LINKED_ROW_LOGICAL: f64 = 24.0;
+
+/// Alto (lógico) de la barra de herramientas: menús, pestañas, la fila de enlazados si la hay
+/// (`linked_row`) y la franja de avisos.
+fn toolbar_logical(linked_row: bool) -> f64 {
+    MENU_ROW_LOGICAL + TABS_ROW_LOGICAL + if linked_row { LINKED_ROW_LOGICAL } else { 0.0 } + STATUS_ROW_LOGICAL
+}
 
 /// Tamaño mínimo (lógico, con la escala al 100 %) de la ventana principal. Por debajo de esto la
 /// fila de menús no cabe (en alemán ocupa unos 700 px) y se recortaría.
@@ -8856,7 +8885,7 @@ fn screen_size(window: &Window) -> Option<(u32, u32)> {
 
 /// `scale` ya trae la escala de la interfaz multiplicada por el factor del sistema.
 fn toolbar_px(scale: f64) -> u32 {
-    (TOOLBAR_LOGICAL * scale).round() as u32
+    (toolbar_logical(false) * scale).round() as u32
 }
 
 /// Dónde acaba la fila de menús: de ahí cuelgan los menús desplegables (tapan la franja de avisos).
