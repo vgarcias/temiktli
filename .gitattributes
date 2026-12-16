@@ -1,5 +1,10 @@
 * text=auto
 *.sh text eol=lf
 *.yml text eol=lf
+# Las pruebas de fuente leen estos archivos como texto y cuentan con LF.
+*.rs text eol=lf
+*.html text eol=lf
+*.js text eol=lf
+*.css text eol=lf
 # Ejemplos de las pruebas: se guardan byte a byte (sin convertir los fines de línea).
 crates/temiktli-core/tests/fixtures/** -text
