@@ -2182,7 +2182,8 @@ async function scenarioHistory(root) {
     ok('…y tras saltar adelante, también', !!sel3,
       JSON.stringify([!!reloaded3, await domSelected(s), await currentCrumb(s)]));
 
-    // Editar la hoja a mano y saltar atrás: el salto se para en el paso de la hoja con su aviso.
+    // Editar la hoja a mano y saltar atrás: el paso de la hoja ya no coincide con su texto (no se
+    // pisa lo escrito); el salto se para ahí y ese paso se descarta, con su aviso.
     await post({ type: 'ActivateFile', path: 'css/hist.css' });
     await until(async () => (await codeText(s)).startsWith('.x {'), 4000);
     await s.code.focus('#src');
@@ -2192,10 +2193,11 @@ async function scenarioHistory(root) {
     await until(sheetDirty, 3000);
     await sleep(300);
     await s.panel.click('#history .h[data-done="0"]');
-    const stopped = await until(async () => /«css\/hist\.css» cambió desde entonces/.test(await status()), 4000);
+    const stopped = await until(async () => /css\/hist\.css cambió desde otra página; ese paso ya no se puede deshacer/.test(await status()), 4000);
     ok('Editar la hoja a mano y saltar al principio: el salto se para con el aviso de la hoja', !!stopped, await status());
-    ok('…en el paso de la hoja (deshecho solo «Escribir en el código»)', (await histMarks(s)).join() === 'hecho,hecho,actual,rehacer'
-      && (await codeText(s)).includes('/* a mano */'), JSON.stringify([await histMarks(s), await codeText(s)]));
+    ok('…en el paso de la hoja, que se descarta (deshecho solo «Escribir en el código»; lo escrito sigue)',
+      (await histMarks(s)).join() === 'hecho,actual,rehacer' && !(await histLabels(s)).some((l) => /hist\.css/.test(l))
+      && (await codeText(s)).includes('/* a mano */'), JSON.stringify([await histMarks(s), await histLabels(s), await codeText(s)]));
 
     // Con la sección plegada la lista no tiene tamaño y no se desplaza: llegan más pasos que no
     // caben, y al desplegar el paso actual queda a la vista.

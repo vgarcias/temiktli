@@ -598,6 +598,8 @@
   },
 
   "status": {
+    "undo_stale": "⚠ The file {file} changed from another page; that step can no longer be undone",
+    "undo_file_gone": "⚠ The file {file} is not in this page's site; that step can no longer be undone",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "The page sees {seen} px of the {width} px requested: it does not fit.",
     "languages_ignored": "⚠ Language files ignored: {files}.",

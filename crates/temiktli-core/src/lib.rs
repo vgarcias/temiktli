@@ -824,8 +824,8 @@ mod tests {
         let m: FromWebview =
             serde_json::from_str(r#"{"type":"SetDecl","style":4,"rule":1,"name":"color","value":null}"#).unwrap();
         assert!(matches!(m, FromWebview::SetDecl { style: 4, rule: 1, value: None, .. }));
-        let m: FromWebview = serde_json::from_str(r#"{"type":"SetSource","html":"<p>x</p>"}"#).unwrap();
-        assert!(matches!(m, FromWebview::SetSource { ref html } if html == "<p>x</p>"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SetSource","html":"<p>x</p>","tab":"p:0"}"#).unwrap();
+        assert!(matches!(m, FromWebview::SetSource { ref html, ref tab } if html == "<p>x</p>" && tab == "p:0"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SetCodeView","open":false}"#).unwrap();
         assert!(matches!(m, FromWebview::SetCodeView { open: false }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"ActivateFile","path":null}"#).unwrap();
@@ -833,8 +833,12 @@ mod tests {
         let m: FromWebview = serde_json::from_str(r#"{"type":"OpenCss","path":"css/a.css"}"#).unwrap();
         assert!(matches!(m, FromWebview::OpenCss { ref path } if path == "css/a.css"));
         let m: FromWebview =
-            serde_json::from_str(r#"{"type":"SetFileText","path":"a.css","text":"p{}"}"#).unwrap();
-        assert!(matches!(m, FromWebview::SetFileText { ref text, .. } if text == "p{}"));
+            serde_json::from_str(r#"{"type":"SetFileText","tab":"f:C:\\web\\a.css","text":"p{}"}"#).unwrap();
+        assert!(matches!(m, FromWebview::SetFileText { ref text, ref tab } if text == "p{}" && tab == r"f:C:\web\a.css"));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CanvasScroll","v":3,"y":120.5}"#).unwrap();
+        assert!(matches!(m, FromWebview::CanvasScroll { v: 3, y } if y == 120.5));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"ActivateTab","tab":"p:2"}"#).unwrap();
+        assert!(matches!(m, FromWebview::ActivateTab { ref tab } if tab == "p:2"));
         let m: FromWebview = serde_json::from_str(
             r#"{"type":"SetFileDecl","path":"a.css","rule":2,"name":"color","value":"red"}"#,
         )

@@ -598,6 +598,8 @@
   },
 
   "status": {
+    "undo_stale": "⚠ Plik {file} został zmieniony na innej stronie; tego kroku nie można już cofnąć",
+    "undo_file_gone": "⚠ Plik {file} nie należy do witryny tej strony; tego kroku nie można już cofnąć",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "Strona widzi {seen} px z żądanych {width} px: nie mieści się.",
     "languages_ignored": "⚠ Pominięte pliki językowe: {files}.",

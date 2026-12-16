@@ -45,9 +45,12 @@
 
   // ---------- Scroll entre recargas ----------
   // Editar el código recarga el lienzo entero; el scroll se guarda al salir y se repone
-  // al volver a cargar. Si la URL trae `fresh=1` (otro documento) no se repone.
+  // al volver a cargar. Si la URL trae `fresh=1` (otro documento) no se repone; si además trae
+  // `at=<y>` (volver a una página abierta), se va a esa altura, la que tenía.
   const SCROLL_KEY = 'tk-scroll';
   const fresh = /[?&]fresh=1\b/.test(location.search);
+  const atMatch = /[?&]at=(\d+(?:\.\d+)?)\b/.exec(location.search);
+  const at = atMatch ? Number(atMatch[1]) : null;
   const storage = () => { try { return window.sessionStorage; } catch (_) { return null; } };
   window.addEventListener('pagehide', () => {
     const s = storage();
@@ -55,13 +58,25 @@
   });
   function restoreScroll() {
     const s = storage();
-    if (fresh) { if (s) s.removeItem(SCROLL_KEY); return; }
+    if (fresh) {
+      if (s) s.removeItem(SCROLL_KEY);
+      if (at !== null) window.scrollTo(0, at);
+      return;
+    }
     let pos = null;
     try { pos = JSON.parse((s && s.getItem(SCROLL_KEY)) || 'null'); } catch (_) { /* dato roto */ }
     if (Array.isArray(pos)) window.scrollTo(pos[0] || 0, pos[1] || 0);
   }
   document.addEventListener('DOMContentLoaded', restoreScroll);
   window.addEventListener('load', () => { restoreScroll(); const s = storage(); if (s) s.removeItem(SCROLL_KEY); });
+  // Rust guarda en la página la altura a la que está (para reponerla al volver a ella). Va con la
+  // versión de esta carga (`v` de la URL): lo que mande un lienzo ya sustituido no cuenta.
+  const loadVersion = Number((/[?&]v=(\d+)/.exec(location.search) || [])[1] || 0);
+  let scrollTimer = null;
+  window.addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => send({ type: 'CanvasScroll', v: loadVersion, y: window.scrollY }), 150);
+  }, { passive: true });
 
   // ---------- Selección visual ----------
   function ensureOverlay() {

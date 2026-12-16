@@ -93,8 +93,9 @@ pub enum FromWebview {
     SetLanguage { lang: String },
     /// Cambia (`Some`) o quita (`None`) una declaración de una regla de un `<style>`.
     SetDecl { style: NodeId, rule: usize, name: String, value: Option<String> },
-    /// Desde la vista de código: el usuario escribió este HTML completo.
-    SetSource { html: String },
+    /// Desde la vista de código: el usuario escribió este HTML completo en la pestaña `tab`
+    /// (`TabId::encode`). Si ya no es la activa (llegó tarde, tras cambiar de pestaña), se ignora.
+    SetSource { html: String, tab: String },
     /// Muestra u oculta la vista de código.
     SetCodeView { open: bool },
     /// Disposición del lienzo y la vista de código: "below", "side", "code" o "canvas".
@@ -108,8 +109,18 @@ pub enum FromWebview {
     ActivateFile { path: Option<String> },
     /// Cierra la pestaña de un archivo (solo si no tiene cambios sin guardar).
     CloseFile { path: String },
-    /// Desde la vista de código: el usuario editó el archivo de esta pestaña.
-    SetFileText { path: String, text: String },
+    /// Activa la pestaña `tab` de la fila (`TabId::encode`): una página o un archivo.
+    ActivateTab { tab: String },
+    /// Cierra la pestaña `tab` de la fila (solo si no tiene cambios sin guardar).
+    CloseTab { tab: String },
+    /// Desde la vista de código: el usuario editó el archivo de la pestaña `tab` (`TabId::encode`).
+    /// Si ya no es la activa, se ignora (como `SetSource`).
+    SetFileText { tab: String, text: String },
+    /// El lienzo cargado con la versión `v` (la de su URL) se desplazó a `y` (px CSS).
+    CanvasScroll { v: u32, y: f64 },
+    /// La vista de código informa de su desplazamiento y su cursor en la pestaña `tab`: `view` es
+    /// opaco para Rust y se le devuelve al volver a esa página.
+    CodeView { tab: String, view: String },
     /// Cambia (`Some`) o quita (`None`) una declaración de una regla de un `.css` externo.
     SetFileDecl { path: String, rule: usize, name: String, value: Option<String> },
     /// Añade `<link rel="stylesheet">` al `<head>` del documento.

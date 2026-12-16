@@ -216,6 +216,10 @@ pub fn rel_key(rel: &str) -> String {
 /// (`web/blog/../css/a.css` = `web/css/a.css`), sin el prefijo `\\?\` y, en Windows, en
 /// minúsculas. Si el archivo aún no existe, se resuelve la carpeta más profunda que exista y se le
 /// añade el resto, quitado `.` y `..`: la clave es la que tendrá cuando exista. Nunca falla.
+///
+/// `.` y `..` se quitan antes de resolver nada, de forma léxica (`a/enlace/../b` es `a/b` aunque
+/// `enlace` sea un enlace simbólico a otra carpeta): solo la parte que existe se resuelve con el
+/// sistema (`canonicalize`), que sí sigue los enlaces.
 pub fn file_key(p: &Path) -> PathBuf {
     use std::path::Component;
     let mut lexical = PathBuf::new();

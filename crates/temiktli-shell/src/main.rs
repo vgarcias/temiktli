@@ -320,8 +320,10 @@ fn serve(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u
     }
 
     // Una ruta con unidad (`C:`) o barras invertidas no es del sitio: `join` la tomaría entera.
+    // Solo una hoja de estilo puede venir de una pestaña (`sheet_overrides`): para lo demás no se
+    // calcula la clave, que resuelve la ruta en disco con el estado compartido tomado.
     let wanted = from_site_root(&path);
-    let override_key = (!shared.overrides.is_empty() && !wanted.contains([':', '\\']))
+    let override_key = (!shared.overrides.is_empty() && !wanted.contains([':', '\\']) && filekind::is_sheet(wanted))
         .then(|| shared.site_root.as_deref().map(|root| site::file_key(&root.join(wanted))))
         .flatten();
     if let Some(css) = override_key.and_then(|k| shared.overrides.get(&k)) {
@@ -1167,6 +1169,11 @@ fn rename_key(key: &Path, old: &Path, new: &Path, is_dir: bool) -> Option<PathBu
     }
 }
 
+/// ¿Es la clave `key` la de `base` o, si `base` es una carpeta (`is_dir`), la de algo de dentro?
+fn key_within(key: &Path, base: &Path, is_dir: bool) -> bool {
+    key == base || (is_dir && key.starts_with(base))
+}
+
 /// Actualiza el archivo de los pasos de deshacer/rehacer tras renombrar `from` a `to` (rutas
 /// relativas, y sus claves en `keys`), y la ruta que nombran (`file`) para el Historial.
 fn remap_steps(steps: &mut [Step], (from, to): (&str, &str), (from_key, to_key): (&Path, &Path), is_dir: bool) {
@@ -1218,7 +1225,6 @@ fn referrer_lines(referrers: &[fileops::Referrer]) -> String {
 /// en la vista de código y en el panel. `App` lleva la página activa en `page`.
 struct Page {
     /// Identifica la página en la fila de pestañas (`tabs::TabId::Page`).
-    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
     id: PageId,
     doc: Document,
     history: History,
@@ -1246,6 +1252,9 @@ struct Page {
     /// Última revisión y la versión del documento sobre la que se hizo (`None` = sin
     /// revisión vigente). Los ids que contiene solo valen mientras el documento no cambie.
     review: Option<(u32, Vec<Issue>)>,
+    /// Lo que midió el lienzo del contraste en esa revisión (comprobados, omitidos); `None`
+    /// mientras mide. Con ella se vuelve a mostrar la revisión al volver a la página.
+    contrast: Option<(usize, usize)>,
     /// Dónde está cada elemento en `code_text` (versión del documento, largo del texto, mapa).
     /// Construirlo recorre todo el HTML, así que se reutiliza mientras nada cambie.
     span_index: Option<(u32, usize, Option<SourceIndex>)>,
@@ -1273,22 +1282,86 @@ struct Page {
     /// Nombres del Historial (deshacer, rehacer) enviados la última vez (`None` = enviarlos).
     names_sent: SentNames,
     /// Número de «Sin título N» si la página no tiene ruta.
-    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
     untitled: Option<u32>,
     /// Página de relleno cuando no hay ninguna pestaña: no se dibuja ni cuenta para cambios.
-    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
     filler: bool,
-    /// Desplazamiento vertical del lienzo al dejar de ser la página activa.
-    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
+    /// Desplazamiento vertical del lienzo (lo informa el lienzo mientras la página está activa).
     canvas_scroll: f64,
     /// Desplazamiento y cursor que devolvió la vista de código (opaco para Rust).
-    #[allow(dead_code)] // lo usa la Tarea 3 (pestañas)
     code_view: Option<String>,
 }
 
+impl Page {
+    /// Una página recién abierta o creada: `doc` sin cambios, sin historial ni selección.
+    fn new(id: PageId, doc: Document, path: Option<PathBuf>, root: Option<PathBuf>, doc_bom: bool, doc_eol: Eol) -> Page {
+        Page {
+            id,
+            doc,
+            history: History::default(),
+            selection: None,
+            path,
+            root,
+            dirty: false,
+            probed_rules: Vec::new(),
+            matched_rules: Vec::new(),
+            doc_version: 0,
+            inner_cache: std::cell::RefCell::new(None),
+            locks: None,
+            lock_told: false,
+            review: None,
+            contrast: None,
+            span_index: None,
+            code_dirty: true,
+            code_force: true,
+            code_text: String::new(),
+            doc_eol,
+            doc_bom,
+            pending_goto: None,
+            undo_log: Vec::new(),
+            redo_log: Vec::new(),
+            outline_sent: None,
+            names_sent: None,
+            untitled: None,
+            filler: false,
+            canvas_scroll: 0.0,
+            code_view: None,
+        }
+    }
+
+    /// El nombre de la página: el de su archivo o, sin ruta, el provisional.
+    fn name(&self) -> String {
+        self.path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| t("app.new_file_name"))
+    }
+}
+
+/// ¿Es `msg_tab` (`TabId::encode`, lo que manda la vista de código con lo escrito) la pestaña
+/// activa? Lo que se escribió antes de cambiar de pestaña llega tarde y no debe aplicarse a otra.
+fn code_edit_target(active: Option<&tabs::TabId>, msg_tab: &str) -> bool {
+    active.is_some_and(|a| tabs::TabId::decode(msg_tab).as_ref() == Some(a))
+}
+
+/// La página abierta cuyo archivo tiene la clave `key` (`site::file_key`), entre `pages`
+/// (id y ruta de cada una).
+fn find_page(pages: &[(PageId, Option<PathBuf>)], key: &Path) -> Option<PageId> {
+    pages.iter().find(|(_, path)| path.as_deref().is_some_and(|p| site::file_key(p) == key)).map(|(id, _)| *id)
+}
+
 struct App {
-    /// La página activa.
+    /// La página activa (la que muestra el lienzo).
     page: Page,
+    /// Las demás páginas abiertas, inactivas. Cambiar de página es un `mem::swap` con `page`.
+    pages: Vec<Page>,
+    /// La fila de pestañas: páginas y archivos, en orden de apertura, y cuál está activa.
+    tabs: tabs::TabRow,
+    /// El id de la próxima página que se abra o se cree.
+    next_page_id: PageId,
+    /// Desplazamiento y cursor que la vista de código debe reponer con el próximo texto que
+    /// reciba (al volver a una página).
+    code_view_restore: Option<String>,
     status: String,
     /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
     status_seq: u64,
@@ -1416,6 +1489,35 @@ struct TextEdit {
     after: String,
     /// Lo que hizo el paso, para el aviso de deshacer/rehacer y el panel Historial.
     name: StepName,
+}
+
+/// ¿Se puede deshacer (o rehacer) un paso de texto? Solo si el archivo tiene el texto que dejó
+/// el paso (`expected`). Los búferes son de todas las páginas: si otra página (o su pestaña) lo
+/// cambió después, aplicar el paso pisaría ese cambio.
+fn text_step_applies(current: &str, expected: &str) -> bool {
+    current == expected
+}
+
+/// Qué pasó al deshacer o rehacer un paso de texto (`App::restore_text`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Restored {
+    /// Aplicado.
+    Done,
+    /// Ya no se puede aplicar nunca (su archivo cambió después): se descarta.
+    Stale,
+    /// No se pudo intentar (el archivo no se pudo leer): sigue esperando.
+    Failed,
+}
+
+/// Deja el paso de texto `edit`, sacado de la pila `from`, donde le toca según `restored`:
+/// aplicado, en la otra pila (`to`); sin poder intentarlo, otra vez en `from`; y si ya no vale, en
+/// ninguna (se descarta).
+fn settle_text_step(edit: TextEdit, restored: Restored, from: &mut Vec<Step>, to: &mut Vec<Step>) {
+    match restored {
+        Restored::Done => to.push(Step::Text(edit)),
+        Restored::Failed => from.push(Step::Text(edit)),
+        Restored::Stale => {}
+    }
 }
 
 /// Los nombres de los pasos de `log` (una pila del deshacer, del más antiguo al último; para el
@@ -1572,16 +1674,14 @@ impl App {
     }
 
     fn file_name(&self) -> String {
-        self.page.path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| t("app.new_file_name"))
+        self.page.name()
     }
 
-    /// ¿Hay algo sin guardar, en el documento o en alguna hoja de estilo abierta?
+    /// ¿Hay algo sin guardar, en alguna página abierta o en algún archivo abierto? La página de
+    /// relleno no cuenta: en cuanto se edita deja de serlo.
     fn any_dirty(&self) -> bool {
-        self.page.dirty || self.text_files.iter().any(TextBuf::dirty)
+        std::iter::once(&self.page).chain(&self.pages).any(|p| p.dirty && !p.filler)
+            || self.text_files.iter().any(TextBuf::dirty)
     }
 
     fn title(&self) -> String {
@@ -1927,8 +2027,12 @@ impl App {
             self.status = t!(key, path = rel);
             return None;
         }
-        // El documento abierto se edita como documento, nunca como texto aparte.
-        if site::is_page(rel) && site::rel_key(rel) == site::rel_key(&self.doc_rel()) {
+        // Una página abierta (esta o una inactiva) se edita como documento, nunca como texto aparte:
+        // serían dos copias del mismo archivo.
+        if site::is_page(rel)
+            && (site::rel_key(rel) == site::rel_key(&self.doc_rel())
+                || self.file_key_of(rel).is_some_and(|key| find_page(&self.open_pages(), &key).is_some()))
+        {
             return None;
         }
         let Some(abs) = abs else {
@@ -2314,28 +2418,30 @@ impl App {
     }
 
     /// Fija el texto de una pestaña (abriéndola si hace falta) como resultado de deshacer o
-    /// rehacer; si no es lo que se esperaba, no la toca: hay ediciones posteriores que se perderían.
-    fn restore_text(&mut self, edit: &TextEdit, from: &str, to: &str) -> bool {
+    /// rehacer. Si no es lo que se esperaba (`from`), no la toca: hay cambios posteriores (de otra
+    /// página o escritos en su pestaña) que se perderían, y el paso ya no vale (`Stale`, con aviso).
+    fn restore_text(&mut self, edit: &TextEdit, from: &str, to: &str) -> Restored {
         let i = match self.find_buf(&edit.file) {
             Some(i) => i,
             None => {
                 let Some(rel) = self.rel_of_key(&edit.file) else {
-                    self.status = t("status.css_no_folder");
-                    return false;
+                    // Fuera del sitio de la página: no hay forma de nombrarlo para abrirlo.
+                    self.status = t!("status.undo_file_gone", file = edit.file.display());
+                    return Restored::Stale;
                 };
-                let Some(i) = self.load_buffer(&rel) else { return false };
+                let Some(i) = self.load_buffer(&rel) else { return Restored::Failed };
                 i
             }
         };
-        if self.text_files[i].text != from {
-            self.status = t!("status.css_changed_since", path = self.text_files[i].rel);
-            return false;
+        if !text_step_applies(&self.text_files[i].text, from) {
+            self.status = t!("status.undo_stale", file = self.text_files[i].rel);
+            return Restored::Stale;
         }
         self.text_files[i].text = to.to_string();
         self.tab_text_changed(i);
         self.page.code_dirty = true;
         self.page.code_force = true;
-        true
+        Restored::Done
     }
 
     /// Posición estructural de la selección: sobrevive a un reemplazo del documento entero.
@@ -2354,8 +2460,8 @@ impl App {
 
     /// Deshace el último paso sin proyectarlo: su nombre y, si era del documento, sus parches
     /// (`None` en un paso de hoja, que ya dejó su pestaña al día). `None` si no hay nada que
-    /// deshacer o el paso no se pudo aplicar: entonces sigue siendo el último y `restore_text`
-    /// dejó el aviso.
+    /// deshacer o el paso no se pudo aplicar: si su archivo cambió después, el paso se descarta;
+    /// si no se pudo leer, sigue siendo el último. En ambos casos `restore_text` dejó el aviso.
     fn step_back(&mut self) -> Option<(StepName, Option<Vec<Patch>>)> {
         match self.page.undo_log.pop()? {
             Step::Doc => {
@@ -2364,15 +2470,10 @@ impl App {
                 Some((name, Some(patches)))
             }
             Step::Text(e) => {
-                if self.restore_text(&e, &e.after, &e.before) {
-                    let name = e.name.clone();
-                    self.page.redo_log.push(Step::Text(e));
-                    Some((name, None))
-                } else {
-                    // No se pudo aplicar (la hoja cambió después): el paso sigue siendo el último.
-                    self.page.undo_log.push(Step::Text(e));
-                    None
-                }
+                let restored = self.restore_text(&e, &e.after, &e.before);
+                let name = (restored == Restored::Done).then(|| e.name.clone());
+                settle_text_step(e, restored, &mut self.page.undo_log, &mut self.page.redo_log);
+                name.map(|n| (n, None))
             }
         }
     }
@@ -2386,14 +2487,10 @@ impl App {
                 Some((name, Some(patches)))
             }
             Step::Text(e) => {
-                if self.restore_text(&e, &e.before, &e.after) {
-                    let name = e.name.clone();
-                    self.page.undo_log.push(Step::Text(e));
-                    Some((name, None))
-                } else {
-                    self.page.redo_log.push(Step::Text(e));
-                    None
-                }
+                let restored = self.restore_text(&e, &e.before, &e.after);
+                let name = (restored == Restored::Done).then(|| e.name.clone());
+                settle_text_step(e, restored, &mut self.page.redo_log, &mut self.page.undo_log);
+                name.map(|n| (n, None))
             }
         }
     }
@@ -2500,21 +2597,224 @@ impl App {
         }
     }
 
-    fn close_tab(&mut self, rel: &str) {
-        let Some(i) = self.shown_tab(rel) else { return };
+    /// La pestaña de la ruta `rel` que manda un webview, como pestaña de la fila.
+    fn file_tab(&self, rel: &str) -> Option<tabs::TabId> {
+        self.shown_tab(rel).map(|i| tabs::TabId::File(self.text_files[i].key.clone()))
+    }
+
+    /// La pestaña activa: el archivo de código activo o, si no hay, la página del lienzo (aunque
+    /// sea la de relleno, que no está en la fila).
+    fn active_tab_id(&self) -> tabs::TabId {
+        match &self.active_file {
+            Some(key) => tabs::TabId::File(key.clone()),
+            None => tabs::TabId::Page(self.page.id),
+        }
+    }
+
+    /// Activa una pestaña de la fila: una página pasa al lienzo (si no estaba ya) y su documento a
+    /// la vista de código; un archivo se muestra en la vista de código (que aparece si estaba
+    /// oculta) sin cambiar la página del lienzo.
+    fn activate_tab(&mut self, tab: &tabs::TabId) {
+        match tab {
+            tabs::TabId::Page(id) if *id == self.page.id => self.activate(None),
+            tabs::TabId::Page(id) => self.switch_to_page(*id),
+            tabs::TabId::File(key) => {
+                if self.find_buf(key).is_some() {
+                    self.show_code();
+                    self.activate(Some(key.clone()));
+                }
+            }
+        }
+    }
+
+    /// Cierra una pestaña si no tiene cambios sin guardar (si los tiene, lo dice y no la cierra).
+    /// Si era la activa, se activa su vecina en la fila.
+    fn close_tab(&mut self, tab: &tabs::TabId) {
+        match tab {
+            tabs::TabId::File(key) => self.close_file(key),
+            tabs::TabId::Page(id) => self.close_page(*id),
+        }
+    }
+
+    fn close_file(&mut self, key: &Path) {
+        let Some(i) = self.find_buf(key) else { return };
         if self.text_files[i].dirty() {
             self.status = t!("status.css_close_dirty", path = self.text_files[i].rel);
             return;
         }
+        let was_active = self.active_file.as_deref() == Some(key);
         let gone = self.text_files.remove(i);
         self.sync_overrides();
-        if self.active_file.as_deref() == Some(gone.key.as_path()) {
-            self.activate(None);
+        let next = self.tabs.close(&tabs::TabId::File(gone.key));
+        if was_active {
+            // Pasa a su vecina, o al documento si no queda nada.
+            match next {
+                Some(tab) => self.activate_tab(&tab),
+                None => self.activate(None),
+            }
         }
     }
 
-    fn set_file_text(&mut self, rel: &str, text: String) {
-        let Some(i) = self.shown_tab(rel) else { return };
+    /// Cierra la página `id`. Si es la del lienzo, el lienzo pasa a la última página que estuvo
+    /// activa; si no queda ninguna, a la de relleno, y sin pestañas se abre la pantalla de inicio.
+    fn close_page(&mut self, id: PageId) {
+        let current = self.page.id == id && !self.page.filler;
+        let Some(page) = (if current { Some(&self.page) } else { self.pages.iter().find(|p| p.id == id) }) else { return };
+        let name = page.name();
+        if page.dirty {
+            self.status = t!("status.css_close_dirty", path = name);
+            return;
+        }
+        let next = self.tabs.close(&tabs::TabId::Page(id));
+        if current {
+            match self.tabs.last_page().and_then(|last| self.pages.iter().position(|p| p.id == last)) {
+                Some(i) => self.page = self.pages.remove(i),
+                None => self.page = self.filler_page(),
+            }
+            self.enter_page();
+            if let Some(tabs::TabId::File(key)) = next {
+                self.activate(Some(key));
+            }
+            if self.tabs.order().is_empty() {
+                self.open_menu(START_MENU.to_string(), 0.0);
+            }
+        } else {
+            self.pages.retain(|p| p.id != id);
+        }
+        self.status = t!("status.closed", name = name);
+    }
+
+    /// Una página en blanco de relleno, para cuando no queda ninguna pestaña de página.
+    fn filler_page(&mut self) -> Page {
+        let new_eol = eol::default_eol(&self.prefs);
+        let doc = Document::parse(&eol::to_disk(&blank_html(), new_eol));
+        let mut page = Page::new(self.take_page_id(), doc, None, None, false, new_eol);
+        page.filler = true;
+        page
+    }
+
+    fn take_page_id(&mut self) -> PageId {
+        self.next_page_id += 1;
+        self.next_page_id - 1
+    }
+
+    /// La página de relleno que se editó pasa a ser una página de verdad, «Sin título N».
+    fn adopt_filler(&mut self) {
+        if self.page.filler && self.page.dirty {
+            self.page.filler = false;
+            self.page.untitled = Some(self.tabs.untitled_name());
+            self.tabs.open(tabs::TabId::Page(self.page.id));
+        }
+    }
+
+    /// Deja la fila de pestañas al día con los archivos abiertos y la pestaña activa.
+    fn sync_tab_row(&mut self) {
+        let keys: Vec<PathBuf> = self.text_files.iter().map(|c| c.key.clone()).collect();
+        self.tabs.sync_files(&keys);
+        let active = self.active_tab_id();
+        self.tabs.activate(&active);
+    }
+
+    /// Id y ruta de cada página abierta (la de relleno no cuenta).
+    fn open_pages(&self) -> Vec<(PageId, Option<PathBuf>)> {
+        std::iter::once(&self.page).chain(&self.pages).filter(|p| !p.filler).map(|p| (p.id, p.path.clone())).collect()
+    }
+
+    /// Abre la página `path` en una pestaña nueva y la activa, con la raíz de sitio de la página
+    /// activa si está dentro. Si ya está abierta, solo la activa.
+    fn open_page(&mut self, path: &Path) -> Result<(), String> {
+        let root = self.page.root.clone();
+        self.open_page_in(path, root)
+    }
+
+    /// `open_page` dándole la raíz de sitio que se prefiere (`root`, si la página está dentro;
+    /// si no, la que tenía en Recientes o su carpeta: `pick_root`).
+    fn open_page_in(&mut self, path: &Path, root: Option<PathBuf>) -> Result<(), String> {
+        let key = site::file_key(path);
+        if let Some(id) = find_page(&self.open_pages(), &key) {
+            self.activate_tab(&tabs::TabId::Page(id));
+            return Ok(());
+        }
+        let (text, bom) = read_page(path)?;
+        let doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
+        let root = pick_root(Some(path), root.as_deref(), &self.recent);
+        // Su fin de línea es el suyo: `push_code` lo toma de su texto.
+        let page = Page::new(self.take_page_id(), doc, Some(path.to_path_buf()), root, bom, Eol::Lf);
+        self.push_page(page);
+        self.remember_current();
+        Ok(())
+    }
+
+    /// Una página nueva sin ruta («Sin título N») con el HTML `html`, activa.
+    fn new_page(&mut self, html: String) {
+        let new_eol = eol::default_eol(&self.prefs);
+        let mut page = Page::new(self.take_page_id(), Document::parse(&eol::to_disk(&html, new_eol)), None, None, false, new_eol);
+        page.untitled = Some(self.tabs.untitled_name());
+        self.push_page(page);
+    }
+
+    /// `page` pasa a ser la activa, en una pestaña nueva al final de la fila. La que había queda
+    /// inactiva (la de relleno, en cambio, desaparece).
+    fn push_page(&mut self, page: Page) {
+        let id = page.id;
+        self.leave_page();
+        let old = std::mem::replace(&mut self.page, page);
+        if !old.filler {
+            self.pages.push(old);
+        }
+        self.tabs.open(tabs::TabId::Page(id));
+        self.enter_page();
+    }
+
+    /// Pasa al lienzo la página abierta `id`. La que estaba se queda como la dejó (su selección,
+    /// su deshacer, sus desplazamientos ya informados por el lienzo y la vista de código).
+    fn switch_to_page(&mut self, id: PageId) {
+        if id == self.page.id {
+            self.activate(None);
+            return;
+        }
+        let Some(i) = self.pages.iter().position(|p| p.id == id) else { return };
+        self.leave_page();
+        std::mem::swap(&mut self.page, &mut self.pages[i]);
+        if self.pages[i].filler {
+            self.pages.remove(i);
+        }
+        self.enter_page();
+    }
+
+    /// `self.page` deja el lienzo (queda inactiva): el contraste que su lienzo aún medía ya no
+    /// llegará, así que su revisión se queda sin él.
+    fn leave_page(&mut self) {
+        if self.page.review.is_some() && self.page.contrast.is_none() {
+            self.page.contrast = Some((0, 0));
+        }
+    }
+
+    /// La página de `self.page` acaba de llegar al lienzo: todas las vistas pasan a ella.
+    fn enter_page(&mut self) {
+        self.active_file = None;
+        if !self.page.filler {
+            self.tabs.activate(&tabs::TabId::Page(self.page.id));
+        }
+        let page = &mut self.page;
+        page.code_dirty = true;
+        page.code_force = true;
+        // El lienzo, el árbol y el Historial del panel muestran otra página: se le mandan los suyos.
+        page.locks = None;
+        page.outline_sent = None;
+        page.names_sent = None;
+        self.code_view_restore = self.page.code_view.clone();
+        self.refresh_files();
+        self.sync_shared();
+        self.load_canvas(&format!("&fresh=1&at={}", self.page.canvas_scroll.max(0.0).round()));
+        match &self.page.review {
+            Some((v, _)) if *v == self.page.doc_version => self.send_review(self.page.contrast),
+            _ => eval(&self.popup, "window.__popup && window.__popup.reviewStale()"),
+        }
+    }
+
+    fn set_file_text(&mut self, key: &Path, text: String) {
+        let Some(i) = self.find_buf(key) else { return };
         if self.text_files[i].text == text {
             return;
         }
@@ -2543,7 +2843,7 @@ impl App {
         }
     }
 
-    /// Abre otro documento HTML de la carpeta del sitio.
+    /// Abre otro documento HTML de la carpeta del sitio en su pestaña (o activa la que ya lo tiene).
     fn open_path(&mut self, rel: &str) {
         if !site::is_page(rel) {
             self.status = t("status.html_only");
@@ -2553,10 +2853,7 @@ impl App {
             self.status = t!("status.cannot_open", path = rel);
             return;
         };
-        if !self.confirm_discard() {
-            return;
-        }
-        match self.load_file(&abs) {
+        match self.open_page(&abs) {
             Ok(()) => self.status = t!("status.opened", path = abs.display()),
             Err(e) => self.status = format!("⚠ {e}"),
         }
@@ -2724,9 +3021,6 @@ impl App {
                 return;
             }
         };
-        if !self.confirm_discard() {
-            return;
-        }
         let Some(page) = FileDialog::new()
             .add_filter("HTML", &["html", "htm"])
             .set_directory(&root)
@@ -2758,7 +3052,7 @@ impl App {
                 return;
             }
         };
-        match self.load_file(&page) {
+        match self.open_page(&page) {
             Ok(()) => {
                 self.status = t!("status.page_from_template", path = page_rel, template = tpl_rel);
                 self.status.push_str(&beside_note(kept.as_slice()));
@@ -3604,6 +3898,7 @@ impl App {
     /// el lienzo, llega después en `Contrast`.
     fn start_review(&mut self) {
         self.page.review = Some((self.page.doc_version, self.page.doc.lint()));
+        self.page.contrast = None;
         self.send_review(None);
         eval(&self.canvas, "window.__tk && window.__tk.contrast()");
     }
@@ -3681,8 +3976,10 @@ impl App {
     /// Añade a la revisión los textos de poco contraste que midió el lienzo.
     fn finish_review(&mut self, items: Vec<ContrastItem>, checked: usize, skipped: usize) {
         let version = self.page.doc_version;
-        let Some((_, issues)) = self.page.review.as_mut().filter(|(v, _)| *v == version) else {
-            return; // llegó tarde: el documento ya cambió
+        // Llegó tarde: el documento ya cambió, o es del lienzo de otra página (esta ya no mide).
+        let measuring = self.page.contrast.is_none();
+        let Some((_, issues)) = self.page.review.as_mut().filter(|(v, _)| *v == version && measuring) else {
+            return;
         };
         for it in items {
             let (min, size) = if it.large { (3.0, t("lint.contrast_size_large")) } else { (4.5, t("lint.contrast_size_normal")) };
@@ -3697,7 +3994,8 @@ impl App {
             });
         }
         issues.sort_by_key(|i| (i.severity, i.id.unwrap_or(0)));
-        self.send_review(Some((checked, skipped)));
+        self.page.contrast = Some((checked, skipped));
+        self.send_review(self.page.contrast);
     }
 
     /// Envía la revisión al panel. `contrast` es `None` mientras el lienzo aún mide.
@@ -3783,10 +4081,22 @@ impl App {
         self.page.pending_goto = Some((line, col, len));
     }
 
-    /// Pestañas de la vista de código (solo se redibujan si cambian).
+    /// Pestañas de la vista de código (solo se redibujan si cambian): la página del lienzo, las
+    /// demás páginas abiertas (en el orden de la fila) y los archivos.
     fn push_tabs(&self) {
+        let pages: Vec<_> = self
+            .tabs
+            .order()
+            .iter()
+            .filter_map(|tab| match tab {
+                tabs::TabId::Page(id) if *id != self.page.id => self.pages.iter().find(|p| p.id == *id),
+                _ => None,
+            })
+            .map(|p| serde_json::json!({ "tab": tabs::TabId::Page(p.id).encode(), "name": p.name(), "dirty": p.dirty }))
+            .collect();
         let tabs = serde_json::json!({
             "main": { "name": self.file_name(), "dirty": self.page.dirty },
+            "pages": pages,
             "files": self.text_files.iter().map(|c| serde_json::json!({ "path": c.rel, "dirty": c.dirty() })).collect::<Vec<_>>(),
             "active": self.active_rel(),
         });
@@ -3828,9 +4138,12 @@ impl App {
             }
         };
         let json = serde_json::to_string(&text).expect("json");
+        // La pestaña a la que pertenece el texto: lo que la vista devuelva irá con ella.
+        let tab = serde_json::to_string(&self.active_tab_id().encode()).expect("json");
+        let view = serde_json::to_string(&self.code_view_restore.take()).expect("json");
         eval(
             &self.code,
-            &format!("window.__code && window.__code.set({json}, {}, '{kind}', {server})", self.page.code_force),
+            &format!("window.__code && window.__code.set({json}, {}, '{kind}', {server}, {tab}, {view})", self.page.code_force),
         );
         self.page.code_dirty = false;
         self.page.code_force = false;
@@ -4188,6 +4501,30 @@ impl App {
         if matches!(&msg, FromWebview::Focus { view } if focus_change(self.last_focus, view).is_none()) {
             return;
         }
+        // Lo escrito en la vista de código antes de cambiar de pestaña llega tarde: no es de la
+        // pestaña activa y no se aplica a ella.
+        if let FromWebview::SetSource { tab, .. } | FromWebview::SetFileText { tab, .. } = &msg
+            && !code_edit_target(Some(&self.active_tab_id()), tab)
+        {
+            return;
+        }
+        // Desplazamientos que informan el lienzo y la vista de código: se anotan en la página, sin
+        // nada más que enviar. Los de un lienzo ya sustituido (otra versión) no son de esta página.
+        match &msg {
+            FromWebview::CanvasScroll { v, y } => {
+                if *v == self.load_version && y.is_finite() {
+                    self.page.canvas_scroll = *y;
+                }
+                return;
+            }
+            FromWebview::CodeView { tab, view } => {
+                if self.active_file.is_none() && code_edit_target(Some(&self.active_tab_id()), tab) {
+                    self.page.code_view = Some(view.clone());
+                }
+                return;
+            }
+            _ => {}
+        }
         let is_matches = matches!(msg, FromWebview::Matches { .. });
         // Lo único que escribe el usuario en la vista de código; todo lo demás viene de fuera.
         let from_code = matches!(msg, FromWebview::SetSource { .. } | FromWebview::SetFileText { .. });
@@ -4240,8 +4577,28 @@ impl App {
             FromWebview::OpenPath { path } => self.open_path(&path),
             FromWebview::OpenCss { path } => self.open_tab(&path),
             FromWebview::ActivateFile { path } => self.activate_rel(path),
-            FromWebview::CloseFile { path } => self.close_tab(&path),
-            FromWebview::SetFileText { path, text } => self.set_file_text(&path, text),
+            FromWebview::CloseFile { path } => {
+                if let Some(tab) = self.file_tab(&path) {
+                    self.close_tab(&tab);
+                }
+            }
+            FromWebview::ActivateTab { tab } => {
+                if let Some(tab) = tabs::TabId::decode(&tab) {
+                    self.activate_tab(&tab);
+                }
+            }
+            FromWebview::CloseTab { tab } => {
+                if let Some(tab) = tabs::TabId::decode(&tab) {
+                    self.close_tab(&tab);
+                }
+            }
+            FromWebview::SetFileText { tab, text } => {
+                if let Some(tabs::TabId::File(key)) = tabs::TabId::decode(&tab) {
+                    self.set_file_text(&key, text);
+                }
+            }
+            // Ya atendidos al principio.
+            FromWebview::CanvasScroll { .. } | FromWebview::CodeView { .. } => {}
             FromWebview::LinkCss { path } => self.link_css(&path),
             FromWebview::DeletePath { path } => self.delete_path(&path),
             FromWebview::RenamePath { path, new_name } => self.rename_path(&path, &new_name),
@@ -4277,7 +4634,7 @@ impl App {
                 self.close_menu(); // el resultado se ve en el código: el menú estorbaría
                 self.go_to(&path, line, col, len);
             }
-            FromWebview::SetSource { html } => {
+            FromWebview::SetSource { html, .. } => {
                 // Lo que ya muestra la vista de código no es un cambio. Lo que sí lo es vuelve
                 // con `\n` en cada línea: recibe el fin de línea del documento.
                 if let Some(html) = eol::from_view(&self.page.code_text, &html, self.page.doc_eol) {
@@ -4592,6 +4949,8 @@ impl App {
         if !self.status.is_empty() && (reports || self.status != status_before) {
             self.status_seq += 1;
         }
+        self.adopt_filler();
+        self.sync_tab_row();
         self.push_locks();
         self.push_tabs();
         self.push_code();
@@ -4938,11 +5297,14 @@ impl App {
         }
         // Las pestañas abiertas dentro de lo borrado se cierran (sus pasos de deshacer, también).
         let gone = |r: &str| relink::points_into(r, rel, is_dir);
-        let gone_file = |k: &Path| rename_key(k, &gone_key, &gone_key, is_dir).is_some();
+        let gone_file = |k: &Path| key_within(k, &gone_key, is_dir);
         self.text_files.retain(|c| !gone_file(&c.key));
+        // Los búferes son de todas las páginas: sus pasos también se van de todas.
         let keep = |s: &Step| !matches!(s, Step::Text(e) if gone_file(&e.file));
-        self.page.undo_log.retain(keep);
-        self.page.redo_log.retain(keep);
+        for page in std::iter::once(&mut self.page).chain(&mut self.pages) {
+            page.undo_log.retain(keep);
+            page.redo_log.retain(keep);
+        }
         self.sync_overrides();
         self.refresh_canvas_css();
         if self.active_file.as_deref().is_some_and(gone_file) {
@@ -5050,12 +5412,14 @@ impl App {
         // Lo que estaba abierto y fue reemplazado (ya está en la Papelera) se cierra; el
         // documento queda sin ruta, con sus cambios.
         let replaced = |r: &str| plan.exists && relink::points_into(r, to, plan.exists_is_dir);
-        let replaced_file = |k: &Path| plan.exists && rename_key(k, &to_key, &to_key, plan.exists_is_dir).is_some();
+        let replaced_file = |k: &Path| plan.exists && key_within(k, &to_key, plan.exists_is_dir);
         let active_replaced = self.active_file.as_deref().is_some_and(replaced_file);
         self.text_files.retain(|c| !replaced_file(&c.key));
         let keep = |s: &Step| !matches!(s, Step::Text(e) if replaced_file(&e.file));
-        self.page.undo_log.retain(keep);
-        self.page.redo_log.retain(keep);
+        for page in std::iter::once(&mut self.page).chain(&mut self.pages) {
+            page.undo_log.retain(keep);
+            page.redo_log.retain(keep);
+        }
         if active_replaced {
             self.activate(None);
         }
@@ -5109,8 +5473,10 @@ impl App {
             self.active_file = active_now;
         }
         // Deshacer / rehacer deben apuntar a la hoja con su nombre nuevo.
-        remap_steps(&mut self.page.undo_log, (from, to), (&from_key, &to_key), is_dir);
-        remap_steps(&mut self.page.redo_log, (from, to), (&from_key, &to_key), is_dir);
+        for page in std::iter::once(&mut self.page).chain(&mut self.pages) {
+            remap_steps(&mut page.undo_log, (from, to), (&from_key, &to_key), is_dir);
+            remap_steps(&mut page.redo_log, (from, to), (&from_key, &to_key), is_dir);
+        }
 
         let mut report = fileops::RelinkReport::default();
         let mut in_memory = 0;
@@ -5242,26 +5608,18 @@ impl App {
         }
     }
 
+    /// Archivo → Abrir: la página elegida se abre en su pestaña. No hace falta preguntar por lo
+    /// pendiente: lo abierto sigue abierto.
     fn open_dialog(&mut self) {
-        if !self.confirm_discard() {
-            return;
-        }
         let mut dialog = FileDialog::new().add_filter("HTML", &PAGE_FILTER);
         if let Some(dir) = self.page.path.as_deref().and_then(Path::parent) {
             dialog = dialog.set_directory(dir);
         }
         let Some(path) = dialog.pick_file() else { return };
-        match self.load_file(&path) {
+        match self.open_page(&path) {
             Ok(()) => self.status = t!("status.opened", path = path.display()),
             Err(e) => self.status = format!("⚠ {e}"),
         }
-    }
-
-    fn load_file(&mut self, path: &Path) -> Result<(), String> {
-        let (text, bom) = read_page(path)?;
-        let doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
-        self.install_document(doc, Some(path.to_path_buf()), bom);
-        Ok(())
     }
 
     /// Archivo → Revertir al disco: descarta los cambios del documento y vuelve a leerlo. Solo el
@@ -5311,20 +5669,13 @@ impl App {
         self.reload_canvas_fresh();
     }
 
-    /// Archivo → Nuevo: pregunta por lo pendiente y deja la maqueta `layout` como documento
-    /// nuevo, sin ruta (ver `starters`).
+    /// Archivo → Nuevo: la maqueta `layout` en una página nueva sin ruta (ver `starters`).
     fn new_document(&mut self, layout: &str) {
         let Some((_, name)) = starters::STARTERS.iter().find(|(kind, _)| *kind == layout) else {
             self.status = t!("status.unknown_layout", layout = layout);
             return;
         };
-        if !self.confirm_discard() {
-            return;
-        }
-        let new_eol = eol::default_eol(&self.prefs);
-        let html = eol::to_disk(&starters::starter_html(layout).unwrap_or_else(blank_html), new_eol);
-        self.install_document(Document::parse(&html), None, false);
-        self.page.doc_eol = new_eol;
+        self.new_page(starters::starter_html(layout).unwrap_or_else(blank_html));
         self.status = t!("status.new_document", name = t(name));
     }
 
@@ -5370,17 +5721,10 @@ impl App {
             self.status = t!("status.recent_missing", path = entry.path.display());
             return;
         }
-        if !self.confirm_discard() {
-            return;
-        }
-        // Al cargar se conserva la raíz actual si el archivo está dentro: se le da la que tenía.
-        let root_before = std::mem::replace(&mut self.page.root, entry.root.clone());
-        match self.load_file(&entry.path) {
+        // Con la raíz que tenía, si el archivo sigue dentro de ella.
+        match self.open_page_in(&entry.path, entry.root.clone()) {
             Ok(()) => self.status = t!("status.opened", path = entry.path.display()),
-            Err(e) => {
-                self.page.root = root_before;
-                self.status = format!("⚠ {e}");
-            }
+            Err(e) => self.status = format!("⚠ {e}"),
         }
     }
 
@@ -5392,46 +5736,11 @@ impl App {
         }
     }
 
-    /// «Cerrar archivo»: pregunta por lo pendiente y deja un documento en blanco sin ruta.
+    /// Archivo → Cerrar: cierra la página del lienzo (si no tiene cambios sin guardar).
     fn close_document(&mut self) {
-        if !self.confirm_discard() {
-            return;
+        if !self.page.filler {
+            self.close_tab(&tabs::TabId::Page(self.page.id));
         }
-        let name = self.file_name();
-        let new_eol = eol::default_eol(&self.prefs);
-        self.install_document(Document::parse(&eol::to_disk(&blank_html(), new_eol)), None, false);
-        self.page.doc_eol = new_eol;
-        self.status = t!("status.closed", name = name);
-    }
-
-    /// Sustituye el documento actual por otro, con historial, selección y pestañas abiertas a cero.
-    fn install_document(&mut self, doc: Document, path: Option<PathBuf>, bom: bool) {
-        self.page.doc = doc;
-        self.page.doc_bom = bom;
-        self.page.doc_version += 1;
-        self.page.history = History::default();
-        // Otro documento: si su diseño está bloqueado, se avisa de nuevo.
-        self.page.lock_told = false;
-        self.page.undo_log.clear();
-        self.page.redo_log.clear();
-        // Documento nuevo: árbol nuevo aunque la versión coincidiera.
-        self.page.outline_sent = None;
-        self.page.selection = None;
-        self.set_path(path);
-        self.remember_current();
-        self.page.dirty = false;
-        self.page.code_dirty = true;
-        self.page.code_force = true;
-        // Otro documento: su fin de línea es el suyo (`push_code` lo toma de su texto), no el que
-        // recordaba el anterior.
-        self.page.doc_eol = eol::Eol::Lf;
-        // Otro documento: sus pestañas abiertas y su carpeta son otras.
-        self.text_files.clear();
-        self.active_file = None;
-        self.sync_overrides();
-        self.refresh_files();
-        self.sync_shared();
-        self.reload_canvas_fresh();
     }
 
     /// Archivo → Vista previa en el navegador (F12): guarda exactamente como Ctrl+S y, solo si se
@@ -8074,6 +8383,74 @@ mod tests {
     }
 
     #[test]
+    fn a_text_step_that_no_longer_matches_is_dropped() {
+        // Deshacer en la página A un cambio de CSS que la página B cambió después: el texto ya no
+        // es el que dejó el paso, así que no se aplica (pisaría lo de B) y se descarta con aviso.
+        assert!(text_step_applies("p { color: red }", "p { color: red }"));
+        assert!(!text_step_applies("p { color: blue }", "p { color: red }"));
+        let edit = |n: &str| TextEdit {
+            file: PathBuf::from("a.css"),
+            before: String::new(),
+            after: String::new(),
+            name: StepName::new(n),
+        };
+        let names = |log: &[Step]| log.iter().map(|s| match s { Step::Text(e) => e.name.key.clone(), Step::Doc => "doc".into() }).collect::<Vec<_>>();
+        let (mut undo, mut redo) = (vec![Step::Doc], Vec::new());
+        // Aplicado: pasa a la otra pila. Ya no coincide: se descarta. No se pudo leer: se queda.
+        settle_text_step(edit("a"), Restored::Done, &mut undo, &mut redo);
+        settle_text_step(edit("b"), Restored::Stale, &mut undo, &mut redo);
+        settle_text_step(edit("c"), Restored::Failed, &mut undo, &mut redo);
+        assert_eq!((names(&undo), names(&redo)), (vec!["doc".to_string(), "c".into()], vec!["a".to_string()]));
+        let notice = t!("status.undo_stale", file = "css/a.css");
+        assert!(notice.contains("css/a.css") && !notice.contains("undo_stale"), "{notice}");
+    }
+
+    #[test]
+    fn a_key_is_within_itself_or_its_folder() {
+        let (css, a) = (PathBuf::from("/web/css"), PathBuf::from("/web/css/a.css"));
+        assert!(key_within(&a, &a, false) && key_within(&a, &css, true));
+        assert!(!key_within(&a, &css, false), "un archivo no contiene a otro");
+        assert!(!key_within(&PathBuf::from("/web/css2/a.css"), &css, true), "ni comparte prefijo de texto");
+    }
+
+    #[test]
+    fn late_code_edit_for_another_tab_is_ignored() {
+        use tabs::TabId;
+        let page = TabId::Page(3);
+        let sheet = TabId::File(PathBuf::from(r"C:\web\css\a.css"));
+        assert!(code_edit_target(Some(&page), "p:3"));
+        assert!(code_edit_target(Some(&sheet), &sheet.encode()));
+        // Lo que la vista de código escribió antes de cambiar de pestaña llega tarde: no se aplica.
+        assert!(!code_edit_target(Some(&page), "p:2"));
+        assert!(!code_edit_target(Some(&page), &sheet.encode()));
+        assert!(!code_edit_target(Some(&sheet), "p:3"));
+        assert!(!code_edit_target(None, "p:3"));
+        assert!(!code_edit_target(Some(&page), ""));
+    }
+
+    #[test]
+    fn opening_an_already_open_page_finds_it_by_key() {
+        let base = std::env::temp_dir().join(format!("tk-find-page-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("web").join("blog")).unwrap();
+        fs::write(base.join("web").join("index.html"), "").unwrap();
+        fs::write(base.join("web").join("blog").join("x.html"), "").unwrap();
+        let pages = vec![
+            (1, None),
+            (2, Some(base.join("web").join("index.html"))),
+            (5, Some(base.join("web").join("blog").join("x.html"))),
+        ];
+        // El mismo archivo por otro camino (y, en Windows, con otras mayúsculas) es la misma página.
+        let key = site::file_key(&base.join("web").join("blog").join("..").join("index.html"));
+        assert_eq!(find_page(&pages, &key), Some(2));
+        if cfg!(windows) {
+            assert_eq!(find_page(&pages, &site::file_key(&base.join("WEB").join("BLOG").join("X.HTML"))), Some(5));
+        }
+        assert_eq!(find_page(&pages, &site::file_key(&base.join("web").join("otra.html"))), None);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn percent_decode_handles_edge_cases() {
         assert_eq!(percent_decode("/a%20b"), "/a b");
         assert_eq!(percent_decode("/100%"), "/100%");
@@ -9050,40 +9427,21 @@ fn run() -> wry::Result<()> {
         .with_ipc_handler(move |req| forward(&popup_proxy, req.body()))
         .build_as_child(&window)?;
 
+    // Un archivo abierto trae su fin de línea (`push_code` lo toma de su texto); el documento en
+    // blanco, el de Preferencias. Sin archivo, la página en blanco es la de relleno: no es una
+    // pestaña hasta que se edita.
+    let mut page = Page::new(0, doc, path, root, doc_bom, if opened_file { eol::Eol::Lf } else { new_eol });
+    page.filler = !opened_file;
+    let mut tab_row = tabs::TabRow::default();
+    if opened_file {
+        tab_row.open(tabs::TabId::Page(0));
+    }
     let mut app = App {
-        page: Page {
-            id: 0,
-            doc,
-            history: History::default(),
-            selection: None,
-            root,
-            path,
-            dirty: false,
-            probed_rules: Vec::new(),
-            matched_rules: Vec::new(),
-            pending_goto: None,
-            undo_log: Vec::new(),
-            redo_log: Vec::new(),
-            outline_sent: None,
-            names_sent: None,
-            doc_version: 0,
-            inner_cache: std::cell::RefCell::new(None),
-            locks: None,
-            lock_told: false,
-            review: None,
-            span_index: None,
-            code_dirty: true,
-            code_force: true,
-            code_text: String::new(),
-            // Un archivo abierto trae el suyo (`push_code` lo toma de su texto); el documento en
-            // blanco, el de Preferencias.
-            doc_eol: if opened_file { eol::Eol::Lf } else { new_eol },
-            doc_bom,
-            untitled: None,
-            filler: false,
-            canvas_scroll: 0.0,
-            code_view: None,
-        },
+        page,
+        pages: Vec::new(),
+        tabs: tab_row,
+        next_page_id: 1,
+        code_view_restore: None,
         status,
         status_seq: 0,
         shared,

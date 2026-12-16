@@ -225,7 +225,9 @@
   let suppress = false; // true mientras el propio editor inserta texto (no reabrir sugerencias)
   let mode = 'html';    // lenguaje de la pestaña activa: 'html', 'css', 'js', 'json', 'xml', 'cs', 'vb' o 'text'
   let server = false;   // con mode 'html': una página de servidor (.aspx…), con bloques <% … %>
-  let activePath = null; // ruta del archivo de la pestaña activa; null = el documento
+  // La pestaña (`p:<id>` o `f:<ruta>`) a la que pertenece el texto del cuadro: la que Rust dio con
+  // él en `set`. Lo escrito vuelve con ella; si entretanto se cambió de pestaña, Rust lo ignora.
+  let textTab = '';
   let lastTabs = '';
   const complOpts = () => ({ css: mode === 'css' });
   // ¿Tiene etiquetas el lenguaje de la pestaña? (padre, hija y pareja valen en HTML y en XML.)
@@ -374,9 +376,9 @@
     timer = null;
     if (ta.value === applied) { setState(t('code.state_synced'), false); return; }
     applied = ta.value;
-    // Lo que no es el documento (una hoja u otro .html del sitio) es texto aparte.
-    if (activePath !== null) send({ type: 'SetFileText', path: activePath, text: ta.value });
-    else send({ type: 'SetSource', html: ta.value });
+    // Lo que no es una página (una hoja, un .js…) es texto aparte.
+    if (textTab.startsWith('f:')) send({ type: 'SetFileText', tab: textTab, text: ta.value });
+    else send({ type: 'SetSource', html: ta.value, tab: textTab });
     setState(t('code.state_applied'), false);
   }
 
@@ -911,9 +913,35 @@
   function reportCursor() {
     clearTimeout(cursorTimer);
     cursorTimer = setTimeout(() => {
-      if (activePath !== null || ta.value !== applied || ta.selectionStart !== ta.selectionEnd) return;
+      if (!textTab.startsWith('p:') || ta.value !== applied || ta.selectionStart !== ta.selectionEnd) return;
       send({ type: 'CursorAt', offset: ta.selectionStart });
     }, 120);
+  }
+  // Desplazamiento y cursor de una página: Rust los guarda (sin mirarlos) y los devuelve con su
+  // texto al volver a ella.
+  let viewTimer = null;
+  function reportView() {
+    clearTimeout(viewTimer);
+    viewTimer = setTimeout(() => {
+      if (!textTab.startsWith('p:')) return;
+      const view = JSON.stringify({ t: ta.scrollTop, l: ta.scrollLeft, s: ta.selectionStart, e: ta.selectionEnd });
+      send({ type: 'CodeView', tab: textTab, view });
+    }, 250);
+  }
+  ta.addEventListener('scroll', reportView);
+  ta.addEventListener('select', reportView);
+  ta.addEventListener('keyup', reportView);
+  ta.addEventListener('mouseup', reportView);
+  // Lo contrario: deja el cuadro como lo describe `view` (lo que mandó `reportView`).
+  function restoreView(view) {
+    let v = null;
+    try { v = JSON.parse(view); } catch (_) { return; }
+    if (!v || typeof v !== 'object') return;
+    const n = ta.value.length, num = (x) => Math.max(0, Number(x) || 0);
+    ta.setSelectionRange(Math.min(num(v.s), n), Math.min(num(v.e), n));
+    ta.scrollTop = num(v.t);
+    ta.scrollLeft = num(v.l);
+    scrollSync();
   }
   const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
   ta.addEventListener('keyup', (e) => { if (NAV_KEYS.includes(e.key)) { clearExtMark(); reportCursor(); updatePair(); } });
@@ -987,42 +1015,47 @@
   // Rust empuja el texto del documento. No se pisa lo que el usuario está escribiendo,
   // salvo que sea un cambio de fondo (deshacer, abrir) y se pida con `force`.
   window.__code = {
-    // Pestañas: el documento y las hojas de estilo abiertas. Solo se redibujan si cambian.
+    // Pestañas: el documento del lienzo, las demás páginas abiertas y los archivos abiertos.
+    // Solo se redibujan si cambian.
     tabs(data) {
-      activePath = data.active;
       const sig = JSON.stringify(data);
       if (sig === lastTabs) return;
       lastTabs = sig;
       const bar = $('tabs');
       bar.replaceChildren();
-      const add = (label, dirty, path, closable) => {
+      // `active`: ¿es la pestaña activa? `title`: lo que dice al pasar por encima. `activate` y
+      // `close` (este, si se puede cerrar): los mensajes de pulsarla y de cerrarla.
+      const add = (label, dirty, active, title, activate, close) => {
         const tab = document.createElement('button');
-        tab.className = 'tab' + (path === data.active ? ' active' : '');
+        tab.className = 'tab' + (active ? ' active' : '');
         tab.setAttribute('role', 'tab');
-        tab.setAttribute('aria-selected', String(path === data.active));
-        tab.tabIndex = path === data.active ? 0 : -1;   // una parada de Tab; las flechas pasan de una pestaña a otra
-        tab.title = path === null ? t('code.tab_document_title') : path;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;   // una parada de Tab; las flechas pasan de una pestaña a otra
+        tab.title = title;
         if (dirty) {
           const dot = document.createElement('span');
           dot.className = 'dot'; dot.textContent = '●';
           tab.append(dot);
         }
         tab.append(label);
-        if (closable) {
+        if (close) {
           const x = document.createElement('span');
           x.className = 'x'; x.textContent = '×'; x.title = t('code.tab_close');
           x.setAttribute('aria-hidden', 'true');
-          x.addEventListener('click', (ev) => { ev.stopPropagation(); send({ type: 'CloseFile', path }); });
+          x.addEventListener('click', (ev) => { ev.stopPropagation(); send(close); });
           // Con el teclado, Supr sobre la pestaña la cierra (la × solo se alcanza con el ratón).
-          tab.addEventListener('keydown', (ev) => { if (ev.key === 'Delete') { ev.preventDefault(); send({ type: 'CloseFile', path }); } });
-          tab.title = path + ' · ' + t('code.tab_close') + ': ' + t('keys.delete');
+          tab.addEventListener('keydown', (ev) => { if (ev.key === 'Delete') { ev.preventDefault(); send(close); } });
+          tab.title = title + ' · ' + t('code.tab_close') + ': ' + t('keys.delete');
           tab.append(x);
         }
-        tab.addEventListener('click', () => { if (path !== data.active) send({ type: 'ActivateFile', path }); });
+        tab.addEventListener('click', () => { if (!active) send(activate); });
         bar.append(tab);
       };
-      add(data.main.name, data.main.dirty, null, false);
-      data.files.forEach((f) => add(f.path.split('/').pop(), f.dirty, f.path, true));
+      add(data.main.name, data.main.dirty, data.active === null, t('code.tab_document_title'), { type: 'ActivateFile', path: null }, null);
+      (data.pages || []).forEach((p) => add(p.name, p.dirty, false, p.name,
+        { type: 'ActivateTab', tab: p.tab }, { type: 'CloseTab', tab: p.tab }));
+      data.files.forEach((f) => add(f.path.split('/').pop(), f.dirty, f.path === data.active, f.path,
+        { type: 'ActivateFile', path: f.path }, { type: 'CloseFile', path: f.path }));
       const active = bar.querySelector('.tab.active');
       if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     },
@@ -1087,15 +1120,22 @@
     command(name) { ta.focus(); runCommand(name); },
     // `kind` es el lenguaje del búfer activo ('html', 'css', 'js', 'json', 'xml', 'cs', 'vb' o
     // 'text') y `srv` (opcional) dice que ese HTML es una página de servidor: set(text, force,
-    // 'html', true). Sin `srv` es un HTML corriente; solo vale con 'html'.
-    set(text, force, kind, srv) {
+    // 'html', true). Sin `srv` es un HTML corriente; solo vale con 'html'. `tab` es la pestaña de
+    // ese texto (`p:<id>` o `f:<ruta>`) y `view`, si llega, el desplazamiento y el cursor que tenía
+    // (lo que mandó `CodeView`) para reponerlos.
+    set(text, force, kind, srv, tab, view) {
       const typing = document.hasFocus() && document.activeElement === ta;
       if (typing && !force) return;
+      if (typeof tab === 'string') textTab = tab;
       if (kind) {
         if (kind !== mode) { mode = kind; lastLines = 0; }
         server = kind === 'html' && srv === true;
       }
-      if (ta.value === text) { paint(); refindIfOpen(); applied = text; setState(t('code.state_synced'), false); return; }
+      if (ta.value === text) {
+        paint(); refindIfOpen(); applied = text; setState(t('code.state_synced'), false);
+        if (view) restoreView(view);
+        return;
+      }
       const top = ta.scrollTop, left = ta.scrollLeft;
       extMark = null;
       autoPairs = [];
@@ -1103,6 +1143,7 @@
       pairLen = text.length;
       ta.scrollTop = top; ta.scrollLeft = left;
       paint();
+      if (view) restoreView(view);
       dropPair();
       updatePair();
       refindIfOpen();

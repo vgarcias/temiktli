@@ -1,9 +1,6 @@
 //! Modelo puro de la fila de pestañas y de la sesión (Fase 19): qué pestañas hay, en qué orden,
 //! cuál está activa y qué se reabre al arrancar. Nada de esto toca el disco ni la interfaz.
 
-// Todavía no lo usa `App`; la Tarea 3 lo conecta y quita este permiso.
-#![allow(dead_code)]
-
 use crate::recent::same_file;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -95,10 +92,28 @@ impl TabRow {
         self.active.clone()
     }
 
+    /// Deja como pestañas de archivo las de `keys` (los búferes abiertos): quita las que ya no
+    /// están y añade al final, sin activarlas, las nuevas. Si se quita la activa, la fila queda sin
+    /// activa: quien sincroniza sabe cuál lo es ahora.
+    pub fn sync_files(&mut self, keys: &[PathBuf]) {
+        let gone = |t: &TabId| matches!(t, TabId::File(k) if !keys.contains(k));
+        if self.active.as_ref().is_some_and(gone) {
+            self.active = None;
+        }
+        self.order.retain(|t| !gone(t));
+        for key in keys {
+            let tab = TabId::File(key.clone());
+            if !self.order.contains(&tab) {
+                self.order.push(tab);
+            }
+        }
+    }
+
     pub fn order(&self) -> &[TabId] {
         &self.order
     }
 
+    #[allow(dead_code)] // la fila de la franja superior (Tarea 4) la dibuja; hasta entonces, las pruebas
     pub fn active(&self) -> Option<&TabId> {
         self.active.as_ref()
     }
@@ -142,6 +157,7 @@ pub struct SessionTab {
 /// posición de la activa y cuántas faltaban. Si la activa ya no existe pasa a la siguiente que
 /// exista (o, si no hay, a la anterior). El argumento de la línea de órdenes se añade al final y
 /// queda activo; si ya estaba en la sesión no se duplica, solo se activa.
+#[allow(dead_code)] // lo usa el arranque con la sesión (Tarea 7)
 pub fn startup_tabs(
     arg: Option<PathBuf>,
     session: &Session,
@@ -266,6 +282,25 @@ mod tests {
         assert_eq!(row.last_page(), Some(1));
         row.close(&p(1));
         assert_eq!(row.last_page(), None);
+    }
+
+    #[test]
+    fn file_tabs_follow_the_open_buffers_without_moving_the_active_one() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        row.open(f("a.css"));
+        row.open(f("b.js"));
+        row.activate(&p(1));
+        // `b.js` se cerró por otro camino (borrado desde Archivos) y se abrió `c.css` sin activarlo.
+        row.sync_files(&[PathBuf::from("a.css"), PathBuf::from("c.css")]);
+        assert_eq!(row.order(), &[p(1), f("a.css"), f("c.css")]);
+        assert_eq!(row.active(), Some(&p(1)));
+        // Si se va la activa, la fila queda sin activa (quien la sincroniza decide cuál).
+        row.activate(&f("a.css"));
+        row.sync_files(&[PathBuf::from("c.css")]);
+        assert_eq!(row.order(), &[p(1), f("c.css")]);
+        assert_eq!(row.active(), None);
+        assert_eq!(row.last_page(), Some(1));
     }
 
     #[test]

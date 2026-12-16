@@ -598,6 +598,8 @@
   },
 
   "status": {
+    "undo_stale": "⚠ O arquivo {file} foi alterado a partir de outra página; esse passo já não pode ser desfeito",
+    "undo_file_gone": "⚠ O arquivo {file} não está no site desta página; esse passo já não pode ser desfeito",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "A página vê {seen} px dos {width} px pedidos: não cabe.",
     "languages_ignored": "⚠ Arquivos de idioma ignorados: {files}.",
