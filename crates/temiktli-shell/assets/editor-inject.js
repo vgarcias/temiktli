@@ -631,8 +631,9 @@
     const zoom = zoomKey(e);
     if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
     // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas de la fila; Ctrl+W cierra la activa.
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') { e.preventDefault(); send({ type: 'CloseActiveTab' }); return; }
+    // Antes llega lo que se estaba escribiendo en la página (si no, se perdería o iría a la otra página).
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); if (editing) commitEdit(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') { e.preventDefault(); if (editing) commitEdit(); send({ type: 'CloseActiveTab' }); return; }
     if (editing) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); editing.el.blur(); }
       else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }

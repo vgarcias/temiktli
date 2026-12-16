@@ -3169,6 +3169,16 @@ async function scenarioTabs(root) {
     await showFileTab(s, 'index.html');
     await until(async () => (await active()) === 'index.html', 3000);
 
+    // Ctrl+W con un texto a medio escribir en el lienzo: primero llega la edición, luego el cierre;
+    // la página queda sucia y abierta (no se cierra sin preguntar ni se pierde lo escrito).
+    await s.canvas.dblclick('h1.titulo');
+    await s.canvas.keyboard.type('Nuevo');
+    await s.canvas.keyboard.press('Control+w');
+    ok('Ctrl+W con un texto a medio escribir: la página sigue abierta y con cambios',
+      await until(async () => (await codeTabs(s)).some((x) => x.includes('index.html') && x.includes('●')), 4000), (await codeTabs(s)).join(' | '));
+    ok('…y lo escrito llegó al documento', (await codeText(s)).includes('Nuevo'));
+    ok('…con el aviso de siempre de pestaña con cambios', await until(async () => /index\.html/.test(await s.toolbar.textContent('#status')), 3000), await s.toolbar.textContent('#status'));
+
     // El botón + abre el diálogo Nuevo; elegir una maqueta añade «Sin título 1».
     await s.toolbar.click('#newtab');
     ok('el botón + abre el diálogo Nuevo', await until(() => s.popup.evaluate(() => !document.getElementById('m-start').hidden), 3000));

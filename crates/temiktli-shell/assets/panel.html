@@ -1673,6 +1673,10 @@
     },
   };
 
+  const commitField = () => {
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur();
+  };
   document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
@@ -1684,8 +1688,9 @@
     const zoom = window.__zoomKey(e);
     if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
     // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas de la fila; Ctrl+W cierra la activa.
-    if (mod && e.key === 'Tab') { e.preventDefault(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
-    if (mod && k === 'w') { e.preventDefault(); send({ type: 'CloseActiveTab' }); return; }
+    // Un campo a medio escribir se confirma antes (el `blur` dispara su `change`, que envía el valor).
+    if (mod && e.key === 'Tab') { e.preventDefault(); commitField(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
+    if (mod && k === 'w') { e.preventDefault(); commitField(); send({ type: 'CloseActiveTab' }); return; }
     let msg = null;
     if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';
