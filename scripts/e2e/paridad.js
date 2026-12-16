@@ -3099,7 +3099,7 @@ async function scenarioScale(root) {
 async function scenarioTabs(root) {
   console.log('\n● Fila de pestañas (index.html, contacto.html)');
   fs.writeFileSync(path.join(root, 'index.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Inicio</title>\n'
-    + '<link rel="stylesheet" href="css/main.css">\n</head>\n<body>\n<h1 class="titulo">Inicio</h1>\n<p id="fin">Texto</p>\n'
+    + '<link rel="stylesheet" href="css/main.css">\n<script src="js/falta.js"></script>\n</head>\n<body>\n<h1 class="titulo">Inicio</h1>\n<p id="fin">Texto</p>\n'
     + '<div style="height:3000px"></div>\n<p id="pie">Pie</p>\n</body>\n</html>\n');
   fs.writeFileSync(path.join(root, 'contacto.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Contacto</title>\n'
     + '<link rel="stylesheet" href="css/main.css">\n</head>\n<body>\n<h2>Contacto</h2>\n</body>\n</html>\n');
@@ -3112,6 +3112,24 @@ async function scenarioTabs(root) {
     await until(() => s.canvas.$('p#fin'));
     ok('al abrir index.html hay una pestaña de página', (await names()).join() === 'index.html', (await names()).join());
     ok('…y la fila ya no está en la vista de código', !(await s.code.$('#tabs')));
+
+    // La fila de enlazados: la hoja y el script que la página enlaza; el que no existe, en rojo.
+    const linkedNames = () => s.toolbar.$$eval('#linkedfiles button', (bs) => bs.map((b) => b.textContent)).catch(() => []);
+    ok('la fila de enlazados lista css/main.css y js/falta.js', await until(async () => (await linkedNames()).join() === 'css/main.css,js/falta.js', 4000), (await linkedNames()).join());
+    const rowBox = () => s.toolbar.evaluate(() => {
+      const r = (id) => document.getElementById(id).getBoundingClientRect();
+      return { row: r('linked').height, tabsBottom: r('tabrow').bottom, rowTop: r('linked').top, statusTop: r('status').top, statusH: r('status').height, view: window.innerHeight };
+    });
+    const box = await rowBox();
+    ok('…la fila mide 24 px, bajo las pestañas, y la franja de avisos sigue entera', box.row === 24 && Math.abs(box.rowTop - box.tabsBottom) <= 1 && box.statusH >= 22 && box.statusTop + box.statusH <= box.view + 1, JSON.stringify(box));
+    ok('…el archivo que no existe va en rojo y el que existe no', await s.toolbar.evaluate(() => {
+      const [a, b] = [...document.querySelectorAll('#linkedfiles button')];
+      const red = getComputedStyle(document.documentElement).getPropertyValue('--danger').trim();
+      return !a.classList.contains('missing') && b.classList.contains('missing') && getComputedStyle(b).color !== getComputedStyle(a).color && red !== '';
+    }));
+    await s.toolbar.click('#linkedfiles button.missing', { force: true });
+    await sleep(500);
+    ok('clic en el que falta: no hace nada (sigue una sola pestaña)', (await names()).join() === 'index.html', (await names()).join());
 
     // Abrir contacto.html desde Archivos: segunda pestaña de página, y el lienzo la muestra.
     await post({ type: 'OpenPath', path: 'contacto.html' });
@@ -3136,9 +3154,9 @@ async function scenarioTabs(root) {
     ok('…y el lienzo recupera su desplazamiento', await until(async () => Math.abs((await scrollY()) - 500) <= 2, 4000), String(await scrollY()));
 
     // Abrir una hoja y cambiar un color estando en contacto.html: index.html lo muestra al volver.
-    await post({ type: 'OpenCss', path: 'css/main.css' });
+    await s.toolbar.click('#linkedfiles button:has-text("css/main.css")');
     await until(async () => (await names()).includes('main.css'));
-    ok('abrir css/main.css añade una pestaña de archivo tras las páginas', (await names()).join() === 'index.html,contacto.html,main.css', (await names()).join());
+    ok('clic en css/main.css de la fila de enlazados: abrir css/main.css añade una pestaña de archivo tras las páginas', (await names()).join() === 'index.html,contacto.html,main.css', (await names()).join());
     await showFileTab(s, 'contacto.html');
     await until(() => s.canvas.$('h2'));
     await post({ type: 'SetFileDecl', path: 'css/main.css', rule: 0, name: 'color', value: '#ff0000' });
@@ -3169,6 +3187,13 @@ async function scenarioTabs(root) {
     await showFileTab(s, 'index.html');
     await until(async () => (await active()) === 'index.html', 3000);
 
+    // Clic en la hoja enlazada con su pestaña ya abierta: la activa, sin duplicarla.
+    await s.toolbar.click('#linkedfiles button:has-text("css/main.css")');
+    ok('clic en una hoja enlazada ya abierta: activa su pestaña sin duplicarla', await until(async () => (await active()) === 'main.css' && (await names()).join() === 'index.html,main.css', 3000), (await names()).join() + ' / ' + await active());
+    ok('…y la fila sigue con la página activa (el código no la cambia)', (await linkedNames()).join() === 'css/main.css,js/falta.js', (await linkedNames()).join());
+    await showFileTab(s, 'index.html');
+    await until(async () => (await active()) === 'index.html', 3000);
+
     // Ctrl+W con un texto a medio escribir en el lienzo: primero llega la edición, luego el cierre;
     // la página queda sucia y abierta (no se cierra sin preguntar ni se pierde lo escrito).
     await s.canvas.dblclick('h1.titulo');
@@ -3184,6 +3209,9 @@ async function scenarioTabs(root) {
     ok('el botón + abre el diálogo Nuevo', await until(() => s.popup.evaluate(() => !document.getElementById('m-start').hidden), 3000));
     await s.popup.locator('#m-start .item.starter').nth(0).click();
     ok('…y la maqueta elegida es una página «Sin título 1» en la fila', await until(async () => (await names()).includes('Sin título 1'), 4000), (await names()).join());
+    ok('una página sin enlazados no deja la fila: oculta y la franja vuelve a su alto', await until(async () => (await s.toolbar.evaluate(() => document.getElementById('linked').hidden && document.getElementById('linked').getBoundingClientRect().height === 0)), 3000));
+    ok('…y al volver a index.html la fila reaparece', await (async () => { await showFileTab(s, 'index.html'); return until(async () => (await linkedNames()).join() === 'css/main.css,js/falta.js', 3000); })());
+    await showFileTab(s, 'Sin título 1');
     ok('…con «Sin guardar todavía» de descripción', (await s.toolbar.$$eval('#tabs .tab', (ts) => ts.some((t) => t.textContent.includes('Sin título 1') && t.title.startsWith('Sin guardar todavía')))));
   } finally { await close(s); }
 }

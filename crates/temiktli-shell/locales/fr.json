@@ -411,6 +411,8 @@
   },
 
   "tabs": {
+    "linked": "Liés",
+    "linked_missing": "{path} (fichier introuvable)",
     "new": "Nouvelle page",
     "close": "Fermer",
     "not_saved": "Pas encore enregistrée",

@@ -411,6 +411,8 @@
   },
 
   "tabs": {
+    "linked": "Vinculados",
+    "linked_missing": "{path} (o arquivo não existe)",
     "new": "Nova página",
     "close": "Fechar",
     "not_saved": "Ainda não salva",

@@ -411,6 +411,8 @@
   },
 
   "tabs": {
+    "linked": "Linked",
+    "linked_missing": "{path} (file not found)",
     "new": "New page",
     "close": "Close",
     "not_saved": "Not saved yet",

@@ -105,6 +105,9 @@ pub enum FromWebview {
     /// Abre un archivo de texto del sitio como pestaña de la vista de código: una hoja de
     /// estilo o cualquier otro tipo que el editor trate (el nombre viene de cuando solo eran `.css`).
     OpenCss { path: String },
+    /// Un archivo de la barra de enlazados de la página activa (ruta absoluta, la que mandó el
+    /// shell): se abre como pestaña o, si ya lo está, se activa.
+    OpenLinked { path: String },
     /// Activa la pestaña `tab` de la fila (`TabId::encode`): una página o un archivo.
     ActivateTab { tab: String },
     /// Cierra la pestaña `tab` de la fila (solo si no tiene cambios sin guardar).

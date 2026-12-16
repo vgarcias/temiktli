@@ -459,6 +459,25 @@ impl Document {
         out
     }
 
+    /// Lo que enlazan las hojas `<link rel="stylesheet" href>` y los `<script src>` del documento,
+    /// tal como está escrito (sin espacios de los lados, sin los vacíos), en orden de aparición.
+    pub fn linked_refs(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (id, _) in self.element_tree() {
+            let value = match self.tag(id).as_deref() {
+                Some("link") if self.attr(id, "rel").is_some_and(|rel| rel.split_whitespace().any(|w| w.eq_ignore_ascii_case("stylesheet"))) => {
+                    self.attr(id, "href")
+                }
+                Some("script") => self.attr(id, "src"),
+                _ => None,
+            };
+            if let Some(v) = value.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+                out.push(v);
+            }
+        }
+        out
+    }
+
     /// Reglas de las hojas `<style>` del documento, como las muestra el panel. Las de
     /// archivos externos las añade quien sabe leerlos (`rule_views_for`).
     pub fn rule_views(&self) -> Vec<RuleView> {

@@ -411,6 +411,8 @@
   },
 
   "tabs": {
+    "linked": "Collegati",
+    "linked_missing": "{path} (il file non esiste)",
     "new": "Nuova pagina",
     "close": "Chiudi",
     "not_saved": "Non ancora salvata",

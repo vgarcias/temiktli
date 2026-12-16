@@ -1435,10 +1435,16 @@ struct App {
     last_layout: Option<(Zones, (bool, bool), Option<Px>)>,
     /// Lo último que se dijo a la franja sobre el ancho de prueba recortado (pedido, visto).
     clip_sent: Option<Option<(u32, u32)>>,
+    /// Archivos enlazados de la página activa (nombre escrito, ruta absoluta, si existe) y de qué
+    /// dependen (`linked_key`): solo se recalculan si cambia la página, su documento o el árbol del sitio.
+    linked: Vec<(String, PathBuf, bool)>,
+    linked_key: Option<(PageId, u32, Option<PathBuf>, usize)>,
+    /// Lo último que se dijo a la fila de enlazados de la franja (JSON), para no repetirlo.
+    linked_sent: Option<String>,
     /// La carpeta de los idiomas de archivo, calculada una vez al arrancar (`languages_dir`).
     languages_dir: Option<PathBuf>,
     /// Escala, tema y ventana de Preferencias con los que se ajustaron las ventanas (`sync_windows`).
-    synced_windows: Option<(u16, String, Option<tao::window::WindowId>)>,
+    synced_windows: Option<(u16, String, Option<tao::window::WindowId>, bool)>,
     /// Menú desplegable abierto (`insert`, `view`, `search` o `review`) y dónde empieza (lógico).
     open_menu: Option<String>,
     menu_x: f64,
@@ -1825,14 +1831,15 @@ impl App {
     /// con la escala) y el tema de la barra de título. Solo toca la ventana si algo cambió desde la
     /// última vez, o si la de Preferencias es otra.
     fn sync_windows(&mut self, main: &Window, prefs_window: Option<&Window>) {
-        let key = (self.prefs.ui_scale, self.prefs.ui_theme.clone(), prefs_window.map(Window::id));
+        let linked_row = !self.linked.is_empty();
+        let key = (self.prefs.ui_scale, self.prefs.ui_theme.clone(), prefs_window.map(Window::id), linked_row);
         if self.synced_windows.as_ref() == Some(&key) {
             return;
         }
         self.synced_windows = Some(key);
         let ui = self.prefs.ui_factor();
         let theme = window_theme(&self.prefs);
-        for (w, base) in [(Some(main), MAIN_MIN_LOGICAL), (prefs_window, PREFS_MIN_LOGICAL)] {
+        for (w, base) in [(Some(main), main_min_logical(linked_row)), (prefs_window, PREFS_MIN_LOGICAL)] {
             let Some(w) = w else { continue };
             let min = capped_min_size(base, ui, screen_size(w), w.scale_factor());
             w.set_min_inner_size(Some(min));
@@ -1850,7 +1857,7 @@ impl App {
     /// La ventana Preferencias se cerró: `sync_windows` deja de contar con ella, así que una
     /// llamada con `None` no vuelve a tocar la principal si nada más cambió.
     fn forget_prefs_window(&mut self) {
-        if let Some((_, _, prefs)) = &mut self.synced_windows {
+        if let Some((_, _, prefs, _)) = &mut self.synced_windows {
             *prefs = None;
         }
     }
@@ -4143,6 +4150,67 @@ impl App {
         eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.tabs({tabs})"));
     }
 
+    /// Los archivos que enlaza la página activa (hojas y scripts locales): el texto escrito en el
+    /// documento, su ruta absoluta (resuelta contra la carpeta de la página, `relink::resolve`) y si
+    /// existe. Una página sin guardar no tiene carpeta: no enlaza nada que se pueda abrir.
+    fn linked_view(&self) -> Vec<(String, PathBuf, bool)> {
+        let (Some(root), Some(dir)) = (self.site_root(), self.page.path.as_deref().and_then(Path::parent)) else {
+            return Vec::new();
+        };
+        let doc_rel = self.doc_rel();
+        site::linked_files_in(&self.page.doc)
+            .into_iter()
+            .map(|name| {
+                let abs = match relink::resolve(&doc_rel, &name) {
+                    Some(rel) => root.join(rel),
+                    None => dir.join(&name),
+                };
+                let exists = abs.is_file();
+                (name, abs, exists)
+            })
+            .collect()
+    }
+
+    /// Manda a la fila de enlazados de la franja los de la página activa (solo si cambian). Se
+    /// recalculan al cambiar de página, de documento o del árbol del sitio, no en cada envío; la
+    /// fila ocupa sitio en la franja (`Shape::linked_row`) solo si hay alguno.
+    fn push_linked(&mut self) {
+        let key = (self.page.id, self.page.doc_version, self.page.path.clone(), self.site_files.len());
+        if self.linked_key.as_ref() != Some(&key) {
+            self.linked_key = Some(key);
+            self.linked = self.linked_view();
+        }
+        let files: Vec<_> = self
+            .linked
+            .iter()
+            .map(|(name, path, exists)| {
+                let path = recent::plain(path).display().to_string();
+                let title = if *exists { path.clone() } else { t!("tabs.linked_missing", path = path) };
+                serde_json::json!({ "name": name, "path": path, "missing": !exists, "title": title })
+            })
+            .collect();
+        let json = serde_json::json!({ "label": t("tabs.linked"), "files": files }).to_string();
+        if self.linked_sent.as_deref() != Some(&json) {
+            eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.linked({json})"));
+            self.linked_sent = Some(json);
+        }
+    }
+
+    /// Abre (o activa, si ya lo está) un archivo de la fila de enlazados. Solo vale lo que la fila
+    /// enseña y existe: cualquier otra ruta, o una que desapareció, no hace nada.
+    fn open_linked(&mut self, path: &str) {
+        let Some((_, abs, true)) = self.linked.iter().find(|(_, abs, _)| recent::plain(abs).display().to_string() == path) else {
+            return;
+        };
+        if !abs.is_file() {
+            return;
+        }
+        let key = site::file_key(abs);
+        if let Some(rel) = self.rel_of_key(&key) {
+            self.open_tab(&rel);
+        }
+    }
+
     /// Lleva al lienzo el resultado de un comando: parches puntuales, o recarga completa
     /// si el documento entero cambió (la selección deja de ser válida).
     fn project(&mut self, patches: &[Patch]) {
@@ -4616,6 +4684,7 @@ impl App {
             FromWebview::NewFile { path } => self.new_file(&path),
             FromWebview::OpenPath { path } => self.open_path(&path),
             FromWebview::OpenCss { path } => self.open_tab(&path),
+            FromWebview::OpenLinked { path } => self.open_linked(&path),
             FromWebview::NewTab => self.open_menu(START_MENU.to_string(), 0.0),
             FromWebview::CycleTab { step } => {
                 if let Some(tab) = self.tabs.step(&self.active_tab_id(), step) {
@@ -4997,6 +5066,7 @@ impl App {
         self.sync_tab_row();
         self.push_locks();
         self.push_tabs();
+        self.push_linked();
         self.push_code();
         self.push_state();
         self.expire_review();
@@ -5022,7 +5092,7 @@ impl App {
 
     /// El reparto de la ventana con las preferencias de ahora.
     fn shape(&self) -> Shape {
-        Shape::new(&self.prefs, self.viewport, self.arrangement, self.fractions)
+        Shape::new(&self.prefs, self.viewport, self.arrangement, self.fractions, !self.linked.is_empty())
     }
 
     fn relayout(&mut self, window: &Window) {
@@ -6957,7 +7027,7 @@ mod tests {
 
     /// Un reparto a escala 1.0 y con el lienzo primero: lo de siempre.
     fn shape(arrangement: Arrangement, frac: Fractions, panel_logical: f64) -> Shape {
-        Shape { viewport: None, arrangement, frac, panel_logical, ui: 1.0, zoom: 1.0, code_first: false }
+        Shape { viewport: None, arrangement, frac, panel_logical, ui: 1.0, zoom: 1.0, code_first: false, linked_row: false }
     }
 
     #[test]
@@ -6966,7 +7036,7 @@ mod tests {
         let panel_w = PANEL_WIDTH_LOGICAL as u32;
         let area = w - panel_w;
         let gap = divider_px(scale);
-        let bar = toolbar_px(scale);
+        let bar = toolbar_px(scale, false);
         let rest = h - bar; // lo que queda bajo la barra de herramientas
         let f = Fractions::default();
 
@@ -7007,7 +7077,7 @@ mod tests {
     fn boxes_without_panel_give_its_width_away() {
         let (w, h, scale) = (1600, 1000, 1.0);
         let gap = divider_px(scale);
-        let bar = toolbar_px(scale);
+        let bar = toolbar_px(scale, false);
         let f = Fractions::default();
         for a in [Arrangement::Below, Arrangement::Side, Arrangement::CodeOnly, Arrangement::CanvasOnly] {
             let z = boxes((w, h), scale, &shape(a, f, 0.0));
@@ -7048,7 +7118,7 @@ mod tests {
     fn a_menu_opens_under_its_button_and_never_leaves_the_window() {
         let (size, scale) = ((1600, 1000), 1.25);
         let bar = menu_row_px(scale) as i32;
-        assert!(bar < toolbar_px(scale) as i32, "la barra incluye además la franja de avisos");
+        assert!(bar < toolbar_px(scale, false) as i32, "la barra incluye además la franja de avisos");
         // Bajo la fila de menús, con su borde izquierdo donde el botón.
         let p = popup_px(size, scale, 1.0, "file", 200.0, None);
         assert_eq!((p.0, p.1), ((200.0 * scale) as i32, bar));
@@ -7180,6 +7250,28 @@ mod tests {
         let z = boxes((1600, 1000), 1.0, &shape(Arrangement::Below, Fractions::default(), PANEL_WIDTH_LOGICAL));
         assert_eq!(z.toolbar.3, 92);
         assert_eq!(z.canvas.1, 92, "el lienzo empieza donde acaba la barra");
+    }
+
+    #[test]
+    fn the_linked_row_takes_room_only_when_the_page_links_something() {
+        let base = shape(Arrangement::Below, Fractions::default(), PANEL_WIDTH_LOGICAL);
+        let with = Shape { linked_row: true, ..base };
+        let (a, b) = (boxes((1600, 1000), 1.0, &base), boxes((1600, 1000), 1.0, &with));
+        assert_eq!(b.toolbar.3, a.toolbar.3 + LINKED_ROW_LOGICAL as u32);
+        assert_eq!(b.canvas.1, b.toolbar.3 as i32, "el lienzo empieza donde acaba la barra con la fila");
+        assert_eq!(b.canvas.1 as u32 + b.canvas.3 + divider_px(1.0) + b.code.3, 1000, "nada se solapa ni sobra");
+        // Arrastrar el divisor cuenta con la barra más alta.
+        let (w, h) = (1600, 1000);
+        let side = Shape { linked_row: true, ..shape(Arrangement::Below, Fractions::default(), 0.0) };
+        let bar = f64::from(toolbar_px(1.0, true));
+        let f = fraction_at((w, h), 1.0, &Shape { code_first: true, ..side }, (10.0, bar + (f64::from(h) - bar) * 0.3)).unwrap();
+        assert!((f - 0.3).abs() < 0.01, "{f}");
+        // La ventana mínima crece con la fila, y vuelve a lo de antes sin ella.
+        assert_eq!(main_min_logical(false), MAIN_MIN_LOGICAL);
+        assert_eq!(main_min_logical(true), (MAIN_MIN_LOGICAL.0, MAIN_MIN_LOGICAL.1 + LINKED_ROW_LOGICAL));
+        // La franja dibuja la fila y manda la apertura; la fila vacía se oculta.
+        assert!(TOOLBAR_HTML.contains("linked: showLinked") && TOOLBAR_HTML.contains("type: 'OpenLinked'"));
+        assert!(TOOLBAR_HTML.contains("row.hidden = data.files.length === 0"));
     }
 
     #[test]
@@ -7349,7 +7441,7 @@ mod tests {
         assert!((f - 0.7).abs() < 0.01, "{f}");
         // Abajo, con el código arriba: a un 30 % del alto de debajo de la barra.
         let below = Shape { code_first: true, ..shape(Arrangement::Below, Fractions::default(), 0.0) };
-        let bar = f64::from(toolbar_px(1.0));
+        let bar = f64::from(toolbar_px(1.0, false));
         let f = fraction_at((w, h), 1.0, &below, (10.0, bar + (f64::from(h) - bar) * 0.3)).unwrap();
         assert!((f - 0.3).abs() < 0.01, "{f}");
         // Y el divisor cae donde se soltó.
@@ -8884,8 +8976,14 @@ fn screen_size(window: &Window) -> Option<(u32, u32)> {
 }
 
 /// `scale` ya trae la escala de la interfaz multiplicada por el factor del sistema.
-fn toolbar_px(scale: f64) -> u32 {
-    (toolbar_logical(false) * scale).round() as u32
+fn toolbar_px(scale: f64, linked_row: bool) -> u32 {
+    (toolbar_logical(linked_row) * scale).round() as u32
+}
+
+/// El tamaño mínimo (lógico, con la escala al 100 %) de la ventana principal: el de siempre y,
+/// con la fila de enlazados a la vista, lo que ella ocupa (el lienzo y el código no pierden su mínimo).
+fn main_min_logical(linked_row: bool) -> (f64, f64) {
+    (MAIN_MIN_LOGICAL.0, MAIN_MIN_LOGICAL.1 + if linked_row { LINKED_ROW_LOGICAL } else { 0.0 })
 }
 
 /// Dónde acaba la fila de menús: de ahí cuelgan los menús desplegables (tapan la franja de avisos).
@@ -9103,11 +9201,14 @@ struct Shape {
     /// encoge con el zoom y la página sigue viendo el ancho anunciado.
     zoom: f64,
     code_first: bool,
+    /// ¿La franja superior lleva la fila de archivos enlazados (la página activa enlaza algo)?
+    linked_row: bool,
 }
 
 impl Shape {
-    fn new(prefs: &Prefs, viewport: Option<u32>, arrangement: Arrangement, frac: Fractions) -> Self {
+    fn new(prefs: &Prefs, viewport: Option<u32>, arrangement: Arrangement, frac: Fractions, linked_row: bool) -> Self {
         Self {
+            linked_row,
             viewport,
             arrangement,
             frac,
@@ -9141,12 +9242,12 @@ fn viewport_seen(canvas_w_px: u32, viewport: Option<u32>, scale: f64, zoom: f64)
 /// se ve mide 0. Entre lienzo y código queda una franja libre de la ventana (`divider`). Con
 /// `code_first`, el código va antes (arriba o a la izquierda) y la franja sigue entre los dos.
 fn boxes(size: (u32, u32), scale: f64, shape: &Shape) -> Zones {
-    let Shape { viewport, arrangement, frac, panel_logical, ui, zoom, code_first } = *shape;
+    let Shape { viewport, arrangement, frac, panel_logical, ui, zoom, code_first, linked_row } = *shape;
     let (width, full_height) = size;
     // La interfaz (barra, panel, divisor) crece con `ui`; el ancho de página del lienzo, no.
     let ui_scale = scale * ui;
     // Lo de debajo de la barra de herramientas se reparte en `height`, desde `top`.
-    let bar = toolbar_px(ui_scale).min(full_height);
+    let bar = toolbar_px(ui_scale, linked_row).min(full_height);
     let top = bar as i32;
     let height = full_height - bar;
     let panel_w = ((panel_logical * ui_scale) as u32).min(width / 2);
@@ -9225,10 +9326,10 @@ fn panel_logical(prefs: &Prefs) -> f64 {
 /// La fracción de código que corresponde a arrastrar el divisor hasta el punto `(x, y)`
 /// (el centro de la franja sigue al ratón), o `None` si la disposición no tiene divisor.
 fn fraction_at(size: (u32, u32), scale: f64, shape: &Shape, (x, y): (f64, f64)) -> Option<f64> {
-    let Shape { arrangement, panel_logical, ui, code_first, .. } = *shape;
+    let Shape { arrangement, panel_logical, ui, code_first, linked_row, .. } = *shape;
     let scale = scale * ui;
     let (width, full_height) = size;
-    let bar = toolbar_px(scale).min(full_height);
+    let bar = toolbar_px(scale, linked_row).min(full_height);
     let height = f64::from(full_height - bar);
     let y = y - f64::from(bar);
     let panel_w = ((panel_logical * scale) as u32).min(width / 2);
@@ -9532,7 +9633,7 @@ fn run() -> wry::Result<()> {
     fit_window_to_screen(&window, true);
     let arrangement = Arrangement::parse(&cfg.prefs.layout).unwrap_or(Arrangement::Below);
     let fractions = Fractions::of(&cfg.prefs);
-    let lay = layout(&window, &Shape::new(&cfg.prefs, None, arrangement, fractions));
+    let lay = layout(&window, &Shape::new(&cfg.prefs, None, arrangement, fractions, false));
 
     let (canvas_proxy, panel_proxy, code_proxy, toolbar_proxy, popup_proxy) = (
         event_loop.create_proxy(),
@@ -9632,6 +9733,9 @@ fn run() -> wry::Result<()> {
         insert_category: cfg.insert_category.filter(|c| valid_category(c)),
         last_layout: None,
         clip_sent: None,
+        linked: Vec::new(),
+        linked_key: None,
+        linked_sent: None,
         languages_dir: languages_folder,
         synced_windows: None,
         open_menu: None,
@@ -9716,6 +9820,7 @@ fn run() -> wry::Result<()> {
                     // No se sale: lo que sí se guardó, y el aviso de lo que no, se ven.
                     app.sync_tab_row();
                     app.push_tabs();
+                    app.push_linked();
                     app.push_code();
                     app.push_state();
                     window.set_title(&app.title());

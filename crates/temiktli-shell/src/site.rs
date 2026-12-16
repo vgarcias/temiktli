@@ -260,6 +260,26 @@ fn escape_attr(v: &str) -> String {
     v.replace('&', "&amp;").replace('"', "&quot;")
 }
 
+/// Los archivos locales que enlaza la página: hojas (`<link rel="stylesheet" href>`) y scripts
+/// (`<script src>`), tal como están escritos, en orden de aparición y sin repetir. Se descartan los
+/// remotos (`://`), los sin protocolo (`//…`) y los `data:`.
+pub fn linked_files_in(doc: &temiktli_core::Document) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in doc.linked_refs() {
+        let lower = v.to_ascii_lowercase();
+        if v.starts_with("//") || lower.starts_with("data:") || v.contains("://") || out.contains(&v) {
+            continue;
+        }
+        out.push(v);
+    }
+    out
+}
+
+#[cfg(test)]
+fn linked_files(html: &str) -> Vec<String> {
+    linked_files_in(&temiktli_core::Document::parse(html))
+}
+
 /// ¿Alguna etiqueta `<link>` del documento apunta ya a `rel`?
 pub fn is_linked(html: &str, rel: &str) -> bool {
     let lower = html.to_ascii_lowercase();
@@ -600,6 +620,34 @@ mod tests {
             new_file_template("img/logo.svg"),
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\n</svg>\n"
         );
+    }
+
+    #[test]
+    fn linked_files_lists_local_sheets_and_scripts_in_order() {
+        let html = "<head><link rel=\"stylesheet\" href=\"css/a.css\"><script src=\"js/b.js\"></script>\
+                    <link rel=\"icon\" href=\"f.ico\"></head>";
+        assert_eq!(linked_files(html), ["css/a.css", "js/b.js"]);
+    }
+
+    #[test]
+    fn linked_files_skip_remote_protocol_relative_data_and_empty() {
+        let html = "<head><link rel=stylesheet href='https://x/a.css'><script src='//cdn/a.js'></script>\
+                    <link rel=stylesheet href='data:text/css,p{}'><script src=\"\"></script>\
+                    <script src='http://x/b.js'></script><link rel=stylesheet href='css/ok.css'></head>";
+        assert_eq!(linked_files(html), ["css/ok.css"]);
+    }
+
+    #[test]
+    fn linked_files_are_not_repeated() {
+        let html = "<head><link rel=stylesheet href='css/a.css'><script src='js/b.js'></script>\
+                    <link rel=stylesheet href='css/a.css'><script src='js/b.js'></script></head>";
+        assert_eq!(linked_files(html), ["css/a.css", "js/b.js"]);
+    }
+
+    #[test]
+    fn rel_with_several_words_counts() {
+        let html = "<head><LINK REL='preload stylesheet' href='css/a.css'><link rel='preload' href='css/b.css'></head>";
+        assert_eq!(linked_files(html), ["css/a.css"]);
     }
 
     #[test]

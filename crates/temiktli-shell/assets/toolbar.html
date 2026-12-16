@@ -12,8 +12,8 @@
     background: var(--panel); color: var(--fg); font: 13px/1 system-ui, "Segoe UI", sans-serif;
     border-bottom: 1px solid var(--line); display: flex; flex-direction: column; user-select: none;
   }
-  /* Tres filas: los menús (38 px, como dice Rust en MENU_ROW_LOGICAL), las pestañas (30 px,
-     TABS_ROW_LOGICAL) y la franja de avisos. */
+  /* Filas: los menús (38 px, como dice Rust en MENU_ROW_LOGICAL), las pestañas (30 px,
+     TABS_ROW_LOGICAL), los archivos enlazados (24 px, solo si los hay) y la franja de avisos. */
   #bar { flex: none; height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
   button { font: inherit; color: var(--fg); background: none; cursor: pointer; white-space: nowrap; }
   :focus-visible { outline-offset: -2px; }
@@ -52,6 +52,20 @@
   #newtab { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
             border: 1px solid transparent; border-radius: var(--radius); color: var(--muted); font-size: 16px; }
   #newtab:hover { background: var(--bg); border-color: var(--line); color: var(--fg); }
+
+  /* Los archivos que enlaza la página activa (hojas y scripts locales), bajo las pestañas: 24 px
+     (LINKED_ROW_LOGICAL). Solo está si la página enlaza algo; si no, no ocupa sitio. Los que no
+     existen, en rojo y sin acción. */
+  #linked { flex: none; height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 8px;
+            border-top: 1px solid var(--line); font-size: 12px; }
+  #linked[hidden] { display: none; }
+  #linked .label { flex: none; color: var(--muted); margin-right: 2px; }
+  #linkedfiles { display: flex; gap: 2px; align-items: center; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #linkedfiles button { flex: none; height: 20px; padding: 0 6px; border: 1px solid transparent;
+                        border-radius: var(--radius); color: var(--fg); font-size: 12px; }
+  #linkedfiles button:hover { background: var(--bg); border-color: var(--line); }
+  #linkedfiles button.missing { color: var(--danger); cursor: default; }
+  #linkedfiles button.missing:hover { background: none; border-color: transparent; }
 
   /* Lo que acaba de pasar (guardado y dónde quedó la copia, vinculado, un error): una franja propia
      a todo el ancho de la ventana. El aviso se queda, entero, hasta la siguiente acción; no se
@@ -113,6 +127,7 @@
   <div id="tabs" role="tablist"></div>
   <button id="newtab" type="button" data-i18n-title="tabs.new">+</button>
  </div>
+ <div id="linked" role="group" hidden><span class="label"></span><div id="linkedfiles"></div></div>
  <div id="status" role="status"><span></span><span id="cliptag" hidden></span><span id="zoomtag" hidden></span></div>
 
 <script>
@@ -326,9 +341,39 @@
     all[(i + step + all.length) % all.length].focus();
   });
 
+  // ---------- Archivos enlazados de la página activa ----------
+  // Rust manda `window.__toolbar.linked({ label, files: [{ name, path, missing, title }] })`; sin
+  // archivos la fila se oculta y no ocupa sitio. Un archivo que no existe va en rojo y no hace nada.
+  let lastLinked = '';
+  function showLinked(data) {
+    const sig = JSON.stringify(data);
+    if (sig === lastLinked) return;
+    lastLinked = sig;
+    const row = $('linked'), box = $('linkedfiles');
+    row.hidden = data.files.length === 0;
+    row.setAttribute('aria-label', data.label);
+    row.querySelector('.label').textContent = data.label;
+    box.replaceChildren();
+    data.files.forEach((f) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = f.name;
+      b.title = f.title;
+      b.dataset.path = f.path;
+      if (f.missing) {
+        b.className = 'missing';
+        b.setAttribute('aria-disabled', 'true');
+      } else {
+        b.addEventListener('click', () => send({ type: 'OpenLinked', path: f.path }));
+      }
+      box.append(b);
+    });
+  }
+
   let lastMenu = null;
   window.__toolbar = {
     tabs: showTabs,
+    linked: showLinked,
     update(s) {
       showReview(s.review);
       showZoom(s.prefs);
