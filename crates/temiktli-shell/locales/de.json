@@ -479,6 +479,7 @@
   },
 
   "dialog": {
+    "unsaved_all_text": "Mehrere geöffnete Dokumente haben ungespeicherte Änderungen. Möchten Sie alle speichern?",
     "csv_table_name": "{page}-tabelle",
     "csv_filter": "Tabellen (CSV, TSV)",
     "revert_title": "Zurück zur gespeicherten Fassung",
@@ -598,6 +599,8 @@
   },
 
   "status": {
+    "exit_untitled": "⚠ Nicht geschlossen. Nie gespeichert, ohne Speicherort: {list}. Verwenden Sie vor dem Schließen Speichern unter.",
+    "exit_save_failed": "⚠ Nicht geschlossen. Konnte nicht gespeichert werden: {list}",
     "undo_stale": "⚠ Die Datei {file} wurde in einer anderen Seite geändert; dieser Schritt kann nicht mehr rückgängig gemacht werden",
     "undo_file_gone": "⚠ Die Datei {file} gehört nicht zur Website dieser Seite; dieser Schritt kann nicht mehr rückgängig gemacht werden",
     "viewport_clipped": "{width} px → {seen} px",

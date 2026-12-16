@@ -479,6 +479,7 @@
   },
 
   "dialog": {
+    "unsaved_all_text": "Several open documents have unsaved changes. Do you want to save them all?",
     "csv_table_name": "{page}-table",
     "csv_filter": "Tables (CSV, TSV)",
     "revert_title": "Revert to saved",
@@ -598,6 +599,8 @@
   },
 
   "status": {
+    "exit_untitled": "⚠ Not closed. Never saved, with nowhere to save: {list}. Use Save as before closing.",
+    "exit_save_failed": "⚠ Not closed. Could not save: {list}",
     "undo_stale": "⚠ The file {file} changed from another page; that step can no longer be undone",
     "undo_file_gone": "⚠ The file {file} is not in this page's site; that step can no longer be undone",
     "viewport_clipped": "{width} px → {seen} px",

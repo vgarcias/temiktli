@@ -479,6 +479,7 @@
   },
 
   "dialog": {
+    "unsaved_all_text": "Diversi documenti aperti hanno modifiche non salvate. Vuoi salvarli tutti?",
     "csv_table_name": "{page}-tabella",
     "csv_filter": "Tabelle (CSV, TSV)",
     "revert_title": "Ripristina dal disco",
@@ -598,6 +599,8 @@
   },
 
   "status": {
+    "exit_untitled": "⚠ Non chiuso. Mai salvato, senza posizione: {list}. Usa Salva con nome prima di chiudere.",
+    "exit_save_failed": "⚠ Non chiuso. Impossibile salvare: {list}",
     "undo_stale": "⚠ Il file {file} è stato modificato da un'altra pagina; quel passaggio non si può più annullare",
     "undo_file_gone": "⚠ Il file {file} non è nel sito di questa pagina; quel passaggio non si può più annullare",
     "viewport_clipped": "{width} px → {seen} px",

@@ -479,6 +479,7 @@
   },
 
   "dialog": {
+    "unsaved_all_text": "Plusieurs documents ouverts contiennent des modifications non enregistrées. Voulez-vous tous les enregistrer ?",
     "csv_table_name": "{page}-tableau",
     "csv_filter": "Tableaux (CSV, TSV)",
     "revert_title": "Revenir à la version enregistrée",
@@ -598,6 +599,8 @@
   },
 
   "status": {
+    "exit_untitled": "⚠ Fermeture annulée. Jamais enregistré, sans emplacement : {list}. Utilisez Enregistrer sous avant de fermer.",
+    "exit_save_failed": "⚠ Fermeture annulée. Impossible d'enregistrer : {list}",
     "undo_stale": "⚠ Le fichier {file} a été modifié depuis une autre page ; cette étape ne peut plus être annulée",
     "undo_file_gone": "⚠ Le fichier {file} n'est pas dans le site de cette page ; cette étape ne peut plus être annulée",
     "viewport_clipped": "{width} px → {seen} px",

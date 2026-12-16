@@ -479,6 +479,7 @@
   },
 
   "dialog": {
+    "unsaved_all_text": "Varios documentos abiertos tienen cambios sin guardar. ¿Quieres guardarlos todos?",
     "csv_table_name": "{page}-tabla",
     "csv_filter": "Tablas (CSV, TSV)",
     "revert_title": "Revertir al disco",
@@ -598,6 +599,8 @@
   },
 
   "status": {
+    "exit_untitled": "⚠ No se cerró. Nunca guardado, sin dónde guardarse: {list}. Usa Guardar como antes de cerrar.",
+    "exit_save_failed": "⚠ No se cerró. No se pudo guardar: {list}",
     "undo_stale": "⚠ El archivo {file} cambió desde otra página; ese paso ya no se puede deshacer",
     "undo_file_gone": "⚠ El archivo {file} no está en el sitio de esta página; ese paso ya no se puede deshacer",
     "viewport_clipped": "{width} px → {seen} px",

@@ -1344,6 +1344,47 @@ fn code_edit_target(active: Option<&tabs::TabId>, msg_tab: &str) -> bool {
     active.is_some_and(|a| tabs::TabId::decode(msg_tab).as_ref() == Some(a))
 }
 
+/// El texto del diálogo de salir con cambios: nombra la página activa si es lo único pendiente
+/// (`active`, si tiene cambios; `others`, cuántas páginas inactivas y búferes los tienen); si hay
+/// más, o lo pendiente no es la activa, es un texto general.
+fn unsaved_exit_text(active: Option<&str>, others: usize) -> String {
+    match active {
+        Some(name) if others == 0 => t!("dialog.unsaved_text", file = name),
+        _ => t("dialog.unsaved_all_text"),
+    }
+}
+
+/// Guarda una página que no está en el lienzo, al salir: en su ruta, sin diálogos ni efectos en
+/// el resto (la ventana se va a cerrar). `Err(None)` si no tiene ruta («Sin título»);
+/// `Err(Some(motivo))` si no se pudo escribir o no se debe (página de servidor no trasladable).
+/// Antes, el original se conserva en `store` (las copias), como al guardar.
+fn save_page_quietly(page: &mut Page, store: Option<&Path>) -> Result<(), Option<String>> {
+    let Some(path) = page.path.clone() else { return Err(None) };
+    let saved = page.doc.to_saved_html();
+    if let Some(msg) = server_save_refusal(&page.doc, &saved) {
+        return Err(Some(msg));
+    }
+    backups::keep_original(store, &path).map_err(Some)?;
+    write_page(&path, &saved.html, page.doc_bom).map_err(|e| Some(e.to_string()))?;
+    page.dirty = false;
+    page.doc.rebase_source(&saved.html);
+    Ok(())
+}
+
+/// El texto con el que se abre una página como documento, si tenía la marca de orden de bytes y si
+/// nace con cambios: el de su búfer de texto si ya estaba abierta así (con lo editado y sin
+/// guardar, en la forma del disco: sus fines de línea), o el del disco (`read`) si no lo hay o no
+/// tiene cambios.
+fn opened_page_text(
+    buf: Option<&TextBuf>,
+    read: impl FnOnce() -> Result<(String, bool), String>,
+) -> Result<(String, bool, bool), String> {
+    match buf {
+        Some(b) if b.dirty() => Ok((eol::tab_to_disk(&b.raw, &b.saved, &b.text, b.eol), b.bom, true)),
+        _ => read().map(|(text, bom)| (text, bom, false)),
+    }
+}
+
 /// La página abierta cuyo archivo tiene la clave `key` (`site::file_key`), entre `pages`
 /// (id y ruta de cada una).
 fn find_page(pages: &[(PageId, Option<PathBuf>)], key: &Path) -> Option<PageId> {
@@ -2735,11 +2776,27 @@ impl App {
             self.activate_tab(&tabs::TabId::Page(id));
             return Ok(());
         }
-        let (text, bom) = read_page(path)?;
+        // Si el archivo ya está abierto como texto (lo dejó así «Reemplazar en el sitio» o una
+        // plantilla actualizada), la página nace de ese texto, con sus cambios, y el búfer se cierra:
+        // nunca dos copias del mismo archivo.
+        let buf = self.find_buf(&key);
+        let (text, bom, dirty) = opened_page_text(buf.map(|i| &self.text_files[i]), || read_page(path))?;
         let doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
         let root = pick_root(Some(path), root.as_deref(), &self.recent);
         // Su fin de línea es el suyo: `push_code` lo toma de su texto.
-        let page = Page::new(self.take_page_id(), doc, Some(path.to_path_buf()), root, bom, Eol::Lf);
+        let mut page = Page::new(self.take_page_id(), doc, Some(path.to_path_buf()), root, bom, Eol::Lf);
+        page.dirty = dirty;
+        if let Some(i) = buf {
+            let gone = self.text_files.remove(i);
+            self.sync_overrides();
+            self.tabs.close(&tabs::TabId::File(gone.key.clone()));
+            // Sus pasos de texto ya no tienen búfer que deshacer (el archivo es ahora una página).
+            let keep = |s: &Step| !matches!(s, Step::Text(e) if e.file == gone.key);
+            for p in std::iter::once(&mut self.page).chain(&mut self.pages) {
+                p.undo_log.retain(keep);
+                p.redo_log.retain(keep);
+            }
+        }
         self.push_page(page);
         self.remember_current();
         Ok(())
@@ -5941,17 +5998,52 @@ impl App {
         if !self.any_dirty() {
             return true;
         }
+        let active = (self.page.dirty && !self.page.filler).then(|| self.page.name());
+        let others = self.pages.iter().filter(|p| p.dirty && !p.filler).count()
+            + self.text_files.iter().filter(|b| b.dirty()).count();
         let answer = MessageDialog::new()
             .set_level(MessageLevel::Warning)
             .set_title(t("dialog.unsaved_title"))
-            .set_description(t!("dialog.unsaved_text", file = self.file_name()))
+            .set_description(unsaved_exit_text(active.as_deref(), others))
             .set_buttons(MessageButtons::YesNoCancel)
             .show();
         match answer {
-            MessageDialogResult::Yes => self.save(false),
+            MessageDialogResult::Yes => self.save_all(),
             MessageDialogResult::No => true,
             _ => false,
         }
+    }
+
+    /// Guarda todo lo pendiente antes de salir: la página activa (con el diálogo de ruta si no la
+    /// tiene), las demás páginas con cambios y los búferes con cambios. `true` solo si se guardó
+    /// todo; si no, la barra dice qué quedó sin guardar y por qué.
+    fn save_all(&mut self) -> bool {
+        self.status.clear();
+        let mut ok = true;
+        if self.page.dirty && !self.page.filler {
+            // También guarda los búferes, y si es una plantilla pone al día sus páginas.
+            ok = self.save(false);
+        }
+        let mut untitled = Vec::new();
+        let mut failed = Vec::new();
+        let store = backup_store();
+        for page in self.pages.iter_mut().filter(|p| p.dirty && !p.filler) {
+            match save_page_quietly(page, store.as_deref()) {
+                Ok(()) => {}
+                Err(None) => untitled.push(page.name()),
+                Err(Some(e)) => failed.push(format!("{}: {e}", page.name())),
+            }
+        }
+        // Los búferes que quedan (todos, si la activa no tenía cambios).
+        ok &= self.save_tabs();
+        if !untitled.is_empty() {
+            self.status.push_str(&t!("status.exit_untitled", list = untitled.join(", ")));
+        }
+        if !failed.is_empty() {
+            self.status.push_str(&t!("status.exit_save_failed", list = failed.join("; ")));
+        }
+        self.refresh_files();
+        ok && untitled.is_empty() && failed.is_empty()
     }
 }
 
@@ -8429,6 +8521,50 @@ mod tests {
     }
 
     #[test]
+    fn a_page_opened_over_a_pending_buffer_takes_its_text() {
+        let disk = || -> Result<(String, bool), String> { Ok(("<p>disco</p>\r\n".into(), false)) };
+        // Sin búfer, o con uno sin cambios: lo del disco, sin cambios.
+        assert_eq!(opened_page_text(None, disk), Ok(("<p>disco</p>\r\n".into(), false, false)));
+        let mut buf = new_text_buf("a.html", PathBuf::from("a.html"), Some("\u{feff}<p>uno</p>\r\n<p>dos</p>\r\n"), "<p>uno</p>\n<p>dos</p>\n", Eol::Lf);
+        assert_eq!(opened_page_text(Some(&buf), disk), Ok(("<p>disco</p>\r\n".into(), false, false)));
+        // Con cambios (p. ej. de «Reemplazar en el sitio»): su texto, en la forma del disco (sus
+        // fines de línea y su BOM), y la página nace con cambios. El disco no se lee.
+        buf.text = "<p>UNO</p>\n<p>dos</p>\n".into();
+        let unread = || -> Result<(String, bool), String> { panic!("no debe leer el disco") };
+        assert_eq!(opened_page_text(Some(&buf), unread), Ok(("<p>UNO</p>\r\n<p>dos</p>\r\n".into(), true, true)));
+        // Un error al leer el disco se devuelve tal cual.
+        assert_eq!(opened_page_text(None, || Err("no existe".into())), Err("no existe".into()));
+    }
+
+    #[test]
+    fn the_exit_dialog_names_the_page_only_when_it_is_all_that_is_pending() {
+        let one = unsaved_exit_text(Some("index.html"), 0);
+        assert!(one.contains("index.html"), "{one}");
+        assert_eq!(one, t!("dialog.unsaved_text", file = "index.html"));
+        // Otra página o un búfer pendiente, o solo eso: el texto general.
+        assert_eq!(unsaved_exit_text(Some("index.html"), 1), t("dialog.unsaved_all_text"));
+        assert_eq!(unsaved_exit_text(None, 2), t("dialog.unsaved_all_text"));
+        assert!(!unsaved_exit_text(None, 1).contains("index.html"));
+    }
+
+    #[test]
+    fn an_inactive_page_is_saved_on_exit_only_if_it_has_a_path() {
+        let (root, _) = layout_fixture("exitsave");
+        let abs = root.join("b.html");
+        std::fs::write(&abs, "<p>viejo</p>").unwrap();
+        let mut page = Page::new(1, Document::parse("<p>nuevo</p>"), Some(abs.clone()), Some(root.clone()), false, Eol::Lf);
+        page.dirty = true;
+        assert_eq!(save_page_quietly(&mut page, None), Ok(()));
+        assert!(!page.dirty);
+        assert!(std::fs::read_to_string(&abs).unwrap().contains("nuevo"));
+        // «Sin título»: no hay dónde guardarla, y sigue con cambios.
+        let mut untitled = Page::new(2, Document::parse("<p>x</p>"), None, None, false, Eol::Lf);
+        untitled.dirty = true;
+        assert_eq!(save_page_quietly(&mut untitled, None), Err(None));
+        assert!(untitled.dirty);
+    }
+
+    #[test]
     fn opening_an_already_open_page_finds_it_by_key() {
         let base = std::env::temp_dir().join(format!("tk-find-page-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
@@ -9547,6 +9683,13 @@ fn run() -> wry::Result<()> {
                     // El zoom que aún esperaba su hora se guarda antes de salir.
                     app.flush_zoom_save_now();
                     *flow = ControlFlow::Exit;
+                } else {
+                    // No se sale: lo que sí se guardó, y el aviso de lo que no, se ven.
+                    app.sync_tab_row();
+                    app.push_tabs();
+                    app.push_code();
+                    app.push_state();
+                    window.set_title(&app.title());
                 }
             }
             _ => {}

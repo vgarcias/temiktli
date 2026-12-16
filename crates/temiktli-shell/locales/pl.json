@@ -479,6 +479,7 @@
   },
 
   "dialog": {
+    "unsaved_all_text": "Kilka otwartych dokumentów ma niezapisane zmiany. Czy zapisać je wszystkie?",
     "csv_table_name": "{page}-tabela",
     "csv_filter": "Tabele (CSV, TSV)",
     "revert_title": "Przywróć z dysku",
@@ -598,6 +599,8 @@
   },
 
   "status": {
+    "exit_untitled": "⚠ Nie zamknięto. Nigdy niezapisane, bez miejsca zapisu: {list}. Użyj polecenia Zapisz jako przed zamknięciem.",
+    "exit_save_failed": "⚠ Nie zamknięto. Nie udało się zapisać: {list}",
     "undo_stale": "⚠ Plik {file} został zmieniony na innej stronie; tego kroku nie można już cofnąć",
     "undo_file_gone": "⚠ Plik {file} nie należy do witryny tej strony; tego kroku nie można już cofnąć",
     "viewport_clipped": "{width} px → {seen} px",
