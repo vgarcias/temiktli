@@ -35,15 +35,16 @@ reescriben.
 | Abrir / Guardar / Guardar como (HTML) | Sí (`main.rs:2244-2380`) | Sí | ✅ Temiktli |
 | Guardado que conserva el formato | Sí: parchea el texto original y verifica (`source.rs:1-8, 590`). Desde la Fase 9, una página con `\r\n` los conserva también editada desde la vista de código o reemplazada desde Buscar (`eol.rs`) | Guarda el búfer tal cual, pero normaliza fin de línea a CRLF y decodifica con pérdida (`doc.rs:70`, `settings.rs:95`) | ✅ Temiktli |
 | Copia del original antes de la primera sobrescritura | Sí, fuera del sitio: en `backups`, dentro de la carpeta de datos, con la ruta completa del archivo (`backups.rs`). **Archivo** abre esa carpeta y muda allí las `.bak` que quedaron junto a los archivos | No | ✅ Temiktli (fuera del sitio desde la Fase 9; antes, una `.bak` junto al archivo) |
-| Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli |
-| Varios documentos abiertos en pestañas | No: un HTML + sus CSS en pestañas de código | Sí (`ui_main.rs:776-834`) | ❓ Sin fase |
+| Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli (desde la Fase 19, por pestaña: al cerrar una con cambios pregunta Guardar / No guardar / Cancelar, y al salir hace una sola pregunta por todo lo pendiente) |
+| Varios documentos abiertos en pestañas | Sí: una sola fila de pestañas en la franja superior con las páginas y los archivos de código, en orden de apertura, con punto de cambios y botón de cerrar (el clic central también cierra). Cada página conserva su documento, selección, desplazamiento, deshacer, bloqueo de plantilla y revisión; el lienzo muestra la página activa. **Archivo → Guardar todo** (Ctrl+Alt+S) guarda todas las pestañas con cambios; Ctrl+S guarda la activa; Ctrl+Tab, Ctrl+Mayús+Tab y Ctrl+W recorren y cierran pestañas; el botón `+` abre el diálogo Nuevo. «Reemplazar en el sitio» abre como páginas las que cambia. Las páginas sin guardar son «Sin título N» | Sí (`ui_main.rs:776-834`) | ✅ Hecho en la Fase 19 (`tabs.rs`; e2e `pestañas`) |
 | Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT, C#, VB) | Sí, en pestañas de la vista de código: `.js .mjs .json .xml .svg .less .scss .php .txt .md .cs .vb`, además de `.css` y las páginas (`filekind.rs`) | Sí, 12 tipos (`data.rs:282`) | ✅ Hecho en la Fase 8 (`.cs` y `.vb` se añadieron en la Fase 15). Solo archivos del sitio, en UTF-8 y de hasta 1 MB (las hojas y las páginas, sin tope). Color aproximado: JS y JSON con su lector, XML y SVG como marcado, LESS y SCSS como CSS, C# y VB con su lector, PHP, TXT y MD sin color. Solo las hojas `.css` llegan al lienzo desde su pestaña; un `.svg` abierto se sigue sirviendo del disco, como imagen |
 | Páginas de servidor (.aspx, .ascx, .master) | Sí: se abren como páginas, con lienzo y vista de código, desde Archivos, Abrir, Recientes y Buscar en el sitio. El código de servidor (bloques `<% … %>` y etiquetas con prefijo, como `asp:`) no se dibuja y se conserva letra por letra al guardar, con su BOM y sus fines de línea; desde el diseño no se puede cambiar, solo desde la vista de código. Una página de contenido solo se edita dentro de sus regiones (`server.rs`, `source.rs`) | No (petición externa, incidencia n.º 1) | ✅ Hecha en la Fase 15, fuera de la paridad. Límites: los controles no se dibujan ni salen en el árbol; una página de contenido se ve sin su página maestra; solo UTF-8; Limpiar, Indentar, Reducir, plantillas y vista previa en el navegador no se ofrecen; sin color ni sugerencias para el C# o el VB de dentro de un bloque; no se crean desde Archivos |
 | Diálogo Nuevo con maquetas iniciales (5) | No: página en blanco | Sí (`data.rs:314-334`) | ✅ Hecho en la Fase 6: **Archivo → Nuevo** y la pantalla de inicio ofrecen cuatro maquetas (en blanco, básica, dos columnas y portada), con el texto de ejemplo siempre en inglés y `lang="en"` en las cuatro, también la página en blanco (`starters.rs`). La que dependía de un framework CSS externo no se portó |
-| Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ✅ Hecho en la Fase 6: al arrancar sin archivo se reabre el último documento; si no hay o ya no existe, aparece la pantalla de inicio (recientes, Nuevo y Abrir), que se cierra con Esc |
+| Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ✅ Hecho en la Fase 6; desde la Fase 19, al arrancar se reabren las pestañas de la última sesión (ver la fila de la sesión, más abajo) y, si no hay nada que reabrir, aparece la pantalla de inicio (recientes, Nuevo y Abrir), que se cierra con Esc |
 | Archivos recientes | No | Sí, 12 (`settings.rs:237`) | ✅ Hecho en la Fase 6: 12, en **Archivo → Recientes** (con «Vaciar lista») y en la pantalla de inicio. Cada uno guarda la raíz de su sitio y la restaura al reabrirlo (`recent.rs`, en `config.json`) |
 | Revertir al disco | No | Sí (`app.rs:653`) | ✅ Hecho en la Fase 6: **Archivo → Revertir al disco** vuelve a leer el documento (solo él: las hojas abiertas no se tocan), vacía su historial y pregunta antes si hay cambios sin guardar |
-| Barra de archivos relacionados (CSS/JS enlazados) | Parcial: pestañas de CSS abiertos | Sí (`app.rs:1070`) | ❓ Sin fase |
+| Barra de archivos relacionados (CSS/JS enlazados) | Sí: bajo las pestañas, una fila con las hojas `<link rel="stylesheet">` y los `<script src>` locales de la página activa (resueltos contra su carpeta, sin duplicados, en orden); un clic abre o activa su pestaña y los que no existen salen en rojo y sin acción. Sin enlazados, la fila no ocupa sitio | Sí (`app.rs:1070`) | ✅ Hecho en la Fase 19 (e2e `pestañas`) |
+| Sesión: reabrir las pestañas al arrancar | Sí: `config.json` guarda las pestañas con archivo (no las páginas sin guardar), cada página con la raíz de su sitio, y cuál estaba activa; se actualiza al abrir, cerrar o activar una pestaña. Al arrancar se reabren en su orden con la misma activa, se omiten (con aviso) los archivos que ya no existen y un archivo pasado como argumento se añade como pestaña activa, sin duplicarla | No | ✅ Hecho en la Fase 19, fuera de la paridad (e2e `pestañas`) |
 | Vincular hoja de estilo | Sí (`site.rs:264`, botón Link en Archivos) | Sí | ✅ Temiktli |
 | Importar CSV/TSV como tabla; exportar tabla a CSV | Sí: **Etiquetas → Tabla desde CSV…** (UTF-8, separador `,` `;` o tabulador, primera fila como cabecera) y **Edición → Exportar tabla a CSV…** (UTF-8 con BOM, con copia del original si el archivo existe) (`csv.rs`) | Sí (`ui_main.rs:572, 591`) | ✅ Hecho en la Fase 12 |
 | Propiedades de página (título, fuente, colores) | Sí: **Archivo → Propiedades de página…**, un formulario en el menú; la fuente y los colores van a las reglas `body` y `a` de la primera hoja `.css` del sitio enlazada (si no hay, a un `<style>`), y solo se escribe lo que se cambió | Sí (`app.rs:1169-1198`) | ✅ Hecho en la Fase 12 |
@@ -109,7 +110,7 @@ reescriben.
 | En el documento (mayúsculas, palabra, regex) | Sí (`find.js`, `code.html:463-610`) | Sí | ✅ Temiktli |
 | **Buscar en los archivos del sitio** | **Sí** (`search_site` y `search_order` en `main.rs`): los tipos de la tabla de `filekind.rs`, 1 MB/archivo, 8 MB total; las páginas y las hojas se leen primero | Sí, más extensiones, también en carpeta elegida | ✅ Temiktli (extensiones ampliadas en la Fase 8; buscar y reemplazar) |
 | **Reemplazar en los archivos del sitio** | **Parcial**: CSS y el HTML abierto; los demás .html se omiten (`main.rs:712-765`) | Escribe en disco sin deshacer e ignora cambios sin guardar | ✅ Completado (Fase 2): los `.html` no abiertos quedan como pestañas sin guardar, deshacibles |
-| Ámbito "documentos abiertos" | N/A (un documento) | Sí | Depende de §1.1 |
+| Ámbito "documentos abiertos" | N/A (la búsqueda es del documento activo o del sitio entero) | Sí | ❓ Sin fase: la Fase 19 trajo las pestañas, pero no este ámbito |
 
 ### 1.7 Paneles
 
@@ -280,7 +281,7 @@ especificación solo menciona `portable.txt`.
 ### 3.4 Funciones de Zahualli sin fase en el plan
 El objetivo dice "conservar todas las funcionalidades de ambos", pero las fases 1–3 no
 cubren lo marcado ❓ en la tabla. Las principales:
-- varios documentos en pestañas (sin fase) y edición de JS, PHP, JSON, etc. (hecha en la
+- varios documentos en pestañas (hecho en la Fase 19) y edición de JS, PHP, JSON, etc. (hecha en la
   Fase 8: se abren, se crean, se buscan y se editan en pestañas de la vista de código, con los
   comandos de código según el lenguaje de cada una);
 - diálogo Nuevo con maquetas, pantalla de inicio y recientes (hechos en la Fase 6, con Revertir al disco y localizar en el árbol);
@@ -299,7 +300,8 @@ Orden acordado para lo que queda, por grupos: Página y tablas (hecho en la Fase
 (el catálogo grande y los fragmentos; hecho en la Fase 13) → Paneles (DOM e Historial; hecho en
 la Fase 14) → Preferencias (preferencias, tema y paquetes de idioma; las preferencias y el tema,
 hechos en la Fase 16, y la escala, el zoom, el orden de la vista dividida y los idiomas de archivo,
-en la Fase 17). Varios documentos en pestañas sigue sin fase.
+en la Fase 17) → Varias páginas en pestañas (hecho en la Fase 19). Sigue sin fase el ámbito
+«documentos abiertos» de la búsqueda.
 
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
@@ -402,6 +404,25 @@ La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la
   dentro de la ventana y se desplaza. El e2e `escala` abre el submenú más largo de Etiquetas con el
   teclado y lo comprueba (28 comprobaciones).
 
+La Fase 19 («Varias páginas») deja de abrir una sola página a la vez: una fila de pestañas junto a la
+barra mezcla páginas y archivos de código, y debajo, una fila de archivos enlazados de la página activa.
+- **Estado por página**: cada página conserva documento, selección, desplazamiento del lienzo y del
+  código, deshacer, bloqueo de plantilla y revisión. Un archivo de código tiene un único búfer,
+  identificado por su ruta absoluta (el mismo archivo por dos caminos es una pestaña); el lienzo
+  muestra la última página activa mientras hay un archivo de código activo.
+- **Deshacer entre páginas**: el paso de texto de una hoja hecho desde otra página no pisa lo que se
+  escribió después; si ya no coincide, se descarta con un aviso.
+- **Guardar y cerrar**: Ctrl+S guarda la pestaña activa y **Archivo → Guardar todo** (Ctrl+Alt+S) todas.
+  Cerrar una pestaña con cambios pregunta «Guardar / No guardar / Cancelar»; al salir, una sola pregunta
+  por todo lo pendiente (también las páginas «Sin título N»). «Guardar como» sobre un archivo abierto en
+  otra pestaña se rechaza con un aviso. Al cerrar la activa pasa a ser activa la vecina de la derecha (o la
+  de la izquierda si era la última).
+- **Sesión**: se guarda al abrir, cerrar o activar una pestaña, no con cada tecla, y se reabre al
+  arrancar (§1.1). Las páginas sin título no entran; sin pestañas queda una página en blanco de relleno
+  que no cuenta para los cambios ni para la sesión.
+- **Pendientes menores**: un renombrado hecho fuera de Temiktli de una página abierta queda como antes
+  (fuera de alcance); la búsqueda no tiene ámbito «páginas abiertas».
+
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
 búsqueda de Temiktli usa el motor de regex de JavaScript en la WebView. Portar
@@ -499,6 +520,11 @@ Detectados al leer el código; la migración los evita:
 | 17 | Código primero en la vista dividida | Hecho (Preferencias → Vista, Vista; e2e `zoom` y `preferencias`) |
 | 17 | Idiomas de archivo en `languages/`, plantilla y carpeta | Hecho (e2e `preferencias`, 78 comprobaciones) |
 | 17 | Comprobación a mano en Linux (zoom y escala con el AppImage) | Pendiente |
+| 19 | Varias páginas abiertas: modelo de pestañas y sesión (`tabs.rs`), páginas con su estado propio, archivos de código por ruta absoluta | Hecho (escenario e2e `pestañas`) |
+| 19 | Fila de pestañas en la franja (punto de cambios, cerrar, clic central, Ctrl+Tab, Ctrl+W, botón `+`) y barra de archivos enlazados | Hecho (e2e `pestañas`) |
+| 19 | Guardar la pestaña activa (Ctrl+S), Guardar todo (Ctrl+Alt+S), pregunta al cerrar una pestaña y al salir; «Reemplazar en el sitio» abre las páginas que cambia | Hecho (e2e `pestañas`; las preguntas nativas, a mano) |
+| 19 | Sesión: reabrir las pestañas al arrancar con la misma activa, omitir y avisar de las que faltan, argumento añadido como activo | Hecho (e2e `pestañas`, 52 comprobaciones) |
+| 19 | Textos nuevos en 7 idiomas | Hecho |
 
 ---
 

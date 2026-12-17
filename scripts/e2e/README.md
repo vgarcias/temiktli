@@ -9,7 +9,8 @@
 - diseñador de CSS;
 - plantillas con regiones editables;
 - páginas de subcarpetas que usan recursos de fuera de su carpeta, y localizar el documento en el árbol;
-- archivos recientes, reabrir el último al arrancar y pantalla de inicio;
+- archivos recientes, reabrir las pestañas de la última sesión al arrancar y pantalla de inicio;
+- varias páginas abiertas a la vez: la fila de pestañas, la barra de enlazados, Guardar todo y la sesión;
 - Archivo → Nuevo con maquetas y Archivo → Revertir al disco;
 - comandos de la vista de código, con sus atajos y desde Edición → Código;
 - otros tipos de archivo en pestañas (`.js`, `.json`, `.svg`, `.txt`…): abrirlos desde Archivos, su
@@ -70,7 +71,7 @@ el sitio» sobre ella, por el mismo diálogo nativo.
 CSV y externalizar pasan por un diálogo nativo, y la vista previa abriría el navegador. `vista`
 mira además que la franja avise («1024 px → …») con ancho 1024, zoom 150 % y la disposición al lado, y
 que no avise con ancho 375 y zoom 100 %. `propiedades`
-rellena y aplica el formulario y guarda con Ctrl+S.
+rellena y aplica el formulario y guarda con Guardar todo (Ctrl+Alt+S: Ctrl+S solo guarda la pestaña activa).
 `insertar` pide las piezas por mensaje (`InsertPiece`, con una fecha fija), como lo hace el panel
 Insertar: un fragmento de CSS al final de una hoja abierta (y Ctrl+Z en el código), un enlace que
 envuelve el texto seleccionado en el código del documento, una sección que envuelve el párrafo
@@ -128,6 +129,17 @@ ella. Después abre con el teclado el submenú más largo de Etiquetas: su borde
 físicos, no pasa del alto de la ventana; al desplazar la lista sigue a su opción sin subir de 0; y con
 un alto disponible de 120 px (`__popup.room`) se queda dentro y se desplaza hasta la última opción.
 Son 28 comprobaciones.
+`pestañas` abre `index.html` y `contacto.html` y comprueba que cada página conserva su selección y su
+desplazamiento al volver a ella; la barra de enlazados (la hoja y el script que enlaza la página, el que
+falta en rojo y sin acción); que un cambio de una hoja hecho desde otra página se ve al volver; Ctrl+Tab y
+Ctrl+Mayús+Tab (circulares) y Ctrl+W; el clic central; Ctrl+S, que guarda solo la pestaña activa, y
+Guardar todo (Ctrl+Alt+S); y el botón `+` con su «Sin título 1». No pulsa «Guardar / No guardar /
+Cancelar» (diálogo nativo). Después, la parte de la sesión: `config.json` de la copia portable guarda las
+pestañas con archivo (no las páginas sin guardar), cada página con la raíz del sitio, y la activa; al
+arrancar sin argumento se reabren las mismas pestañas con la misma activa; un archivo de la sesión que
+falta se omite y se avisa de cuántos son; el archivo pasado por argumento se añade como pestaña activa, y
+si ya estaba en la sesión no se duplica. Son 52 comprobaciones; la sesión de la prueba vive en el `data\`
+de la copia portable, nunca en la carpeta de datos del usuario.
 `código` pulsa los atajos de la vista de código; las teclas llegan por el canal de depuración, así
 que no prueba que el teclado real las entregue: eso se comprueba a mano.
 
