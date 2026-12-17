@@ -610,6 +610,7 @@
   },
 
   "status": {
+    "session_missing": "⚠ {count} fichier(s) de la dernière session introuvable(s)",
     "save_as_open_elsewhere": "⚠ {file} est déjà ouvert dans un autre onglet",
     "saved_all": "Tout enregistré : {n} fichier(s)",
     "save_all_failed": "⚠ Impossible d'enregistrer : {list}",
@@ -715,7 +716,6 @@
     "template_pages_dropped": " ⚠ le contenu de régions que le modèle n'a plus serait perdu : {list}",
     "template_pages_failed": " ⚠ non mises à jour : {list}",
     "warning_prefix": "⚠ ",
-    "startup_not_utf8": "⚠ {path} n'est pas en UTF-8",
     "startup_open_failed": "⚠ Impossible d'ouvrir {path} : {error}",
     "opened": "Ouvert : {path}",
     "closed": "Fermé : {name}",

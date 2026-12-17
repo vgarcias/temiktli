@@ -565,11 +565,11 @@ async function scenarioRecent(site) {
     ok('…y la raíz guardada no se estrecha', first && first.root && first.root.toLowerCase() === site.toLowerCase(), JSON.stringify(first));
   } finally { await close(s); }
 
-  // Segunda sesión, sin argumento: se reabre blog/x.html con la raíz del sitio.
+  // Segunda sesión, sin argumento: se reabre la sesión (about.html y blog/x.html, activa) con la raíz del sitio.
   s = await launch(APP, null, site);
   try {
     const color = await until(() => s.canvas.$eval('h1', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)' && c));
-    ok('arranque: reabre el último documento con su raíz (carga ../css/main.css)', color, color || 'sin el color de la hoja');
+    ok('arranque: reabre la pestaña activa de la sesión con su raíz (carga ../css/main.css)', color, color || 'sin el color de la hoja');
     await openRecentMenu(s);
     const items = await recentItems(s);
     ok('Archivo → Recientes lista los dos, el abierto el primero', items.length === 2 && items[0].startsWith('x.html') && items[1].startsWith('about.html'), items.join(' | '));
@@ -579,7 +579,8 @@ async function scenarioRecent(site) {
     // Un reciente cuyo archivo ya no existe: se avisa y se quita, sin cerrar lo abierto.
     fs.rmSync(path.join(site, 'blog', 'x.html'));
     await openRecentMenu(s);
-    await s.popup.locator('#sub-recent .item.recent').nth(1).click();
+    // Con la sesión, about.html ya estaba abierta y elegirla no la sube en la lista: se elige por nombre.
+    await s.popup.locator('#sub-recent .item.recent', { hasText: 'x.html' }).click();
     ok('recientes: uno que ya no existe se avisa', await until(async () => /ya no existe/.test(await status(s))), await status(s));
     ok('…se quita de la lista', await until(() => readConfig().recent.length === 1), JSON.stringify(readConfig().recent));
     ok('…y el documento abierto sigue ahí', await s.canvas.$('a[href="index.html"]'));
@@ -593,8 +594,8 @@ async function scenarioRecent(site) {
     await s.popup.keyboard.press('Escape');
   } finally { await close(s); }
 
-  // Pantalla de inicio: sin argumento y con un último reciente que ya no existe. Solo se intenta
-  // ese: el segundo sí existe, pero no se abre solo.
+  // Pantalla de inicio: sin argumento y sin sesión que reabrir. Los recientes (el último ya no
+  // existe; el segundo sí) solo se ofrecen: no se abre ninguno solo.
   // Al cerrarse un menú, Rust oculta la vista y esta deja todos sus menús ocultos.
   const startShown = (s) => s.popup.evaluate(() => !document.getElementById('m-start').hidden);
   const startItems = (s) => s.popup.$$eval('#m-start .item.recent', (b) => b.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
@@ -621,7 +622,7 @@ async function scenarioRecent(site) {
   seed();
   s = await launch(APP, null, site);
   try {
-    ok('arranque: el último ya no existe → pantalla de inicio', await until(() => startShown(s)));
+    ok('arranque: sin sesión, aunque haya recientes → pantalla de inicio', await until(() => startShown(s)));
     const items = await startItems(s);
     ok('pantalla de inicio: lista los recientes', items.length === 2 && items[0].startsWith('borrado.html') && items[1].startsWith('orphan.html'), items.join(' | '));
     ok('pantalla de inicio: debajo queda la página en blanco', /<body>\s*<\/body>/.test(await codeText(s)));
@@ -1506,10 +1507,11 @@ async function scenarioProps(root) {
       !!applied && !!titled && tabs.some((x) => x.includes('props.css') && x.includes('●')), JSON.stringify([await status(), tabs]));
 
     await s.code.focus('#src');
-    await s.code.keyboard.press('Control+S');
+    // Ctrl+S guarda solo la pestaña activa (la página): la hoja se guarda con Guardar todo.
+    await s.code.keyboard.press('Control+Alt+S');
     const saved = await until(() => fs.readFileSync(sheet, 'utf8').includes('background-color'), 5000);
     const css = fs.readFileSync(sheet, 'utf8');
-    ok('…Ctrl+S escribe la hoja con el fondo y sin perder su color', !!saved && css.includes('background-color: #ffffff') && css.includes('color: #333')
+    ok('…Guardar todo escribe la hoja con el fondo y sin perder su color', !!saved && css.includes('background-color: #ffffff') && css.includes('color: #333')
       && fs.readFileSync(file, 'utf8').includes('<title>Nuevo título</title>'), JSON.stringify(css));
 
     await openProps();
@@ -1518,7 +1520,7 @@ async function scenarioProps(root) {
     await s.popup.click('#pp-apply');
     await until(async () => /aplicadas/.test(await status()), 4000);
     await s.code.focus('#src');
-    await s.code.keyboard.press('Control+S');
+    await s.code.keyboard.press('Control+Alt+S');
     const gone = await until(() => !fs.readFileSync(sheet, 'utf8').includes('#333'), 5000);
     const after = fs.readFileSync(sheet, 'utf8');
     ok('…«ninguno» vacía el color del texto y, al aplicar, sale de la regla, que conserva el fondo',
@@ -3249,6 +3251,76 @@ async function scenarioTabs(root) {
     ok('…y al volver a index.html la fila reaparece', await (async () => { await showFileTab(s, 'index.html'); return until(async () => (await linkedNames()).join() === 'css/main.css,js/falta.js', 3000); })());
     await showFileTab(s, 'Sin título 1');
     ok('…con «Sin guardar todavía» de descripción', (await s.toolbar.$$eval('#tabs .tab', (ts) => ts.some((t) => t.textContent.includes('Sin título 1') && t.title.startsWith('Sin guardar todavía')))));
+  } finally { await close(s); }
+  await scenarioTabsSession(root);
+}
+
+// La sesión: las pestañas con archivo se guardan en config.json con cada cambio de la fila y se
+// reabren al arrancar con la misma activa; las páginas sin guardar no entran; un archivo que ya no
+// existe se omite con aviso; el argumento se añade como pestaña activa. Sigue a `scenarioTabs`: la
+// copia portable guarda su config.json en `data/` (no toca la del usuario) y su sesión de la parte
+// anterior (index.html y «Sin título 1») ya está escrita.
+async function scenarioTabsSession(root) {
+  console.log('\n● Sesión de pestañas');
+  const config = path.join(APP_DIR, 'data', 'config.json');
+  const session = () => { try { return JSON.parse(fs.readFileSync(config, 'utf8')).session || { tabs: [] }; } catch (_) { return { tabs: [] }; } };
+  const base = (p) => path.basename(p.path);
+  const summary = () => session().tabs.map(base).join() + ' / ' + session().active;
+  const first = session();
+  ok('la sesión guardada no incluye las páginas sin guardar («Sin título 1»)', first.tabs.map(base).join() === 'index.html,main.css' && first.active === 1, summary());
+  ok('…cada página guarda la raíz del sitio (y la hoja, solo su ruta)', first.tabs.length === 2 && !first.tabs[1].root && first.tabs[0].root && first.tabs[0].root.toLowerCase() === root.toLowerCase(), JSON.stringify(first.tabs));
+
+  // Arrancar sin argumento reabre index.html y la hoja; se abre contacto.html (tras la hoja) y queda activa.
+  let s = await launch(APP, null, root);
+  const names = async () => (await codeTabs(s)).map((t) => t.replace(/[●×]/g, ''));
+  const active = () => s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent.replace(/[●×]/g, '')).catch(() => '');
+  const status = () => s.toolbar.textContent('#status');
+  try {
+    ok('sin argumento se reabren las pestañas de la sesión (index.html y la hoja)', await until(async () => (await names()).join() === 'index.html,main.css', 6000), (await names()).join());
+    ok('…sin pantalla de inicio', await s.popup.evaluate(() => document.getElementById('m-start').hidden));
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenPath', path: 'contacto.html' })));
+    await until(() => s.canvas.$('h2'));
+    await until(async () => (await active()) === 'contacto.html');
+    ok('la sesión se guarda al cambiar la fila: las tres con archivo y la activa (contacto.html)',
+      await until(() => summary() === 'index.html,main.css,contacto.html / 2', 4000), summary());
+  } finally { await close(s); }
+
+  // Arrancar de nuevo: mismas pestañas y misma activa.
+  s = await launch(APP, null, root);
+  const names2 = async () => (await codeTabs(s)).map((t) => t.replace(/[●×]/g, ''));
+  const active2 = () => s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent.replace(/[●×]/g, '')).catch(() => '');
+  try {
+    ok('al arrancar se reabren las mismas pestañas, en su orden', await until(async () => (await names2()).join() === 'index.html,main.css,contacto.html', 6000), (await names2()).join());
+    ok('…con la misma activa (contacto.html)', await until(async () => (await active2()) === 'contacto.html', 3000), await active2());
+    ok('…y el lienzo muestra esa página', await until(() => s.canvas.$('h2'), 4000));
+    ok('…la hoja reabierta es la del sitio (con su contenido)', await (async () => {
+      await s.toolbar.click('#tabs .tab:has-text("main.css")');
+      return until(async () => (await codeText(s)).includes('.titulo'), 3000);
+    })());
+  } finally { await close(s); }
+
+  // Un archivo de la sesión que ya no existe se omite y se avisa; el argumento se añade como activo.
+  const moved = path.join(root, 'contacto-movido.html');
+  fs.renameSync(path.join(root, 'contacto.html'), moved);
+  s = await launch(APP, path.join(root, 'about.html'), root);
+  const names3 = async () => (await codeTabs(s)).map((t) => t.replace(/[●×]/g, ''));
+  try {
+    ok('un archivo de la sesión que falta se omite y el argumento se añade', await until(async () => (await names3()).join() === 'index.html,main.css,about.html', 6000), (await names3()).join());
+    ok('…el argumento queda activo', await until(async () => (await s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent)).includes('about.html'), 3000));
+    ok('…y se avisa de cuántos faltaban', await until(async () => /No se encontraron 1 archivos de la última sesión/.test(await status()), 3000), await status());
+    ok('…la sesión guardada ya no los menciona', await until(() => summary() === 'index.html,main.css,about.html / 2', 4000), summary());
+  } finally {
+    await close(s);
+    fs.renameSync(moved, path.join(root, 'contacto.html'));
+  }
+
+  // El argumento que ya está en la sesión no duplica su pestaña: solo la activa.
+  s = await launch(APP, path.join(root, 'index.html'), root);
+  try {
+    ok('el argumento ya abierto en la sesión no se duplica y queda activo',
+      await until(async () => (await codeTabs(s)).map((t) => t.replace(/[●×]/g, '')).join() === 'index.html,main.css,about.html'
+        && (await s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent)).includes('index.html'), 6000),
+      (await codeTabs(s)).join());
   } finally { await close(s); }
 }
 

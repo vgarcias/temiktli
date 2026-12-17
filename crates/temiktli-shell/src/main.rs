@@ -1527,6 +1527,9 @@ struct App {
     recent: Vec<Recent>,
     /// Se arrancó sin documento que abrir: en cuanto cargue la vista de menús, la pantalla de inicio.
     start_pending: bool,
+    /// La sesión tal como está en `config.json` (o se escribió la última vez): `save_session` solo
+    /// escribe si la fila de pestañas ya no es esta.
+    session_saved: tabs::Session,
     /// Vista de código HTML bajo el lienzo; siempre disponible, visible por defecto.
     code: WebView,
     code_open: bool,
@@ -5258,6 +5261,7 @@ impl App {
         }
         self.adopt_filler();
         self.sync_tab_row();
+        self.save_session();
         self.push_locks();
         self.push_tabs();
         self.push_linked();
@@ -6041,6 +6045,92 @@ impl App {
         }
     }
 
+    // ---------- Sesión ----------
+
+    /// La sesión de la fila de ahora: las pestañas con archivo, en su orden (las páginas con su
+    /// raíz de sitio; los archivos de código, por su ruta), y la activa. Las páginas sin guardar
+    /// no entran.
+    fn session_now(&self) -> tabs::Session {
+        let plain = |p: &Path| recent::plain(p);
+        let row: Vec<_> = self
+            .tabs
+            .order()
+            .iter()
+            .map(|tab| match tab {
+                tabs::TabId::Page(id) => {
+                    let page = std::iter::once(&self.page).chain(&self.pages).find(|p| p.id == *id);
+                    (page.and_then(|p| p.path.as_deref()).map(plain), page.and_then(|p| p.root.as_deref()).map(plain))
+                }
+                tabs::TabId::File(key) => (self.find_buf(key).map(|i| plain(&self.text_files[i].abs)), None),
+            })
+            .collect();
+        let active = self.active_tab_id();
+        tabs::session_of(&row, self.tabs.order().iter().position(|t| *t == active))
+    }
+
+    /// Guarda en `config.json` las pestañas abiertas, para reabrirlas al arrancar. Se llama con cada
+    /// mensaje, pero solo escribe si la fila cambió (se abrió, se cerró o se activó una pestaña),
+    /// no con cada tecla. Lee antes el archivo, como `update_recent`, para no pisar lo demás; un
+    /// fallo no se avisa: no es una orden del usuario.
+    fn save_session(&mut self) {
+        let session = self.session_now();
+        if session == self.session_saved {
+            return;
+        }
+        self.session_saved = session.clone();
+        let Some(path) = self.config_path.clone() else { return };
+        let mut cfg = config::load(&path);
+        if cfg.session == session {
+            return;
+        }
+        cfg.session = session;
+        if let Err(e) = config::save(&path, &cfg) {
+            eprintln!("no se pudo guardar la sesión: {e}");
+        }
+    }
+
+    /// Reabre las pestañas de la sesión (ver `tabs::startup_tabs`) en su orden, cada página con la
+    /// raíz de sitio que tenía, y deja activa la `active`. Las que no se pueden abrir se avisan; si
+    /// faltaban archivos de la sesión (`missing`), también.
+    fn restore_session(&mut self, session: &[tabs::SessionTab], active: Option<usize>, missing: usize) {
+        let mut opened = Vec::new();
+        let mut failure = None;
+        for tab in session {
+            let name = tab.path.to_string_lossy();
+            let result = if filekind::opens_in_tab(&name) {
+                // Un archivo de código se abre en el sitio de la página que ya está en el lienzo.
+                let rel = self.site_root().and_then(|root| rel_within(&root, &tab.path));
+                match rel.and_then(|rel| self.load_buffer(&rel)) {
+                    Some(i) => {
+                        let key = self.text_files[i].key.clone();
+                        self.sync_tab_row();
+                        Ok(tabs::TabId::File(key))
+                    }
+                    None => Err(t!("status.cannot_open", path = tab.path.display())),
+                }
+            } else {
+                self.open_page_in(&tab.path, tab.root.clone()).map(|()| tabs::TabId::Page(self.page.id))
+            };
+            match result {
+                Ok(id) => opened.push(Some(id)),
+                Err(e) => {
+                    failure.get_or_insert_with(|| t!("status.startup_open_failed", path = tab.path.display(), error = e));
+                    opened.push(None);
+                }
+            }
+        }
+        if let Some(Some(tab)) = active.and_then(|a| opened.get(a)) {
+            self.activate_tab(tab);
+        }
+        self.sync_tab_row();
+        if !self.page.filler {
+            self.remember_current();
+        }
+        let missing = (missing > 0).then(|| t!("status.session_missing", count = missing));
+        let before = Some(std::mem::take(&mut self.status)).filter(|s| !s.is_empty());
+        self.status = [before, failure, missing].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    }
+
     /// Archivo → Recientes → Vaciar lista.
     fn clear_recent(&mut self) {
         match self.update_recent(|_| Vec::new()) {
@@ -6595,25 +6685,6 @@ mod tests {
         let stale = [Recent { path: page.clone(), root: Some(other) }];
         assert_eq!(super::pick_root(Some(&page), None, &stale), Some(blog));
         assert_eq!(super::pick_root(None, Some(&root), &known), None);
-    }
-
-    #[test]
-    fn startup_prefers_the_argument_then_the_last_file_if_it_still_exists() {
-        use super::{Startup, startup_file};
-        use crate::recent::Recent;
-        let (root, other) = layout_fixture("startup");
-        let here = Recent { path: root.join("blog/x.html"), root: Some(root.clone()) };
-        let also_here = Recent { path: other.join("p.html"), root: None };
-        let gone = Recent { path: root.join("borrado.html"), root: Some(root.clone()) };
-        let arg = PathBuf::from("pedido.html");
-
-        // El argumento manda, exista o no, y aunque haya recientes.
-        assert_eq!(startup_file(Some(arg.clone()), std::slice::from_ref(&here)), Startup::Arg(arg));
-        // Sin argumento se reabre el último, con su raíz.
-        assert_eq!(startup_file(None, &[here.clone(), also_here.clone()]), Startup::Last(here));
-        // Solo se intenta el último: si ya no existe, no se salta al anterior.
-        assert_eq!(startup_file(None, &[gone, also_here]), Startup::Start);
-        assert_eq!(startup_file(None, &[]), Startup::Start);
     }
 
     #[test]
@@ -9713,27 +9784,6 @@ fn forward(proxy: &EventLoopProxy<FromWebview>, body: &str) {
     }
 }
 
-/// Con qué documento arranca la aplicación.
-#[derive(Debug, PartialEq, Eq)]
-enum Startup {
-    /// El archivo pasado por argumento (exista o no: si falla, se avisa).
-    Arg(PathBuf),
-    /// El último que se abrió, con la raíz de sitio que tenía.
-    Last(Recent),
-    /// Nada que reabrir: página en blanco y pantalla de inicio.
-    Start,
-}
-
-/// Decide el arranque: manda el argumento; sin él, el reciente más nuevo si su archivo sigue
-/// existiendo. Solo se intenta ese: reabrir uno más antiguo no es «seguir donde estaba».
-fn startup_file(arg: Option<PathBuf>, recent: &[Recent]) -> Startup {
-    match (arg, recent.first()) {
-        (Some(path), _) => Startup::Arg(path),
-        (None, Some(last)) if last.path.is_file() => Startup::Last(last.clone()),
-        _ => Startup::Start,
-    }
-}
-
 /// Separa `--lang xx` del resto de argumentos: `(idioma pedido, primer argumento que no es
 /// una opción)`.
 fn parse_args(args: impl IntoIterator<Item = String>) -> (Option<String>, Option<String>) {
@@ -9914,39 +9964,16 @@ fn run() -> wry::Result<()> {
     let language_notice =
         language_startup_notice(&loaded.ignored, language_missing.then_some((language_setting.as_str(), language_name.as_str())));
 
-    // Documento inicial: el archivo pasado por argumento; sin él, el último que se abrió (con su
-    // raíz de sitio); y si no hay o ya no existe, uno nuevo en blanco. Una ruta relativa se
-    // completa ya: la raíz del sitio y los recientes necesitan saber dónde está de verdad.
+    // Qué abrir: las pestañas de la última sesión que siguen existiendo y, si hay, el archivo
+    // pasado por argumento (que se añade o se activa). Una ruta relativa se completa ya: la raíz
+    // del sitio y los recientes necesitan saber dónde está de verdad. Las pestañas se abren una
+    // vez montada la aplicación (`App::restore_session`); hasta entonces, la página de relleno.
     let arg_path = arg_path.map(|a| std::path::absolute(&a).unwrap_or_else(|_| PathBuf::from(a)));
-    let startup = startup_file(arg_path, &cfg.recent);
-    let from_arg = matches!(startup, Startup::Arg(_));
-    let (wanted, wanted_root) = match startup {
-        Startup::Arg(p) => {
-            let root = recent::root_of(&cfg.recent, &p);
-            (Some(p), root)
-        }
-        Startup::Last(last) => (Some(last.path), last.root),
-        Startup::Start => (None, None),
-    };
+    let from_arg = arg_path.is_some();
+    let (session_tabs, session_active, session_missing) = tabs::startup_tabs(arg_path, &cfg.session, Path::is_file);
     let new_eol = eol::default_eol(&cfg.prefs);
-    let mut doc = Document::parse(&eol::to_disk(&blank_html(), new_eol));
-    let mut doc_bom = false;
-    let mut path = None;
-    let mut opened_file = false;
+    let doc = Document::parse(&eol::to_disk(&blank_html(), new_eol));
     let mut status = String::new();
-    if let Some(p) = wanted {
-        match std::fs::read(&p).map(String::from_utf8) {
-            Ok(Ok(text)) => {
-                let (text, bom) = split_bom(text);
-                doc = Document::parse_in(&text, Dialect::of_path(&p.to_string_lossy()));
-                doc_bom = bom;
-                opened_file = true;
-                path = Some(p);
-            }
-            Ok(Err(_)) => status = t!("status.startup_not_utf8", path = p.display()),
-            Err(e) => status = t!("status.startup_open_failed", path = p.display(), error = e),
-        }
-    }
 
     // Los snippets propios: si el archivo estaba dañado se avisa y se sigue con la lista vacía.
     let snippets_path = snippets::storage_path();
@@ -9962,10 +9989,7 @@ fn run() -> wry::Result<()> {
         status = if status.is_empty() { language_notice } else { format!("{status} {language_notice}") };
     }
 
-    // Nada que reabrir (o no se pudo leer): página en blanco con la pantalla de inicio. Si falló
-    // el archivo pedido por argumento, basta su aviso.
-    let start_pending = !from_arg && path.is_none();
-    let (root, canvas_dir) = site_layout(path.as_deref(), wanted_root.as_deref());
+    let (root, canvas_dir) = (None, String::new());
     let shared: SharedRef = Arc::new(Mutex::new(Shared {
         canvas_html: doc.to_canvas_html(),
         site_root: root.clone(),
@@ -10046,19 +10070,14 @@ fn run() -> wry::Result<()> {
         .with_ipc_handler(move |req| forward(&popup_proxy, req.body()))
         .build_as_child(&window)?;
 
-    // Un archivo abierto trae su fin de línea (`push_code` lo toma de su texto); el documento en
-    // blanco, el de Preferencias. Sin archivo, la página en blanco es la de relleno: no es una
-    // pestaña hasta que se edita.
-    let mut page = Page::new(0, doc, path, root, doc_bom, if opened_file { eol::Eol::Lf } else { new_eol });
-    page.filler = !opened_file;
-    let mut tab_row = tabs::TabRow::default();
-    if opened_file {
-        tab_row.open(tabs::TabId::Page(0));
-    }
+    // La página en blanco, con el fin de línea de Preferencias, es la de relleno: no es una
+    // pestaña hasta que se edita. Las de la sesión la sustituyen al abrirse.
+    let mut page = Page::new(0, doc, None, root, false, new_eol);
+    page.filler = true;
     let mut app = App {
         page,
         pages: Vec::new(),
-        tabs: tab_row,
+        tabs: tabs::TabRow::default(),
         next_page_id: 1,
         code_view_restore: None,
         status,
@@ -10070,7 +10089,9 @@ fn run() -> wry::Result<()> {
         language: language_setting,
         config_path,
         recent: cfg.recent,
-        start_pending,
+        // Se decide tras reabrir la sesión.
+        start_pending: false,
+        session_saved: cfg.session.clone(),
         text_files: Vec::new(),
         styles_all: false,
         active_file: None,
@@ -10115,7 +10136,10 @@ fn run() -> wry::Result<()> {
         panel,
     };
     app.refresh_files();
-    app.remember_current();
+    app.restore_session(&session_tabs, session_active, session_missing);
+    // Nada que reabrir (o no se pudo leer): la pantalla de inicio. Si falló el archivo pedido por
+    // argumento, basta su aviso.
+    app.start_pending = !from_arg && app.tabs.order().is_empty();
     window.set_title(&app.title());
     app.apply_zoom();
     app.sync_windows(&window, None);
@@ -10166,8 +10190,10 @@ fn run() -> wry::Result<()> {
             } => app.pointer_button(&window, state == ElementState::Pressed),
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 if app.confirm_discard() {
-                    // El zoom que aún esperaba su hora se guarda antes de salir.
+                    // El zoom que aún esperaba su hora se guarda antes de salir, y las pestañas
+                    // que se quedan abiertas para la próxima vez.
                     app.flush_zoom_save_now();
+                    app.save_session();
                     *flow = ControlFlow::Exit;
                 } else {
                     // No se sale: lo que sí se guardó, y el aviso de lo que no, se ven.

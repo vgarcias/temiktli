@@ -176,11 +176,26 @@ pub struct SessionTab {
     pub root: Option<PathBuf>,
 }
 
+/// La sesión de una fila de pestañas: por cada una, su ruta y su raíz de sitio (`None` en las
+/// páginas sin guardar, que no entran). `active` es la posición de la activa en `tabs`; si la activa
+/// no entra, queda la última anterior que sí entra (o ninguna).
+pub fn session_of(tabs: &[(Option<PathBuf>, Option<PathBuf>)], active: Option<usize>) -> Session {
+    let mut kept = Vec::new();
+    let mut chosen = None;
+    for (i, (path, root)) in tabs.iter().enumerate() {
+        let Some(path) = path else { continue };
+        kept.push(SessionTab { path: path.clone(), root: root.clone() });
+        if active.is_some_and(|a| i <= a) {
+            chosen = Some(kept.len() - 1);
+        }
+    }
+    Session { tabs: kept, active: chosen }
+}
+
 /// Qué abrir al arrancar: las pestañas de la sesión que siguen existiendo (según `exists`), la
 /// posición de la activa y cuántas faltaban. Si la activa ya no existe pasa a la siguiente que
 /// exista (o, si no hay, a la anterior). El argumento de la línea de órdenes se añade al final y
 /// queda activo; si ya estaba en la sesión no se duplica, solo se activa.
-#[allow(dead_code)] // lo usa el arranque con la sesión (Tarea 7)
 pub fn startup_tabs(
     arg: Option<PathBuf>,
     session: &Session,
@@ -209,7 +224,9 @@ pub fn startup_tabs(
         match tabs.iter().position(|t| same_file(&t.path, &arg)) {
             Some(i) => active = Some(i),
             None => {
-                tabs.push(SessionTab { path: arg, root: None });
+                // Una pestaña de la sesión que ya no estaba (la omitida) conserva su raíz.
+                let root = session.tabs.iter().find(|t| same_file(&t.path, &arg)).and_then(|t| t.root.clone());
+                tabs.push(SessionTab { path: arg, root });
                 active = Some(tabs.len() - 1);
             }
         }
@@ -418,6 +435,59 @@ mod tests {
         let s = session(&["a.html", "b.html"], Some(1));
         let (tabs, active, _) = startup_tabs(None, &s, |p| p == Path::new("a.html"));
         assert_eq!((tabs, active), (vec![st("a.html")], Some(0)));
+    }
+
+    #[test]
+    fn startup_tabs_with_an_active_index_out_of_range_activates_the_last_existing_tab() {
+        let s = session(&["a.html", "b.html"], Some(7));
+        assert_eq!(startup_tabs(None, &s, always), (s.tabs.clone(), Some(1), 0));
+        let (tabs, active, _) = startup_tabs(None, &s, |p| p == Path::new("a.html"));
+        assert_eq!((tabs, active), (vec![st("a.html")], Some(0)));
+    }
+
+    #[test]
+    fn the_argument_that_is_a_missing_session_tab_keeps_its_root() {
+        let mut s = session(&["a.html", "b.html"], Some(0));
+        s.tabs[1].root = Some(PathBuf::from("site"));
+        let (tabs, active, missing) = startup_tabs(Some(PathBuf::from("b.html")), &s, |p| p != Path::new("b.html"));
+        assert_eq!(tabs, vec![st("a.html"), SessionTab { path: PathBuf::from("b.html"), root: Some(PathBuf::from("site")) }]);
+        assert_eq!((active, missing), (Some(1), 1));
+    }
+
+    fn row(items: &[(Option<&str>, Option<&str>)]) -> Vec<(Option<PathBuf>, Option<PathBuf>)> {
+        items.iter().map(|(p, r)| (p.map(PathBuf::from), r.map(PathBuf::from))).collect()
+    }
+
+    #[test]
+    fn session_of_leaves_out_the_pages_without_a_path_and_moves_the_active_index() {
+        let tabs = row(&[(Some("a.html"), Some("site")), (None, None), (Some("a.css"), None), (Some("b.html"), None)]);
+        let s = session_of(&tabs, Some(3));
+        assert_eq!(
+            s,
+            Session {
+                tabs: vec![
+                    SessionTab { path: PathBuf::from("a.html"), root: Some(PathBuf::from("site")) },
+                    st("a.css"),
+                    st("b.html"),
+                ],
+                active: Some(2),
+            }
+        );
+    }
+
+    #[test]
+    fn session_of_with_an_untitled_page_active_points_at_the_last_earlier_tab_with_a_path() {
+        let tabs = row(&[(Some("a.html"), None), (Some("b.html"), None), (None, None), (Some("c.html"), None)]);
+        assert_eq!(session_of(&tabs, Some(2)).active, Some(1));
+        let first = row(&[(None, None), (Some("a.html"), None)]);
+        assert_eq!(session_of(&first, Some(0)).active, None);
+        assert_eq!(session_of(&first, None).active, None);
+    }
+
+    #[test]
+    fn session_of_a_row_with_nothing_saved_is_empty() {
+        assert!(session_of(&row(&[(None, None)]), Some(0)).is_empty());
+        assert!(session_of(&[], None).is_empty());
     }
 
     #[test]

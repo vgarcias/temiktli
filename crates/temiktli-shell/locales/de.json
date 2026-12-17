@@ -610,6 +610,7 @@
   },
 
   "status": {
+    "session_missing": "⚠ {count} Datei(en) der letzten Sitzung nicht gefunden",
     "save_as_open_elsewhere": "⚠ {file} ist bereits in einem anderen Tab geöffnet",
     "saved_all": "Alles gespeichert: {n} Datei(en)",
     "save_all_failed": "⚠ Konnte nicht gespeichert werden: {list}",
@@ -715,7 +716,6 @@
     "template_pages_dropped": " ⚠ Inhalt von Bereichen, die die Vorlage nicht mehr hat, ginge verloren: {list}",
     "template_pages_failed": " ⚠ nicht aktualisiert: {list}",
     "warning_prefix": "⚠ ",
-    "startup_not_utf8": "⚠ {path} ist nicht UTF-8",
     "startup_open_failed": "⚠ {path} konnte nicht geöffnet werden: {error}",
     "opened": "Geöffnet: {path}",
     "closed": "Geschlossen: {name}",

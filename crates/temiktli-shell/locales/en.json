@@ -610,6 +610,7 @@
   },
 
   "status": {
+    "session_missing": "⚠ Could not find {count} file(s) from the last session",
     "save_as_open_elsewhere": "⚠ {file} is already open in another tab",
     "saved_all": "Saved all: {n} file(s)",
     "save_all_failed": "⚠ Could not save: {list}",
@@ -715,7 +716,6 @@
     "template_pages_dropped": " ⚠ content of regions the template no longer has would be lost: {list}",
     "template_pages_failed": " ⚠ not updated: {list}",
     "warning_prefix": "⚠ ",
-    "startup_not_utf8": "⚠ {path} is not UTF-8",
     "startup_open_failed": "⚠ Could not open {path}: {error}",
     "opened": "Opened: {path}",
     "closed": "Closed: {name}",
