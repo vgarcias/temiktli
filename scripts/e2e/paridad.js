@@ -458,8 +458,12 @@ async function scenarioDialogs(root) {
     const tabs = await until(async () => { const t = await codeTabs(s); return t.filter((x) => x.includes('●')).length >= 3 && t; });
     ok('reemplazar en el sitio: las demás páginas quedan como pestañas sin guardar', tabs, a4 + ' · ' + (tabs || await codeTabs(s)).join(' | '));
     ok('…incluido normal.html, que no estaba abierto y se abre como página', tabs && tabs.some((x) => x.includes('normal.html') && x.includes('●')));
-    // En index.html el pie lo fija su plantilla: no se cambia ni se abre, y el aviso lo dice.
-    ok('…pero no index.html, cuyo pie fija la plantilla', tabs && !tabs.some((x) => x.includes('index.html')) && /plantilla/.test(await s.toolbar.textContent('#status')));
+    // index.html sigue abierta (inactiva) desde el arranque: recibe el reemplazo en su página, pero
+    // su pie lo fija su plantilla, así que no cambia; el aviso lo dice.
+    ok('…pero no index.html, cuyo pie fija la plantilla: su pestaña sigue sin cambios',
+      tabs && tabs.some((x) => x.includes('index.html') && !x.includes('●')) && /plantilla/.test(await s.toolbar.textContent('#status')),
+      await s.toolbar.textContent('#status'));
+    ok('…ni en disco', fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('Pie común'));
     ok('…y nada se escribe en disco hasta guardar', fs.readFileSync(path.join(root, 'normal.html'), 'utf8').includes('Pie común'));
     ok('…el documento abierto también cambia', (await codeText(s)).includes('Pie nuevo'));
   } finally { await close(s); }

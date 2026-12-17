@@ -1388,6 +1388,13 @@ fn unsaved_entry(name: &str, reason: &str) -> String {
     if reason.is_empty() { name.to_string() } else { format!("{name} ({reason})") }
 }
 
+/// ¿Quitar el búfer de clave `gone` deja sin su pestaña a la activa (`active`, el `active_file`)?
+/// Si es así, hay que activar otra: si no, la vista de código seguiría escribiendo para un búfer
+/// que ya no existe.
+fn closes_active_file(active: Option<&Path>, gone: &Path) -> bool {
+    active == Some(gone)
+}
+
 /// Lo que pasó al ejecutar una orden en una página (`execute_guarded`).
 enum Ran {
     /// Aplicada, con sus parches.
@@ -2853,7 +2860,7 @@ impl App {
 
     fn close_file(&mut self, key: &Path) {
         let Some(i) = self.find_buf(key) else { return };
-        let was_active = self.active_file.as_deref() == Some(key);
+        let was_active = closes_active_file(self.active_file.as_deref(), key);
         let gone = self.text_files.remove(i);
         self.sync_overrides();
         // Una hoja cerrada sin guardar sus cambios: el lienzo vuelve a la del disco.
@@ -2972,6 +2979,12 @@ impl App {
             let gone = self.text_files.remove(i);
             self.sync_overrides();
             self.tabs.close(&tabs::TabId::File(gone.key.clone()));
+            // Si era la pestaña activa, la vista de código pasa al documento del lienzo (al
+            // abrirla como página activa, `enter_page` hace lo mismo; al reemplazar en el sitio
+            // queda inactiva y la activa no puede quedarse apuntando a un búfer que ya no existe).
+            if closes_active_file(self.active_file.as_deref(), &gone.key) {
+                self.activate(None);
+            }
             // Sus pasos de texto ya no tienen búfer que deshacer (el archivo es ahora una página).
             let keep = |s: &Step| !matches!(s, Step::Text(e) if e.file == gone.key);
             for p in std::iter::once(&mut self.page).chain(&mut self.pages) {
@@ -8921,6 +8934,17 @@ mod tests {
         assert_eq!(opened_page_text(Some(&buf), unread), Ok(("<p>UNO</p>\r\n<p>dos</p>\r\n".into(), true, true)));
         // Un error al leer el disco se devuelve tal cual.
         assert_eq!(opened_page_text(None, || Err("no existe".into())), Err("no existe".into()));
+    }
+
+    #[test]
+    fn closing_the_active_buffer_leaves_no_active_file_behind() {
+        let (css, page) = (Path::new("c:/web/css/a.css"), Path::new("c:/web/x.html"));
+        // El búfer que se quita era el activo (p. ej. una página puesta al día por su plantilla
+        // que pasa a ser página al reemplazar en el sitio): la pestaña activa tiene que cambiar.
+        assert!(closes_active_file(Some(page), page));
+        // Otro búfer activo, o ninguno (la página del lienzo): no cambia nada.
+        assert!(!closes_active_file(Some(css), page));
+        assert!(!closes_active_file(None, page));
     }
 
     #[test]
