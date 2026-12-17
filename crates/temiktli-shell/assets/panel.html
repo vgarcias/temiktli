@@ -1692,7 +1692,7 @@
     if (mod && e.key === 'Tab') { e.preventDefault(); commitField(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
     if (mod && k === 'w') { e.preventDefault(); commitField(); send({ type: 'CloseActiveTab' }); return; }
     let msg = null;
-    if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
+    if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (mod && k === 'o') msg = 'Open';
     else if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';

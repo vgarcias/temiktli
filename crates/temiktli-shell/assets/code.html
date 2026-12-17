@@ -975,7 +975,7 @@
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       flush();
-      send({ type: e.shiftKey ? 'SaveAs' : 'Save' });
+      send({ type: e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save' });
       return;
     }
     if (e.key === 'Escape') { leaveNext = true; return; }

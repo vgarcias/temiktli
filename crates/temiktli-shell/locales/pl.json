@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "save_all": "Ctrl+Alt+S",
     "to_upper": "Ctrl+Shift+U",
     "space": "Spacja",
     "ctrl": "Ctrl",
@@ -78,6 +79,7 @@
     },
     "page_title": "Menu",
     "file": {
+      "save_all": "Zapisz wszystko",
       "preferences": "Preferencje…",
       "preview": "Podgląd w przeglądarce",
       "preview_title": "Zapisuje stronę i otwiera ją w domyślnej przeglądarce, z działającymi skryptami",
@@ -486,7 +488,9 @@
   },
 
   "dialog": {
-    "unsaved_all_text": "Kilka otwartych dokumentów ma niezapisane zmiany. Czy zapisać je wszystkie?",
+    "close_unsaved_text": "„{file}” ma niezapisane zmiany. Zapisać je przed zamknięciem?",
+    "unsaved_many_text": "Karty z niezapisanymi zmianami: {count}. Zapisać je?",
+    "save_page_title": "Zapisz „{name}”",
     "csv_table_name": "{page}-tabela",
     "csv_filter": "Tabele (CSV, TSV)",
     "revert_title": "Przywróć z dysku",
@@ -606,7 +610,10 @@
   },
 
   "status": {
-    "exit_untitled": "⚠ Nie zamknięto. Nigdy niezapisane, bez miejsca zapisu: {list}. Użyj polecenia Zapisz jako przed zamknięciem.",
+    "save_as_open_elsewhere": "⚠ {file} jest już otwarty w innej karcie",
+    "saved_all": "Zapisano wszystko: plików: {n}",
+    "save_all_failed": "⚠ Nie udało się zapisać: {list}",
+    "undo_now_page": "⚠ {file} jest teraz otwarty jako strona; tego kroku nie można już cofnąć",
     "exit_save_failed": "⚠ Nie zamknięto. Nie udało się zapisać: {list}",
     "undo_stale": "⚠ Plik {file} został zmieniony na innej stronie; tego kroku nie można już cofnąć",
     "undo_file_gone": "⚠ Plik {file} nie należy do witryny tej strony; tego kroku nie można już cofnąć",
@@ -755,7 +762,6 @@
     "cannot_open": "⚠ Nie można otworzyć „{path}”",
     "not_utf8": "⚠ „{path}” nie jest w UTF-8",
     "cannot_read": "⚠ Nie udało się odczytać „{path}”: {error}",
-    "css_close_dirty": "⚠ „{path}” ma niezapisane zmiany: zapisz przed zamknięciem karty",
     "css_already_linked": "„{path}” jest już dołączony do dokumentu",
     "css_linked": "Dołączono „{path}” w <head>",
     "css_no_head": "⚠ Dokument nie ma </head>, w którym można dołączyć arkusz",

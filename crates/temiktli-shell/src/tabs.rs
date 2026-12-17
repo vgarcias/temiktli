@@ -55,6 +55,13 @@ impl TabRow {
         self.activate(&tab);
     }
 
+    /// Añade la pestaña al final si no está, sin activarla.
+    pub fn add(&mut self, tab: TabId) {
+        if !self.order.contains(&tab) {
+            self.order.push(tab);
+        }
+    }
+
     /// Activa una pestaña abierta; `false` si no está.
     pub fn activate(&mut self, tab: &TabId) -> bool {
         if !self.order.contains(tab) {
@@ -246,6 +253,18 @@ mod tests {
         row.open(p(1));
         assert_eq!(row.order(), &[p(1), p(2)]);
         assert_eq!(row.active(), Some(&p(1)));
+    }
+
+    #[test]
+    fn adding_a_tab_keeps_the_active_one() {
+        let mut row = TabRow::default();
+        row.open(p(1));
+        // Una página abierta por «Reemplazar en el sitio»: al final, sin activarse.
+        row.add(p(2));
+        row.add(p(2));
+        assert_eq!(row.order(), &[p(1), p(2)]);
+        assert_eq!(row.active(), Some(&p(1)));
+        assert_eq!(row.last_page(), Some(1));
     }
 
     #[test]

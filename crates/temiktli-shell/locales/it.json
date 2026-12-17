@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "save_all": "Ctrl+Alt+S",
     "to_upper": "Ctrl+Maiusc+U",
     "space": "Spazio",
     "ctrl": "Ctrl",
@@ -78,6 +79,7 @@
     },
     "page_title": "Menu",
     "file": {
+      "save_all": "Salva tutto",
       "preferences": "Preferenze…",
       "preview": "Anteprima nel browser",
       "preview_title": "Salva la pagina e la apre nel browser predefinito, con gli script attivi",
@@ -486,7 +488,9 @@
   },
 
   "dialog": {
-    "unsaved_all_text": "Diversi documenti aperti hanno modifiche non salvate. Vuoi salvarli tutti?",
+    "close_unsaved_text": "«{file}» ha modifiche non salvate. Salvarle prima di chiudere?",
+    "unsaved_many_text": "{count} schede hanno modifiche non salvate. Salvarle?",
+    "save_page_title": "Salva «{name}»",
     "csv_table_name": "{page}-tabella",
     "csv_filter": "Tabelle (CSV, TSV)",
     "revert_title": "Ripristina dal disco",
@@ -606,7 +610,10 @@
   },
 
   "status": {
-    "exit_untitled": "⚠ Non chiuso. Mai salvato, senza posizione: {list}. Usa Salva con nome prima di chiudere.",
+    "save_as_open_elsewhere": "⚠ {file} è già aperto in un'altra scheda",
+    "saved_all": "Tutto salvato: {n} file",
+    "save_all_failed": "⚠ Impossibile salvare: {list}",
+    "undo_now_page": "⚠ {file} ora è aperto come pagina; quel passo non si può più annullare",
     "exit_save_failed": "⚠ Non chiuso. Impossibile salvare: {list}",
     "undo_stale": "⚠ Il file {file} è stato modificato da un'altra pagina; quel passaggio non si può più annullare",
     "undo_file_gone": "⚠ Il file {file} non è nel sito di questa pagina; quel passaggio non si può più annullare",
@@ -755,7 +762,6 @@
     "cannot_open": "⚠ Impossibile aprire «{path}»",
     "not_utf8": "⚠ «{path}» non è in UTF-8",
     "cannot_read": "⚠ Impossibile leggere «{path}»: {error}",
-    "css_close_dirty": "⚠ «{path}» ha modifiche non salvate: salva prima di chiudere la scheda",
     "css_already_linked": "«{path}» è già collegato al documento",
     "css_linked": "Collegato «{path}» nell'<head>",
     "css_no_head": "⚠ Il documento non ha un </head> in cui collegare il foglio",

@@ -681,7 +681,7 @@
     // Copiar y pegar elementos; si hay texto seleccionado en la página, Ctrl+C sigue siendo el nativo.
     else if (mod && k === 'c' && getSelection().toString() === '') msg = 'Copy';
     else if (mod && k === 'v') msg = 'Paste';
-    else if (mod && k === 's') msg = e.shiftKey ? 'SaveAs' : 'Save';
+    else if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
     else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (mod && k === 'o') msg = 'Open';
     else if (e.key === 'Delete' || e.key === 'Backspace') msg = 'Delete';

@@ -762,16 +762,19 @@ fn save_status(target: &Path, kept: Option<&backups::Kept>, mode: &SaveMode) -> 
         SaveMode::Preserved => msg.push_str(&t("status.saved_preserved")),
         SaveMode::Normalized(why) => msg.push_str(&t!("status.saved_normalized", why = why)),
     }
-    match kept {
-        Some(backups::Kept::Stored(_)) => msg.push_str(&t("status.saved_backup")),
-        Some(backups::Kept::Beside(bak)) => {
-            if let Some(name) = bak.file_name() {
-                msg.push_str(&t!("status.saved_backup_beside", name = name.to_string_lossy()));
-            }
-        }
-        None => {}
-    }
+    msg.push_str(&kept_note(kept));
     msg
+}
+
+/// Lo que el aviso de guardado dice de la copia del original: dónde quedó, si se hizo una.
+fn kept_note(kept: Option<&backups::Kept>) -> String {
+    match kept {
+        Some(backups::Kept::Stored(_)) => t("status.saved_backup"),
+        Some(backups::Kept::Beside(bak)) => {
+            bak.file_name().map(|name| t!("status.saved_backup_beside", name = name.to_string_lossy())).unwrap_or_default()
+        }
+        None => String::new(),
+    }
 }
 
 /// Nota para la barra de estado con las copias que se quedaron al lado de su archivo (la
@@ -888,6 +891,16 @@ fn write_page(path: &Path, html: &str, bom: bool) -> std::io::Result<()> {
 /// El texto de la pestaña `tab` como se escribe en su archivo: su fin de línea y su BOM.
 fn tab_on_disk(tab: &TextBuf) -> String {
     with_bom(&tab.rel, &eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol), tab.bom)
+}
+
+/// Escribe el búfer `tab` en su archivo, con la copia de su original en `store` (la primera vez)
+/// y el fin de línea que tenía; lo escrito pasa a ser lo guardado. Devuelve la copia hecha.
+fn write_buf(tab: &mut TextBuf, store: Option<&Path>) -> Result<Option<backups::Kept>, String> {
+    let kept = backups::keep_original(store, &tab.abs)?;
+    std::fs::write(&tab.abs, tab_on_disk(tab)).map_err(|e| e.to_string())?;
+    tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
+    tab.saved = tab.text.clone();
+    Ok(kept)
 }
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
@@ -1345,31 +1358,116 @@ fn code_edit_target(active: Option<&tabs::TabId>, msg_tab: &str) -> bool {
     active.is_some_and(|a| tabs::TabId::decode(msg_tab).as_ref() == Some(a))
 }
 
-/// El texto del diálogo de salir con cambios: nombra la página activa si es lo único pendiente
-/// (`active`, si tiene cambios; `others`, cuántas páginas inactivas y búferes los tienen); si hay
-/// más, o lo pendiente no es la activa, es un texto general.
-fn unsaved_exit_text(active: Option<&str>, others: usize) -> String {
-    match active {
-        Some(name) if others == 0 => t!("dialog.unsaved_text", file = name),
-        _ => t("dialog.unsaved_all_text"),
+/// La pregunta de salir con cambios, según las pestañas que los tienen (`dirty`, sus nombres):
+/// ninguna, no se pregunta; una, se la nombra; varias, se dice cuántas.
+fn unsaved_prompt(dirty: &[String]) -> Option<String> {
+    match dirty {
+        [] => None,
+        [one] => Some(t!("dialog.unsaved_text", file = one)),
+        many => Some(t!("dialog.unsaved_many_text", count = many.len())),
     }
 }
 
-/// Guarda una página que no está en el lienzo, al salir: en su ruta, sin diálogos ni efectos en
-/// el resto (la ventana se va a cerrar). `Err(None)` si no tiene ruta («Sin título»);
-/// `Err(Some(motivo))` si no se pudo escribir o no se debe (página de servidor no trasladable).
-/// Antes, el original se conserva en `store` (las copias), como al guardar.
-fn save_page_quietly(page: &mut Page, store: Option<&Path>) -> Result<(), Option<String>> {
-    let Some(path) = page.path.clone() else { return Err(None) };
-    let saved = page.doc.to_saved_html();
-    if let Some(msg) = server_save_refusal(&page.doc, &saved) {
-        return Err(Some(msg));
+/// ¿Puede «Guardar como» escribir en `target`? No si es el archivo de otra pestaña abierta
+/// (`open`, sus rutas), por cualquier camino (`site::file_key`): habría dos copias del mismo archivo.
+fn save_as_target_is_free(target: &Path, open: &[PathBuf]) -> bool {
+    let key = site::file_key(target);
+    !open.iter().any(|p| site::file_key(p) == key)
+}
+
+/// El nombre de archivo que propone «Guardar como»: el que tiene o, sin ruta, el de un archivo
+/// nuevo («Sin título N» es solo para mostrar).
+fn proposed_file_name(path: Option<&Path>) -> String {
+    path.and_then(Path::file_name).map_or_else(|| t("app.new_file_name"), |n| n.to_string_lossy().into_owned())
+}
+
+/// Lo que dice la lista de lo que no se guardó de una pestaña: su nombre y, si lo hay, el motivo
+/// (el aviso que dejó, sin su ⚠). Sin motivo es que se canceló su «Guardar como».
+fn unsaved_entry(name: &str, reason: &str) -> String {
+    let reason = reason.trim_start_matches('⚠').trim();
+    if reason.is_empty() { name.to_string() } else { format!("{name} ({reason})") }
+}
+
+/// Lo que pasó al ejecutar una orden en una página (`execute_guarded`).
+enum Ran {
+    /// Aplicada, con sus parches.
+    Done(Vec<Patch>),
+    /// No se aplicó: el motivo.
+    Failed(String),
+    /// Se aplicó y se revirtió porque tocaba lo que no debía: el motivo, sus parches y los que
+    /// la deshacen (el lienzo pudo mostrar ya el cambio).
+    Refused { why: String, applied: Vec<Patch>, back: Vec<Patch> },
+}
+
+/// Ejecuta `cmd` en `page` vigilado según `guard` (ver `App::run_guarded`), sin tocar las vistas:
+/// vale también para una página que no está en el lienzo. Aplicada, queda con cambios y como
+/// un paso más de su deshacer.
+fn execute_guarded(page: &mut Page, cmd: Box<dyn Command>, guard: Guard) -> Ran {
+    // Una página de servidor con el diseño bloqueado solo se edita en la vista de código.
+    let server = page.doc.is_server();
+    if server && guard == Guard::Design && !page.doc.design_editable() {
+        return Ran::Failed(t("status.server_locked_design"));
     }
-    backups::keep_original(store, &path).map_err(Some)?;
-    write_page(&path, &saved.html, page.doc_bom).map_err(|e| Some(e.to_string()))?;
-    page.dirty = false;
-    page.doc.rebase_source(&saved.html);
-    Ok(())
+    // En una página de plantilla, lo que fija la plantilla no se cambia: la orden se
+    // aplica, se compara y, si lo tocó, se revierte y se olvida. En una página de servidor
+    // las marcas de plantilla son comentarios corrientes; lo que se vigila es que el
+    // resultado de una orden del diseño se pueda guardar conservando el texto.
+    let checked = if server { guard == Guard::Design } else { guard != Guard::Unlocked };
+    let before = if checked { page.doc.to_saved_html().html } else { String::new() };
+    let locked = checked && !server && template::locked_text(&before).is_some();
+    let patches = match page.history.execute(&mut page.doc, cmd) {
+        Ok(patches) => patches,
+        Err(e) => return Ran::Failed(format!("⚠ {e}")),
+    };
+    let refusal = if locked {
+        guard_locked(&before, &page.doc.to_saved_html().html).err()
+    } else if server && checked {
+        server_refusal(&before, &page.doc.to_saved_html(), page.doc.design_editable())
+    } else {
+        None
+    };
+    if let Some(why) = refusal {
+        // Lo que se podía rehacer sigue igual (`discard_last`).
+        let back = page.history.discard_last(&mut page.doc).unwrap_or_default();
+        return Ran::Refused { why, applied: patches, back };
+    }
+    page.doc_version += 1;
+    page.undo_log.push(Step::Doc);
+    page.redo_log.clear();
+    page.dirty = true;
+    page.code_dirty = true;
+    Ran::Done(patches)
+}
+
+/// Cómo quedó un archivo en «Reemplazar en el sitio».
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SiteReplace {
+    Done,
+    /// Cambió desde la búsqueda (o no se pudo leer): no se tocó.
+    Stale,
+    /// El cambio tocaba lo que fija su plantilla: no se tocó.
+    Locked,
+}
+
+/// «Reemplazar en el sitio» en una página que no es la del lienzo: `new_text` (el texto de vista
+/// que calculó el menú, con `\n`) pasa a ser su documento como un paso de su deshacer, con el fin
+/// de línea que tenía. Si ya no mide `from_len` (cambió desde la búsqueda), no se toca.
+fn replace_page_text(page: &mut Page, from_len: usize, new_text: &str) -> SiteReplace {
+    let Some(text) = eol::replacement(&page.doc.to_saved_html().html, from_len, new_text) else {
+        return SiteReplace::Stale;
+    };
+    let step = ReplaceDocument::new(&text, page.doc.dialect()).named(StepName::new("step.replace_in_site"));
+    match execute_guarded(page, Box::new(step), Guard::Typed) {
+        Ran::Done(patches) => {
+            // Un documento rehecho: lo seleccionado ya no existe.
+            if patches.contains(&Patch::Reload) {
+                page.selection = None;
+            }
+            SiteReplace::Done
+        }
+        Ran::Refused { .. } => SiteReplace::Locked,
+        Ran::Failed(_) => SiteReplace::Stale,
+    }
 }
 
 /// El texto con el que se abre una página como documento, si tenía la marca de orden de bytes y si
@@ -2059,8 +2157,8 @@ impl App {
     }
 
     /// Carga un archivo de texto del sitio como pestaña (sin activarla) si aún no lo está: uno
-    /// de los tipos de la tabla (`filekind`), incluido un `.html` que no es el documento
-    /// abierto (p. ej. para reemplazar en él desde «Buscar en el sitio» y dejarlo sin guardar).
+    /// de los tipos de la tabla (`filekind`), incluido un `.html` que no está abierto como página
+    /// (p. ej. una página puesta al día por su plantilla, que queda sin guardar).
     /// Devuelve su posición, o `None` explicando en la barra de estado por qué no.
     fn load_buffer(&mut self, rel: &str) -> Option<usize> {
         if let Some(i) = self.tab_index(rel) {
@@ -2408,8 +2506,9 @@ impl App {
     }
 
     /// Aplica a varios archivos el reemplazo calculado en el panel, tras confirmarlo. Lo
-    /// aplicado queda sin guardar y se deshace paso a paso: el documento abierto como un
-    /// comando más, y los demás archivos (hojas, otras páginas, un `.js`…) como pestañas con cambios.
+    /// aplicado queda sin guardar y se deshace paso a paso: cada página (la del lienzo, las
+    /// abiertas y las que se abren para esto, inactivas) como un paso de la suya, y los demás
+    /// archivos (hojas, un `.js`…) como pestañas con cambios.
     fn replace_in_site(&mut self, count: usize, files: Vec<SiteEdit>) {
         if files.is_empty() {
             return;
@@ -2424,46 +2523,88 @@ impl App {
             self.status = t("status.replace_cancelled");
             return;
         }
-        let (mut done, mut stale) = (0, 0);
+        let (mut done, mut stale, mut locked) = (0, 0, false);
         for f in files {
             // Solo los tipos en los que busca «Buscar en el sitio»: el panel no manda otros.
             if !filekind::searchable(&f.path) {
                 continue;
             }
-            if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
-                // El menú leyó el texto de vista del documento: con él se mide, y lo que
-                // devuelve recibe el fin de línea del documento.
-                match eol::replacement(&self.page.doc.to_saved_html().html, f.from_len, &f.text) {
-                    None => stale += 1,
-                    Some(text) => {
-                        let step = ReplaceDocument::new(&text, self.page.doc.dialect()).named(StepName::new("step.replace_in_site"));
-                        if self.run_guarded(Box::new(step), Guard::Typed).is_some() {
-                            self.page.code_force = true;
-                            done += 1;
-                        }
-                    }
-                }
+            let result = if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
+                self.replace_in_canvas_page(&f)
+            } else if site::is_page(&f.path) {
+                self.replace_in_other_page(&f)
             } else {
                 let Some(i) = self.load_buffer(&f.path) else { stale += 1; continue };
                 if self.text_files[i].text.encode_utf16().count() != f.from_len {
-                    stale += 1;
+                    SiteReplace::Stale
                 } else {
                     self.commit_text(i, f.text, StepName::new("step.replace_in_site"));
-                    done += 1;
+                    SiteReplace::Done
                 }
+            };
+            match result {
+                SiteReplace::Done => done += 1,
+                SiteReplace::Stale => stale += 1,
+                SiteReplace::Locked => locked = true,
             }
         }
         self.page.code_dirty = true;
-        // Si el documento abierto rechazó el cambio, su aviso va detrás del resultado.
-        let refused = self.status == t("status.template_locked");
         let mut msg = t!("status.replaced_in_files", n = done);
         if stale > 0 {
             msg.push_str(&t!("status.replaced_stale", n = stale));
         }
-        if refused {
+        // Si una página rechazó el cambio por su plantilla, el aviso va delante del resultado.
+        if locked {
             msg = format!("{} {msg}", t("status.template_locked"));
         }
         self.status = msg;
+    }
+
+    /// «Reemplazar en el sitio» en la página del lienzo, como un comando más de su deshacer. El
+    /// menú leyó su texto de vista: con él se mide, y lo que devuelve recibe su fin de línea.
+    fn replace_in_canvas_page(&mut self, f: &SiteEdit) -> SiteReplace {
+        let Some(text) = eol::replacement(&self.page.doc.to_saved_html().html, f.from_len, &f.text) else {
+            return SiteReplace::Stale;
+        };
+        let step = ReplaceDocument::new(&text, self.page.doc.dialect()).named(StepName::new("step.replace_in_site"));
+        if self.run_guarded(Box::new(step), Guard::Typed).is_some() {
+            self.page.code_force = true;
+            SiteReplace::Done
+        } else if self.status == t("status.template_locked") {
+            SiteReplace::Locked
+        } else {
+            SiteReplace::Stale
+        }
+    }
+
+    /// «Reemplazar en el sitio» en una página que no es la del lienzo: si ya está abierta, en ella;
+    /// si no, se abre (inactiva, con su pestaña al final) solo si el cambio se aplica. En los dos
+    /// casos queda con cambios y con el reemplazo como un paso de su deshacer (`replace_page_text`).
+    fn replace_in_other_page(&mut self, f: &SiteEdit) -> SiteReplace {
+        let Some(abs) = self.site_root().and_then(|r| site::resolve_in_root(&r, &f.path)) else {
+            return SiteReplace::Stale;
+        };
+        let key = site::file_key(&abs);
+        // La del lienzo, nombrada por otro camino.
+        if self.page.path.as_deref().is_some_and(|p| site::file_key(p) == key) {
+            return self.replace_in_canvas_page(f);
+        }
+        if let Some(i) = self.inactive_page(&key) {
+            return replace_page_text(&mut self.pages[i], f.from_len, &f.text);
+        }
+        // Abierto como texto (una página puesta al día por su plantilla): la página nace de él y
+        // el búfer se cierra, así que se queda abierta aunque el reemplazo no se aplique.
+        let from_buffer = self.find_buf(&key).is_some();
+        let mut page = match self.load_page(&abs, self.page.root.clone()) {
+            Ok(page) => page,
+            Err(_) => return SiteReplace::Stale,
+        };
+        let result = replace_page_text(&mut page, f.from_len, &f.text);
+        if result == SiteReplace::Done || from_buffer {
+            self.tabs.add(tabs::TabId::Page(page.id));
+            self.pages.push(page);
+        }
+        result
     }
 
     /// Fija el texto de una pestaña (abriéndola si hace falta) como resultado de deshacer o
@@ -2478,6 +2619,12 @@ impl App {
                     self.status = t!("status.undo_file_gone", file = edit.file.display());
                     return Restored::Stale;
                 };
+                // El archivo está abierto ahora como página: ya no tiene búfer (`load_buffer` no lo
+                // abriría) y el paso nunca podría aplicarse.
+                if find_page(&self.open_pages(), &edit.file).is_some() {
+                    self.status = t!("status.undo_now_page", file = rel);
+                    return Restored::Stale;
+                }
                 let Some(i) = self.load_buffer(&rel) else { return Restored::Failed };
                 i
             }
@@ -2652,24 +2799,67 @@ impl App {
         }
     }
 
-    /// Cierra una pestaña si no tiene cambios sin guardar (si los tiene, lo dice y no la cierra).
-    /// Si era la activa, se activa su vecina en la fila.
+    /// Cierra una pestaña; con cambios sin guardar, antes pregunta (`confirm_close_tab`). Si era la
+    /// activa, se activa su vecina en la fila.
     fn close_tab(&mut self, tab: &tabs::TabId) {
+        if !self.confirm_close_tab(tab) {
+            return;
+        }
         match tab {
             tabs::TabId::File(key) => self.close_file(key),
             tabs::TabId::Page(id) => self.close_page(*id),
         }
     }
 
+    /// `true` si la pestaña `tab` se puede cerrar: no tiene cambios, se guardaron («Sí») o se
+    /// descartan a propósito («No»). «Cancelar», o un guardado que no se hizo, la dejan abierta.
+    fn confirm_close_tab(&mut self, tab: &tabs::TabId) -> bool {
+        let Some((name, true)) = self.tab_state(tab) else { return true };
+        let answer = MessageDialog::new()
+            .set_level(MessageLevel::Warning)
+            .set_title(t("dialog.unsaved_title"))
+            .set_description(t!("dialog.close_unsaved_text", file = name))
+            .set_buttons(MessageButtons::YesNoCancel)
+            .show();
+        match answer {
+            MessageDialogResult::Yes => self.save_tab(tab, false),
+            MessageDialogResult::No => true,
+            _ => false,
+        }
+    }
+
+    /// El nombre de una pestaña abierta y si tiene cambios sin guardar (la página de relleno nunca
+    /// los tiene: no es una pestaña). `None` si no está abierta.
+    fn tab_state(&self, tab: &tabs::TabId) -> Option<(String, bool)> {
+        match tab {
+            tabs::TabId::File(key) => self.find_buf(key).map(|i| (self.text_files[i].rel.clone(), self.text_files[i].dirty())),
+            tabs::TabId::Page(id) => std::iter::once(&self.page)
+                .chain(&self.pages)
+                .find(|p| p.id == *id)
+                .map(|p| (p.name(), p.dirty && !p.filler)),
+        }
+    }
+
+    /// Las pestañas con cambios sin guardar: las páginas (la de relleno no cuenta) y después los
+    /// archivos. Son lo mismo que mira `any_dirty`.
+    fn dirty_tabs(&self) -> Vec<tabs::TabId> {
+        std::iter::once(&self.page)
+            .chain(&self.pages)
+            .filter(|p| p.dirty && !p.filler)
+            .map(|p| tabs::TabId::Page(p.id))
+            .chain(self.text_files.iter().filter(|b| b.dirty()).map(|b| tabs::TabId::File(b.key.clone())))
+            .collect()
+    }
+
     fn close_file(&mut self, key: &Path) {
         let Some(i) = self.find_buf(key) else { return };
-        if self.text_files[i].dirty() {
-            self.status = t!("status.css_close_dirty", path = self.text_files[i].rel);
-            return;
-        }
         let was_active = self.active_file.as_deref() == Some(key);
         let gone = self.text_files.remove(i);
         self.sync_overrides();
+        // Una hoja cerrada sin guardar sus cambios: el lienzo vuelve a la del disco.
+        if gone.dirty() && filekind::is_sheet(&gone.rel) {
+            self.refresh_canvas_css();
+        }
         let next = self.tabs.close(&tabs::TabId::File(gone.key));
         if was_active {
             // Pasa a su vecina, o al documento si no queda nada.
@@ -2686,10 +2876,6 @@ impl App {
         let current = self.page.id == id && !self.page.filler;
         let Some(page) = (if current { Some(&self.page) } else { self.pages.iter().find(|p| p.id == id) }) else { return };
         let name = page.name();
-        if page.dirty {
-            self.status = t!("status.css_close_dirty", path = name);
-            return;
-        }
         let next = self.tabs.close(&tabs::TabId::Page(id));
         if current {
             match self.tabs.last_page().and_then(|last| self.pages.iter().position(|p| p.id == last)) {
@@ -2745,6 +2931,11 @@ impl App {
         std::iter::once(&self.page).chain(&self.pages).filter(|p| !p.filler).map(|p| (p.id, p.path.clone())).collect()
     }
 
+    /// Posición en `pages` de la página inactiva cuyo archivo tiene la clave `key`.
+    fn inactive_page(&self, key: &Path) -> Option<usize> {
+        self.pages.iter().position(|p| !p.filler && p.path.as_deref().is_some_and(|p| site::file_key(p) == key))
+    }
+
     /// Abre la página `path` en una pestaña nueva y la activa, con la raíz de sitio de la página
     /// activa si está dentro. Si ya está abierta, solo la activa.
     fn open_page(&mut self, path: &Path) -> Result<(), String> {
@@ -2755,14 +2946,21 @@ impl App {
     /// `open_page` dándole la raíz de sitio que se prefiere (`root`, si la página está dentro;
     /// si no, la que tenía en Recientes o su carpeta: `pick_root`).
     fn open_page_in(&mut self, path: &Path, root: Option<PathBuf>) -> Result<(), String> {
-        let key = site::file_key(path);
-        if let Some(id) = find_page(&self.open_pages(), &key) {
+        if let Some(id) = find_page(&self.open_pages(), &site::file_key(path)) {
             self.activate_tab(&tabs::TabId::Page(id));
             return Ok(());
         }
-        // Si el archivo ya está abierto como texto (lo dejó así «Reemplazar en el sitio» o una
-        // plantilla actualizada), la página nace de ese texto, con sus cambios, y el búfer se cierra:
-        // nunca dos copias del mismo archivo.
+        let page = self.load_page(path, root)?;
+        self.push_page(page);
+        self.remember_current();
+        Ok(())
+    }
+
+    /// La página del archivo `path` (que no está abierta como página), sin ponerla en la fila. Si
+    /// el archivo ya está abierto como texto (lo deja así una plantilla actualizada), la página
+    /// nace de ese texto, con sus cambios, y el búfer se cierra: nunca dos copias del mismo archivo.
+    fn load_page(&mut self, path: &Path, root: Option<PathBuf>) -> Result<Page, String> {
+        let key = site::file_key(path);
         let buf = self.find_buf(&key);
         let (text, bom, dirty) = opened_page_text(buf.map(|i| &self.text_files[i]), || read_page(path))?;
         let doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
@@ -2781,9 +2979,7 @@ impl App {
                 p.redo_log.retain(keep);
             }
         }
-        self.push_page(page);
-        self.remember_current();
-        Ok(())
+        Ok(page)
     }
 
     /// Una página nueva sin ruta («Sin título N») con el HTML `html`, activa.
@@ -3005,6 +3201,10 @@ impl App {
         if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT)) {
             target.set_extension(template::TEMPLATE_EXT);
         }
+        // Antes de convertir la página: si el destino está abierto en otra pestaña, no se guarda.
+        if self.target_taken(&target) {
+            return;
+        }
         let html = self.page.doc.to_saved_html().html;
         let mut tpl = match template::make_template(&html) {
             Ok(t) => t,
@@ -3202,9 +3402,13 @@ impl App {
         let mut skipped = 0usize;
         let root = self.site_root();
         for f in search_order(&self.site_files, &cur) {
-            let text = match self.tab_index(&f.path) {
-                Some(i) => Some(self.text_files[i].text.clone()),
-                None => root
+            // Una página abierta en otra pestaña va con sus cambios, como su texto de vista: un
+            // reemplazo se le aplica a ella (`replace_page_text`).
+            let open = self.file_key_of(&f.path).and_then(|k| self.inactive_page(&k));
+            let text = match (open, self.tab_index(&f.path)) {
+                (Some(p), _) => Some(eol::view_text(&self.pages[p].doc.to_saved_html().html).into_owned()),
+                (None, Some(i)) => Some(self.text_files[i].text.clone()),
+                (None, None) => root
                     .as_deref()
                     .and_then(|r| site::resolve_in_root(r, &f.path))
                     .filter(|abs| std::fs::metadata(abs).is_ok_and(|m| m.len() <= MAX_FILE))
@@ -4234,8 +4438,8 @@ impl App {
         }
         // Lo que se muestra es la pestaña activa (en el lenguaje de su tipo) o el documento.
         let (text, kind, server) = match self.active_file.as_deref().and_then(|k| self.find_buf(k)).map(|i| &self.text_files[i]) {
-            // Una pestaña con la extensión de una página de servidor (la que deja «Reemplazar en el
-            // sitio») también pinta sus bloques de servidor.
+            // Una pestaña con la extensión de una página de servidor también pinta sus bloques de
+            // servidor.
             Some(buf) => (buf.text.clone(), active_lang(Some(&buf.rel)), site::is_server_page(&buf.rel)),
             None => {
                 // `code_text` es el documento tal cual, con sus fines de línea; a la vista va su
@@ -4545,42 +4749,24 @@ impl App {
         self.run_guarded(cmd, Guard::Unlocked)
     }
 
+    /// Ejecuta `cmd` en la página del lienzo (`execute_guarded`) y lleva el resultado a las vistas.
     fn run_guarded(&mut self, cmd: Box<dyn Command>, guard: Guard) -> Option<Vec<Patch>> {
-        // Una página de servidor con el diseño bloqueado solo se edita en la vista de código.
-        let server = self.page.doc.is_server();
-        if server && guard == Guard::Design && !self.page.doc.design_editable() {
-            self.status = t("status.server_locked_design");
-            return None;
-        }
-        // En una página de plantilla, lo que fija la plantilla no se cambia: la orden se
-        // aplica, se compara y, si lo tocó, se revierte y se olvida. En una página de servidor
-        // las marcas de plantilla son comentarios corrientes; lo que se vigila es que el
-        // resultado de una orden del diseño se pueda guardar conservando el texto.
-        let checked = if server { guard == Guard::Design } else { guard != Guard::Unlocked };
-        let before = if checked { self.page.doc.to_saved_html().html } else { String::new() };
-        let locked = checked && !server && template::locked_text(&before).is_some();
-        let patches = match self.page.history.execute(&mut self.page.doc, cmd) {
-            Ok(patches) => patches,
-            Err(e) => {
-                self.status = format!("⚠ {e}");
-                return None;
+        match execute_guarded(&mut self.page, cmd, guard) {
+            Ran::Done(patches) => {
+                self.project(&patches);
+                self.status.clear();
+                Some(patches)
             }
-        };
-        let refusal = if locked {
-            guard_locked(&before, &self.page.doc.to_saved_html().html).err()
-        } else if server && checked {
-            server_refusal(&before, &self.page.doc.to_saved_html(), self.page.doc.design_editable())
-        } else {
-            None
-        };
-        match refusal {
-            Some(why) => {
-                let back = self.page.history.discard_last(&mut self.page.doc).unwrap_or_default();
+            Ran::Failed(why) => {
+                self.status = why;
+                None
+            }
+            Ran::Refused { why, applied, back } => {
                 // El lienzo pudo mostrar ya el cambio (texto escrito en él): se le envía y se
                 // deshace (una recarga basta si alguno recarga), y la vista de código vuelve al
-                // texto del documento. Lo que se podía rehacer sigue igual (`discard_last`).
-                if !patches.contains(&Patch::Reload) {
-                    self.project(&patches);
+                // texto del documento.
+                if !applied.contains(&Patch::Reload) {
+                    self.project(&applied);
                 }
                 self.project(&back);
                 // Los nodos vueltos a crear en el lienzo no llevan las marcas de bloqueo.
@@ -4589,16 +4775,6 @@ impl App {
                 self.page.code_force = true;
                 self.status = why;
                 None
-            }
-            None => {
-                self.page.doc_version += 1;
-                self.page.undo_log.push(Step::Doc);
-                self.page.redo_log.clear();
-                self.project(&patches);
-                self.page.dirty = true;
-                self.page.code_dirty = true;
-                self.status.clear();
-                Some(patches)
             }
         }
     }
@@ -4640,7 +4816,7 @@ impl App {
         // aunque el texto no cambie (guardar otra vez, volver a vincular la misma hoja).
         let reports = matches!(
             msg,
-            FromWebview::Save | FromWebview::SaveAs | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
+            FromWebview::Save | FromWebview::SaveAs | FromWebview::SaveAll | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
                 | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser
@@ -4964,10 +5140,15 @@ impl App {
             FromWebview::Redo => self.redo(),
             FromWebview::Open => self.open_dialog(),
             FromWebview::Save => {
-                self.save(false);
+                let tab = self.active_tab_id();
+                self.save_tab(&tab, false);
             }
+            // «Guardar como» es de páginas: la del lienzo, aunque la pestaña activa sea un archivo.
             FromWebview::SaveAs => {
-                self.save(true);
+                self.save_tab(&tabs::TabId::Page(self.page.id), true);
+            }
+            FromWebview::SaveAll => {
+                self.save_all();
             }
             FromWebview::CloseDocument => self.close_document(),
             FromWebview::Revert => {
@@ -5764,6 +5945,13 @@ impl App {
     /// cambios, sin historial ni selección. Lo hacen Revertir y «Guardar como» con otra extensión
     /// (que cambia cómo se lee el archivo). Las pestañas y sus pasos de deshacer siguen valiendo.
     fn reparse_document(&mut self, text: &str, dialect: Dialect) {
+        self.reparse_page(text, dialect);
+        self.sync_shared();
+        self.reload_canvas_fresh();
+    }
+
+    /// `reparse_document` sin las vistas: solo la página de `self.page`.
+    fn reparse_page(&mut self, text: &str, dialect: Dialect) {
         self.page.doc = Document::parse_in(text, dialect);
         self.page.doc_version += 1;
         self.page.history = History::default();
@@ -5779,8 +5967,6 @@ impl App {
         self.page.code_force = true;
         // El fin de línea vuelve a ser el del disco, no el que se recordaba de lo descartado.
         self.page.doc_eol = eol::eol_of(text);
-        self.sync_shared();
-        self.reload_canvas_fresh();
     }
 
     /// Archivo → Nuevo: la maqueta `layout` en una página nueva sin ruta (ver `starters`).
@@ -5868,7 +6054,9 @@ impl App {
             self.status = t("status.preview_template");
             return;
         }
-        if !self.save(false) {
+        // El navegador lee del disco la página y lo que enlaza: se guardan ella y los archivos
+        // abiertos con cambios (sus hojas y scripts).
+        if !self.save_tab(&tabs::TabId::Page(self.page.id), false) || !self.save_tabs() {
             return;
         }
         if let Some(path) = self.page.path.clone() {
@@ -5877,7 +6065,38 @@ impl App {
         }
     }
 
-    fn save(&mut self, as_new: bool) -> bool {
+    /// Guarda una pestaña (Ctrl+S, la activa): una página, la del lienzo o una inactiva (`as_new`:
+    /// «Guardar como»), o el archivo de un búfer. Solo esa pestaña. `false` si no se guardó (falló,
+    /// no se debía o se canceló su «Guardar como»), con el motivo en la barra.
+    fn save_tab(&mut self, tab: &tabs::TabId, as_new: bool) -> bool {
+        match tab {
+            tabs::TabId::File(key) => self.save_file(key),
+            tabs::TabId::Page(id) if *id == self.page.id => self.save_page(as_new, true),
+            tabs::TabId::Page(id) => {
+                let saved = self.with_inactive_page(*id, |app| app.save_page(as_new, false)).unwrap_or(false);
+                // Pudo crear un archivo en el sitio de la página del lienzo.
+                self.refresh_files();
+                saved
+            }
+        }
+    }
+
+    /// Ejecuta `f` con la página inactiva `id` en `self.page` y después la devuelve a su sitio, sin
+    /// llevarla al lienzo ni a las vistas: solo para lo que no las toca (guardarla, con
+    /// `save_page(_, false)`). `None` si no está abierta.
+    fn with_inactive_page<R>(&mut self, id: PageId, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
+        let i = self.pages.iter().position(|p| p.id == id)?;
+        let shown = self.page.id;
+        std::mem::swap(&mut self.page, &mut self.pages[i]);
+        let result = f(self);
+        let i = self.pages.iter().position(|p| p.id == shown).expect("la página del lienzo sigue entre las abiertas");
+        std::mem::swap(&mut self.page, &mut self.pages[i]);
+        Some(result)
+    }
+
+    /// Guarda la página de `self.page` en su ruta o, sin ruta o con `as_new`, donde se elija.
+    /// `shown`: si es la del lienzo; si no (`with_inactive_page`), las vistas no se tocan.
+    fn save_page(&mut self, as_new: bool, shown: bool) -> bool {
         // Antes de preguntar dónde: si no se va a guardar, el diálogo sobra.
         let saved = self.page.doc.to_saved_html();
         if self.server_save_refused(&saved) {
@@ -5886,30 +6105,48 @@ impl App {
         let target = match (&self.page.path, as_new) {
             (Some(p), false) => p.clone(),
             _ => {
+                // El título dice qué página se guarda: con Guardar todo puede no ser la del lienzo.
                 let mut dialog = FileDialog::new()
+                    .set_title(t!("dialog.save_page_title", name = self.page.name()))
                     .add_filter("HTML", &PAGE_FILTER)
-                    .set_file_name(self.file_name());
+                    .set_file_name(proposed_file_name(self.page.path.as_deref()));
                 if let Some(dir) = self.page.path.as_deref().and_then(Path::parent) {
                     dialog = dialog.set_directory(dir);
                 }
-                match dialog.save_file() {
-                    Some(p) => p,
-                    None => return false,
+                let Some(target) = dialog.save_file() else { return false };
+                if self.target_taken(&target) {
+                    return false;
                 }
+                target
             }
         };
-        self.write_saved(target, saved)
+        self.write_saved(target, saved, shown)
     }
 
-    /// Guarda el documento en `target` (y las pestañas con cambios). Si es una plantilla,
-    /// actualiza las páginas hechas con ella, que quedan como pestañas sin guardar.
+    /// `true` (con el aviso en la barra) si `target` es el archivo de otra pestaña abierta: «Guardar
+    /// como» no escribe ahí (`save_as_target_is_free`). La página de `self.page` es la que se guarda.
+    fn target_taken(&mut self, target: &Path) -> bool {
+        let open: Vec<PathBuf> =
+            self.pages.iter().filter_map(|p| p.path.clone()).chain(self.text_files.iter().map(|b| b.abs.clone())).collect();
+        if save_as_target_is_free(target, &open) {
+            return false;
+        }
+        let name = target.file_name().map_or_else(|| target.display().to_string(), |n| n.to_string_lossy().into_owned());
+        self.status = t!("status.save_as_open_elsewhere", file = name);
+        true
+    }
+
+    /// Guarda el documento (la página del lienzo) en `target`. Si es una plantilla, actualiza las
+    /// páginas hechas con ella, que quedan como pestañas sin guardar.
     fn save_to(&mut self, target: PathBuf) -> bool {
         let saved = self.page.doc.to_saved_html();
-        self.write_saved(target, saved)
+        self.write_saved(target, saved, true)
     }
 
-    /// `save_to` con el texto ya calculado (`to_saved_html` reanaliza la página).
-    fn write_saved(&mut self, target: PathBuf, saved: SavedHtml) -> bool {
+    /// `save_to` con el texto ya calculado (`to_saved_html` reanaliza la página), para la página de
+    /// `self.page`; `shown`, si es la del lienzo (si no, las vistas no se tocan). Solo la página:
+    /// los archivos abiertos se guardan en sus pestañas.
+    fn write_saved(&mut self, target: PathBuf, saved: SavedHtml, shown: bool) -> bool {
         // Una página de servidor cuyo cambio no se puede trasladar a su texto no se guarda: se
         // escribiría el texto anterior y se daría por guardado lo editado. Sigue con cambios.
         if self.server_save_refused(&saved) {
@@ -5924,51 +6161,69 @@ impl App {
                 return false;
             }
         };
-        match write_page(&target, &saved.html, self.page.doc_bom) {
-            Ok(()) => {
-                // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
-                // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
-                let before = self.doc_layout();
-                self.set_path(Some(target.clone()));
-                let moved = before != self.doc_layout();
-                // Un documento nuevo, o guardado con otro nombre, pasa a ser un archivo reciente.
-                self.remember_current();
-                self.page.dirty = false;
-                // Lo guardado es ahora el punto de partida de las próximas ediciones.
-                let dialect = Dialect::of_path(&target.to_string_lossy());
-                if dialect == self.page.doc.dialect() {
-                    self.page.doc.rebase_source(&saved.html);
-                } else {
-                    // Guardado con otra extensión (de `.html` a `.aspx`, o al revés): el archivo se
-                    // lee de otra manera, así que el documento se rehace desde lo guardado.
-                    self.reparse_document(&saved.html, dialect);
-                }
-                self.status = save_status(&target, kept.as_ref(), &saved.mode);
-                let css_ok = self.save_tabs();
-                if moved {
-                    // Cambió la carpeta: los recursos relativos deben resolverse desde la nueva,
-                    // y las pestañas abiertas (ya guardadas donde estaban) dejan de ser de este sitio.
-                    self.text_files.clear();
-                    self.page.undo_log.retain(|s| matches!(s, Step::Doc));
-                    self.page.redo_log.retain(|s| matches!(s, Step::Doc));
-                    self.active_file = None;
-                    self.page.code_dirty = true;
-                    self.page.code_force = true;
-                    self.sync_overrides();
-                    self.sync_shared();
-                    self.reload_canvas();
-                }
-                self.refresh_files();
-                if self.is_template() {
-                    self.update_template_pages();
-                }
-                if self.auto_review {
-                    self.review_after_save();
-                }
-                css_ok
+        if let Err(e) = write_page(&target, &saved.html, self.page.doc_bom) {
+            self.status = t!("status.save_failed", error = e);
+            return false;
+        }
+        // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
+        // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
+        let before = self.doc_layout();
+        self.set_path(Some(target.clone()));
+        let moved = before != self.doc_layout();
+        // Un documento nuevo, o guardado con otro nombre, pasa a ser un archivo reciente.
+        self.remember_current();
+        self.page.dirty = false;
+        // Lo guardado es ahora el punto de partida de las próximas ediciones.
+        let dialect = Dialect::of_path(&target.to_string_lossy());
+        if dialect == self.page.doc.dialect() {
+            self.page.doc.rebase_source(&saved.html);
+        } else {
+            // Guardado con otra extensión (de `.html` a `.aspx`, o al revés): el archivo se
+            // lee de otra manera, así que el documento se rehace desde lo guardado.
+            self.reparse_page(&saved.html, dialect);
+            if shown {
+                self.sync_shared();
+                self.reload_canvas_fresh();
+            }
+        }
+        self.status = save_status(&target, kept.as_ref(), &saved.mode);
+        if shown {
+            if moved {
+                // Cambió la carpeta: los recursos relativos se resuelven desde la nueva. Los
+                // búferes abiertos y sus pasos de deshacer siguen valiendo (van por ruta absoluta).
+                self.page.code_dirty = true;
+                self.page.code_force = true;
+                self.sync_shared();
+                self.reload_canvas();
+            }
+            self.refresh_files();
+        }
+        // Una plantilla pone al día sus páginas, sea o no la del lienzo.
+        if self.is_template() {
+            self.update_template_pages();
+        }
+        if shown && self.auto_review {
+            self.review_after_save();
+        }
+        true
+    }
+
+    /// Guarda el búfer del archivo de clave `key` (`write_buf`). Sin cambios no se reescribe.
+    fn save_file(&mut self, key: &Path) -> bool {
+        let Some(i) = self.find_buf(key) else { return false };
+        // Para el aviso, sin el prefijo `\\?\` de la ruta canónica.
+        let path = recent::plain(&self.text_files[i].abs);
+        if !self.text_files[i].dirty() {
+            self.status = t!("status.saved", path = path.display());
+            return true;
+        }
+        match write_buf(&mut self.text_files[i], backup_store().as_deref()) {
+            Ok(kept) => {
+                self.status = format!("{}{}", t!("status.saved", path = path.display()), kept_note(kept.as_ref()));
+                true
             }
             Err(e) => {
-                self.status = t!("status.save_failed", error = e);
+                self.status = t!("status.save_failed", error = format!("{}: {e}", self.text_files[i].rel));
                 false
             }
         }
@@ -5985,23 +6240,16 @@ impl App {
         }
     }
 
-    /// Escribe las pestañas con cambios, cada una con la copia de su original (la primera vez)
-    /// y con el fin de línea que tenía su archivo. Añade el resultado a la barra de estado;
-    /// `false` si alguna no se pudo guardar.
+    /// Escribe todos los búferes con cambios (`write_buf`), para la vista previa en el navegador.
+    /// Añade el resultado a la barra de estado; `false` si alguno no se pudo guardar.
     fn save_tabs(&mut self) -> bool {
         let mut saved = 0;
         let mut errors = Vec::new();
         let mut kept = Vec::new();
         let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
-            let result = backups::keep_original(store.as_deref(), &tab.abs).and_then(|k| {
-                std::fs::write(&tab.abs, tab_on_disk(tab)).map_err(|e| e.to_string())?;
-                Ok(k)
-            });
-            match result {
+            match write_buf(tab, store.as_deref()) {
                 Ok(k) => {
-                    tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
-                    tab.saved = tab.text.clone();
                     saved += 1;
                     kept.extend(k);
                 }
@@ -6050,57 +6298,58 @@ impl App {
         self.status = msg;
     }
 
-    /// `true` si se puede continuar (nada pendiente, guardado, o descartado a propósito).
+    /// Al salir: `true` si se puede (nada pendiente, todo guardado, o descartado a propósito). Una
+    /// sola pregunta por todo lo pendiente (`unsaved_prompt`); «Sí» lo guarda todo.
     fn confirm_discard(&mut self) -> bool {
-        if !self.any_dirty() {
-            return true;
-        }
-        let active = (self.page.dirty && !self.page.filler).then(|| self.page.name());
-        let others = self.pages.iter().filter(|p| p.dirty && !p.filler).count()
-            + self.text_files.iter().filter(|b| b.dirty()).count();
+        let dirty: Vec<String> = self.dirty_tabs().iter().filter_map(|tab| self.tab_state(tab)).map(|(name, _)| name).collect();
+        let Some(text) = unsaved_prompt(&dirty) else { return true };
         let answer = MessageDialog::new()
             .set_level(MessageLevel::Warning)
             .set_title(t("dialog.unsaved_title"))
-            .set_description(unsaved_exit_text(active.as_deref(), others))
+            .set_description(text)
             .set_buttons(MessageButtons::YesNoCancel)
             .show();
         match answer {
-            MessageDialogResult::Yes => self.save_all(),
+            MessageDialogResult::Yes => self.save_all_noting("status.exit_save_failed"),
             MessageDialogResult::No => true,
             _ => false,
         }
     }
 
-    /// Guarda todo lo pendiente antes de salir: la página activa (con el diálogo de ruta si no la
-    /// tiene), las demás páginas con cambios y los búferes con cambios. `true` solo si se guardó
-    /// todo; si no, la barra dice qué quedó sin guardar y por qué.
+    /// Archivo → Guardar todo (Ctrl+Alt+S).
     fn save_all(&mut self) -> bool {
-        self.status.clear();
-        let mut ok = true;
-        if self.page.dirty && !self.page.filler {
-            // También guarda los búferes, y si es una plantilla pone al día sus páginas.
-            ok = self.save(false);
-        }
-        let mut untitled = Vec::new();
+        self.save_all_noting("status.save_all_failed")
+    }
+
+    /// Guarda todas las pestañas con cambios: primero las páginas (las que no tienen ruta, con su
+    /// «Guardar como»; una plantilla pone al día sus páginas abiertas como texto) y después los
+    /// archivos. Si una falla sigue con las demás: se guarda todo lo que se puede. `true` solo si se
+    /// guardó todo; si no, la barra lista lo que quedó sin guardar (con `failed_key`) y por qué.
+    fn save_all_noting(&mut self, failed_key: &str) -> bool {
+        let mut saved = Vec::new();
         let mut failed = Vec::new();
-        let store = backup_store();
-        for page in self.pages.iter_mut().filter(|p| p.dirty && !p.filler) {
-            match save_page_quietly(page, store.as_deref()) {
-                Ok(()) => {}
-                Err(None) => untitled.push(page.name()),
-                Err(Some(e)) => failed.push(format!("{}: {e}", page.name())),
+        for pages in [true, false] {
+            // Los archivos se miran después de guardar las páginas: una plantilla pudo cambiar alguno.
+            let pending = self.dirty_tabs().into_iter().filter(|tab| matches!(tab, tabs::TabId::Page(_)) == pages);
+            for tab in pending.collect::<Vec<_>>() {
+                let Some((name, _)) = self.tab_state(&tab) else { continue };
+                self.status.clear();
+                if self.save_tab(&tab, false) {
+                    saved.push(std::mem::take(&mut self.status));
+                } else {
+                    failed.push(unsaved_entry(&name, &self.status));
+                }
             }
         }
-        // Los búferes que quedan (todos, si la activa no tenía cambios).
-        ok &= self.save_tabs();
-        if !untitled.is_empty() {
-            self.status.push_str(&t!("status.exit_untitled", list = untitled.join(", ")));
-        }
-        if !failed.is_empty() {
-            self.status.push_str(&t!("status.exit_save_failed", list = failed.join("; ")));
-        }
+        self.status = if !failed.is_empty() {
+            t!(failed_key, list = failed.join("; "))
+        } else if saved.len() == 1 {
+            saved.remove(0)
+        } else {
+            t!("status.saved_all", n = saved.len())
+        };
         self.refresh_files();
-        ok && untitled.is_empty() && failed.is_empty()
+        failed.is_empty()
     }
 }
 
@@ -7284,6 +7533,32 @@ mod tests {
         }
         assert!(!CODE_HTML.contains("CloseFile") && !CODE_HTML.contains("ActivateFile") && !CODE_HTML.contains("id=\"tabs\""));
         assert!(!CODE_HTML.contains("__code.tabs") && !CODE_HTML.contains("tabs(data)"));
+    }
+
+    #[test]
+    fn save_all_is_in_the_file_menu_and_on_ctrl_alt_s_in_every_view() {
+        // Archivo → Guardar todo, justo después de Guardar como, con su atajo.
+        let menu = &POPUP_HTML_SRC[POPUP_HTML_SRC.find("id=\"m-file\"").expect("menú Archivo")..];
+        let menu = &menu[..menu.find("id=\"sub-recent\"").expect("fin de la lista de Archivo")];
+        let save_as = menu.find("data-msg=\"SaveAs\"").expect("Guardar como");
+        let save_all = menu.find("data-msg=\"SaveAll\"").expect("Guardar todo en Archivo");
+        assert!(save_as < save_all && !menu[save_as + 1..save_all].contains("data-msg"), "Guardar todo va tras Guardar como");
+        assert!(menu[save_all..].contains("data-i18n=\"menu.file.save_all\"") && menu[save_all..].contains("data-i18n=\"keys.save_all\""));
+        assert_eq!(t("keys.save_all"), "Ctrl+Alt+S");
+        assert!(serde_json::from_str::<FromWebview>(r#"{"type":"SaveAll"}"#).is_ok());
+        // Ctrl+Alt+S, con el foco en cualquier vista (antes que Ctrl+S, que también lleva la S).
+        let views = [
+            ("toolbar", TOOLBAR_HTML),
+            ("code", CODE_HTML),
+            ("panel", PANEL_HTML_SRC),
+            ("popup", POPUP_HTML_SRC),
+            ("canvas", include_str!("../assets/editor-inject.js")),
+        ];
+        for (name, src) in views {
+            assert!(src.contains("e.altKey ? 'SaveAll'"), "{name}: sin Ctrl+Alt+S");
+        }
+        // La Ayuda lo lista entre los atajos generales.
+        assert!(POPUP_HTML_SRC.contains("[t('menu.file.save_all'), t('keys.save_all')]"));
     }
 
     #[test]
@@ -8649,31 +8924,85 @@ mod tests {
     }
 
     #[test]
-    fn the_exit_dialog_names_the_page_only_when_it_is_all_that_is_pending() {
-        let one = unsaved_exit_text(Some("index.html"), 0);
-        assert!(one.contains("index.html"), "{one}");
+    fn the_unsaved_prompt_names_one_tab_and_counts_several() {
+        // Nada pendiente: no se pregunta.
+        assert_eq!(unsaved_prompt(&[]), None);
+        // Una sola pestaña: el texto de siempre, con su nombre.
+        let one = unsaved_prompt(&["index.html".to_string()]).expect("una pendiente");
         assert_eq!(one, t!("dialog.unsaved_text", file = "index.html"));
-        // Otra página o un búfer pendiente, o solo eso: el texto general.
-        assert_eq!(unsaved_exit_text(Some("index.html"), 1), t("dialog.unsaved_all_text"));
-        assert_eq!(unsaved_exit_text(None, 2), t("dialog.unsaved_all_text"));
-        assert!(!unsaved_exit_text(None, 1).contains("index.html"));
+        // Varias: cuántas, sin nombrar ninguna.
+        let dirty = ["index.html".to_string(), "main.css".to_string(), t!("tabs.untitled", n = 1)];
+        let many = unsaved_prompt(&dirty).expect("tres pendientes");
+        assert_eq!(many, t!("dialog.unsaved_many_text", count = 3));
+        assert!(many.contains('3') && !many.contains("index.html"), "{many}");
     }
 
     #[test]
-    fn an_inactive_page_is_saved_on_exit_only_if_it_has_a_path() {
-        let (root, _) = layout_fixture("exitsave");
-        let abs = root.join("b.html");
-        std::fs::write(&abs, "<p>viejo</p>").unwrap();
-        let mut page = Page::new(1, Document::parse("<p>nuevo</p>"), Some(abs.clone()), Some(root.clone()), false, Eol::Lf);
-        page.dirty = true;
-        assert_eq!(save_page_quietly(&mut page, None), Ok(()));
-        assert!(!page.dirty);
-        assert!(std::fs::read_to_string(&abs).unwrap().contains("nuevo"));
-        // «Sin título»: no hay dónde guardarla, y sigue con cambios.
-        let mut untitled = Page::new(2, Document::parse("<p>x</p>"), None, None, false, Eol::Lf);
-        untitled.dirty = true;
-        assert_eq!(save_page_quietly(&mut untitled, None), Err(None));
-        assert!(untitled.dirty);
+    fn save_as_refuses_a_file_open_in_another_tab() {
+        let base = std::env::temp_dir().join(format!("tk-save-as-free-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("web").join("css")).unwrap();
+        fs::create_dir_all(base.join("web").join("blog")).unwrap();
+        fs::write(base.join("web").join("index.html"), "").unwrap();
+        fs::write(base.join("web").join("css").join("a.css"), "").unwrap();
+        let open = vec![base.join("web").join("index.html"), base.join("web").join("css").join("a.css")];
+        // El mismo archivo por otro camino es el de otra pestaña.
+        assert!(!save_as_target_is_free(&base.join("web").join("blog").join("..").join("index.html"), &open));
+        assert!(!save_as_target_is_free(&base.join("web").join("css").join("a.css"), &open));
+        // En Windows, también con otras mayúsculas.
+        #[cfg(windows)]
+        assert!(!save_as_target_is_free(&base.join("WEB").join("Index.HTML"), &open));
+        // Un archivo nuevo, o uno que no está abierto, sí.
+        assert!(save_as_target_is_free(&base.join("web").join("otra.html"), &open));
+        assert!(save_as_target_is_free(&base.join("web").join("index.html"), &[]));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn save_as_proposes_a_file_name_without_spaces_for_an_untitled_page() {
+        // «Sin título N» es solo para mostrar: como nombre de archivo se propone el de un archivo nuevo.
+        assert_eq!(proposed_file_name(None), t("app.new_file_name"));
+        assert!(!proposed_file_name(None).contains(' '));
+        assert_eq!(proposed_file_name(Some(Path::new("web/index.html"))), "index.html");
+    }
+
+    /// Una página de plantilla: el pie lo fija la plantilla; `main` es su región editable.
+    const INSTANCE: &str = "<!DOCTYPE html>\n<html><!-- InstanceBegin template=\"/Templates/base.dwt\" -->\n<head><title>A</title></head>\n<body>\n\
+        <!-- InstanceBeginEditable name=\"main\" --><p>Pie común propio</p><!-- InstanceEndEditable -->\n<footer>Pie común</footer>\n</body>\n<!-- InstanceEnd --></html>\n";
+
+    #[test]
+    fn a_site_replace_on_a_page_is_an_undoable_step_of_that_page() {
+        let html = "<!DOCTYPE html>\n<html><head><title>A</title></head>\n<body>\n<p>Pie común</p>\n</body>\n</html>\n";
+        let mut page = Page::new(3, Document::parse(html), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let view = eol::view_text(&page.doc.to_saved_html().html).into_owned();
+        let len = view.encode_utf16().count();
+        let new = view.replace("Pie común", "Pie nuevo");
+        assert_eq!(replace_page_text(&mut page, len, &new), SiteReplace::Done);
+        assert!(page.dirty, "la página queda con cambios");
+        assert!(page.doc.to_saved_html().html.contains("Pie nuevo"));
+        assert!(matches!(page.undo_log.last(), Some(Step::Doc)), "un paso de su propio deshacer");
+        page.history.undo(&mut page.doc).expect("se deshace");
+        assert!(page.doc.to_saved_html().html.contains("Pie común"));
+        // Si cambió desde la búsqueda (ya no mide lo mismo), no se toca.
+        let mut changed = Page::new(4, Document::parse(html), None, None, false, Eol::Lf);
+        assert_eq!(replace_page_text(&mut changed, len + 1, &new), SiteReplace::Stale);
+        assert!(!changed.dirty && changed.undo_log.is_empty());
+    }
+
+    #[test]
+    fn a_site_replace_respects_what_the_template_fixes() {
+        let mut page = Page::new(5, Document::parse(INSTANCE), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let view = eol::view_text(&page.doc.to_saved_html().html).into_owned();
+        let len = view.encode_utf16().count();
+        // El pie lo fija la plantilla: no se cambia, y la página sigue como estaba.
+        let locked = view.replace("<footer>Pie común</footer>", "<footer>Pie nuevo</footer>");
+        assert_eq!(replace_page_text(&mut page, len, &locked), SiteReplace::Locked);
+        assert!(!page.dirty && page.undo_log.is_empty());
+        assert_eq!(page.doc.to_saved_html().html, INSTANCE);
+        // Dentro de su región editable, sí.
+        let free = view.replace("Pie común propio", "Pie nuevo propio");
+        assert_eq!(replace_page_text(&mut page, len, &free), SiteReplace::Done);
+        assert!(page.dirty);
     }
 
     #[test]

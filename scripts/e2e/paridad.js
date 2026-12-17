@@ -457,8 +457,10 @@ async function scenarioDialogs(root) {
     const a4 = await yes;
     const tabs = await until(async () => { const t = await codeTabs(s); return t.filter((x) => x.includes('●')).length >= 3 && t; });
     ok('reemplazar en el sitio: las demás páginas quedan como pestañas sin guardar', tabs, a4 + ' · ' + (tabs || await codeTabs(s)).join(' | '));
-    ok('…incluido index.html, que no estaba abierto', tabs && tabs.some((x) => x.includes('index.html') && x.includes('●')));
-    ok('…y nada se escribe en disco hasta guardar', fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('Pie común'));
+    ok('…incluido normal.html, que no estaba abierto y se abre como página', tabs && tabs.some((x) => x.includes('normal.html') && x.includes('●')));
+    // En index.html el pie lo fija su plantilla: no se cambia ni se abre, y el aviso lo dice.
+    ok('…pero no index.html, cuyo pie fija la plantilla', tabs && !tabs.some((x) => x.includes('index.html')) && /plantilla/.test(await s.toolbar.textContent('#status')));
+    ok('…y nada se escribe en disco hasta guardar', fs.readFileSync(path.join(root, 'normal.html'), 'utf8').includes('Pie común'));
     ok('…el documento abierto también cambia', (await codeText(s)).includes('Pie nuevo'));
   } finally { await close(s); }
 }
@@ -1187,7 +1189,8 @@ async function scenarioBackups(root) {
     ok('(abre el otro .php en su pestaña)', await openTab('llaves/clave.php'));
     await write('// x\n');
     await s.code.keyboard.press('Control+S');
-    const refused = await until(async () => /no se guardó: llaves\/clave\.php/.test(await status()), 5000);
+    // Ctrl+S guarda solo la pestaña activa: el aviso es el suyo.
+    const refused = await until(async () => /No se pudo guardar: llaves\/clave\.php/.test(await status()), 5000);
     ok('si no hay sitio para la copia, no se guarda y la barra lo dice', !!refused && read(key) === KEY, JSON.stringify([await status(), read(key)]));
 
     // Archivo → Mudar las copias .bak del sitio: las de antes pasan a la carpeta de copias.
@@ -3181,28 +3184,57 @@ async function scenarioTabs(root) {
     await s.toolbar.click('#tabs .tab:has-text("contacto.html")', { button: 'middle' });
     ok('el clic central cierra la pestaña', await until(async () => (await names()).join() === 'index.html,main.css', 3000), (await names()).join());
 
-    // Ctrl+W: la hoja sin guardar no se cierra (avisa); la página sí.
-    await s.toolbar.keyboard.press('Control+w');
-    ok('Ctrl+W con la hoja activa y sin guardar no la cierra y lo dice', await until(async () => /main\.css/.test(await s.toolbar.textContent('#status')) && (await names()).includes('main.css'), 3000));
+    // Cerrar una pestaña con cambios abre la pregunta nativa Guardar / No guardar / Cancelar, que
+    // aquí no se puede contestar: lo que sigue solo cierra pestañas sin cambios.
+    const dirtyTab = async (n) => (await codeTabs(s)).some((x) => x.includes(n) && x.includes('●'));
+    const statusText = () => s.toolbar.textContent('#status');
+    const indexFile = path.join(root, 'index.html');
+    const cssFile = path.join(root, 'css', 'main.css');
+
+    // Ctrl+Tab con un texto a medio escribir en el lienzo: primero llega la edición, luego el cambio
+    // de pestaña; la página queda con cambios y no se pierde lo escrito.
     await showFileTab(s, 'index.html');
     await until(async () => (await active()) === 'index.html', 3000);
+    await s.canvas.dblclick('h1.titulo');
+    await s.canvas.keyboard.type('Nuevo');
+    await s.canvas.keyboard.press('Control+Tab');
+    ok('Ctrl+Tab con un texto a medio escribir: pasa a la hoja y la página queda con cambios',
+      await until(async () => (await active()) === 'main.css' && (await dirtyTab('index.html')), 4000), (await codeTabs(s)).join(' | '));
+    await showFileTab(s, 'index.html');
+    ok('…y lo escrito llegó al documento', await until(async () => (await codeText(s)).includes('Nuevo'), 3000));
 
     // Clic en la hoja enlazada con su pestaña ya abierta: la activa, sin duplicarla.
     await s.toolbar.click('#linkedfiles button:has-text("css/main.css")');
     ok('clic en una hoja enlazada ya abierta: activa su pestaña sin duplicarla', await until(async () => (await active()) === 'main.css' && (await names()).join() === 'index.html,main.css', 3000), (await names()).join() + ' / ' + await active());
     ok('…y la fila sigue con la página activa (el código no la cambia)', (await linkedNames()).join() === 'css/main.css,js/falta.js', (await linkedNames()).join());
-    await showFileTab(s, 'index.html');
-    await until(async () => (await active()) === 'index.html', 3000);
 
-    // Ctrl+W con un texto a medio escribir en el lienzo: primero llega la edición, luego el cierre;
-    // la página queda sucia y abierta (no se cierra sin preguntar ni se pierde lo escrito).
-    await s.canvas.dblclick('h1.titulo');
-    await s.canvas.keyboard.type('Nuevo');
-    await s.canvas.keyboard.press('Control+w');
-    ok('Ctrl+W con un texto a medio escribir: la página sigue abierta y con cambios',
-      await until(async () => (await codeTabs(s)).some((x) => x.includes('index.html') && x.includes('●')), 4000), (await codeTabs(s)).join(' | '));
-    ok('…y lo escrito llegó al documento', (await codeText(s)).includes('Nuevo'));
-    ok('…con el aviso de siempre de pestaña con cambios', await until(async () => /index\.html/.test(await s.toolbar.textContent('#status')), 3000), await s.toolbar.textContent('#status'));
+    // Ctrl+S guarda la pestaña activa, y solo ella: la hoja, no la página.
+    await s.toolbar.focus('#tabs .tab.active');
+    await s.toolbar.keyboard.press('Control+s');
+    ok('Ctrl+S con la hoja activa la guarda', await until(() => fs.readFileSync(cssFile, 'utf8').includes('#ff0000'), 4000), fs.readFileSync(cssFile, 'utf8'));
+    ok('…y solo la hoja: su punto se va, y la página sigue con cambios y sin escribir',
+      await until(async () => !(await dirtyTab('main.css')), 3000) && await dirtyTab('index.html') && !fs.readFileSync(indexFile, 'utf8').includes('Nuevo'),
+      (await codeTabs(s)).join(' | '));
+    ok('…y el aviso nombra la hoja', /main\.css/.test(await statusText()), await statusText());
+
+    // Ctrl+W con la hoja ya guardada: se cierra sin preguntar.
+    await s.toolbar.keyboard.press('Control+w');
+    ok('Ctrl+W con la hoja guardada la cierra sin preguntar', await until(async () => (await names()).join() === 'index.html', 3000), (await names()).join());
+
+    // Guardar todo (Ctrl+Alt+S): la página y la hoja, que vuelve a tener cambios desde el panel.
+    await post({ type: 'SetFileDecl', path: 'css/main.css', rule: 0, name: 'color', value: '#00ff00' });
+    ok('(la hoja vuelve a tener cambios)', await until(() => dirtyTab('main.css'), 4000), (await codeTabs(s)).join(' | '));
+    await s.toolbar.focus('#tabs .tab.active');
+    await s.toolbar.keyboard.press('Control+Alt+s');
+    ok('Guardar todo (Ctrl+Alt+S) escribe la página y la hoja',
+      await until(() => fs.readFileSync(indexFile, 'utf8').includes('Nuevo') && fs.readFileSync(cssFile, 'utf8').includes('#00ff00'), 5000),
+      JSON.stringify([fs.readFileSync(indexFile, 'utf8').includes('Nuevo'), fs.readFileSync(cssFile, 'utf8')]));
+    ok('…y no queda ninguna pestaña con cambios', await until(async () => !(await codeTabs(s)).some((x) => x.includes('●')), 3000), (await codeTabs(s)).join(' | '));
+    ok('…con el aviso de cuántos archivos guardó', await until(async () => /Guardado todo: 2/.test(await statusText()), 3000), await statusText());
+    ok('Archivo tiene Guardar todo, tras Guardar como, con su atajo', await s.popup.evaluate(() => {
+      const b = document.querySelector('#m-file [data-msg="SaveAll"]');
+      return !!b && b.previousElementSibling.dataset.msg === 'SaveAs' && b.querySelector('kbd').textContent === 'Ctrl+Alt+S';
+    }));
 
     // El botón + abre el diálogo Nuevo; elegir una maqueta añade «Sin título 1».
     await s.toolbar.click('#newtab');

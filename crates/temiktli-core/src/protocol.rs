@@ -30,6 +30,8 @@ pub enum FromWebview {
     Open,
     Save,
     SaveAs,
+    /// Archivo → Guardar todo (Ctrl+Alt+S): todas las pestañas con cambios.
+    SaveAll,
     /// Arrastrando un elemento: ¿se puede soltar `id` en `place` ("before", "after" o "inside")
     /// de `target`? Rust responde con `InsertMark` (dónde caería) y `DropState`.
     DragOver { id: NodeId, target: NodeId, place: String },

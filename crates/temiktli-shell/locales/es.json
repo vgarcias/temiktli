@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "save_all": "Ctrl+Alt+S",
     "to_upper": "Ctrl+Mayús+U",
     "space": "Espacio",
     "ctrl": "Ctrl",
@@ -78,6 +79,7 @@
     },
     "page_title": "Menú",
     "file": {
+      "save_all": "Guardar todo",
       "preferences": "Preferencias…",
       "preview": "Vista previa en el navegador",
       "preview_title": "Guarda la página y la abre en el navegador predeterminado, con sus scripts funcionando",
@@ -486,7 +488,9 @@
   },
 
   "dialog": {
-    "unsaved_all_text": "Varios documentos abiertos tienen cambios sin guardar. ¿Quieres guardarlos todos?",
+    "close_unsaved_text": "«{file}» tiene cambios sin guardar. ¿Guardarlos antes de cerrar?",
+    "unsaved_many_text": "Hay {count} pestañas con cambios sin guardar. ¿Guardarlas?",
+    "save_page_title": "Guardar «{name}»",
     "csv_table_name": "{page}-tabla",
     "csv_filter": "Tablas (CSV, TSV)",
     "revert_title": "Revertir al disco",
@@ -606,7 +610,10 @@
   },
 
   "status": {
-    "exit_untitled": "⚠ No se cerró. Nunca guardado, sin dónde guardarse: {list}. Usa Guardar como antes de cerrar.",
+    "save_as_open_elsewhere": "⚠ {file} ya está abierto en otra pestaña",
+    "saved_all": "Guardado todo: {n} archivo(s)",
+    "save_all_failed": "⚠ No se pudo guardar: {list}",
+    "undo_now_page": "⚠ {file} está abierto ahora como página; ese paso ya no se puede deshacer",
     "exit_save_failed": "⚠ No se cerró. No se pudo guardar: {list}",
     "undo_stale": "⚠ El archivo {file} cambió desde otra página; ese paso ya no se puede deshacer",
     "undo_file_gone": "⚠ El archivo {file} no está en el sitio de esta página; ese paso ya no se puede deshacer",
@@ -755,7 +762,6 @@
     "cannot_open": "⚠ No se puede abrir «{path}»",
     "not_utf8": "⚠ «{path}» no está en UTF-8",
     "cannot_read": "⚠ No se pudo leer «{path}»: {error}",
-    "css_close_dirty": "⚠ «{path}» tiene cambios sin guardar: guarda antes de cerrar la pestaña",
     "css_already_linked": "«{path}» ya está vinculado al documento",
     "css_linked": "Vinculado «{path}» en el <head>",
     "css_no_head": "⚠ El documento no tiene </head> donde vincular la hoja",

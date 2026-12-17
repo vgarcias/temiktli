@@ -14,6 +14,7 @@
   },
 
   "keys": {
+    "save_all": "Ctrl+Alt+S",
     "to_upper": "Ctrl+Shift+U",
     "space": "Space",
     "ctrl": "Ctrl",
@@ -78,6 +79,7 @@
     },
     "page_title": "Menu",
     "file": {
+      "save_all": "Save all",
       "preferences": "Preferences…",
       "preview": "Preview in browser",
       "preview_title": "Saves the page and opens it in the default browser, with its scripts running",
@@ -486,7 +488,9 @@
   },
 
   "dialog": {
-    "unsaved_all_text": "Several open documents have unsaved changes. Do you want to save them all?",
+    "close_unsaved_text": "“{file}” has unsaved changes. Save them before closing?",
+    "unsaved_many_text": "{count} tabs have unsaved changes. Save them?",
+    "save_page_title": "Save “{name}”",
     "csv_table_name": "{page}-table",
     "csv_filter": "Tables (CSV, TSV)",
     "revert_title": "Revert to saved",
@@ -606,7 +610,10 @@
   },
 
   "status": {
-    "exit_untitled": "⚠ Not closed. Never saved, with nowhere to save: {list}. Use Save as before closing.",
+    "save_as_open_elsewhere": "⚠ {file} is already open in another tab",
+    "saved_all": "Saved all: {n} file(s)",
+    "save_all_failed": "⚠ Could not save: {list}",
+    "undo_now_page": "⚠ {file} is now open as a page; that step can no longer be undone",
     "exit_save_failed": "⚠ Not closed. Could not save: {list}",
     "undo_stale": "⚠ The file {file} changed from another page; that step can no longer be undone",
     "undo_file_gone": "⚠ The file {file} is not in this page's site; that step can no longer be undone",
@@ -755,7 +762,6 @@
     "cannot_open": "⚠ Cannot open “{path}”",
     "not_utf8": "⚠ “{path}” is not UTF-8",
     "cannot_read": "⚠ Could not read “{path}”: {error}",
-    "css_close_dirty": "⚠ “{path}” has unsaved changes: save before closing the tab",
     "css_already_linked": "“{path}” is already linked to the document",
     "css_linked": "Linked “{path}” in the <head>",
     "css_no_head": "⚠ The document has no </head> to link the stylesheet in",
