@@ -2205,7 +2205,7 @@ async function scenarioHistory(root) {
     await until(sheetDirty, 3000);
     await sleep(300);
     await s.panel.click('#history .h[data-done="0"]');
-    const stopped = await until(async () => /css\/hist\.css cambió desde otra página; ese paso ya no se puede deshacer/.test(await status()), 4000);
+    const stopped = await until(async () => /css\/hist\.css cambió después; ese paso ya no se puede deshacer/.test(await status()), 4000);
     ok('Editar la hoja a mano y saltar al principio: el salto se para con el aviso de la hoja', !!stopped, await status());
     ok('…en el paso de la hoja, que se descarta (deshecho solo «Escribir en el código»; lo escrito sigue)',
       (await histMarks(s)).join() === 'hecho,actual,rehacer' && !(await histLabels(s)).some((l) => /hist\.css/.test(l))
