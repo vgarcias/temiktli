@@ -413,6 +413,7 @@
   },
 
   "tabs": {
+    "linked_outside": "{path} (outside the site folder: it does not open here)",
     "linked": "Linked",
     "linked_missing": "{path} (file not found)",
     "new": "New page",
@@ -462,6 +463,8 @@
   },
 
   "units": {
+    "page_one": "{n} open page",
+    "page_other": "{n} open pages",
     "file_one": "{n} file",
     "file_other": "{n} files",
     "folder_one": "{n} subfolder",
@@ -488,6 +491,8 @@
   },
 
   "dialog": {
+    "pages_unbound_one": "\n\n{pages} will be left without a file: it stays open with its changes, and Save will ask where to save it.",
+    "pages_unbound_other": "\n\n{pages} will be left without a file: they stay open with their changes, and Save will ask where to save them.",
     "close_unsaved_text": "“{file}” has unsaved changes. Save them before closing?",
     "unsaved_many_text": "{count} tabs have unsaved changes. Save them?",
     "save_page_title": "Save “{name}”",
@@ -610,13 +615,15 @@
   },
 
   "status": {
-    "session_missing": "⚠ Could not find {count} file(s) from the last session",
+    "nothing_to_save": "Nothing to save",
+    "session_missing_one": "⚠ Could not find {n} file from the last session",
+    "session_missing_other": "⚠ Could not find {n} files from the last session",
     "save_as_open_elsewhere": "⚠ {file} is already open in another tab",
     "saved_all": "Saved all: {n} file(s)",
     "save_all_failed": "⚠ Could not save: {list}",
     "undo_now_page": "⚠ {file} is now open as a page; that step can no longer be undone",
     "exit_save_failed": "⚠ Not closed. Could not save: {list}",
-    "undo_stale": "⚠ The file {file} changed from another page; that step can no longer be undone",
+    "undo_stale": "⚠ The file {file} changed afterwards; that step can no longer be undone",
     "undo_file_gone": "⚠ The file {file} is not in this page's site; that step can no longer be undone",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "The page sees {seen} px of the {width} px requested: it does not fit.",

@@ -413,6 +413,7 @@
   },
 
   "tabs": {
+    "linked_outside": "{path} (hors du dossier du site : ne s'ouvre pas ici)",
     "linked": "Liés",
     "linked_missing": "{path} (fichier introuvable)",
     "new": "Nouvelle page",
@@ -462,6 +463,8 @@
   },
 
   "units": {
+    "page_one": "{n} page ouverte",
+    "page_other": "{n} pages ouvertes",
     "file_one": "{n} fichier",
     "file_other": "{n} fichiers",
     "folder_one": "{n} sous-dossier",
@@ -488,6 +491,8 @@
   },
 
   "dialog": {
+    "pages_unbound_one": "\n\n{pages} restera sans fichier : elle reste ouverte avec ses modifications, et Enregistrer demandera où l'enregistrer.",
+    "pages_unbound_other": "\n\n{pages} resteront sans fichier : elles restent ouvertes avec leurs modifications, et Enregistrer demandera où les enregistrer.",
     "close_unsaved_text": "« {file} » contient des modifications non enregistrées. Les enregistrer avant de fermer ?",
     "unsaved_many_text": "{count} onglets contiennent des modifications non enregistrées. Les enregistrer ?",
     "save_page_title": "Enregistrer « {name} »",
@@ -610,13 +615,15 @@
   },
 
   "status": {
-    "session_missing": "⚠ {count} fichier(s) de la dernière session introuvable(s)",
+    "nothing_to_save": "Rien à enregistrer",
+    "session_missing_one": "⚠ {n} fichier de la dernière session introuvable",
+    "session_missing_other": "⚠ {n} fichiers de la dernière session introuvables",
     "save_as_open_elsewhere": "⚠ {file} est déjà ouvert dans un autre onglet",
     "saved_all": "Tout enregistré : {n} fichier(s)",
     "save_all_failed": "⚠ Impossible d'enregistrer : {list}",
     "undo_now_page": "⚠ {file} est maintenant ouvert comme page ; cette étape ne peut plus être annulée",
     "exit_save_failed": "⚠ Fermeture annulée. Impossible d'enregistrer : {list}",
-    "undo_stale": "⚠ Le fichier {file} a été modifié depuis une autre page ; cette étape ne peut plus être annulée",
+    "undo_stale": "⚠ Le fichier {file} a été modifié depuis ; cette étape ne peut plus être annulée",
     "undo_file_gone": "⚠ Le fichier {file} n'est pas dans le site de cette page ; cette étape ne peut plus être annulée",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "La page voit {seen} px sur les {width} px demandés : elle ne tient pas.",

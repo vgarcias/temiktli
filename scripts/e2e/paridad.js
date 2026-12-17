@@ -3108,7 +3108,7 @@ async function scenarioScale(root) {
 async function scenarioTabs(root) {
   console.log('\n● Fila de pestañas (index.html, contacto.html)');
   fs.writeFileSync(path.join(root, 'index.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Inicio</title>\n'
-    + '<link rel="stylesheet" href="css/main.css">\n<script src="js/falta.js"></script>\n</head>\n<body>\n<h1 class="titulo">Inicio</h1>\n<p id="fin">Texto</p>\n'
+    + '<link rel="stylesheet" href="css/main.css">\n<script src="js/falta.js"></script>\n<link rel="stylesheet" href="./css/main.css">\n</head>\n<body>\n<h1 class="titulo">Inicio</h1>\n<p id="fin">Texto</p>\n'
     + '<div style="height:3000px"></div>\n<p id="pie">Pie</p>\n</body>\n</html>\n');
   fs.writeFileSync(path.join(root, 'contacto.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Contacto</title>\n'
     + '<link rel="stylesheet" href="css/main.css">\n</head>\n<body>\n<h2>Contacto</h2>\n</body>\n</html>\n');
@@ -3122,9 +3122,10 @@ async function scenarioTabs(root) {
     ok('al abrir index.html hay una pestaña de página', (await names()).join() === 'index.html', (await names()).join());
     ok('…y la fila ya no está en la vista de código', !(await s.code.$('#tabs')));
 
-    // La fila de enlazados: la hoja y el script que la página enlaza; el que no existe, en rojo.
+    // La fila de enlazados: la hoja y el script que la página enlaza; el que no existe, en rojo. La
+    // hoja también está enlazada como ./css/main.css: es el mismo archivo y sale una sola vez.
     const linkedNames = () => s.toolbar.$$eval('#linkedfiles button', (bs) => bs.map((b) => b.textContent)).catch(() => []);
-    ok('la fila de enlazados lista css/main.css y js/falta.js', await until(async () => (await linkedNames()).join() === 'css/main.css,js/falta.js', 4000), (await linkedNames()).join());
+    ok('la fila de enlazados lista css/main.css y js/falta.js (./css/main.css, repetida, no sale dos veces)', await until(async () => (await linkedNames()).join() === 'css/main.css,js/falta.js', 4000), (await linkedNames()).join());
     const rowBox = () => s.toolbar.evaluate(() => {
       const r = (id) => document.getElementById(id).getBoundingClientRect();
       return { row: r('linked').height, tabsBottom: r('tabrow').bottom, rowTop: r('linked').top, statusTop: r('status').top, statusH: r('status').height, view: window.innerHeight };
@@ -3161,6 +3162,16 @@ async function scenarioTabs(root) {
     await until(() => s.canvas.$('p#fin'));
     ok('al volver a index.html la selección sigue', await until(async () => (await domSelected(s)) === 'p#fin', 4000), await domSelected(s));
     ok('…y el lienzo recupera su desplazamiento', await until(async () => Math.abs((await scrollY()) - 500) <= 2, 4000), String(await scrollY()));
+
+    // Renombrar desde Archivos una página abierta inactiva (nadie la enlaza: sin diálogo): su pestaña
+    // pasa al nombre nuevo y su ruta también (al guardarla no se recrearía el archivo viejo).
+    const tabTitle = (n) => s.toolbar.$$eval('#tabs .tab', (ts, n) => (ts.find((t) => t.textContent.includes(n)) || {}).title || '', n);
+    await post({ type: 'RenamePath', path: 'contacto.html', new_name: 'contact.html' });
+    ok('renombrar contacto.html (inactiva) desde Archivos: su pestaña pasa a contact.html',
+      await until(async () => (await names()).join() === 'index.html,contact.html' && fs.existsSync(path.join(root, 'contact.html')), 4000), (await names()).join());
+    ok('…con la ruta nueva', /[\\/]contact\.html/.test(await tabTitle('contact.html')), await tabTitle('contact.html'));
+    await post({ type: 'RenamePath', path: 'contact.html', new_name: 'contacto.html' });
+    ok('…y de vuelta a contacto.html', await until(async () => (await names()).join() === 'index.html,contacto.html' && /[\\/]contacto\.html/.test(await tabTitle('contacto.html')), 4000), (await names()).join());
 
     // Abrir una hoja y cambiar un color estando en contacto.html: index.html lo muestra al volver.
     await s.toolbar.click('#linkedfiles button:has-text("css/main.css")');
@@ -3237,6 +3248,8 @@ async function scenarioTabs(root) {
       JSON.stringify([fs.readFileSync(indexFile, 'utf8').includes('Nuevo'), fs.readFileSync(cssFile, 'utf8')]));
     ok('…y no queda ninguna pestaña con cambios', await until(async () => !(await codeTabs(s)).some((x) => x.includes('●')), 3000), (await codeTabs(s)).join(' | '));
     ok('…con el aviso de cuántos archivos guardó', await until(async () => /Guardado todo: 2/.test(await statusText()), 3000), await statusText());
+    await s.toolbar.keyboard.press('Control+Alt+s');
+    ok('Guardar todo sin nada pendiente lo dice (no «0 archivos»)', await until(async () => /Nada que guardar/.test(await statusText()), 3000), await statusText());
     ok('Archivo tiene Guardar todo, tras Guardar como, con su atajo', await s.popup.evaluate(() => {
       const b = document.querySelector('#m-file [data-msg="SaveAll"]');
       return !!b && b.previousElementSibling.dataset.msg === 'SaveAs' && b.querySelector('kbd').textContent === 'Ctrl+Alt+S';
@@ -3268,7 +3281,8 @@ async function scenarioTabsSession(root) {
   const summary = () => session().tabs.map(base).join() + ' / ' + session().active;
   const first = session();
   ok('la sesión guardada no incluye las páginas sin guardar («Sin título 1»)', first.tabs.map(base).join() === 'index.html,main.css' && first.active === 1, summary());
-  ok('…cada página guarda la raíz del sitio (y la hoja, solo su ruta)', first.tabs.length === 2 && !first.tabs[1].root && first.tabs[0].root && first.tabs[0].root.toLowerCase() === root.toLowerCase(), JSON.stringify(first.tabs));
+  const sameRoot = (t) => !!t.root && t.root.toLowerCase() === root.toLowerCase();
+  ok('…cada pestaña guarda la raíz del sitio (la página y también la hoja)', first.tabs.length === 2 && sameRoot(first.tabs[0]) && sameRoot(first.tabs[1]), JSON.stringify(first.tabs));
 
   // Arrancar sin argumento reabre index.html y la hoja; se abre contacto.html (tras la hoja) y queda activa.
   let s = await launch(APP, null, root);
@@ -3307,7 +3321,7 @@ async function scenarioTabsSession(root) {
   try {
     ok('un archivo de la sesión que falta se omite y el argumento se añade', await until(async () => (await names3()).join() === 'index.html,main.css,about.html', 6000), (await names3()).join());
     ok('…el argumento queda activo', await until(async () => (await s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent)).includes('about.html'), 3000));
-    ok('…y se avisa de cuántos faltaban', await until(async () => /No se encontraron 1 archivos de la última sesión/.test(await status()), 3000), await status());
+    ok('…y se avisa de cuántos faltaban (en singular)', await until(async () => /No se encontró 1 archivo de la última sesión/.test(await status()), 3000), await status());
     ok('…la sesión guardada ya no los menciona', await until(() => summary() === 'index.html,main.css,about.html / 2', 4000), summary());
   } finally {
     await close(s);
@@ -3321,6 +3335,22 @@ async function scenarioTabsSession(root) {
       await until(async () => (await codeTabs(s)).map((t) => t.replace(/[●×]/g, '')).join() === 'index.html,main.css,about.html'
         && (await s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent)).includes('index.html'), 6000),
       (await codeTabs(s)).join());
+    // Se cierra index.html: la sesión empieza por la hoja, que no tiene página del lienzo delante.
+    await s.toolbar.click('#tabs .tab:has-text("index.html")', { button: 'middle' });
+    ok('(sin index.html, la sesión empieza por la hoja)', await until(() => session().tabs.map(base).join() === 'main.css,about.html', 4000), summary());
+    ok('…y la hoja guarda la raíz del sitio', sameRoot(session().tabs[0]), JSON.stringify(session().tabs));
+  } finally { await close(s); }
+
+  // Arrancar con la hoja la primera: se reabre con la raíz guardada aunque aún no haya página.
+  s = await launch(APP, null, root);
+  const names4 = async () => (await codeTabs(s)).map((t) => t.replace(/[●×]/g, ''));
+  try {
+    ok('una hoja primera en la sesión se reabre (con su raíz), y la página detrás', await until(async () => (await names4()).join() === 'main.css,about.html', 6000), (await names4()).join() + ' / ' + await s.toolbar.textContent('#status'));
+    ok('…sin aviso de que no se pudo abrir', !/No se pudo abrir/.test(await s.toolbar.textContent('#status')), await s.toolbar.textContent('#status'));
+    ok('…y es la hoja del sitio (con su contenido)', await (async () => {
+      await s.toolbar.click('#tabs .tab:has-text("main.css")');
+      return until(async () => (await codeText(s)).includes('.titulo'), 3000);
+    })());
   } finally { await close(s); }
 }
 

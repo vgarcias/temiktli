@@ -413,6 +413,7 @@
   },
 
   "tabs": {
+    "linked_outside": "{path} (außerhalb des Website-Ordners: wird hier nicht geöffnet)",
     "linked": "Verknüpft",
     "linked_missing": "{path} (Datei nicht gefunden)",
     "new": "Neue Seite",
@@ -462,6 +463,8 @@
   },
 
   "units": {
+    "page_one": "{n} geöffnete Seite",
+    "page_other": "{n} geöffnete Seiten",
     "file_one": "{n} Datei",
     "file_other": "{n} Dateien",
     "folder_one": "{n} Unterordner",
@@ -488,6 +491,8 @@
   },
 
   "dialog": {
+    "pages_unbound_one": "\n\n{pages} hat danach keine Datei mehr: Sie bleibt mit ihren Änderungen geöffnet, und Speichern fragt, wohin sie gespeichert werden soll.",
+    "pages_unbound_other": "\n\n{pages} haben danach keine Datei mehr: Sie bleiben mit ihren Änderungen geöffnet, und Speichern fragt, wohin sie gespeichert werden sollen.",
     "close_unsaved_text": "„{file}“ hat ungespeicherte Änderungen. Vor dem Schließen speichern?",
     "unsaved_many_text": "{count} Tabs haben ungespeicherte Änderungen. Speichern?",
     "save_page_title": "„{name}“ speichern",
@@ -610,13 +615,15 @@
   },
 
   "status": {
-    "session_missing": "⚠ {count} Datei(en) der letzten Sitzung nicht gefunden",
+    "nothing_to_save": "Nichts zu speichern",
+    "session_missing_one": "⚠ {n} Datei der letzten Sitzung nicht gefunden",
+    "session_missing_other": "⚠ {n} Dateien der letzten Sitzung nicht gefunden",
     "save_as_open_elsewhere": "⚠ {file} ist bereits in einem anderen Tab geöffnet",
     "saved_all": "Alles gespeichert: {n} Datei(en)",
     "save_all_failed": "⚠ Konnte nicht gespeichert werden: {list}",
     "undo_now_page": "⚠ {file} ist jetzt als Seite geöffnet; dieser Schritt kann nicht mehr rückgängig gemacht werden",
     "exit_save_failed": "⚠ Nicht geschlossen. Konnte nicht gespeichert werden: {list}",
-    "undo_stale": "⚠ Die Datei {file} wurde in einer anderen Seite geändert; dieser Schritt kann nicht mehr rückgängig gemacht werden",
+    "undo_stale": "⚠ Die Datei {file} wurde danach geändert; dieser Schritt kann nicht mehr rückgängig gemacht werden",
     "undo_file_gone": "⚠ Die Datei {file} gehört nicht zur Website dieser Seite; dieser Schritt kann nicht mehr rückgängig gemacht werden",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "Die Seite sieht {seen} px der angeforderten {width} px: es passt nicht.",

@@ -413,6 +413,7 @@
   },
 
   "tabs": {
+    "linked_outside": "{path} (fuori dalla cartella del sito: non si apre qui)",
     "linked": "Collegati",
     "linked_missing": "{path} (il file non esiste)",
     "new": "Nuova pagina",
@@ -462,6 +463,8 @@
   },
 
   "units": {
+    "page_one": "{n} pagina aperta",
+    "page_other": "{n} pagine aperte",
     "file_one": "{n} file",
     "file_other": "{n} file",
     "folder_one": "{n} sottocartella",
@@ -488,6 +491,8 @@
   },
 
   "dialog": {
+    "pages_unbound_one": "\n\n{pages} resterà senza file: rimane aperta con le sue modifiche e Salva chiederà dove salvarla.",
+    "pages_unbound_other": "\n\n{pages} resteranno senza file: rimangono aperte con le loro modifiche e Salva chiederà dove salvarle.",
     "close_unsaved_text": "«{file}» ha modifiche non salvate. Salvarle prima di chiudere?",
     "unsaved_many_text": "{count} schede hanno modifiche non salvate. Salvarle?",
     "save_page_title": "Salva «{name}»",
@@ -610,13 +615,15 @@
   },
 
   "status": {
-    "session_missing": "⚠ Non sono stati trovati {count} file dell'ultima sessione",
+    "nothing_to_save": "Niente da salvare",
+    "session_missing_one": "⚠ Non è stato trovato {n} file dell'ultima sessione",
+    "session_missing_other": "⚠ Non sono stati trovati {n} file dell'ultima sessione",
     "save_as_open_elsewhere": "⚠ {file} è già aperto in un'altra scheda",
     "saved_all": "Tutto salvato: {n} file",
     "save_all_failed": "⚠ Impossibile salvare: {list}",
     "undo_now_page": "⚠ {file} ora è aperto come pagina; quel passo non si può più annullare",
     "exit_save_failed": "⚠ Non chiuso. Impossibile salvare: {list}",
-    "undo_stale": "⚠ Il file {file} è stato modificato da un'altra pagina; quel passaggio non si può più annullare",
+    "undo_stale": "⚠ Il file {file} è stato modificato in seguito; quel passaggio non si può più annullare",
     "undo_file_gone": "⚠ Il file {file} non è nel sito di questa pagina; quel passaggio non si può più annullare",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "La pagina vede {seen} px dei {width} px richiesti: non ci sta.",

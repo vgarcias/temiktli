@@ -413,6 +413,7 @@
   },
 
   "tabs": {
+    "linked_outside": "{path} (poza folderem witryny: nie otwiera się tutaj)",
     "linked": "Powiązane",
     "linked_missing": "{path} (plik nie istnieje)",
     "new": "Nowa strona",
@@ -462,6 +463,8 @@
   },
 
   "units": {
+    "page_one": "{n} otwarta strona",
+    "page_other": "{n} otwartych stron",
     "file_one": "{n} plik",
     "file_other": "{n} plików",
     "folder_one": "{n} podfolder",
@@ -488,6 +491,8 @@
   },
 
   "dialog": {
+    "pages_unbound_one": "\n\nBez pliku zostanie {pages}: pozostanie otwarta ze swoimi zmianami, a Zapisz zapyta, gdzie ją zapisać.",
+    "pages_unbound_other": "\n\nStrony, które zostaną bez pliku: {pages}. Pozostaną otwarte ze swoimi zmianami, a Zapisz zapyta, gdzie je zapisać.",
     "close_unsaved_text": "„{file}” ma niezapisane zmiany. Zapisać je przed zamknięciem?",
     "unsaved_many_text": "Karty z niezapisanymi zmianami: {count}. Zapisać je?",
     "save_page_title": "Zapisz „{name}”",
@@ -610,13 +615,15 @@
   },
 
   "status": {
-    "session_missing": "⚠ Nie znaleziono plików z ostatniej sesji: {count}",
+    "nothing_to_save": "Nic do zapisania",
+    "session_missing_one": "⚠ Nie znaleziono {n} pliku z ostatniej sesji",
+    "session_missing_other": "⚠ Nie znaleziono plików z ostatniej sesji: {n}",
     "save_as_open_elsewhere": "⚠ {file} jest już otwarty w innej karcie",
     "saved_all": "Zapisano wszystko: plików: {n}",
     "save_all_failed": "⚠ Nie udało się zapisać: {list}",
     "undo_now_page": "⚠ {file} jest teraz otwarty jako strona; tego kroku nie można już cofnąć",
     "exit_save_failed": "⚠ Nie zamknięto. Nie udało się zapisać: {list}",
-    "undo_stale": "⚠ Plik {file} został zmieniony na innej stronie; tego kroku nie można już cofnąć",
+    "undo_stale": "⚠ Plik {file} został później zmieniony; tego kroku nie można już cofnąć",
     "undo_file_gone": "⚠ Plik {file} nie należy do witryny tej strony; tego kroku nie można już cofnąć",
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "Strona widzi {seen} px z żądanych {width} px: nie mieści się.",
