@@ -43,8 +43,8 @@ reescriben.
 | Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ✅ Hecho en la Fase 6; desde la Fase 19, al arrancar se reabren las pestañas de la última sesión (ver la fila de la sesión, más abajo) y, si no hay nada que reabrir, aparece la pantalla de inicio (recientes, Nuevo y Abrir), que se cierra con Esc |
 | Archivos recientes | No | Sí, 12 (`settings.rs:237`) | ✅ Hecho en la Fase 6: 12, en **Archivo → Recientes** (con «Vaciar lista») y en la pantalla de inicio. Cada uno guarda la raíz de su sitio y la restaura al reabrirlo (`recent.rs`, en `config.json`) |
 | Revertir al disco | No | Sí (`app.rs:653`) | ✅ Hecho en la Fase 6: **Archivo → Revertir al disco** vuelve a leer el documento (solo él: las hojas abiertas no se tocan), vacía su historial y pregunta antes si hay cambios sin guardar |
-| Barra de archivos relacionados (CSS/JS enlazados) | Sí: bajo las pestañas, una fila con las hojas `<link rel="stylesheet">` y los `<script src>` locales de la página activa (resueltos contra su carpeta, sin duplicados, en orden); un clic abre o activa su pestaña y los que no existen salen en rojo y sin acción. Sin enlazados, la fila no ocupa sitio | Sí (`app.rs:1070`) | ✅ Hecho en la Fase 19 (e2e `pestañas`) |
-| Sesión: reabrir las pestañas al arrancar | Sí: `config.json` guarda las pestañas con archivo (no las páginas sin guardar), cada página con la raíz de su sitio, y cuál estaba activa; se actualiza al abrir, cerrar o activar una pestaña. Al arrancar se reabren en su orden con la misma activa, se omiten (con aviso) los archivos que ya no existen y un archivo pasado como argumento se añade como pestaña activa, sin duplicarla | No | ✅ Hecho en la Fase 19, fuera de la paridad (e2e `pestañas`) |
+| Barra de archivos relacionados (CSS/JS enlazados) | Sí: bajo las pestañas, una fila con las hojas `<link rel="stylesheet">` y los `<script src>` locales de la página activa (resueltos contra su carpeta, sin duplicados: el mismo archivo escrito de dos maneras sale una vez, en orden); un clic abre o activa su pestaña; los que no existen, o están fuera de la carpeta del sitio, salen en rojo y sin acción. Sin enlazados, la fila no ocupa sitio | Sí (`app.rs:1070`) | ✅ Hecho en la Fase 19 (e2e `pestañas`) |
+| Sesión: reabrir las pestañas al arrancar | Sí: `config.json` guarda las pestañas con archivo (no las páginas sin guardar), cada pestaña con la raíz de su sitio (un archivo de código, la de una página abierta que lo contiene o su carpeta: se reabre aunque no quede ninguna página delante), y cuál estaba activa; se actualiza al abrir, cerrar o activar una pestaña. Al arrancar se reabren en su orden con la misma activa, se omiten (con aviso) los archivos que ya no existen y un archivo pasado como argumento se añade como pestaña activa, sin duplicarla | No | ✅ Hecho en la Fase 19, fuera de la paridad (e2e `pestañas`) |
 | Vincular hoja de estilo | Sí (`site.rs:264`, botón Link en Archivos) | Sí | ✅ Temiktli |
 | Importar CSV/TSV como tabla; exportar tabla a CSV | Sí: **Etiquetas → Tabla desde CSV…** (UTF-8, separador `,` `;` o tabulador, primera fila como cabecera) y **Edición → Exportar tabla a CSV…** (UTF-8 con BOM, con copia del original si el archivo existe) (`csv.rs`) | Sí (`ui_main.rs:572, 591`) | ✅ Hecho en la Fase 12 |
 | Propiedades de página (título, fuente, colores) | Sí: **Archivo → Propiedades de página…**, un formulario en el menú; la fuente y los colores van a las reglas `body` y `a` de la primera hoja `.css` del sitio enlazada (si no hay, a un `<style>`), y solo se escribe lo que se cambió | Sí (`app.rs:1169-1198`) | ✅ Hecho en la Fase 12 |
@@ -419,9 +419,17 @@ barra mezcla páginas y archivos de código, y debajo, una fila de archivos enla
   de la izquierda si era la última).
 - **Sesión**: se guarda al abrir, cerrar o activar una pestaña, no con cada tecla, y se reabre al
   arrancar (§1.1). Las páginas sin título no entran; sin pestañas queda una página en blanco de relleno
-  que no cuenta para los cambios ni para la sesión.
+  que no cuenta para los cambios ni para la sesión (si se guarda tal cual, recibe su pestaña).
+- **Archivos y plantillas con varias páginas**: renombrar o borrar desde Archivos trata igual la página
+  del lienzo y las inactivas: siguen a su ruta nueva o, si su archivo se fue a la Papelera, quedan
+  abiertas como «Sin título N» con sus cambios (los diálogos las cuentan); «actualizar enlaces» no
+  reescribe en disco ninguna página abierta, sino su documento, como un paso de su deshacer. Guardar
+  una plantilla pone al día en memoria sus páginas abiertas, y «Nueva página desde plantilla» no
+  escribe sobre un archivo abierto en otra pestaña.
 - **Pendientes menores**: un renombrado hecho fuera de Temiktli de una página abierta queda como antes
-  (fuera de alcance); la búsqueda no tiene ámbito «páginas abiertas».
+  (fuera de alcance); la búsqueda no tiene ámbito «páginas abiertas»; en «Guardar todo», si una página
+  hecha con una plantilla se guarda antes que su plantilla, queda otra vez con cambios (la puesta al
+  día llega después) y hay que guardarla de nuevo.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
@@ -523,7 +531,7 @@ Detectados al leer el código; la migración los evita:
 | 19 | Varias páginas abiertas: modelo de pestañas y sesión (`tabs.rs`), páginas con su estado propio, archivos de código por ruta absoluta | Hecho (escenario e2e `pestañas`) |
 | 19 | Fila de pestañas en la franja (punto de cambios, cerrar, clic central, Ctrl+Tab, Ctrl+W, botón `+`) y barra de archivos enlazados | Hecho (e2e `pestañas`) |
 | 19 | Guardar la pestaña activa (Ctrl+S), Guardar todo (Ctrl+Alt+S), pregunta al cerrar una pestaña y al salir; «Reemplazar en el sitio» abre las páginas que cambia | Hecho (e2e `pestañas`; las preguntas nativas, a mano) |
-| 19 | Sesión: reabrir las pestañas al arrancar con la misma activa, omitir y avisar de las que faltan, argumento añadido como activo | Hecho (e2e `pestañas`, 52 comprobaciones) |
+| 19 | Sesión: reabrir las pestañas al arrancar con la misma activa, omitir y avisar de las que faltan, argumento añadido como activo | Hecho (e2e `pestañas`, 61 comprobaciones) |
 | 19 | Textos nuevos en 7 idiomas | Hecho |
 
 ---
