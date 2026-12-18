@@ -17,7 +17,10 @@
   let selected = null;
   let editing = null; // { el, original }
 
-  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  // Todo mensaje va con la versión de esta carga (`v` de la URL): Rust no aplica a otra página lo
+  // que mande un lienzo ya sustituido.
+  const loadVersion = Number((/[?&]v=(\d+)/.exec(location.search) || [])[1] || 0);
+  const send = (msg) => window.ipc.postMessage(JSON.stringify({ ...msg, v: loadVersion }));
   const byId = (id) => document.querySelector('[data-tk-id="' + id + '"]');
   const idOf = (el) => Number(el.getAttribute('data-tk-id'));
 
@@ -69,13 +72,12 @@
   }
   document.addEventListener('DOMContentLoaded', restoreScroll);
   window.addEventListener('load', () => { restoreScroll(); const s = storage(); if (s) s.removeItem(SCROLL_KEY); });
-  // Rust guarda en la página la altura a la que está (para reponerla al volver a ella). Va con la
-  // versión de esta carga (`v` de la URL): lo que mande un lienzo ya sustituido no cuenta.
-  const loadVersion = Number((/[?&]v=(\d+)/.exec(location.search) || [])[1] || 0);
+  // Rust guarda en la página la altura a la que está (para reponerla al volver a ella). Lo que
+  // mande un lienzo ya sustituido no cuenta.
   let scrollTimer = null;
   window.addEventListener('scroll', () => {
     clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(() => send({ type: 'CanvasScroll', v: loadVersion, y: window.scrollY }), 150);
+    scrollTimer = setTimeout(() => send({ type: 'CanvasScroll', y: window.scrollY }), 150);
   }, { passive: true });
 
   // ---------- Selección visual ----------

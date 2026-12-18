@@ -10,6 +10,10 @@ pub type NodeId = u64;
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "type")]
 pub enum FromWebview {
+    /// Un mensaje del lienzo con la versión de la carga que lo mandó (`v` en su JSON). No es un
+    /// mensaje más: lo envuelve quien lo recibe.
+    #[serde(skip)]
+    FromCanvas { v: u32, msg: Box<FromWebview> },
     /// Un webview terminó de cargar y pide el estado actual.
     Ready,
     /// La página del lienzo terminó de cargar (lo avisa el propio webview, no un script de la

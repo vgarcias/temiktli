@@ -1486,6 +1486,8 @@ struct Page {
     canvas_scroll: f64,
     /// Desplazamiento y cursor que devolvió la vista de código (opaco para Rust).
     code_view: Option<String>,
+    /// La versión de su última carga en el lienzo (`App::load_version`).
+    canvas_load: u32,
 }
 
 impl Page {
@@ -1523,6 +1525,7 @@ impl Page {
             filler: false,
             canvas_scroll: 0.0,
             code_view: None,
+            canvas_load: 0,
         }
     }
 
@@ -1655,6 +1658,48 @@ fn apply_late_source(page: &mut Page, html: &str) -> Option<String> {
     }
 }
 
+/// Como `apply_late_source`, con el texto escrito en el lienzo en el elemento `id` de `page`.
+fn apply_late_text(page: &mut Page, id: NodeId, text: &str) -> Option<String> {
+    // Sin texto propio que cambiar (no existe, o lleva código de servidor) no hay nada que hacer.
+    if page.doc.text(id).is_none_or(|now| now == text) {
+        return None;
+    }
+    match execute_guarded(page, Box::new(SetText::new(id, text.to_string())), Guard::Design) {
+        Ran::Done(_) => None,
+        Ran::Failed(why) | Ran::Refused { why, .. } => Some(why),
+    }
+}
+
+/// Qué se hace con un mensaje del lienzo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CanvasFate {
+    Handle,
+    /// Texto escrito en el lienzo de otra página: va a la suya (`apply_late_text`).
+    LateText,
+    Drop,
+}
+
+/// Qué se hace con `msg`, que mandó la carga `v` del lienzo: va por la `current`, y la página actual
+/// llegó en la `since`. Los ids de elementos solo valen en su carga; las órdenes sobre lo
+/// seleccionado, mientras siga la misma página (un segundo Ctrl+Z puede salir del lienzo que el
+/// primero hizo recargar).
+fn canvas_message_fate(msg: &FromWebview, v: u32, current: u32, since: u32) -> CanvasFate {
+    use FromWebview as M;
+    if v == current {
+        return CanvasFate::Handle;
+    }
+    let same_page = v >= since;
+    match msg {
+        M::EditText { .. } if !same_page => CanvasFate::LateText,
+        M::EditText { .. } | M::Select { .. } | M::MoveElement { .. } | M::DragOver { .. } | M::DragEnd | M::Contrast { .. } | M::Matches { .. } => {
+            CanvasFate::Drop
+        }
+        M::CanvasScroll { .. } => CanvasFate::Drop,
+        M::Undo | M::Redo | M::Delete | M::Copy | M::Paste if !same_page => CanvasFate::Drop,
+        _ => CanvasFate::Handle,
+    }
+}
+
 /// Cómo quedó un archivo en «Reemplazar en el sitio».
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SiteReplace {
@@ -1777,6 +1822,9 @@ struct App {
     status_seq: u64,
     shared: SharedRef,
     load_version: u32,
+    /// La de la primera carga desde que la página actual llegó al lienzo: lo que venga de una
+    /// anterior es de otra página.
+    canvas_since: u32,
     /// Ancho lógico del lienzo para probar diseño responsivo (`None` = todo el espacio).
     viewport: Option<u32>,
     /// "system" | "light" | "dark": el `prefers-color-scheme` que ve la página.
@@ -3336,6 +3384,7 @@ impl App {
         self.refresh_files();
         self.sync_shared();
         self.load_canvas(&format!("&fresh=1&at={}", self.page.canvas_scroll.max(0.0).round()));
+        self.canvas_since = self.load_version;
         match &self.page.review {
             Some((v, _)) if *v == self.page.doc_version => self.send_review(self.page.contrast),
             _ => eval(&self.popup, "window.__popup && window.__popup.reviewStale()"),
@@ -5113,7 +5162,31 @@ impl App {
         false
     }
 
+    /// Texto escrito en el lienzo de otra página (la de la carga `v`), que llega después de cambiar:
+    /// se aplica a ella si sigue abierta.
+    fn late_canvas_text(&mut self, v: u32, id: NodeId, text: &str) {
+        let Some(page) = self.pages.iter_mut().find(|p| p.canvas_load == v) else { return };
+        if let Some(why) = apply_late_text(page, id, text) {
+            self.status = why;
+        }
+        self.push_tabs();
+        self.push_state();
+    }
+
     fn handle(&mut self, msg: FromWebview) {
+        let msg = match msg {
+            FromWebview::FromCanvas { v, msg } => match canvas_message_fate(&msg, v, self.load_version, self.canvas_since) {
+                CanvasFate::Handle => *msg,
+                CanvasFate::Drop => return,
+                CanvasFate::LateText => {
+                    if let FromWebview::EditText { id, text } = *msg {
+                        self.late_canvas_text(v, id, &text);
+                    }
+                    return;
+                }
+            },
+            msg => msg,
+        };
         // El lienzo avisa del foco con cada pulsación: si no cambia de vista no hay nada que hacer
         // (ni estado que volver a mandar).
         if matches!(&msg, FromWebview::Focus { view } if focus_change(self.last_focus, view).is_none()) {
@@ -5223,7 +5296,7 @@ impl App {
                 }
             }
             // Ya atendidos al principio.
-            FromWebview::CanvasScroll { .. } | FromWebview::CodeView { .. } => {}
+            FromWebview::CanvasScroll { .. } | FromWebview::CodeView { .. } | FromWebview::FromCanvas { .. } => {}
             FromWebview::LinkCss { path } => self.link_css(&path),
             FromWebview::DeletePath { path } => self.delete_path(&path),
             FromWebview::RenamePath { path, new_name } => self.rename_path(&path, &new_name),
@@ -6283,6 +6356,7 @@ impl App {
 
     fn load_canvas(&mut self, extra: &str) {
         self.load_version += 1;
+        self.page.canvas_load = self.load_version;
         let dir = self.doc_layout().1;
         if let Err(e) = self.canvas.load_url(&format!("{}{extra}", canvas_url(&dir, self.load_version))) {
             eprintln!("load_url falló: {e}");
@@ -6586,7 +6660,7 @@ impl App {
             // No debería pasar: `f` cerró la página del lienzo. Antes que perder lo abierto, la que
             // se estaba usando pasa a ser la del lienzo.
             eprintln!("la página {shown} ya no está abierta: el lienzo pasa a la {}", self.page.id);
-            debug_assert!(false, "f cerró la página del lienzo");
+            debug_assert!(false, "{shown}");
             self.enter_page();
         }
         Some(result)
@@ -9399,6 +9473,52 @@ mod tests {
     }
 
     #[test]
+    fn a_message_from_an_old_canvas_never_reaches_another_page() {
+        use CanvasFate::{Drop, Handle, LateText};
+        // La página actual llegó al lienzo en la carga 5 y va por la 7.
+        let fate = |m: &FromWebview, v| canvas_message_fate(m, v, 7, 5);
+        let select = FromWebview::Select { id: 3 };
+        let text = FromWebview::EditText { id: 3, text: "x".into() };
+        assert_eq!((fate(&select, 7), fate(&select, 6), fate(&select, 4)), (Handle, Drop, Drop));
+        assert_eq!((fate(&text, 7), fate(&text, 6), fate(&text, 4)), (Handle, Drop, LateText));
+        for m in [FromWebview::Undo, FromWebview::Redo, FromWebview::Delete, FromWebview::Copy, FromWebview::Paste] {
+            assert_eq!((fate(&m, 7), fate(&m, 6), fate(&m, 4)), (Handle, Handle, Drop), "{m:?}");
+        }
+        for m in [FromWebview::Save, FromWebview::CloseActiveTab, FromWebview::ZoomCanvas { step: 1 }] {
+            assert_eq!((fate(&m, 6), fate(&m, 4)), (Handle, Handle), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn canvas_messages_carry_their_load() {
+        let m = canvas_message(r#"{"type":"Select","id":7,"v":4}"#).unwrap();
+        assert!(matches!(m, FromWebview::FromCanvas { v: 4, msg } if matches!(*msg, FromWebview::Select { id: 7 })));
+        assert!(matches!(canvas_message(r#"{"type":"Undo"}"#).unwrap(), FromWebview::Undo));
+        assert!(serde_json::from_str::<FromWebview>(r#"{"type":"FromCanvas","v":1,"msg":{"type":"Undo"}}"#).is_err());
+    }
+
+    #[test]
+    fn late_canvas_text_goes_to_its_page_unless_it_cannot() {
+        let mut page = Page::new(3, Document::parse("<p>uno</p>"), None, None, false, Eol::Lf);
+        let p = page.doc.outline().into_iter().find(|i| !i.text && page.doc.tag(i.id).as_deref() == Some("p")).unwrap().id;
+        assert_eq!(apply_late_text(&mut page, p, "dos"), None);
+        assert!(page.doc.to_saved_html().html.contains("<p>dos</p>") && page.dirty && page.undo_log.len() == 1);
+        assert_eq!(apply_late_text(&mut page, p, "dos"), None);
+        assert_eq!(page.undo_log.len(), 1, "el mismo texto no es un cambio");
+        let _ = apply_late_text(&mut page, 99_999, "x");
+        assert_eq!(page.undo_log.len(), 1, "un elemento que no existe no cambia nada");
+    }
+
+    #[test]
+    fn late_canvas_text_respects_the_template() {
+        let mut page = Page::new(5, Document::parse(INSTANCE), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let before = page.doc.to_saved_html().html;
+        let title = page.doc.outline().into_iter().find(|i| !i.text && page.doc.tag(i.id).as_deref() == Some("title")).unwrap().id;
+        assert_eq!(apply_late_text(&mut page, title, "otro"), Some(t("status.template_locked")));
+        assert_eq!(page.doc.to_saved_html().html, before);
+    }
+
+    #[test]
     fn late_code_reaches_its_own_page_as_an_undo_step() {
         let html = "<p>uno</p>\r\n<p>dos</p>\r\n";
         let mut page = Page::new(3, Document::parse(html), None, None, false, Eol::CrLf);
@@ -10423,7 +10543,24 @@ fn inside((x, y, w, h): Px, (px, py): (f64, f64)) -> bool {
 }
 
 fn forward(proxy: &EventLoopProxy<FromWebview>, body: &str) {
-    match serde_json::from_str::<FromWebview>(body) {
+    send_on(proxy, serde_json::from_str(body), body);
+}
+
+/// El mensaje del lienzo que hay en `body`, envuelto con la versión de su carga si la trae.
+fn canvas_message(body: &str) -> Result<FromWebview, serde_json::Error> {
+    #[derive(serde::Deserialize)]
+    struct Load {
+        v: Option<u32>,
+    }
+    let msg = serde_json::from_str(body)?;
+    Ok(match serde_json::from_str::<Load>(body)?.v {
+        Some(v) => FromWebview::FromCanvas { v, msg: Box::new(msg) },
+        None => msg,
+    })
+}
+
+fn send_on(proxy: &EventLoopProxy<FromWebview>, msg: Result<FromWebview, serde_json::Error>, body: &str) {
+    match msg {
         Ok(msg) => {
             let _ = proxy.send_event(msg);
         }
@@ -10685,7 +10822,7 @@ fn run() -> wry::Result<()> {
                 }
             }
         })
-        .with_ipc_handler(move |req| forward(&canvas_proxy, req.body()))
+        .with_ipc_handler(move |req| send_on(&canvas_proxy, canvas_message(req.body()), req.body()))
         .build_as_child(&window)?;
 
     let panel = webview_builder()
@@ -10731,6 +10868,7 @@ fn run() -> wry::Result<()> {
         status_seq: 0,
         shared,
         load_version: 0,
+        canvas_since: 0,
         viewport: None,
         theme: "system".into(),
         language: language_setting,

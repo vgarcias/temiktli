@@ -1388,6 +1388,61 @@ async function scenarioPick(root) {
       await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'Undo' })));
       return until(async () => { const t = await codeText(s); return t.includes('<!-- otra -->') && !t.includes('<!-- hoja -->'); }, 4000);
     })());
+
+    // Lo que un lienzo ya sustituido manda tarde lleva la versión de su carga (`v`): aquí sale del
+    // lienzo nuevo con la `v` del anterior, que es lo mismo que le llega a la aplicación.
+    const load = () => s.canvas.evaluate(() => Number((/[?&]v=(\d+)/.exec(location.search) || [])[1]));
+    const late = (m) => s.canvas.evaluate((x) => window.ipc.postMessage(JSON.stringify(x)), m);
+    const crumb = () => s.panel.$eval('#path .crumb.cur', (c) => c.textContent).catch(() => '');
+    const idIn = (sel) => s.canvas.$eval(sel, (e) => Number(e.dataset.tkId));
+    const foto = await tabId('foto.html'), otra = await tabId('otra.html');
+    await until(() => s.canvas.$('p.nota'), 5000);
+    await sleep(500);
+    const oldV = await load(), note = await idIn('p.nota'), head = await idIn('h1');
+    await go(otra);
+    await until(() => s.canvas.$('h2'), 5000);
+    await picks('h2', '<h2 id="dos">');
+    const two = await codeText(s);
+    await late({ type: 'Select', id: 1, v: oldV });
+    await late({ type: 'Select', id: 3, v: oldV });
+    await sleep(500);
+    ok('un clic del lienzo anterior no cambia lo elegido', (await crumb()) === 'h2', await crumb());
+    await late({ type: 'Delete', v: oldV });
+    await sleep(500);
+    ok('Supr del lienzo anterior no borra en esta página', (await codeText(s)) === two, (await codeText(s)).slice(-60));
+    await late({ type: 'EditText', id: note, text: 'Tardío', v: oldV });
+    await sleep(500);
+    const same = (await codeText(s)) === two;
+    await go(foto);
+    ok('el texto del lienzo anterior queda en su página', await until(async () => (await codeText(s)).includes('>Tardío</p>'), 4000) && same, String(same));
+
+    // Dos Ctrl+Z seguidos: el primero recarga el lienzo y el segundo sale aún del anterior.
+    await until(() => s.canvas.$('p.nota'), 5000);
+    for (const t of ['<!-- a1 -->', '<!-- a2 -->']) {
+      await s.code.focus('#src');
+      await codeCaret(s, '</body>');
+      await s.code.evaluate((x) => { document.execCommand('insertText', false, x); }, t);
+      await sleep(900);
+    }
+    const typed = (await codeText(s)).includes('<!-- a1 --><!-- a2 -->');
+    await until(() => s.canvas.$('p.nota'), 5000);
+    const v2 = await load();
+    await s.canvas.evaluate((v) => { for (let i = 0; i < 2; i++) window.ipc.postMessage(JSON.stringify({ type: 'Undo', v })); }, v2);
+    ok('dos Ctrl+Z seguidos deshacen dos pasos', typed && await until(async () => !/<!-- a[12] -->/.test(await codeText(s)), 4000), String(typed));
+
+    // La página de ese lienzo ya se cerró.
+    await go(otra);
+    await until(() => s.canvas.$('h2'), 5000);
+    await sleep(500);
+    const gone = await load();
+    await s.panel.evaluate((t) => window.ipc.postMessage(JSON.stringify({ type: 'CloseTab', tab: t })), otra);
+    await until(async () => !(await codeTabs(s)).some((t) => t.includes('otra.html')), 4000);
+    await go(foto);
+    await until(() => s.canvas.$('h1'), 5000);
+    const before = await codeText(s);
+    await late({ type: 'EditText', id: head, text: 'De nadie', v: gone });
+    await sleep(500);
+    ok('si su página ya no está abierta, no pasa nada', (await codeText(s)) === before && await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 60));
   } finally { await close(s); }
 }
 
