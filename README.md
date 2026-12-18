@@ -108,6 +108,10 @@ To build a local installer: `cargo install cargo-packager --locked`, and from `c
 
 To test the interface with automated tools (Windows): in a debug build (`cargo build`), the `TEMIKTLI_DEVTOOLS_PORT=9222` variable opens that WebView2 remote debugging port, which Playwright can connect to with `connectOverCDP`. The released version never opens it.
 
+## Requesting changes
+
+This repository does not accept pull requests. Any change, fix or improvement must be requested through an issue: [Open an issue](https://github.com/vgarcias/temiktli/issues/new).
+
 ## License
 
 [MIT](LICENSE)

@@ -108,6 +108,10 @@ Para generar un instalador local: `cargo install cargo-packager --locked`, y des
 
 Para probar la interfaz con herramientas automáticas (Windows): en una compilación de depuración (`cargo build`), la variable `TEMIKTLI_DEVTOOLS_PORT=9222` abre ese puerto de depuración remota de WebView2, al que se puede conectar Playwright con `connectOverCDP`. La versión publicada nunca lo abre.
 
+## Solicitar cambios
+
+Este repositorio no acepta pull requests. Cualquier cambio, corrección o mejora debe solicitarse mediante un *issue*: [Abrir un issue](https://github.com/vgarcias/temiktli/issues/new).
+
 ## Licencia
 
 [MIT](LICENSE)
