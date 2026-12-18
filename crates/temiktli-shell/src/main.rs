@@ -1538,7 +1538,7 @@ impl Page {
 }
 
 /// ¿Es `msg_tab` (`TabId::encode`, lo que manda la vista de código con lo escrito) la pestaña
-/// activa? Lo que se escribió antes de cambiar de pestaña llega tarde y no debe aplicarse a otra.
+/// activa? Lo que se escribió antes de cambiar de pestaña llega tarde y va a la suya, no a la activa.
 fn code_edit_target(active: Option<&tabs::TabId>, msg_tab: &str) -> bool {
     active.is_some_and(|a| tabs::TabId::decode(msg_tab).as_ref() == Some(a))
 }
@@ -1629,6 +1629,30 @@ fn execute_guarded(page: &mut Page, cmd: Box<dyn Command>, guard: Guard) -> Ran 
     page.dirty = true;
     page.code_dirty = true;
     Ran::Done(patches)
+}
+
+/// Lo tecleado en la vista de código para `page`, que ya no está en el lienzo: llegó después de
+/// cambiar de pestaña. Queda como un paso de su deshacer, sin tocar las vistas. Si la página
+/// cambió desde que la vista tuvo su texto, no se aplica: pisaría ese cambio. `Some`: el motivo
+/// por el que no se aplicó.
+fn apply_late_source(page: &mut Page, html: &str) -> Option<String> {
+    if page.code_dirty {
+        return None;
+    }
+    let html = eol::from_view(&page.code_text, html, page.doc_eol)?;
+    let key = page.selection.and_then(|id| page.doc.structural_key(id));
+    let step = ReplaceDocument::new(&html, page.doc.dialect()).named(StepName::new("step.type_code"));
+    match execute_guarded(page, Box::new(step), Guard::Typed) {
+        Ran::Done(patches) => {
+            if patches.contains(&Patch::Reload) {
+                page.selection = key.and_then(|k| page.doc.node_at_key(&k));
+            }
+            page.doc_eol = eol::eol_or(&html, page.doc_eol);
+            page.code_text = html;
+            None
+        }
+        Ran::Failed(why) | Ran::Refused { why, .. } => Some(why),
+    }
 }
 
 /// Cómo quedó un archivo en «Reemplazar en el sitio».
@@ -5063,17 +5087,36 @@ impl App {
         }
     }
 
+    /// HTML tecleado para una pestaña que ya no es la activa. `true`: es de la página del lienzo
+    /// (lo activo es un archivo) y sigue el camino normal; el de otra página se aplica aquí
+    /// (`apply_late_source`).
+    fn late_source(&mut self, tab: &str, html: &str) -> bool {
+        let Some(tabs::TabId::Page(id)) = tabs::TabId::decode(tab) else { return false };
+        if id == self.page.id {
+            return !self.page.code_dirty;
+        }
+        if let Some(page) = self.pages.iter_mut().find(|p| p.id == id) {
+            if let Some(why) = apply_late_source(page, html) {
+                self.status = why;
+            }
+            self.push_tabs();
+            self.push_state();
+        }
+        false
+    }
+
     fn handle(&mut self, msg: FromWebview) {
         // El lienzo avisa del foco con cada pulsación: si no cambia de vista no hay nada que hacer
         // (ni estado que volver a mandar).
         if matches!(&msg, FromWebview::Focus { view } if focus_change(self.last_focus, view).is_none()) {
             return;
         }
-        // Lo escrito en la vista de código antes de cambiar de pestaña llega tarde: el HTML no es
-        // de la pestaña activa y no se aplica a ella. El texto de un archivo sí vale siempre: va
-        // al suyo, por su clave (`set_file_text`), esté activo o no.
-        if let FromWebview::SetSource { tab, .. } = &msg
+        // Lo escrito en la vista de código antes de cambiar de pestaña llega tarde: no es de la
+        // pestaña activa, sino de la suya. El texto de un archivo va al suyo por su clave
+        // (`set_file_text`); el HTML, a su página si sigue abierta (`late_source`).
+        if let FromWebview::SetSource { tab, html } = &msg
             && !code_edit_target(Some(&self.active_tab_id()), tab)
+            && !self.late_source(tab, html)
         {
             return;
         }
@@ -9333,13 +9376,42 @@ mod tests {
     }
 
     #[test]
-    fn late_code_edit_for_another_tab_is_ignored() {
+    fn late_code_reaches_its_own_page_as_an_undo_step() {
+        let html = "<p>uno</p>\r\n<p>dos</p>\r\n";
+        let mut page = Page::new(3, Document::parse(html), None, None, false, Eol::CrLf);
+        page.code_text = html.into();
+        page.code_dirty = false;
+        // El mismo texto no es un cambio.
+        assert_eq!(apply_late_source(&mut page, "<p>uno</p>\n<p>dos</p>\n"), None);
+        assert!(!page.dirty && page.undo_log.is_empty());
+        assert_eq!(apply_late_source(&mut page, "<p>uno</p>\n<p>tres</p>\n"), None);
+        assert_eq!(page.doc.to_saved_html().html, "<p>uno</p>\r\n<p>tres</p>\r\n");
+        assert!(page.dirty && page.undo_log.len() == 1);
+        // La página cambió después por otro camino: lo tardío no lo pisa.
+        page.code_dirty = true;
+        assert_eq!(apply_late_source(&mut page, "<p>viejo</p>\n"), None);
+        assert!(page.doc.to_saved_html().html.contains("tres"));
+    }
+
+    #[test]
+    fn late_code_respects_what_the_template_locks() {
+        let mut page = Page::new(5, Document::parse(INSTANCE), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        page.code_text = INSTANCE.into();
+        page.code_dirty = false;
+        let before = page.doc.to_saved_html().html;
+        let edited = format!("{}<p>fuera</p>", eol::view_text(INSTANCE));
+        assert_eq!(apply_late_source(&mut page, &edited), Some(t("status.template_locked")));
+        assert_eq!(page.doc.to_saved_html().html, before);
+    }
+
+    #[test]
+    fn late_code_edit_is_not_for_the_active_tab() {
         use tabs::TabId;
         let page = TabId::Page(3);
         let sheet = TabId::File(PathBuf::from(r"C:\web\css\a.css"));
         assert!(code_edit_target(Some(&page), "p:3"));
         assert!(code_edit_target(Some(&sheet), &sheet.encode()));
-        // Lo que la vista de código escribió antes de cambiar de pestaña llega tarde: no se aplica.
+        // Lo que la vista de código escribió antes de cambiar de pestaña no es de la activa.
         assert!(!code_edit_target(Some(&page), "p:2"));
         assert!(!code_edit_target(Some(&page), &sheet.encode()));
         assert!(!code_edit_target(Some(&sheet), "p:3"));

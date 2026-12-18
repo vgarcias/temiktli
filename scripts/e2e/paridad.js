@@ -1366,6 +1366,28 @@ async function scenarioPick(root) {
     await s.canvas.dblclick('p.nota');
     await s.canvas.keyboard.type('Z');
     ok('tras escribir en el lienzo, el clic siguiente se marca', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
+
+    // Lo tecleado en una página se conserva aunque se cambie de pestaña antes de que se envíe solo
+    // (el mensaje sale del panel: la vista de código no pierde el foco, que también lo enviaría).
+    const go = (tab) => s.panel.evaluate((t) => window.ipc.postMessage(JSON.stringify({ type: 'ActivateTab', tab: t })), tab);
+    const tabId = async (name) => (await s.toolbar.$$eval('#tabs .tab', (ts) => ts.map((t) => [t.textContent, t.dataset.tab]))).find(([n]) => n.includes(name))[1];
+    for (const [name, to, starts] of [['foto.html', 'otra.html', 'otra'], ['foto.html', 'main.css', 'hoja']]) {
+      const note = `<!-- ${starts} -->`;
+      await go(await tabId(name));
+      await until(async () => (await codeText(s)).includes('<h1 class=titulo>'), 4000);
+      await s.code.focus('#src');
+      await codeCaret(s, '</body>');
+      await s.code.evaluate((t) => { document.execCommand('insertText', false, t); }, note);
+      await go(await tabId(to));
+      await until(async () => !(await codeText(s)).includes('<h1 class=titulo>'), 4000);
+      const other = await codeText(s);
+      await go(await tabId(name));
+      ok(`lo tecleado en la página se conserva al pasar en seguida a ${to}`, await until(async () => (await codeText(s)).includes(note + '</body>'), 4000) && !other.includes(note), (await codeTabs(s)).join(' | '));
+    }
+    ok('…y se deshace como un paso más', await (async () => {
+      await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'Undo' })));
+      return until(async () => { const t = await codeText(s); return t.includes('<!-- otra -->') && !t.includes('<!-- hoja -->'); }, 4000);
+    })());
   } finally { await close(s); }
 }
 
@@ -2996,14 +3018,17 @@ async function scenarioZoom(root) {
     ok('hasta 150 %', stored().canvas_zoom === 150, JSON.stringify(stored().canvas_zoom));
     await sleep(500);
     await s.canvas.click('p');
-    const overlay = await until(() => s.canvas.evaluate(() => {
+    const measure = () => s.canvas.evaluate(() => {
       const o = [...document.querySelectorAll('[data-tk-overlay]')].find((x) => x.style.outline);
       const p = document.querySelector('p');
       if (!o || o.style.display === 'none') return null;
       const a = o.getBoundingClientRect(), b = p.getBoundingClientRect();
       const d = Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width), Math.abs(a.height - b.height));
       return d <= 3 ? 'coincide' : 'diferencia ' + d;
-    }), 4000);
+    });
+    // El recuadro puede ser aún el de lo elegido antes: se espera a que llegue a su sitio.
+    let overlay = null;
+    await until(async () => { overlay = await measure(); return overlay === 'coincide'; }, 4000);
     ok('al 150 %, clic en el <p>: el recuadro coincide con el elemento', overlay === 'coincide', String(overlay));
     ok('…y el panel muestra un p seleccionado', !!(await until(() => s.panel.evaluate(() => /\bp\b/.test(document.body.innerText)), 4000)));
     // 4. La franja lo dice (el número; el espacio antes de `%` depende del idioma).
