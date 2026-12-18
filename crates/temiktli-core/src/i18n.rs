@@ -663,6 +663,7 @@ mod tests {
     const SOURCES: &[(&str, &str)] = &[
         ("main.rs", include_str!("../../temiktli-shell/src/main.rs")),
         ("pages.rs", include_str!("../../temiktli-shell/src/pages.rs")),
+        ("saving.rs", include_str!("../../temiktli-shell/src/saving.rs")),
         ("site.rs", include_str!("../../temiktli-shell/src/site.rs")),
         ("fileops.rs", include_str!("../../temiktli-shell/src/fileops.rs")),
         ("snippets.rs", include_str!("../../temiktli-shell/src/snippets.rs")),

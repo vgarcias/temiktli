@@ -15,6 +15,7 @@ mod pages;
 mod pieces;
 mod recent;
 mod relink;
+mod saving;
 mod site;
 mod snippets;
 mod starters;
@@ -49,6 +50,7 @@ use wry::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use wry::http::{Request, Response, header::CONTENT_TYPE};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 use pages::*;
+use saving::*;
 
 /// Documento nuevo: con el que arranca la aplicación, el de «Archivo → Nuevo → Página en blanco»
 /// y el que queda al cerrar el archivo. Como las maquetas (`starters.rs`), lleva siempre
@@ -755,46 +757,6 @@ fn head_with_piece(doc: &Document, piece: &ReadyPiece) -> Result<String, String>
         .ok_or_else(|| format!("⚠ {}", t("source.no_head")))
 }
 
-/// Mensaje de la barra de estado tras guardar: avisa si el archivo se reformateó entero.
-/// Si se acaba de guardar una copia del original (`kept`), dice dónde quedó: en la carpeta de
-/// copias o, si no pudo ser, con qué nombre al lado del archivo.
-fn save_status(target: &Path, kept: Option<&backups::Kept>, mode: &SaveMode) -> String {
-    let mut msg = t!("status.saved", path = target.display());
-    match mode {
-        SaveMode::Preserved => msg.push_str(&t("status.saved_preserved")),
-        SaveMode::Normalized(why) => msg.push_str(&t!("status.saved_normalized", why = why)),
-    }
-    msg.push_str(&kept_note(kept));
-    msg
-}
-
-/// Lo que el aviso de guardado dice de la copia del original: dónde quedó, si se hizo una.
-fn kept_note(kept: Option<&backups::Kept>) -> String {
-    match kept {
-        Some(backups::Kept::Stored(_)) => t("status.saved_backup"),
-        Some(backups::Kept::Beside(bak)) => {
-            bak.file_name().map(|name| t!("status.saved_backup_beside", name = name.to_string_lossy())).unwrap_or_default()
-        }
-        None => String::new(),
-    }
-}
-
-/// Nota para la barra de estado con las copias que se quedaron al lado de su archivo (la
-/// reserva cuando la carpeta de copias no pudo recibirlas). Vacía si no hay ninguna.
-fn beside_note(kept: &[backups::Kept]) -> String {
-    let names: Vec<String> = kept
-        .iter()
-        .filter_map(|k| match k {
-            backups::Kept::Beside(bak) => bak.file_name().map(|n| n.to_string_lossy().into_owned()),
-            backups::Kept::Stored(_) => None,
-        })
-        .collect();
-    if names.is_empty() {
-        return String::new();
-    }
-    t!("status.saved_backup_beside", name = names.join(", "))
-}
-
 /// Aviso tras pedir que se abra la carpeta de copias. Abierta, lo dice: dejar la barra vacía
 /// borraría sin decir nada un aviso anterior, quizá de un fallo.
 fn opened_status(result: std::io::Result<()>) -> String {
@@ -856,12 +818,6 @@ const PAGE_FILTER: [&str; 6] = ["html", "htm", template::TEMPLATE_EXT, "aspx", "
 const BACKUPS_COUNT_ENTRIES: usize = 5_000;
 const BACKUPS_COUNT_TIME: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// La carpeta de copias: `backups`, en la carpeta de datos de Temiktli (junto al programa en
-/// modo portable). `None` si el sistema no da una carpeta de datos.
-fn backup_store() -> Option<PathBuf> {
-    config::data_dir().map(|dir| dir.join("backups"))
-}
-
 /// El texto de una página en disco: UTF-8, sin la marca de orden de bytes (BOM), y si la tenía.
 /// Si no se puede leer o no es UTF-8, el aviso que lo explica.
 fn read_page(path: &Path) -> Result<(String, bool), String> {
@@ -876,33 +832,6 @@ fn split_bom(text: String) -> (String, bool) {
         Some(rest) => (rest.to_string(), true),
         None => (text, false),
     }
-}
-
-/// `text` como se escribe en el archivo `name`: con la marca de orden de bytes solo si la tenía
-/// (`bom`) y el tipo la conserva (`filekind::keeps_bom`). Un `.html` con ella se escribe sin ella.
-fn with_bom(name: &str, text: &str, bom: bool) -> String {
-    if bom && filekind::keeps_bom(name) { format!("\u{feff}{text}") } else { text.to_string() }
-}
-
-/// Escribe el documento `html` en `path` (ver `with_bom`).
-fn write_page(path: &Path, html: &str, bom: bool) -> std::io::Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    std::fs::write(path, with_bom(&name, html, bom))
-}
-
-/// El texto de la pestaña `tab` como se escribe en su archivo: su fin de línea y su BOM.
-fn tab_on_disk(tab: &TextBuf) -> String {
-    with_bom(&tab.rel, &eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol), tab.bom)
-}
-
-/// Escribe el búfer `tab` en su archivo, con la copia de su original en `store` (la primera vez)
-/// y el fin de línea que tenía; lo escrito pasa a ser lo guardado. Devuelve la copia hecha.
-fn write_buf(tab: &mut TextBuf, store: Option<&Path>) -> Result<Option<backups::Kept>, String> {
-    let kept = backups::keep_original(store, &tab.abs)?;
-    std::fs::write(&tab.abs, tab_on_disk(tab)).map_err(|e| e.to_string())?;
-    tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
-    tab.saved = tab.text.clone();
-    Ok(kept)
 }
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
@@ -983,15 +912,6 @@ fn server_refusal(before: &str, after: &SavedHtml, editable: bool) -> Option<Str
         Some(t("status.server_outside_region"))
     } else {
         None
-    }
-}
-
-/// Si guardar `saved` (el `to_saved_html()` de `doc`) escribiría el texto anterior de una
-/// página de servidor en lugar de lo editado, el aviso que lo explica: entonces no se guarda.
-fn server_save_refusal(doc: &Document, saved: &SavedHtml) -> Option<String> {
-    match &saved.mode {
-        SaveMode::Normalized(why) if doc.is_server() => Some(t!("status.server_save_refused", why = why)),
-        _ => None,
     }
 }
 
@@ -1260,26 +1180,6 @@ fn linked_entries(
     out
 }
 
-/// La próxima pestaña que guarda «Guardar todo» de las que tienen cambios (`dirty`), sin las ya
-/// intentadas (`tried`). Primero las plantillas (`is_template`), que ponen al día sus páginas; luego
-/// las demás páginas, y al final los archivos.
-fn next_to_save(dirty: Vec<tabs::TabId>, tried: &[tabs::TabId], is_template: impl Fn(PageId) -> bool) -> Option<tabs::TabId> {
-    dirty.into_iter().filter(|tab| !tried.contains(tab)).min_by_key(|tab| match tab {
-        tabs::TabId::Page(id) if is_template(*id) => 0,
-        tabs::TabId::Page(_) => 1,
-        tabs::TabId::File(_) => 2,
-    })
-}
-
-/// «Guardado todo»: sin nada guardado, que no había nada; con uno, su propio aviso; si no, cuántos.
-fn saved_all_status(mut saved: Vec<String>) -> String {
-    match saved.len() {
-        0 => t("status.nothing_to_save"),
-        1 => saved.remove(0),
-        n => t!("status.saved_all", n = n),
-    }
-}
-
 /// Texto del diálogo «¿Reemplazar?»: avisa de las pestañas abiertas con cambios sin guardar que
 /// se cerrarían con lo reemplazado.
 fn replace_text(plan: &fileops::RenamePlan, dirty_tabs: usize, pages: usize) -> String {
@@ -1364,36 +1264,6 @@ fn referrer_lines(referrers: &[fileops::Referrer]) -> String {
 }
 
 // ---------- Aplicación ----------
-
-/// La pregunta de salir con cambios, según las pestañas que los tienen (`dirty`, sus nombres):
-/// ninguna, no se pregunta; una, se la nombra; varias, se dice cuántas.
-fn unsaved_prompt(dirty: &[String]) -> Option<String> {
-    match dirty {
-        [] => None,
-        [one] => Some(t!("dialog.unsaved_text", file = one)),
-        many => Some(t!("dialog.unsaved_many_text", count = many.len())),
-    }
-}
-
-/// ¿Puede «Guardar como» escribir en `target`? No si es el archivo de otra pestaña abierta
-/// (`open`, sus rutas), por cualquier camino (`site::file_key`): habría dos copias del mismo archivo.
-fn save_as_target_is_free(target: &Path, open: &[PathBuf]) -> bool {
-    let key = site::file_key(target);
-    !open.iter().any(|p| site::file_key(p) == key)
-}
-
-/// El nombre de archivo que propone «Guardar como»: el que tiene o, sin ruta, el de un archivo
-/// nuevo («Sin título N» es solo para mostrar).
-fn proposed_file_name(path: Option<&Path>) -> String {
-    path.and_then(Path::file_name).map_or_else(|| t("app.new_file_name"), |n| n.to_string_lossy().into_owned())
-}
-
-/// Lo que dice la lista de lo que no se guardó de una pestaña: su nombre y, si lo hay, el motivo
-/// (el aviso que dejó, sin su ⚠). Sin motivo es que se canceló su «Guardar como».
-fn unsaved_entry(name: &str, reason: &str) -> String {
-    let reason = reason.trim_start_matches('⚠').trim();
-    if reason.is_empty() { name.to_string() } else { format!("{name} ({reason})") }
-}
 
 /// Pone al día con su plantilla (`tpl_rel`) una página abierta que no está en el lienzo: `html` es
 /// lo que dio `template::update_instance`. Queda como un paso de su deshacer. `true` si se aplicó.
@@ -1743,13 +1613,6 @@ impl App {
 
     fn file_name(&self) -> String {
         self.page.name()
-    }
-
-    /// ¿Hay algo sin guardar, en alguna página abierta o en algún archivo abierto? La página de
-    /// relleno no cuenta: en cuanto se edita deja de serlo.
-    fn any_dirty(&self) -> bool {
-        self.all_pages().any(|p| p.dirty && !p.filler)
-            || self.text_files.iter().any(TextBuf::dirty)
     }
 
     fn title(&self) -> String {
@@ -2689,33 +2552,6 @@ impl App {
         } else {
             self.status = status;
         }
-    }
-
-    /// `true` si la pestaña `tab` se puede cerrar: no tiene cambios, se guardaron («Sí») o se
-    /// descartan a propósito («No»). «Cancelar», o un guardado que no se hizo, la dejan abierta.
-    fn confirm_close_tab(&mut self, tab: &tabs::TabId) -> bool {
-        let Some((name, true)) = self.tab_state(tab) else { return true };
-        let answer = MessageDialog::new()
-            .set_level(MessageLevel::Warning)
-            .set_title(t("dialog.unsaved_title"))
-            .set_description(t!("dialog.close_unsaved_text", file = name))
-            .set_buttons(MessageButtons::YesNoCancel)
-            .show();
-        match answer {
-            MessageDialogResult::Yes => self.save_tab(tab, false),
-            MessageDialogResult::No => true,
-            _ => false,
-        }
-    }
-
-    /// Las pestañas con cambios sin guardar: las páginas (la de relleno no cuenta) y después los
-    /// archivos. Son lo mismo que mira `any_dirty`.
-    fn dirty_tabs(&self) -> Vec<tabs::TabId> {
-        self.all_pages()
-            .filter(|p| p.dirty && !p.filler)
-            .map(|p| tabs::TabId::Page(p.id))
-            .chain(self.text_files.iter().filter(|b| b.dirty()).map(|b| tabs::TabId::File(b.key.clone())))
-            .collect()
     }
 
     fn set_file_text(&mut self, key: &Path, text: String) {
@@ -5791,292 +5627,6 @@ impl App {
         }
     }
 
-    /// Guarda una pestaña (Ctrl+S, la activa): una página, la del lienzo o una inactiva (`as_new`:
-    /// «Guardar como»), o el archivo de un búfer. Solo esa pestaña. `false` si no se guardó (falló,
-    /// no se debía o se canceló su «Guardar como»), con el motivo en la barra.
-    fn save_tab(&mut self, tab: &tabs::TabId, as_new: bool) -> bool {
-        match tab {
-            tabs::TabId::File(key) => self.save_file(key),
-            tabs::TabId::Page(id) if *id == self.page.id => self.save_page(as_new, true),
-            tabs::TabId::Page(id) => {
-                let version = self.page.doc_version;
-                let saved = self.with_inactive_page(*id, |app| app.save_page(as_new, false)).unwrap_or(false);
-                // Una plantilla guardada inactiva pudo poner al día la página del lienzo.
-                if self.page.doc_version != version {
-                    self.sync_shared();
-                    self.reload_canvas();
-                }
-                // Pudo crear un archivo en el sitio de la página del lienzo.
-                self.refresh_files();
-                saved
-            }
-        }
-    }
-
-    /// Guarda la página de `self.page` en su ruta o, sin ruta o con `as_new`, donde se elija.
-    /// `shown`: si es la del lienzo; si no (`with_inactive_page`), las vistas no se tocan.
-    fn save_page(&mut self, as_new: bool, shown: bool) -> bool {
-        // Antes de preguntar dónde: si no se va a guardar, el diálogo sobra.
-        let saved = self.page.doc.to_saved_html();
-        if self.server_save_refused(&saved) {
-            return false;
-        }
-        let target = match (&self.page.path, as_new) {
-            (Some(p), false) => p.clone(),
-            _ => {
-                // El título dice qué página se guarda: con Guardar todo puede no ser la del lienzo.
-                let mut dialog = FileDialog::new()
-                    .set_title(t!("dialog.save_page_title", name = self.page.name()))
-                    .add_filter("HTML", &PAGE_FILTER)
-                    .set_file_name(proposed_file_name(self.page.path.as_deref()));
-                if let Some(dir) = self.page.path.as_deref().and_then(Path::parent) {
-                    dialog = dialog.set_directory(dir);
-                }
-                let Some(target) = dialog.save_file() else { return false };
-                if self.target_taken(&target, false) {
-                    return false;
-                }
-                target
-            }
-        };
-        self.write_saved(target, saved, shown)
-    }
-
-    /// `true` (con el aviso en la barra) si `target` es el archivo de otra pestaña abierta: «Guardar
-    /// como» no escribe ahí (`save_as_target_is_free`). La página de `self.page` es la que se guarda
-    /// y no cuenta; con `with_current`, sí (se escribe otro archivo, como una página nueva).
-    fn target_taken(&mut self, target: &Path, with_current: bool) -> bool {
-        let current = if with_current { self.page.path.clone() } else { None };
-        let open: Vec<PathBuf> = current
-            .into_iter()
-            .chain(self.pages.iter().filter_map(|p| p.path.clone()))
-            .chain(self.text_files.iter().map(|b| b.abs.clone()))
-            .collect();
-        if save_as_target_is_free(target, &open) {
-            return false;
-        }
-        let name = target.file_name().map_or_else(|| target.display().to_string(), |n| n.to_string_lossy().into_owned());
-        self.status = t!("status.save_as_open_elsewhere", file = name);
-        true
-    }
-
-    /// Guarda el documento (la página del lienzo) en `target`. Si es una plantilla, actualiza las
-    /// páginas hechas con ella, que quedan como pestañas sin guardar.
-    fn save_to(&mut self, target: PathBuf) -> bool {
-        let saved = self.page.doc.to_saved_html();
-        self.write_saved(target, saved, true)
-    }
-
-    /// `save_to` con el texto ya calculado (`to_saved_html` reanaliza la página), para la página de
-    /// `self.page`; `shown`, si es la del lienzo (si no, las vistas no se tocan). Solo la página:
-    /// los archivos abiertos se guardan en sus pestañas.
-    fn write_saved(&mut self, target: PathBuf, saved: SavedHtml, shown: bool) -> bool {
-        // Una página de servidor cuyo cambio no se puede trasladar a su texto no se guarda: se
-        // escribiría el texto anterior y se daría por guardado lo editado. Sigue con cambios.
-        if self.server_save_refused(&saved) {
-            return false;
-        }
-        // Temiktli reescribe el archivo normalizado: antes se conserva el original.
-        let store = backup_store();
-        let kept = match backups::keep_original(store.as_deref(), &target) {
-            Ok(k) => k,
-            Err(e) => {
-                self.status = t!("status.save_backup_failed", error = e);
-                return false;
-            }
-        };
-        if let Err(e) = write_page(&target, &saved.html, self.page.doc_bom) {
-            self.status = t!("status.save_failed", error = e);
-            return false;
-        }
-        // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
-        // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
-        let before = self.doc_layout();
-        self.set_path(Some(target.clone()));
-        let moved = before != self.doc_layout();
-        // Un documento nuevo, o guardado con otro nombre, pasa a ser un archivo reciente.
-        self.remember_current();
-        self.page.dirty = false;
-        // La página de relleno guardada (sin editarla, con «Guardar como») ya es una de verdad:
-        // sin su pestaña no se vería ni entraría en la sesión.
-        adopt_saved_filler(&mut self.page, &mut self.tabs);
-        // Lo guardado es ahora el punto de partida de las próximas ediciones.
-        let dialect = Dialect::of_path(&target.to_string_lossy());
-        if dialect == self.page.doc.dialect() {
-            self.page.doc.rebase_source(&saved.html);
-        } else {
-            // Guardado con otra extensión (de `.html` a `.aspx`, o al revés): el archivo se
-            // lee de otra manera, así que el documento se rehace desde lo guardado.
-            self.reparse_page(&saved.html, dialect);
-            if shown {
-                self.sync_shared();
-                self.reload_canvas_fresh();
-            }
-        }
-        self.status = save_status(&target, kept.as_ref(), &saved.mode);
-        if shown {
-            if moved {
-                // Cambió la carpeta: los recursos relativos se resuelven desde la nueva. Los
-                // búferes abiertos y sus pasos de deshacer siguen valiendo (van por ruta absoluta).
-                self.page.code_dirty = true;
-                self.page.code_force = true;
-                self.sync_shared();
-                self.reload_canvas();
-            }
-            self.refresh_files();
-        }
-        // Una plantilla pone al día sus páginas, sea o no la del lienzo.
-        if self.is_template() {
-            self.update_template_pages();
-        }
-        if shown && self.auto_review {
-            self.review_after_save();
-        }
-        true
-    }
-
-    /// Guarda el búfer del archivo de clave `key` (`write_buf`). Sin cambios no se reescribe.
-    fn save_file(&mut self, key: &Path) -> bool {
-        let Some(i) = self.find_buf(key) else { return false };
-        // Para el aviso, sin el prefijo `\\?\` de la ruta canónica.
-        let path = recent::plain(&self.text_files[i].abs);
-        if !self.text_files[i].dirty() {
-            self.status = t!("status.saved", path = path.display());
-            return true;
-        }
-        match write_buf(&mut self.text_files[i], backup_store().as_deref()) {
-            Ok(kept) => {
-                self.status = format!("{}{}", t!("status.saved", path = path.display()), kept_note(kept.as_ref()));
-                true
-            }
-            Err(e) => {
-                self.status = t!("status.save_failed", error = format!("{}: {e}", self.text_files[i].rel));
-                false
-            }
-        }
-    }
-
-    /// `true` (con el aviso en la barra) si `saved` no se debe guardar: `server_save_refusal`.
-    fn server_save_refused(&mut self, saved: &SavedHtml) -> bool {
-        match server_save_refusal(&self.page.doc, saved) {
-            Some(msg) => {
-                self.status = msg;
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Escribe todos los búferes con cambios (`write_buf`), para la vista previa en el navegador.
-    /// Añade el resultado a la barra de estado; `false` si alguno no se pudo guardar.
-    fn save_tabs(&mut self) -> bool {
-        let mut saved = 0;
-        let mut errors = Vec::new();
-        let mut kept = Vec::new();
-        let store = backup_store();
-        for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
-            match write_buf(tab, store.as_deref()) {
-                Ok(k) => {
-                    saved += 1;
-                    kept.extend(k);
-                }
-                Err(e) => errors.push(format!("{}: {e}", tab.rel)),
-            }
-        }
-        if saved > 0 {
-            self.status.push_str(&t!("status.css_saved", n = saved));
-            self.status.push_str(&beside_note(&kept));
-        }
-        if !errors.is_empty() {
-            self.status.push_str(&t!("status.css_save_failed", list = errors.join("; ")));
-        }
-        errors.is_empty()
-    }
-
-    /// Archivo → Abrir la carpeta de copias: la del sitio si ya tiene alguna copia; si no, la de
-    /// todas. Dice si se abrió, si falló o si no hay nada que abrir.
-    fn open_backups(&mut self) {
-        self.status = match backup_store() {
-            None => t("status.backups_no_store"),
-            Some(store) => match backups::folder_to_open(&store, self.site_root().as_deref()) {
-                None => t("status.backups_none"),
-                Some(dir) => opened_status(backups::open_folder(&dir)),
-            },
-        };
-    }
-
-    /// Archivo → Mudar las copias .bak del sitio: lleva a la carpeta de copias las que quedaron
-    /// junto a los archivos del sitio y dice cuántas. La confirmación la pide el menú (una
-    /// segunda pulsación que nombra la carpeta): aquí ya no se pregunta.
-    fn move_backups(&mut self) {
-        let Some(store) = backup_store() else {
-            self.status = t("status.backups_no_store");
-            return;
-        };
-        let Some(root) = self.site_root() else { return };
-        let done = backups::move_legacy(&store, &root);
-        let mut msg = tn("status.backups_moved", done.moved);
-        if done.failed > 0 {
-            msg.push_str(&tn("status.backups_move_failed", done.failed));
-            if let Some(error) = &done.first_error {
-                msg.push_str(&t!("status.backups_move_reason", error = error));
-            }
-        }
-        self.status = msg;
-    }
-
-    /// Al salir: `true` si se puede (nada pendiente, todo guardado, o descartado a propósito). Una
-    /// sola pregunta por todo lo pendiente (`unsaved_prompt`); «Sí» lo guarda todo.
-    fn confirm_discard(&mut self) -> bool {
-        let dirty: Vec<String> = self.dirty_tabs().iter().filter_map(|tab| self.tab_state(tab)).map(|(name, _)| name).collect();
-        let Some(text) = unsaved_prompt(&dirty) else { return true };
-        let answer = MessageDialog::new()
-            .set_level(MessageLevel::Warning)
-            .set_title(t("dialog.unsaved_title"))
-            .set_description(text)
-            .set_buttons(MessageButtons::YesNoCancel)
-            .show();
-        match answer {
-            MessageDialogResult::Yes => self.save_all_noting("status.exit_save_failed"),
-            MessageDialogResult::No => true,
-            _ => false,
-        }
-    }
-
-    /// Archivo → Guardar todo (Ctrl+Alt+S).
-    fn save_all(&mut self) -> bool {
-        self.save_all_noting("status.save_all_failed")
-    }
-
-    /// Guarda todas las pestañas con cambios, en el orden de `next_to_save`: las plantillas, las
-    /// páginas (las que no tienen ruta, con su «Guardar como») y los archivos. Lo pendiente se vuelve
-    /// a mirar tras cada una: una plantilla pone al día sus páginas, que se guardan en esta pasada.
-    /// Si una falla sigue con las demás: se guarda todo lo que se puede. `true` solo si se guardó
-    /// todo; si no, la barra lista lo que quedó sin guardar (con `failed_key`) y por qué.
-    fn save_all_noting(&mut self, failed_key: &str) -> bool {
-        let mut saved = Vec::new();
-        let mut failed = Vec::new();
-        let (mut tried, mut refused) = (Vec::new(), Vec::new());
-        while let Some(tab) = next_to_save(self.dirty_tabs(), &tried, |id| self.all_pages().any(|p| p.id == id && is_template_page(p))) {
-            tried.push(tab.clone());
-            let Some((name, _)) = self.tab_state(&tab) else { continue };
-            self.status.clear();
-            if self.save_tab(&tab, false) {
-                saved.push(std::mem::take(&mut self.status));
-            } else {
-                failed.push(unsaved_entry(&name, &self.status));
-                refused.push(tab);
-            }
-        }
-        // Guardada y otra vez con cambios (una plantilla hecha con otra, guardada después): no está
-        // todo guardado, así que se dice y no se sale.
-        for tab in self.dirty_tabs().into_iter().filter(|tab| !refused.contains(tab)) {
-            failed.extend(self.tab_state(&tab).map(|(name, _)| unsaved_entry(&name, "")));
-        }
-        self.status = if failed.is_empty() { saved_all_status(saved) } else { t!(failed_key, list = failed.join("; ")) };
-        self.refresh_files();
-        failed.is_empty()
-    }
 }
 
 #[cfg(test)]
@@ -6278,7 +5828,7 @@ pub(crate) mod tests {
     }
 
     /// Sitio temporal con `blog/x.html`, `Templates/base.dwt` y otra carpeta fuera.
-    fn layout_fixture(name: &str) -> (PathBuf, PathBuf) {
+    pub(crate) fn layout_fixture(name: &str) -> (PathBuf, PathBuf) {
         let base = std::env::temp_dir().join(format!("temiktli-layout-{name}-{}", std::process::id()));
         let root = base.join("web");
         let other = base.join("otro");
@@ -6330,7 +5880,7 @@ pub(crate) mod tests {
 
     /// Lee `name` con `read_page`, cambia el `<h1>` a `Mañana` si `edit`, y lo escribe con
     /// `write_page` en el mismo archivo. Devuelve los bytes que quedan en disco.
-    fn round_trip(root: &Path, name: &str, original: &str, edit: bool) -> String {
+    pub(crate) fn round_trip(root: &Path, name: &str, original: &str, edit: bool) -> String {
         let path = root.join(name);
         std::fs::write(&path, original).unwrap();
         let (text, bom) = super::read_page(&path).unwrap();
@@ -6341,25 +5891,6 @@ pub(crate) mod tests {
         }
         super::write_page(&path, &doc.to_saved_html().html, bom).unwrap();
         String::from_utf8(std::fs::read(&path).unwrap()).unwrap()
-    }
-
-    #[test]
-    fn server_page_keeps_bom_and_eol() {
-        let (root, _) = layout_fixture("serverbom");
-        let with_bom = "\u{feff}<%@ Page %>\r\n<h1>Año</h1>\r\n";
-        let without = "<%@ Page %>\r\n<h1>Año</h1>\r\n";
-        for name in ["a.aspx", "b.ascx", "c.master"] {
-            // Abrir y guardar sin editar: los mismos bytes.
-            assert_eq!(round_trip(&root, name, with_bom, false), with_bom, "{name}");
-            assert_eq!(round_trip(&root, name, without, false), without, "{name}");
-            // Editado: el original con solo ese texto cambiado, con su BOM y sus «\r\n».
-            assert_eq!(round_trip(&root, name, with_bom, true), with_bom.replace("Año", "Mañana"), "{name}");
-            assert_eq!(round_trip(&root, name, without, true), without.replace("Año", "Mañana"), "{name}");
-        }
-        // Un `.html` con BOM se escribe sin él, como siempre.
-        let html = "\u{feff}<h1>Año</h1>\r\n";
-        assert_eq!(round_trip(&root, "d.html", html, false), html.trim_start_matches('\u{feff}'));
-        assert_eq!(round_trip(&root, "e.html", html, true), "<h1>Mañana</h1>\r\n");
     }
 
     #[test]
@@ -8290,36 +7821,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn save_status_warns_only_when_the_file_was_reformatted() {
-        let t = Path::new("a.html");
-        // Con la copia en la carpeta de copias (la que queda al lado sí avisa: ver
-        // `the_beside_note_stands_out`).
-        let kept = backups::Kept::Stored(PathBuf::from("copias").join("a.html"));
-        let ok = save_status(t, Some(&kept), &SaveMode::Preserved);
-        assert!(ok.contains("original formatting kept"), "{ok}");
-        assert!(!ok.contains('⚠'), "{ok}");
-        let bad = save_status(t, None, &SaveMode::Normalized("motivo".into()));
-        assert!(bad.contains('⚠') && bad.contains("motivo"));
-    }
-
-    #[test]
-    fn save_status_says_where_the_original_went() {
-        let target = Path::new("a.html");
-        // En la carpeta de copias: se dice eso, sin la ruta (es larga y no cabe en la barra).
-        let stored = backups::Kept::Stored(PathBuf::from("copias").join("a.html"));
-        let msg = save_status(target, Some(&stored), &SaveMode::Preserved);
-        assert!(msg.ends_with(&t("status.saved_backup")), "{msg}");
-        assert!(!msg.contains('{') && !msg.contains("copias"), "{msg}");
-        // Al lado del archivo (el caso de reserva): se dice el nombre de la copia.
-        let beside = backups::Kept::Beside(PathBuf::from("sitio").join("index.html.bak"));
-        let msg = save_status(target, Some(&beside), &SaveMode::Preserved);
-        assert!(msg.ends_with("index.html.bak"), "{msg}");
-        // Sin copia nueva, el aviso no habla de ninguna.
-        let msg = save_status(target, None, &SaveMode::Preserved);
-        assert!(!msg.contains(".bak") && !msg.contains(t("status.saved_backup").trim()), "{msg}");
-    }
-
-    #[test]
     fn the_beside_note_stands_out() {
         assert!(t!("status.saved_backup_beside", name = "x").contains('⚠'));
     }
@@ -8366,20 +7867,6 @@ pub(crate) mod tests {
         assert_eq!(msg, t!("status.relink_backup_failed", error = "Acceso denegado"));
         assert!(!msg.starts_with('['), "falta la clave: {msg}");
         assert!(msg.contains("Acceso denegado"), "{msg}");
-    }
-
-    #[test]
-    fn beside_note_names_the_copies_left_beside_their_files() {
-        use backups::Kept::{Beside, Stored};
-        let kept = [
-            Stored(PathBuf::from("copias").join("main.css")),
-            Beside(PathBuf::from("sitio").join("config.php.bak")),
-            Beside(PathBuf::from("sitio").join("js").join("app.js.bak")),
-        ];
-        assert_eq!(beside_note(&kept), t!("status.saved_backup_beside", name = "config.php.bak, app.js.bak"));
-        // Solo en la carpeta de copias, o sin copia nueva: no hay nada que decir.
-        assert_eq!(beside_note(&kept[..1]), "");
-        assert_eq!(beside_note(&[]), "");
     }
 
     /// Carpeta temporal única con `site/index.css` y un `secreto.txt` fuera de `site`.
@@ -8622,49 +8109,6 @@ pub(crate) mod tests {
         assert_eq!(opened_page_text(None, || Err("no existe".into())), Err("no existe".into()));
     }
 
-    #[test]
-    fn the_unsaved_prompt_names_one_tab_and_counts_several() {
-        // Nada pendiente: no se pregunta.
-        assert_eq!(unsaved_prompt(&[]), None);
-        // Una sola pestaña: el texto de siempre, con su nombre.
-        let one = unsaved_prompt(&["index.html".to_string()]).expect("una pendiente");
-        assert_eq!(one, t!("dialog.unsaved_text", file = "index.html"));
-        // Varias: cuántas, sin nombrar ninguna.
-        let dirty = ["index.html".to_string(), "main.css".to_string(), t!("tabs.untitled", n = 1)];
-        let many = unsaved_prompt(&dirty).expect("tres pendientes");
-        assert_eq!(many, t!("dialog.unsaved_many_text", count = 3));
-        assert!(many.contains('3') && !many.contains("index.html"), "{many}");
-    }
-
-    #[test]
-    fn save_as_refuses_a_file_open_in_another_tab() {
-        let base = std::env::temp_dir().join(format!("tk-save-as-free-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&base);
-        fs::create_dir_all(base.join("web").join("css")).unwrap();
-        fs::create_dir_all(base.join("web").join("blog")).unwrap();
-        fs::write(base.join("web").join("index.html"), "").unwrap();
-        fs::write(base.join("web").join("css").join("a.css"), "").unwrap();
-        let open = vec![base.join("web").join("index.html"), base.join("web").join("css").join("a.css")];
-        // El mismo archivo por otro camino es el de otra pestaña.
-        assert!(!save_as_target_is_free(&base.join("web").join("blog").join("..").join("index.html"), &open));
-        assert!(!save_as_target_is_free(&base.join("web").join("css").join("a.css"), &open));
-        // En Windows, también con otras mayúsculas.
-        #[cfg(windows)]
-        assert!(!save_as_target_is_free(&base.join("WEB").join("Index.HTML"), &open));
-        // Un archivo nuevo, o uno que no está abierto, sí.
-        assert!(save_as_target_is_free(&base.join("web").join("otra.html"), &open));
-        assert!(save_as_target_is_free(&base.join("web").join("index.html"), &[]));
-        let _ = fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn save_as_proposes_a_file_name_without_spaces_for_an_untitled_page() {
-        // «Sin título N» es solo para mostrar: como nombre de archivo se propone el de un archivo nuevo.
-        assert_eq!(proposed_file_name(None), t("app.new_file_name"));
-        assert!(!proposed_file_name(None).contains(' '));
-        assert_eq!(proposed_file_name(Some(Path::new("web/index.html"))), "index.html");
-    }
-
     /// Una página de plantilla: el pie lo fija la plantilla; `main` es su región editable.
     pub(crate) const INSTANCE: &str = "<!DOCTYPE html>\n<html><!-- InstanceBegin template=\"/Templates/base.dwt\" -->\n<head><title>A</title></head>\n<body>\n\
         <!-- InstanceBeginEditable name=\"main\" --><p>Pie común propio</p><!-- InstanceEndEditable -->\n<footer>Pie común</footer>\n</body>\n<!-- InstanceEnd --></html>\n";
@@ -8799,26 +8243,6 @@ pub(crate) mod tests {
         let new = tab(&base.join("web"), "js/nuevo.js", "");
         assert_eq!(buffer_rel(&base.join("web"), &new).as_deref(), Some("js/nuevo.js"));
         let _ = fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn save_all_saves_templates_first_then_pages_then_files() {
-        use tabs::TabId;
-        let (page, template, file) = (TabId::Page(1), TabId::Page(2), TabId::File(PathBuf::from("a.css")));
-        let is_template = |id: PageId| id == 2;
-        let dirty = || vec![page.clone(), template.clone(), file.clone()];
-        assert_eq!(next_to_save(dirty(), &[], is_template), Some(template.clone()), "pone al día sus páginas antes de que se guarden");
-        assert_eq!(next_to_save(dirty(), &[template.clone()], is_template), Some(page.clone()));
-        assert_eq!(next_to_save(dirty(), &[template.clone(), page.clone()], is_template), Some(file.clone()));
-        // Lo que falló sigue con cambios, pero no se intenta dos veces.
-        assert_eq!(next_to_save(dirty(), &dirty(), is_template), None);
-    }
-
-    #[test]
-    fn save_all_says_so_when_there_was_nothing_to_save() {
-        assert_eq!(saved_all_status(vec![]), t("status.nothing_to_save"));
-        assert_eq!(saved_all_status(vec!["Saved a.html".into()]), "Saved a.html");
-        assert_eq!(saved_all_status(vec!["a".into(), "b".into()]), t!("status.saved_all", n = 2));
     }
 
     #[test]
