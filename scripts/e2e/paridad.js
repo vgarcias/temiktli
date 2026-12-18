@@ -1298,6 +1298,47 @@ async function scenarioBackups(root) {
   } finally { await close(s); }
 }
 
+async function scenarioPick(root) {
+  console.log('\n● Lo elegido en el lienzo se marca en el código (foto.html y otra.html)');
+  // Una imagen incrustada de más de 64 KiB: su etiqueta no debe impedir localizar las demás.
+  const big = PNG.toString('base64') + 'A'.repeat(100000);
+  const PAGE = `<!DOCTYPE html>\n<html lang="es">\n<head><meta charset="utf-8"><title>Foto</title></head>\n<body>\n<h1 class=titulo>Cabecera</h1>\n<img  width=40 height=40 alt="Foto" src="data:image/png;base64,${big}">\n<p class='nota'>Nota</p>\n</body>\n</html>\n`;
+  const file = path.join(root, 'foto.html'), other = path.join(root, 'otra.html');
+  fs.writeFileSync(file, PAGE);
+  fs.writeFileSync(other, '<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><title>Otra</title></head>\n<body><h2 id="dos">Otra</h2></body></html>\n');
+  let s = await launch(APP, file, root);
+  const marked = () => s.code.$$eval('#mkc.ext mark.cur', (ms) => ms.map((m) => m.textContent).join('')).catch(() => '');
+  const picks = async (sel, tag) => {
+    await until(() => s.canvas.$(sel), 5000);
+    await s.canvas.click(sel, { timeout: 5000 });
+    return until(async () => (await marked()) === tag, 4000);
+  };
+  try {
+    await until(async () => (await codeText(s)) === PAGE, 5000);
+    ok('con una imagen incrustada grande, la cabecera se marca', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
+    ok('…y el párrafo que va detrás de la imagen', await picks('p.nota', "<p class='nota'>"), (await marked()).slice(0, 80));
+    await s.code.focus('#src');
+    await codeCaret(s, '<h1', 3);
+    await s.code.keyboard.press('ArrowRight');
+    ok('…y el cursor del código elige en el lienzo', await until(async () => (await s.panel.$eval('#path .crumb.cur', (c) => c.textContent)) === 'h1.titulo', 4000));
+    await codeCaret(s, '</body>');
+    await s.code.evaluate(() => document.execCommand('insertText', false, '<hr>\n'));
+    await s.code.keyboard.press('Control+S');
+    const want = PAGE.replace('</body>', '<hr>\n</body>');
+    ok('…y guardar una edición no reescribe el resto del archivo', await until(() => fs.readFileSync(file, 'utf8') === want, 5000), await s.toolbar.textContent('#status'));
+
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenPath', path: 'otra.html' })));
+    ok('en la segunda página también se marca', await picks('h2', '<h2 id="dos">'), (await marked()).slice(0, 80));
+    await s.toolbar.click('#tabs .tab:has-text("foto.html")');
+    ok('…y al volver a la primera', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
+  } finally { await close(s); }
+
+  s = await launch(APP, null, root);
+  try {
+    ok('tras recuperar la sesión se sigue marcando', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
+  } finally { await close(s); }
+}
+
 async function scenarioEol(root) {
   console.log('\n● Una página con fines de línea de Windows (win.html)');
   // Una etiqueta partida en dos líneas, y letras que ocupan más de un byte (y el emoji, dos
@@ -3414,7 +3455,7 @@ async function scenarioTabsSession(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

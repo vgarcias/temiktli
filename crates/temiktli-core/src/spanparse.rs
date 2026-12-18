@@ -22,8 +22,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-/// Cuánto retrocedemos como máximo buscando el `<` de una etiqueta.
-const MAX_TAG_LEN: usize = 64 * 1024;
+/// Cuánto retrocedemos de primeras buscando el `<` de una etiqueta. Solo las que llevan una
+/// imagen incrustada (`data:`) miden más: para ellas se sigue hasta la etiqueta anterior.
+const USUAL_TAG_LEN: usize = 64 * 1024;
 
 /// Etiqueta localizada en el texto, con sus atributos en bruto.
 #[derive(Debug, Clone)]
@@ -135,12 +136,15 @@ fn locate(src: &[u8], lower: usize, end: usize, is_end: bool, name: &str) -> Opt
     } else {
         return None;
     };
-    let floor = lower.max(end.saturating_sub(MAX_TAG_LEN));
-    (floor..end).rev().filter(|&p| src[p] == b'<').find_map(|p| {
-        let s = scan_tag(src, p)?;
-        let same_name = src[s.name.clone()].eq_ignore_ascii_case(name.as_bytes());
-        (s.end == end && s.is_end == is_end && same_name).then_some(s)
-    })
+    let near = lower.max(end.saturating_sub(USUAL_TAG_LEN));
+    let find = |range: Range<usize>| {
+        range.rev().filter(|&p| src[p] == b'<').find_map(|p| {
+            let s = scan_tag(src, p)?;
+            let same_name = src[s.name.clone()].eq_ignore_ascii_case(name.as_bytes());
+            (s.end == end && s.is_end == is_end && same_name).then_some(s)
+        })
+    };
+    find(near..end).or_else(|| find(lower..near))
 }
 
 fn is_ws(b: u8) -> bool {
@@ -469,6 +473,15 @@ mod tests {
         assert!(scan_tag(b"<a href=\"x", 0).is_none());
         assert!(scan_tag(b"< p>", 0).is_none());
         assert!(scan_tag(b"<3 >", 0).is_none());
+    }
+
+    /// Una imagen incrustada (`data:`) pasa con facilidad de 64 KiB: su etiqueta se localiza
+    /// igual, y con ella las de toda la página.
+    #[test]
+    fn locates_a_tag_with_a_large_embedded_image() {
+        let img = format!("<img alt=\"a<b\" src=\"data:image/png;base64,{}\">", "A".repeat(200_000));
+        let src = format!("<h1>Hola</h1><div>{img}</div><p>fin</p>");
+        assert_eq!(tags_of(&src), ["<h1>", "</h1>", "<div>", &img, "</div>", "<p>", "</p>"]);
     }
 
     #[test]
