@@ -76,16 +76,19 @@ que en otra página, o en la misma recargada, puede ser otro elemento.
   por su URL.
 - El receptor del lienzo en Rust la lee y la entrega junto al mensaje. Los mensajes de las demás
   vistas no cambian.
-- Si la versión no es la actual:
-  - **`EditText`** (texto escrito en el lienzo): se aplica a la página de esa carga si sigue abierta
-    y no se ha recargado después, como un paso de su deshacer y respetando su plantilla. Así no se
-    pierde lo escrito.
+- Si la versión no es la actual, depende de si esa carga era de **otra página** o de **la misma**,
+  que se recargó después (deshacer, por ejemplo, puede recargar el lienzo):
   - **Los que nombran un elemento** (`Select`, `MoveElement`, `DragOver`, `Contrast`, `Matches`) y
-    `DragEnd`: se descartan.
-  - **Los que no nombran ninguno** (foco, zoom, atajos de pestañas, guardar): siguen como hoy.
-- Para ello cada página recuerda la versión de su última carga en el lienzo.
-- `Undo`, `Redo`, borrar, duplicar y demás órdenes de teclado actúan sobre la selección de la página
-  activa: las de un lienzo anterior se descartan.
+    `DragEnd`: se descartan siempre.
+  - **`EditText`** (texto escrito en el lienzo): si es de otra página que sigue abierta, se aplica a
+    ella, como un paso de su deshacer y respetando su plantilla; así no se pierde lo escrito. Si es
+    de la misma página, se descarta: tras recargarse, el elemento ya es otro.
+  - **Las órdenes sobre lo seleccionado** (`Undo`, `Redo`, `Delete`, `Copy`, `Paste`): se descartan si
+    son de otra página. Si son de la misma, se atienden: dos Ctrl+Z seguidos deshacen dos pasos
+    aunque el primero recargue el lienzo.
+  - **Los demás** (foco, zoom, atajos de pestañas, guardar, abrir): siguen como hoy.
+- Para ello cada página recuerda la versión de su última carga, y `App`, la de la primera desde que la
+  página actual llegó al lienzo.
 
 ## Arreglo 2: `with_inactive_page`
 
