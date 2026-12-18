@@ -22,7 +22,13 @@ pub enum FromWebview {
     /// La vista de los menús terminó de cargar: ya puede mostrar la pantalla de inicio, si toca.
     /// (`Ready` no dice qué vista lo envía, y la primera en llegar puede ser otra.)
     MenusReady,
-    Select { id: NodeId },
+    /// `at`: la etiqueta y la posición estructural (`Document::node_at_key`) de lo elegido en el
+    /// lienzo, para encontrarlo si la página se recargó mientras tanto y `id` ya no vale.
+    Select {
+        id: NodeId,
+        #[serde(default)]
+        at: Option<(String, Vec<usize>)>,
+    },
     EditText { id: NodeId, text: String },
     SetAttr { id: NodeId, name: String, value: Option<String> },
     /// Inserta un elemento nuevo relativo a la selección.

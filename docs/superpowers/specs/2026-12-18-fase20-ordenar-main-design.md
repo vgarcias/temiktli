@@ -79,7 +79,9 @@ que en otra página, o en la misma recargada, puede ser otro elemento.
 - Si la versión no es la actual, depende de si esa carga era de **otra página** o de **la misma**,
   que se recargó después (deshacer, por ejemplo, puede recargar el lienzo):
   - **Los que nombran un elemento** (`Select`, `MoveElement`, `DragOver`, `Contrast`, `Matches`) y
-    `DragEnd`: se descartan siempre.
+    `DragEnd`: se descartan siempre. Excepción, tras la revisión final: un `Select` de la misma página lleva
+    también la etiqueta y la posición de lo elegido, y se atiende si ahí sigue esa etiqueta. Si no,
+    teclear en el código y hacer clic en seguida no elegía nada.
   - **`EditText`** (texto escrito en el lienzo): si es de otra página que sigue abierta, se aplica a
     ella, como un paso de su deshacer y respetando su plantilla; así no se pierde lo escrito. Si es
     de la misma página, se descarta: tras recargarse, el elemento ya es otro.

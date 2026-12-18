@@ -52,6 +52,9 @@ use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 use pages::*;
 use saving::*;
 
+/// Pide al lienzo el contraste de sus textos; responde con `Contrast`.
+const MEASURE_CONTRAST: &str = "window.__tk && window.__tk.contrast()";
+
 /// Documento nuevo: con el que arranca la aplicación, el de «Archivo → Nuevo → Página en blanco»
 /// y el que queda al cerrar el archivo. Como las maquetas (`starters.rs`), lleva siempre
 /// `lang="en"`, sea cual sea el idioma de la interfaz.
@@ -3671,7 +3674,7 @@ impl App {
         self.page.review = Some((self.page.doc_version, self.page.doc.lint()));
         self.page.contrast = None;
         self.send_review(None);
-        eval(&self.canvas, "window.__tk && window.__tk.contrast()");
+        eval(&self.canvas, MEASURE_CONTRAST);
     }
 
     /// Revisión automática tras guardar: deja el resultado en el menú Revisión y lo resume en
@@ -4312,6 +4315,10 @@ impl App {
             FromWebview::FromCanvas { v, msg } => match canvas_message_fate(&msg, v, self.load_version, self.canvas_since) {
                 CanvasFate::Handle => *msg,
                 CanvasFate::Drop => return,
+                CanvasFate::LatePick => match late_pick(&self.page.doc, &msg) {
+                    Some(id) => FromWebview::Select { id, at: None },
+                    None => return,
+                },
                 CanvasFate::LateText => {
                     if let FromWebview::EditText { id, text } = *msg {
                         self.late_canvas_text(v, id, &text);
@@ -4393,6 +4400,10 @@ impl App {
                 self.page.locks = None;
                 // El documento nuevo nace con el acento con que se creó el lienzo: se le pone el de ahora.
                 eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
+                // Una revisión pedida justo antes de recargar se midió en el lienzo anterior.
+                if self.page.contrast.is_none() && self.review_counts().is_some() {
+                    eval(&self.canvas, MEASURE_CONTRAST);
+                }
             }
             FromWebview::MenusReady => {
                 if std::mem::take(&mut self.start_pending) {
@@ -4503,7 +4514,7 @@ impl App {
                 Some(a) => self.set_arrangement(a),
                 None => self.status = t!("status.layout_unsupported", layout = layout),
             },
-            FromWebview::Select { id } => {
+            FromWebview::Select { id, .. } => {
                 if self.page.doc.contains(id) {
                     self.close_menu(); // si viene de un aviso de Revisión, se ve el elemento
                     self.page.selection = Some(id);
@@ -6342,7 +6353,7 @@ pub(crate) mod tests {
         assert!(PANEL_HTML_SRC.contains("sel.crumbs") && PANEL_HTML_SRC.contains("className: 'crumb"));
         assert!(PANEL_HTML_SRC.contains("type: 'Select', id: c.id"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"Select","id":7}"#).unwrap();
-        assert!(matches!(m, FromWebview::Select { id: 7 }));
+        assert!(matches!(m, FromWebview::Select { id: 7, at: None }));
     }
 
     #[test]
@@ -8088,7 +8099,7 @@ pub(crate) mod tests {
     #[test]
     fn canvas_messages_carry_their_load() {
         let m = canvas_message(r#"{"type":"Select","id":7,"v":4}"#).unwrap();
-        assert!(matches!(m, FromWebview::FromCanvas { v: 4, msg } if matches!(*msg, FromWebview::Select { id: 7 })));
+        assert!(matches!(m, FromWebview::FromCanvas { v: 4, msg } if matches!(*msg, FromWebview::Select { id: 7, at: None })));
         assert!(matches!(canvas_message(r#"{"type":"Undo"}"#).unwrap(), FromWebview::Undo));
         assert!(serde_json::from_str::<FromWebview>(r#"{"type":"FromCanvas","v":1,"msg":{"type":"Undo"}}"#).is_err());
     }

@@ -286,7 +286,16 @@ pub(crate) enum CanvasFate {
     Handle,
     /// Texto escrito en el lienzo de otra página: va a la suya (`apply_late_text`).
     LateText,
+    /// Clic en un lienzo que la misma página ya recargó: se busca por su posición (`late_pick`).
+    LatePick,
     Drop,
+}
+
+/// Lo elegido con un `Select` de una carga anterior de la misma página: lo que está ahora en su
+/// posición, si sigue siendo la misma etiqueta.
+pub(crate) fn late_pick(doc: &Document, msg: &FromWebview) -> Option<NodeId> {
+    let FromWebview::Select { at: Some((tag, key)), .. } = msg else { return None };
+    doc.node_at_key(key).filter(|id| doc.tag(*id).as_deref() == Some(tag))
 }
 
 /// Qué se hace con `msg`, que mandó la carga `v` del lienzo: va por la `current`, y la página actual
@@ -301,6 +310,7 @@ pub(crate) fn canvas_message_fate(msg: &FromWebview, v: u32, current: u32, since
     let same_page = v >= since;
     match msg {
         M::EditText { .. } if !same_page => CanvasFate::LateText,
+        M::Select { .. } if same_page => CanvasFate::LatePick,
         M::EditText { .. } | M::Select { .. } | M::MoveElement { .. } | M::DragOver { .. } | M::DragEnd | M::Contrast { .. } | M::Matches { .. } => {
             CanvasFate::Drop
         }
@@ -888,12 +898,12 @@ mod tests {
 
     #[test]
     fn a_message_from_an_old_canvas_never_reaches_another_page() {
-        use CanvasFate::{Drop, Handle, LateText};
+        use CanvasFate::{Drop, Handle, LatePick, LateText};
         // La página actual llegó al lienzo en la carga 5 y va por la 7.
         let fate = |m: &FromWebview, v| canvas_message_fate(m, v, 7, 5);
-        let select = FromWebview::Select { id: 3 };
+        let select = FromWebview::Select { id: 3, at: None };
         let text = FromWebview::EditText { id: 3, text: "x".into() };
-        assert_eq!((fate(&select, 7), fate(&select, 6), fate(&select, 4)), (Handle, Drop, Drop));
+        assert_eq!((fate(&select, 7), fate(&select, 6), fate(&select, 4)), (Handle, LatePick, Drop));
         assert_eq!((fate(&text, 7), fate(&text, 6), fate(&text, 4)), (Handle, Drop, LateText));
         for m in [FromWebview::Undo, FromWebview::Redo, FromWebview::Delete, FromWebview::Copy, FromWebview::Paste] {
             assert_eq!((fate(&m, 7), fate(&m, 6), fate(&m, 4)), (Handle, Handle, Drop), "{m:?}");
@@ -901,6 +911,18 @@ mod tests {
         for m in [FromWebview::Save, FromWebview::CloseActiveTab, FromWebview::ZoomCanvas { step: 1 }] {
             assert_eq!((fate(&m, 6), fate(&m, 4)), (Handle, Handle), "{m:?}");
         }
+    }
+
+    #[test]
+    fn a_late_pick_finds_the_element_by_its_place() {
+        let doc = Document::parse("<body><h1>a</h1><p>uno</p><p>dos</p></body>");
+        let p = doc.outline().into_iter().filter(|i| !i.text && doc.tag(i.id).as_deref() == Some("p")).last().unwrap().id;
+        let key = doc.structural_key(p).unwrap();
+        let pick = |tag: &str, key: &[usize]| late_pick(&doc, &FromWebview::Select { id: 99_999, at: Some((tag.into(), key.to_vec())) });
+        assert_eq!(pick("p", &key), Some(p));
+        assert_eq!(pick("h2", &key), None, "ahí hay otra etiqueta");
+        assert_eq!(pick("p", &[0, 9, 9]), None);
+        assert_eq!(late_pick(&doc, &FromWebview::Select { id: p, at: None }), None, "sin posición no se adivina");
     }
 
     #[test]

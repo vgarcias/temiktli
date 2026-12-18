@@ -586,6 +586,16 @@
     highlight();
   }
 
+  // Elige `el`. Con su etiqueta y su posición (el índice entre los hermanos que conoce Rust, desde
+  // la raíz), por si la página se recarga antes de que llegue y los ids pasan a ser otros.
+  function pick(el) {
+    const path = [];
+    for (let n = el; n; n = n.parentElement) {
+      path.unshift(n.parentElement ? [...n.parentElement.children].filter((c) => c.hasAttribute('data-tk-id')).indexOf(n) : 0);
+    }
+    send({ type: 'Select', id: idOf(el), at: path.includes(-1) ? null : [el.localName, path] });
+  }
+
   // ---------- Entrada ----------
   // Fase de captura: gana a los handlers del propio sitio (enlaces, botones).
   document.addEventListener('click', (e) => {
@@ -594,7 +604,7 @@
     e.preventDefault();
     e.stopPropagation();
     const el = e.target.closest && e.target.closest('[data-tk-id]');
-    if (el) send({ type: 'Select', id: idOf(el) });
+    if (el) pick(el);
   }, true);
 
   document.addEventListener('dblclick', (e) => {
@@ -672,7 +682,7 @@
       else if (e.key === 'ArrowLeft') to = walk(cur.previousElementSibling, (n) => n.previousElementSibling);
       else to = walk(cur.nextElementSibling, (n) => n.nextElementSibling);
       e.preventDefault();
-      if (to) { send({ type: 'Select', id: idOf(to) }); to.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      if (to) { pick(to); to.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
       return;
     }
     const mod = e.ctrlKey || e.metaKey;

@@ -433,6 +433,19 @@ barra mezcla páginas y archivos de código, y debajo, una fila de archivos enla
   plantilla hecha con otra se guarda antes que ella, queda otra vez con cambios: el aviso la nombra y
   hay que guardar de nuevo.
 
+La Fase 20 ordena el código de la aplicación y cierra los huecos de la Fase 19 al cambiar de página.
+- **Archivos**: `pages.rs` reúne las páginas abiertas, la fila de pestañas y la sesión; `saving.rs`, el
+  guardado, las copias y las preguntas por cambios pendientes. `App` sigue en `main.rs`, con el reparto
+  de mensajes, las plantillas, renombrar, Insertar y las preferencias.
+- **Texto tecleado justo antes de cambiar de pestaña**: llega a su página o a su archivo, como un paso
+  de deshacer, aunque ya no sean los activos. No se aplica si la página cambió después por otro camino.
+- **Mensajes del lienzo**: llevan la versión de su carga. Si la misma página se recargó, un clic
+  elige lo que está en esa posición (si sigue siendo la misma etiqueta). De otra página se descartan los
+  clics, deshacer, borrar, copiar y pegar, y el texto escrito va a la suya. Los arrastres de un lienzo
+  anterior no se aplican.
+- **Elegir en el lienzo** marca la etiqueta en el código también con Buscar abierto o con un archivo
+  activo.
+
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
 búsqueda de Temiktli usa el motor de regex de JavaScript en la WebView. Portar
@@ -535,6 +548,8 @@ Detectados al leer el código; la migración los evita:
 | 19 | Guardar la pestaña activa (Ctrl+S), Guardar todo (Ctrl+Alt+S), pregunta al cerrar una pestaña y al salir; «Reemplazar en el sitio» abre las páginas que cambia | Hecho (e2e `pestañas`; las preguntas nativas, a mano) |
 | 19 | Sesión: reabrir las pestañas al arrancar con la misma activa, omitir y avisar de las que faltan, argumento añadido como activo | Hecho (e2e `pestañas`, 61 comprobaciones) |
 | 19 | Textos nuevos en 7 idiomas | Hecho |
+| 20 | Páginas, pestañas y sesión en `pages.rs`; guardado, copias y cambios pendientes en `saving.rs` | Hecho (solo se movieron; mismas pruebas) |
+| 20 | Lo que llega tarde (texto del código o del lienzo, clics, órdenes) no se aplica a otra página | Hecho (pruebas en `pages.rs`; e2e `selección`) |
 
 ---
 

@@ -810,7 +810,7 @@ mod tests {
         let m: FromWebview = serde_json::from_str(r#"{"type":"Ready"}"#).unwrap();
         assert!(matches!(m, FromWebview::Ready));
         let m: FromWebview = serde_json::from_str(r#"{"type":"Select","id":7}"#).unwrap();
-        assert!(matches!(m, FromWebview::Select { id: 7 }));
+        assert!(matches!(m, FromWebview::Select { id: 7, at: None }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SetAttr","id":3,"name":"class","value":null}"#).unwrap();
         assert!(matches!(m, FromWebview::SetAttr { id: 3, value: None, .. }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"Undo"}"#).unwrap();

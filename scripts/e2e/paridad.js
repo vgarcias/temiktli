@@ -1430,6 +1430,30 @@ async function scenarioPick(root) {
     await s.canvas.evaluate((v) => { for (let i = 0; i < 2; i++) window.ipc.postMessage(JSON.stringify({ type: 'Undo', v })); }, v2);
     ok('dos Ctrl+Z seguidos deshacen dos pasos', typed && await until(async () => !/<!-- a[12] -->/.test(await codeText(s)), 4000), String(typed));
 
+    // Un clic que sale del lienzo que la misma página acaba de recargar (los ids ya son otros): se
+    // elige lo que está en esa posición, si sigue siendo la misma etiqueta.
+    const at = (sel) => s.canvas.$eval(sel, (e) => {
+      const key = [];
+      for (let n = e; n; n = n.parentElement) key.unshift(n.parentElement ? [...n.parentElement.children].filter((c) => c.dataset.tkId).indexOf(n) : 0);
+      return [e.localName, key];
+    });
+    await until(() => s.canvas.$('p.nota'), 5000);
+    await sleep(400);
+    await picks('p.nota', "<p class='nota'>");
+    const place = await at('h1'), now = await load();
+    await late({ type: 'Select', id: 999999, at: place, v: now - 1 });
+    ok('un clic justo antes de recargarse la misma página elige ese elemento', await until(async () => (await marked()) === '<h1 class=titulo>', 3000), await marked());
+    await late({ type: 'Select', id: 1, at: ['h5', place[1]], v: now - 1 });
+    await sleep(400);
+    ok('…y si ahí hay otra etiqueta, no elige nada', (await marked()) === '<h1 class=titulo>', await marked());
+    // Lo mismo, de verdad: teclear en el código y hacer clic en seguida.
+    await s.code.focus('#src');
+    await codeCaret(s, '</body>');
+    await s.code.evaluate(() => { document.execCommand('insertText', false, '<!-- ya -->'); document.getElementById('src').blur(); });
+    await s.canvas.click('p.nota', { timeout: 5000 }).catch(() => {});
+    ok('teclear en el código y hacer clic en seguida elige el elemento', await until(async () => (await marked()) === "<p class='nota'>", 3000), await marked());
+    await late({ type: 'Undo', v: now });
+
     // La página de ese lienzo ya se cerró.
     await go(otra);
     await until(() => s.canvas.$('h2'), 5000);
@@ -1443,6 +1467,27 @@ async function scenarioPick(root) {
     await late({ type: 'EditText', id: head, text: 'De nadie', v: gone });
     await sleep(500);
     ok('si su página ya no está abierta, no pasa nada', (await codeText(s)) === before && await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 60));
+  } finally { await close(s); }
+}
+
+async function scenarioContrast(root) {
+  console.log('\n● La revisión mide el contraste aunque el lienzo se esté recargando (gris.html)');
+  const file = path.join(root, 'gris.html');
+  fs.writeFileSync(file, '<html lang="es"><head><meta charset="utf-8"><title>Gris</title></head>\n<body><p style="color:#ccc;background:#fff">Casi no se lee</p></body></html>\n');
+  const s = await launch(APP, file, root);
+  const summary = () => s.popup.textContent('#rsummary');
+  const measured = () => until(async () => { const t = await summary(); return /contraste/.test(t) && !/midiendo/.test(t); }, 5000);
+  const rows = () => s.popup.$$eval('#rlist .issue', (r) => r.map((x) => x.textContent).join(' | '));
+  try {
+    await until(() => s.canvas.$('p'), 5000);
+    await openMenu(s, 'review');
+    await s.popup.waitForSelector('#m-review:not([hidden])');
+    await s.popup.click('#review');
+    ok('la revisión mide el contraste', !!(await measured()) && /contrast/.test(await rows()), await summary());
+    // Añadir el doctype reemplaza el documento: el lienzo se recarga y se vuelve a revisar.
+    await s.popup.click('#rlist .issue:has-text("doctype") .fix', { timeout: 3000 });
+    await until(async () => /<!doctype/i.test(await codeText(s)), 4000);
+    ok('…también tras un arreglo que recarga el lienzo', !!(await measured()) && /contrast/.test(await rows()), await summary());
   } finally { await close(s); }
 }
 
@@ -3565,7 +3610,7 @@ async function scenarioTabsSession(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
