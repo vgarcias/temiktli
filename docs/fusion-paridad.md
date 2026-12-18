@@ -414,7 +414,8 @@ barra mezcla páginas y archivos de código, y debajo, una fila de archivos enla
   escribió después; si ya no coincide, se descarta con un aviso.
 - **Guardar y cerrar**: Ctrl+S guarda la pestaña activa y **Archivo → Guardar todo** (Ctrl+Alt+S) todas.
   Cerrar una pestaña con cambios pregunta «Guardar / No guardar / Cancelar»; al salir, una sola pregunta
-  por todo lo pendiente (también las páginas «Sin título N»). «Guardar como» sobre un archivo abierto en
+  por todo lo pendiente (también las páginas «Sin título N»). Guardar todo empieza por las plantillas, y
+  las páginas que ponen al día se guardan en la misma pasada. «Guardar como» sobre un archivo abierto en
   otra pestaña se rechaza con un aviso. Al cerrar la activa pasa a ser activa la vecina de la derecha (o la
   de la izquierda si era la última).
 - **Sesión**: se guarda al abrir, cerrar o activar una pestaña, no con cada tecla, y se reabre al
@@ -425,11 +426,12 @@ barra mezcla páginas y archivos de código, y debajo, una fila de archivos enla
   abiertas como «Sin título N» con sus cambios (los diálogos las cuentan); «actualizar enlaces» no
   reescribe en disco ninguna página abierta, sino su documento, como un paso de su deshacer. Guardar
   una plantilla pone al día en memoria sus páginas abiertas, y «Nueva página desde plantilla» no
-  escribe sobre un archivo abierto en otra pestaña.
+  escribe sobre un archivo abierto en otra pestaña. Los archivos de código abiertos de otro sitio no
+  cuentan en estas órdenes, aunque tengan la misma ruta relativa.
 - **Pendientes menores**: un renombrado hecho fuera de Temiktli de una página abierta queda como antes
-  (fuera de alcance); la búsqueda no tiene ámbito «páginas abiertas»; en «Guardar todo», si una página
-  hecha con una plantilla se guarda antes que su plantilla, queda otra vez con cambios (la puesta al
-  día llega después) y hay que guardarla de nuevo.
+  (fuera de alcance); la búsqueda no tiene ámbito «páginas abiertas»; en «Guardar todo», si una
+  plantilla hecha con otra se guarda antes que ella, queda otra vez con cambios: el aviso la nombra y
+  hay que guardar de nuevo.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La

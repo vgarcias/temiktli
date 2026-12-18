@@ -1153,6 +1153,55 @@ fn rename_open_path(open: &str, old: &str, new: &str, is_dir: bool) -> Option<St
     relink::points_into(open, old, is_dir).then(|| format!("{new}{}", open.get(old.len()..).unwrap_or("")))
 }
 
+/// La ruta en el sitio `root` del archivo del búfer `c`, o `None` si es de otro sitio. `c.rel` es
+/// la del sitio con el que se abrió (solo para mostrar): vale si en `root` es el mismo archivo; si
+/// no, sale de su clave, con las mayúsculas de su ruta. El archivo puede no existir aún.
+fn buffer_rel(root: &Path, c: &TextBuf) -> Option<String> {
+    if site::file_key(&root.join(&c.rel)) == c.key {
+        return Some(c.rel.clone());
+    }
+    let names = |p: &Path| p.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>();
+    let inside = names(c.key.strip_prefix(site::file_key(root)).ok()?);
+    let abs = names(&c.abs);
+    let rel = inside.join("/");
+    let shown = abs[abs.len().saturating_sub(inside.len())..].join("/");
+    Some(if site::rel_key(&shown) == site::rel_key(&rel) { shown } else { rel })
+}
+
+/// Un búfer del sitio en el que se renombra: su clave y su ruta en el sitio, antes y después (las
+/// mismas si el renombrado no le afecta).
+#[derive(Debug, PartialEq, Eq)]
+struct BufferMove {
+    was: PathBuf,
+    key: PathBuf,
+    old: String,
+    now: String,
+}
+
+/// Lleva a su ruta nueva los búferes afectados por renombrar `from` a `to` (ya hecho en el disco).
+/// `rels`: la clave y la ruta en el sitio de cada búfer suyo, de antes de renombrar (`buffer_rel`).
+/// Los búferes de otros sitios, que no están en `rels`, no se tocan ni salen en el resultado.
+fn move_buffers(files: &mut [TextBuf], root: &Path, rels: &[(PathBuf, String)], (from, to): (&str, &str), is_dir: bool) -> Vec<BufferMove> {
+    let mut moves = Vec::new();
+    for c in files {
+        let Some((_, old)) = rels.iter().find(|(key, _)| *key == c.key) else { continue };
+        let was = c.key.clone();
+        let now = match rename_open_path(old, from, to, is_dir) {
+            Some(new) => {
+                if let Some(abs) = site::resolve_in_root(root, &new) {
+                    c.abs = abs;
+                }
+                c.key = site::file_key(&root.join(&new));
+                c.rel = new.clone();
+                new
+            }
+            None => old.clone(),
+        };
+        moves.push(BufferMove { was, key: c.key.clone(), old: old.clone(), now });
+    }
+    moves
+}
+
 /// Reajusta los enlaces de una pestaña abierta cuando se renombra `from` a `to` (un archivo, o
 /// una carpeta si `is_dir`), leyéndola como lo que es: una hoja de estilo o una página.
 /// `old_rel` y `new_rel` son la ruta de la pestaña antes y después del renombrado. `None` si su
@@ -1249,6 +1298,17 @@ fn linked_entries(
         out.push((name, abs, state));
     }
     out
+}
+
+/// La próxima pestaña que guarda «Guardar todo» de las que tienen cambios (`dirty`), sin las ya
+/// intentadas (`tried`). Primero las plantillas (`is_template`), que ponen al día sus páginas; luego
+/// las demás páginas, y al final los archivos.
+fn next_to_save(dirty: Vec<tabs::TabId>, tried: &[tabs::TabId], is_template: impl Fn(PageId) -> bool) -> Option<tabs::TabId> {
+    dirty.into_iter().filter(|tab| !tried.contains(tab)).min_by_key(|tab| match tab {
+        tabs::TabId::Page(id) if is_template(*id) => 0,
+        tabs::TabId::Page(_) => 1,
+        tabs::TabId::File(_) => 2,
+    })
 }
 
 /// «Guardado todo»: sin nada guardado, que no había nada; con uno, su propio aviso; si no, cuántos.
@@ -1619,6 +1679,11 @@ fn retarget_page(page: &mut Page, old_rel: &str, new_rel: &str, from: &str, to: 
 /// lo que dio `template::update_instance`. Queda como un paso de su deshacer. `true` si se aplicó.
 fn update_page_from_template(page: &mut Page, html: &str, tpl_rel: &str) -> bool {
     replace_page_unlocked(page, html, StepName::new("step.update_from_template").arg("file", tpl_rel))
+}
+
+/// ¿Es una plantilla (`.dwt`) el archivo de la página?
+fn is_template_page(page: &Page) -> bool {
+    page.path.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT))
 }
 
 /// La página de relleno que se acaba de guardar pasa a ser una de verdad, con su pestaña (activa:
@@ -3287,7 +3352,7 @@ impl App {
     fn check_links(&mut self) {
         let report = self.site_root().map(|root| {
             let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
-            open.extend(self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
+            open.extend(self.open_buffers(&root));
             fileops::check_site_links(&root, &open)
         });
         let json = serde_json::to_string(&report).expect("json");
@@ -3300,7 +3365,7 @@ impl App {
     fn list_assets(&mut self) {
         let report = self.site_root().map(|root| {
             let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
-            open.extend(self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
+            open.extend(self.open_buffers(&root));
             fileops::site_assets(&root, &open)
         });
         let json = serde_json::to_string(&report).expect("json");
@@ -3353,10 +3418,7 @@ impl App {
     // ---------- Plantillas ----------
 
     fn is_template(&self) -> bool {
-        self.page.path
-            .as_deref()
-            .and_then(Path::extension)
-            .is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT))
+        is_template_page(&self.page)
     }
 
     /// «Guardar como plantilla»: el documento pasa a ser una plantilla `.dwt` (por omisión en
@@ -3551,7 +3613,7 @@ impl App {
             .iter()
             .filter_map(|(id, rel)| self.pages.iter().find(|p| p.id == *id).map(|p| (rel.clone(), p.doc.to_saved_html().html)))
             .collect();
-        open.extend(self.text_files.iter().map(|c| (c.rel.clone(), c.text.clone())));
+        open.extend(self.open_buffers(&root));
         let (mut updated, mut dropped, mut failed) = (0, Vec::new(), Vec::new());
         for (rel, text) in fileops::template_pages(&root, &tpl_rel, &open) {
             let here = relink::rebase(&tpl_text, relink::Kind::Html, &tpl_rel, &rel).0;
@@ -5762,6 +5824,20 @@ impl App {
         self.all_pages().filter(|p| !p.filler).filter_map(|p| Some((p.id, rel_within(root, p.path.as_deref()?)?))).collect()
     }
 
+    /// Los búferes del sitio `root`: su ruta en él y su texto. Los de otros sitios no cuentan:
+    /// pueden tener la misma ruta relativa que un archivo de este.
+    fn open_buffers(&self, root: &Path) -> Vec<(String, String)> {
+        self.text_files.iter().filter_map(|c| Some((buffer_rel(root, c)?, c.text.clone()))).collect()
+    }
+
+    /// Cuántos búferes con cambios son `rel` del sitio `root` o, si es una carpeta, están dentro.
+    fn dirty_buffers_in(&self, root: &Path, rel: &str, is_dir: bool) -> usize {
+        self.text_files
+            .iter()
+            .filter(|c| c.dirty() && buffer_rel(root, c).is_some_and(|r| relink::points_into(&r, rel, is_dir)))
+            .count()
+    }
+
     /// La página abierta `id` (la del lienzo o una inactiva).
     fn page_mut(&mut self, id: PageId) -> Option<&mut Page> {
         self.all_pages_mut().find(|p| p.id == id)
@@ -5816,8 +5892,7 @@ impl App {
         let gone_pages: Vec<PageId> =
             self.page_rels(&root).into_iter().filter(|(_, r)| fate_on_delete(r, rel, is_dir) == PageFate::Gone).map(|(id, _)| id).collect();
         let im = fileops::impact(&root, rel, is_dir, true);
-        let dirty_tabs =
-            self.text_files.iter().filter(|c| c.dirty() && relink::points_into(&c.rel, rel, is_dir)).count();
+        let dirty_tabs = self.dirty_buffers_in(&root, rel, is_dir);
         let answer = MessageDialog::new()
             .set_level(MessageLevel::Warning)
             .set_title(t("dialog.delete_title"))
@@ -5912,11 +5987,7 @@ impl App {
         if plan.exists {
             // Las pestañas abiertas dentro de lo reemplazado se cierran, y las páginas se quedan
             // sin archivo: que el usuario lo sepa.
-            let dirty_tabs = self
-                .text_files
-                .iter()
-                .filter(|c| c.dirty() && relink::points_into(&c.rel, &plan.to_rel, plan.exists_is_dir))
-                .count();
+            let dirty_tabs = self.dirty_buffers_in(&root, &plan.to_rel, plan.exists_is_dir);
             let pages = fates.iter().filter(|(_, _, f)| *f == PageFate::Gone).count();
             if !confirm(&t("dialog.replace_title"), replace_text(&plan, dirty_tabs, pages)) {
                 return;
@@ -5944,6 +6015,9 @@ impl App {
             }
         }
         let (from_key, to_key) = (site::file_key(&root.join(&plan.from_rel)), site::file_key(&root.join(&plan.to_rel)));
+        // Los búferes de este sitio: los de otros pueden tener la misma ruta relativa.
+        let buffers: Vec<(PathBuf, String)> =
+            self.text_files.iter().filter_map(|c| Some((c.key.clone(), buffer_rel(&root, c)?))).collect();
         if let Err(e) = fileops::apply_rename(&plan, plan.exists, &fileops::SystemTrash) {
             self.status = format!("⚠ {e}");
             return;
@@ -5994,24 +6068,9 @@ impl App {
             eprintln!("no se pudo guardar la lista de recientes: {e}");
         }
         // Rutas nuevas de las pestañas abiertas (y la activa).
-        let mut moved: Vec<(String, String)> = Vec::new();
-        let mut active_now = None;
-        for c in &mut self.text_files {
-            if let Some(n) = rename_open_path(&c.rel, from, to, is_dir) {
-                moved.push((c.rel.clone(), n.clone()));
-                if let Some(abs) = site::resolve_in_root(&root, &n) {
-                    c.abs = abs;
-                }
-                let key = site::file_key(&root.join(&n));
-                if self.active_file.as_ref() == Some(&c.key) {
-                    active_now = Some(key.clone());
-                }
-                c.key = key;
-                c.rel = n;
-            }
-        }
-        if active_now.is_some() {
-            self.active_file = active_now;
+        let moves = move_buffers(&mut self.text_files, &root, &buffers, (from, to), is_dir);
+        if let Some(m) = moves.iter().find(|m| self.active_file.as_ref() == Some(&m.was)) {
+            self.active_file = Some(m.key.clone());
         }
         // Deshacer / rehacer deben apuntar a la hoja con su nombre nuevo.
         for page in self.all_pages_mut() {
@@ -6025,7 +6084,7 @@ impl App {
             // Lo abierto (los búferes y todas las páginas) se actualiza en memoria; el resto, en
             // disco. Si una página abierta se reescribiera en disco, al guardarla pisaría el cambio.
             let skip = relink_skip(
-                self.text_files.iter().map(|c| c.rel.clone()).collect(),
+                moves.iter().map(|m| m.now.clone()).collect(),
                 live.iter().map(|(_, _, now)| now.clone()).collect(),
             );
             // Cada archivo que se reescribe en disco guarda antes su original, como al guardar.
@@ -6034,9 +6093,9 @@ impl App {
                 backups::keep_original(store.as_deref(), p).map_err(relink_copy_failed)
             });
             for c in &mut self.text_files {
-                let old = moved.iter().find(|(_, n)| *n == c.rel).map_or(c.rel.clone(), |(o, _)| o.clone());
+                let Some(m) = moves.iter().find(|m| m.key == c.key) else { continue };
                 // Cada pestaña según su tipo: las que no son hoja ni página no se tocan.
-                if let Some((text, n)) = retarget_tab(&c.text, &old, &c.rel, from, to, is_dir) {
+                if let Some((text, n)) = retarget_tab(&c.text, &m.old, &m.now, from, to, is_dir) {
                     c.text = text;
                     in_memory += n;
                 }
@@ -6689,25 +6748,30 @@ impl App {
         self.save_all_noting("status.save_all_failed")
     }
 
-    /// Guarda todas las pestañas con cambios: primero las páginas (las que no tienen ruta, con su
-    /// «Guardar como»; una plantilla pone al día sus páginas abiertas como texto) y después los
-    /// archivos. Si una falla sigue con las demás: se guarda todo lo que se puede. `true` solo si se
-    /// guardó todo; si no, la barra lista lo que quedó sin guardar (con `failed_key`) y por qué.
+    /// Guarda todas las pestañas con cambios, en el orden de `next_to_save`: las plantillas, las
+    /// páginas (las que no tienen ruta, con su «Guardar como») y los archivos. Lo pendiente se vuelve
+    /// a mirar tras cada una: una plantilla pone al día sus páginas, que se guardan en esta pasada.
+    /// Si una falla sigue con las demás: se guarda todo lo que se puede. `true` solo si se guardó
+    /// todo; si no, la barra lista lo que quedó sin guardar (con `failed_key`) y por qué.
     fn save_all_noting(&mut self, failed_key: &str) -> bool {
         let mut saved = Vec::new();
         let mut failed = Vec::new();
-        for pages in [true, false] {
-            // Los archivos se miran después de guardar las páginas: una plantilla pudo cambiar alguno.
-            let pending = self.dirty_tabs().into_iter().filter(|tab| matches!(tab, tabs::TabId::Page(_)) == pages);
-            for tab in pending.collect::<Vec<_>>() {
-                let Some((name, _)) = self.tab_state(&tab) else { continue };
-                self.status.clear();
-                if self.save_tab(&tab, false) {
-                    saved.push(std::mem::take(&mut self.status));
-                } else {
-                    failed.push(unsaved_entry(&name, &self.status));
-                }
+        let (mut tried, mut refused) = (Vec::new(), Vec::new());
+        while let Some(tab) = next_to_save(self.dirty_tabs(), &tried, |id| self.all_pages().any(|p| p.id == id && is_template_page(p))) {
+            tried.push(tab.clone());
+            let Some((name, _)) = self.tab_state(&tab) else { continue };
+            self.status.clear();
+            if self.save_tab(&tab, false) {
+                saved.push(std::mem::take(&mut self.status));
+            } else {
+                failed.push(unsaved_entry(&name, &self.status));
+                refused.push(tab);
             }
+        }
+        // Guardada y otra vez con cambios (una plantilla hecha con otra, guardada después): no está
+        // todo guardado, así que se dice y no se sale.
+        for tab in self.dirty_tabs().into_iter().filter(|tab| !refused.contains(tab)) {
+            failed.extend(self.tab_state(&tab).map(|(name, _)| unsaved_entry(&name, "")));
         }
         self.status = if failed.is_empty() { saved_all_status(saved) } else { t!(failed_key, list = failed.join("; ")) };
         self.refresh_files();
@@ -9495,6 +9559,58 @@ mod tests {
         let mut other = Page::new(12, Document::parse("<p>x</p>"), Some(PathBuf::from("b.html")), None, false, Eol::Lf);
         adopt_saved_filler(&mut other, &mut row);
         assert_eq!(row.order(), &[tabs::TabId::Page(11)]);
+    }
+
+    #[test]
+    fn a_rename_leaves_alone_the_buffers_of_another_site() {
+        let base = std::env::temp_dir().join(format!("tk-move-buffers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (web, other) = (base.join("web"), base.join("otro"));
+        for root in [&web, &other] {
+            fs::create_dir_all(root.join("css")).unwrap();
+            fs::write(root.join("css").join("main.css"), "").unwrap();
+        }
+        // El mismo nombre en los dos sitios; se renombra el de `web`.
+        let mut files = vec![tab(&other, "css/main.css", "o{}"), tab(&web, "css/main.css", "w{}")];
+        let (foreign_key, foreign_abs) = (files[0].key.clone(), files[0].abs.clone());
+        let rels: Vec<(PathBuf, String)> = files.iter().filter_map(|c| Some((c.key.clone(), buffer_rel(&web, c)?))).collect();
+        fs::rename(web.join("css").join("main.css"), web.join("css").join("new.css")).unwrap();
+        let moves = move_buffers(&mut files, &web, &rels, ("css/main.css", "css/new.css"), false);
+        assert_eq!((&files[0].key, &files[0].abs, files[0].rel.as_str()), (&foreign_key, &foreign_abs, "css/main.css"), "el del otro sitio sigue en su archivo");
+        assert_eq!((files[1].key.clone(), files[1].rel.as_str()), (site::file_key(&web.join("css").join("new.css")), "css/new.css"));
+        assert_eq!(moves.len(), 1, "{moves:?}");
+        assert_eq!((moves[0].old.as_str(), moves[0].now.as_str()), ("css/main.css", "css/new.css"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_buffer_opened_from_an_inner_site_has_its_path_in_the_outer_one() {
+        let base = std::env::temp_dir().join(format!("tk-buffer-rel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("web").join("Blog")).unwrap();
+        fs::write(base.join("web").join("Blog").join("A.css"), "").unwrap();
+        // Abierto con `web/Blog` como sitio: en `web` es `Blog/A.css`, y fuera de él no es nada.
+        let c = tab(&base.join("web").join("Blog"), "A.css", "");
+        assert_eq!(buffer_rel(&base.join("web").join("Blog"), &c).as_deref(), Some("A.css"));
+        assert_eq!(buffer_rel(&base.join("web"), &c).as_deref(), Some("Blog/A.css"));
+        assert_eq!(buffer_rel(&base.join("otro"), &c), None);
+        // Uno nuevo, aún sin archivo, también es de su sitio.
+        let new = tab(&base.join("web"), "js/nuevo.js", "");
+        assert_eq!(buffer_rel(&base.join("web"), &new).as_deref(), Some("js/nuevo.js"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn save_all_saves_templates_first_then_pages_then_files() {
+        use tabs::TabId;
+        let (page, template, file) = (TabId::Page(1), TabId::Page(2), TabId::File(PathBuf::from("a.css")));
+        let is_template = |id: PageId| id == 2;
+        let dirty = || vec![page.clone(), template.clone(), file.clone()];
+        assert_eq!(next_to_save(dirty(), &[], is_template), Some(template.clone()), "pone al día sus páginas antes de que se guarden");
+        assert_eq!(next_to_save(dirty(), &[template.clone()], is_template), Some(page.clone()));
+        assert_eq!(next_to_save(dirty(), &[template.clone(), page.clone()], is_template), Some(file.clone()));
+        // Lo que falló sigue con cambios, pero no se intenta dos veces.
+        assert_eq!(next_to_save(dirty(), &dirty(), is_template), None);
     }
 
     #[test]

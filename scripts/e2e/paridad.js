@@ -301,6 +301,44 @@ async function scenarioTemplate(root) {
     ok('la plantilla se guardó en disco con la región', disk.includes('TemplateBeginEditable name="pie"'));
     ok('…y la página aún no (pestaña sin guardar)', !fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('name="pie"'));
   } finally { await close(s); }
+  await scenarioTemplateSaveAll(root);
+}
+
+// Guardar todo con una plantilla y una página suya abierta: la plantilla se guarda primero y la
+// página, puesta al día por ella, en la misma pasada (al salir con «Sí» no hay una segunda).
+async function scenarioTemplateSaveAll(root) {
+  console.log('\n● Guardar todo con una plantilla y su página abierta');
+  makeSite(root);
+  resetData();
+  const s = await launch(APP, path.join(root, 'index.html'), root);
+  const disk = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const anyDirty = async () => (await codeTabs(s)).some((x) => x.includes('●'));
+  const type = async (needle, text) => { await s.code.focus('#src'); await codeCaret(s, needle); await s.code.keyboard.type(text); };
+  const saveAll = async () => { await s.toolbar.focus('#tabs .tab.active'); await s.toolbar.keyboard.press('Control+Alt+s'); };
+  try {
+    await until(async () => (await codeText(s)).includes('Contenido propio'));
+    await post({ type: 'OpenPath', path: 'Templates/base.dwt' });
+    await until(async () => (await codeText(s)).includes('TemplateBeginEditable'));
+    await type('Pie común', 'Uno ');
+    ok('la plantilla queda con cambios y su página no', await until(async () => { const t = await codeTabs(s); return t.some((x) => x.includes('base.dwt') && x.includes('●')) && t.some((x) => x.includes('index.html') && !x.includes('●')); }, 4000), (await codeTabs(s)).join(' | '));
+    await saveAll();
+    ok('Guardar todo escribe la plantilla', await until(() => disk('Templates/base.dwt').includes('Uno Pie común'), 5000));
+    ok('…y también su página abierta, que no tenía cambios', await until(() => disk('index.html').includes('Uno Pie común'), 4000));
+    ok('…y nada queda con cambios', await until(async () => !(await anyDirty()), 3000), (await codeTabs(s)).join(' | '));
+
+    // La página también tenía cambios: con lo suyo y lo de la plantilla, en una pasada.
+    await type('Pie común', 'Dos ');
+    await until(anyDirty, 4000);
+    await showFileTab(s, 'index.html');
+    await until(async () => (await codeText(s)).includes('Contenido propio'));
+    await type('Contenido propio', 'Mi ');
+    await until(async () => (await codeTabs(s)).filter((x) => x.includes('●')).length === 2, 4000);
+    await saveAll();
+    ok('con cambios en las dos, la página se guarda con los suyos y los de la plantilla',
+      await until(() => disk('index.html').includes('Mi Contenido propio') && disk('index.html').includes('Dos Pie común'), 5000), disk('index.html'));
+    ok('…y nada queda con cambios', await until(async () => !(await anyDirty()), 3000), (await codeTabs(s)).join(' | '));
+  } finally { await close(s); }
 }
 
 async function scenarioLocked(root) {
@@ -3351,6 +3389,24 @@ async function scenarioTabsSession(root) {
       await s.toolbar.click('#tabs .tab:has-text("main.css")');
       return until(async () => (await codeText(s)).includes('.titulo'), 3000);
     })());
+  } finally { await close(s); }
+
+  // La hoja del sitio sigue abierta con una página de otro sitio en el lienzo, que tiene una hoja
+  // con la misma ruta: renombrar la de ese sitio no reapunta la pestaña (al guardarla la pisaría).
+  const other = path.join(WORK, 'otro-sitio');
+  fs.rmSync(other, { recursive: true, force: true });
+  fs.mkdirSync(path.join(other, 'css'), { recursive: true });
+  fs.writeFileSync(path.join(other, 'pagina.html'), '<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><title>Otro</title></head><body><h3>Otro</h3></body></html>\n');
+  fs.writeFileSync(path.join(other, 'css', 'main.css'), '.otro {}\n');
+  s = await launch(APP, path.join(other, 'pagina.html'), other);
+  const sheet = () => s.toolbar.$$eval('#tabs .tab', (ts) => ts.filter((t) => t.textContent.includes('.css')).map((t) => t.textContent.replace(/[●×]/g, '') + ' ' + t.title).join(' | '));
+  try {
+    await until(() => s.canvas.$('h3'));
+    const before = await sheet();
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'RenamePath', path: 'css/main.css', new_name: 'nueva.css' })));
+    ok('renombrar css/main.css en otro sitio lo cambia en el disco', await until(() => fs.existsSync(path.join(other, 'css', 'nueva.css')), 4000), await s.toolbar.textContent('#status'));
+    await sleep(500);
+    ok('…y la hoja abierta del primer sitio sigue siendo la suya', before.startsWith('main.css') && (await sheet()) === before, before + ' → ' + await sheet());
   } finally { await close(s); }
 }
 
