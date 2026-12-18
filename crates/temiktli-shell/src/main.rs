@@ -1746,6 +1746,14 @@ fn opened_page_text(
     }
 }
 
+/// Intercambia `page` con la página de `pages` cuyo id es `shown`. `false`, sin tocar nada, si no
+/// está entre ellas.
+fn put_page_back(page: &mut Page, pages: &mut [Page], shown: PageId) -> bool {
+    let Some(other) = pages.iter_mut().find(|p| p.id == shown) else { return false };
+    std::mem::swap(page, other);
+    true
+}
+
 /// La página abierta cuyo archivo tiene la clave `key` (`site::file_key`), entre `pages`
 /// (id y ruta de cada una).
 fn find_page(pages: &[(PageId, Option<PathBuf>)], key: &Path) -> Option<PageId> {
@@ -6574,8 +6582,13 @@ impl App {
         let shown = self.page.id;
         std::mem::swap(&mut self.page, &mut self.pages[i]);
         let result = f(self);
-        let i = self.pages.iter().position(|p| p.id == shown).expect("la página del lienzo sigue entre las abiertas");
-        std::mem::swap(&mut self.page, &mut self.pages[i]);
+        if !put_page_back(&mut self.page, &mut self.pages, shown) {
+            // No debería pasar: `f` cerró la página del lienzo. Antes que perder lo abierto, la que
+            // se estaba usando pasa a ser la del lienzo.
+            eprintln!("la página {shown} ya no está abierta: el lienzo pasa a la {}", self.page.id);
+            debug_assert!(false, "f cerró la página del lienzo");
+            self.enter_page();
+        }
         Some(result)
     }
 
@@ -9373,6 +9386,16 @@ mod tests {
         assert!(key_within(&a, &a, false) && key_within(&a, &css, true));
         assert!(!key_within(&a, &css, false), "un archivo no contiene a otro");
         assert!(!key_within(&PathBuf::from("/web/css2/a.css"), &css, true), "ni comparte prefijo de texto");
+    }
+
+    #[test]
+    fn a_missing_canvas_page_is_reported_not_a_crash() {
+        let page = |id| Page::new(id, Document::parse("<p>x</p>"), None, None, false, Eol::Lf);
+        let (mut current, mut pages) = (page(2), vec![page(1), page(3)]);
+        assert!(put_page_back(&mut current, &mut pages, 1));
+        assert_eq!((current.id, pages[0].id, pages[1].id), (1, 2, 3));
+        assert!(!put_page_back(&mut current, &mut pages, 9));
+        assert_eq!((current.id, pages[0].id, pages[1].id), (1, 2, 3), "no se toca nada");
     }
 
     #[test]
