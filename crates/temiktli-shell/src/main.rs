@@ -1168,6 +1168,12 @@ fn buffer_rel(root: &Path, c: &TextBuf) -> Option<String> {
     Some(if site::rel_key(&shown) == site::rel_key(&rel) { shown } else { rel })
 }
 
+/// Los búferes que el árbol de Archivos marca como abiertos: los del sitio que enseña (`root`).
+fn open_list(files: &[TextBuf], root: Option<&Path>) -> Vec<OpenCss> {
+    let Some(root) = root else { return Vec::new() };
+    files.iter().filter_map(|c| Some(OpenCss { path: buffer_rel(root, c)?, dirty: c.dirty() })).collect()
+}
+
 /// Un búfer del sitio en el que se renombra: su clave y su ruta en el sitio, antes y después (las
 /// mismas si el renombrado no le afecta).
 #[derive(Debug, PartialEq, Eq)]
@@ -1360,10 +1366,14 @@ fn key_within(key: &Path, base: &Path, is_dir: bool) -> bool {
 }
 
 /// Actualiza el archivo de los pasos de deshacer/rehacer tras renombrar `from` a `to` (rutas
-/// relativas, y sus claves en `keys`), y la ruta que nombran (`file`) para el Historial.
-fn remap_steps(steps: &mut [Step], (from, to): (&str, &str), (from_key, to_key): (&Path, &Path), is_dir: bool) {
+/// relativas, y sus claves), y la ruta que nombran (`file`) para el Historial. Los pasos de archivos
+/// de otro sitio (fuera de `root_key`) no cambian: su ruta puede ser igual, pero es otro archivo.
+fn remap_steps(steps: &mut [Step], (from, to): (&str, &str), (from_key, to_key): (&Path, &Path), root_key: &Path, is_dir: bool) {
     for step in steps {
         if let Step::Text(edit) = step {
+            if !edit.file.starts_with(root_key) {
+                continue;
+            }
             if let Some(new_key) = rename_key(&edit.file, from_key, to_key, is_dir) {
                 edit.file = new_key;
             }
@@ -2105,11 +2115,7 @@ impl App {
             layout: self.arrangement.name().to_string(),
             files,
             has_folder: self.page.path.is_some(),
-            css_open: self
-                .text_files
-                .iter()
-                .map(|c| OpenCss { path: c.rel.clone(), dirty: c.dirty() })
-                .collect(),
+            css_open: open_list(&self.text_files, self.site_root().as_deref()),
             active_file: self.active_rel(),
             active_lang: active_lang(self.active_rel().as_deref()).to_string(),
             server_page: self.page.doc.is_server(),
@@ -4677,7 +4683,10 @@ impl App {
             return;
         }
         let key = site::file_key(abs);
-        if let Some(rel) = self.rel_of_key(&key) {
+        // Ya abierto: por su clave (su ruta puede ser la de otro sitio).
+        if self.find_buf(&key).is_some() {
+            self.activate_tab(&tabs::TabId::File(key));
+        } else if let Some(rel) = self.rel_of_key(&key) {
             self.open_tab(&rel);
         }
     }
@@ -6015,6 +6024,7 @@ impl App {
             }
         }
         let (from_key, to_key) = (site::file_key(&root.join(&plan.from_rel)), site::file_key(&root.join(&plan.to_rel)));
+        let root_key = site::file_key(&root);
         // Los búferes de este sitio: los de otros pueden tener la misma ruta relativa.
         let buffers: Vec<(PathBuf, String)> =
             self.text_files.iter().filter_map(|c| Some((c.key.clone(), buffer_rel(&root, c)?))).collect();
@@ -6074,8 +6084,8 @@ impl App {
         }
         // Deshacer / rehacer deben apuntar a la hoja con su nombre nuevo.
         for page in self.all_pages_mut() {
-            remap_steps(&mut page.undo_log, (from, to), (&from_key, &to_key), is_dir);
-            remap_steps(&mut page.redo_log, (from, to), (&from_key, &to_key), is_dir);
+            remap_steps(&mut page.undo_log, (from, to), (&from_key, &to_key), &root_key, is_dir);
+            remap_steps(&mut page.redo_log, (from, to), (&from_key, &to_key), &root_key, is_dir);
         }
 
         let mut report = fileops::RelinkReport::default();
@@ -7272,14 +7282,14 @@ mod tests {
             Step::Doc => "doc".into(),
         };
         let mut steps = vec![css("css/main.css"), Step::Doc, css("img2/x.css"), css("css/sub/b.css"), css("cssx/c.css")];
-        remap_steps(&mut steps, ("css", "estilos"), (&key("css"), &key("estilos")), true);
+        remap_steps(&mut steps, ("css", "estilos"), (&key("css"), &key("estilos")), Path::new("/s"), true);
         let files: Vec<_> = steps.iter().map(file_of).collect();
         assert_eq!(
             files,
             [key("estilos/main.css"), "doc".into(), key("img2/x.css"), key("estilos/sub/b.css"), key("cssx/c.css")]
         );
         let mut one = vec![css("a.css"), css("a.css.bak")];
-        remap_steps(&mut one, ("a.css", "b.css"), (&key("a.css"), &key("b.css")), false);
+        remap_steps(&mut one, ("a.css", "b.css"), (&key("a.css"), &key("b.css")), Path::new("/s"), false);
         assert_eq!(file_of(&one[0]), key("b.css"));
         assert_eq!(file_of(&one[1]), key("a.css.bak"));
     }
@@ -7297,10 +7307,18 @@ mod tests {
             Step::Doc => Vec::new(),
         };
         let mut steps = vec![named("css/a.css"), named("otra/b.css")];
-        remap_steps(&mut steps, ("css", "estilos"), (Path::new("/s/css"), Path::new("/s/estilos")), true);
+        remap_steps(&mut steps, ("css", "estilos"), (Path::new("/s/css"), Path::new("/s/estilos")), Path::new("/s"), true);
         let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
         assert_eq!(args_of(&steps[0]), vec![pair("prop", "color"), pair("file", "estilos/a.css")]);
         assert_eq!(args_of(&steps[1]), vec![pair("prop", "color"), pair("file", "otra/b.css")]);
+        // La hoja de otro sitio con la misma ruta no se ha renombrado: su paso la sigue nombrando.
+        let mut foreign = named("css/a.css");
+        if let Step::Text(e) = &mut foreign {
+            e.file = PathBuf::from("/otro/css/a.css");
+        }
+        let mut steps = vec![foreign];
+        remap_steps(&mut steps, ("css", "estilos"), (Path::new("/s/css"), Path::new("/s/estilos")), Path::new("/s"), true);
+        assert_eq!(args_of(&steps[0]), vec![pair("prop", "color"), pair("file", "css/a.css")]);
     }
 
     #[test]
@@ -9581,6 +9599,17 @@ mod tests {
         assert_eq!(moves.len(), 1, "{moves:?}");
         assert_eq!((moves[0].old.as_str(), moves[0].now.as_str()), ("css/main.css", "css/new.css"));
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_file_tree_marks_only_the_open_files_of_its_site() {
+        let base = std::env::temp_dir().join("tk-open-list");
+        let mut foreign = tab(&base.join("otro"), "css/main.css", "o{}");
+        foreign.text.push(' ');
+        let files = [foreign, tab(&base.join("web"), "js/app.js", "x"), tab(&base.join("web").join("blog"), "b.css", "b{}")];
+        let shown: Vec<(String, bool)> = open_list(&files, Some(&base.join("web"))).into_iter().map(|c| (c.path, c.dirty)).collect();
+        assert_eq!(shown, vec![("js/app.js".to_string(), false), ("blog/b.css".to_string(), false)]);
+        assert!(open_list(&files, None).is_empty(), "sin sitio no hay árbol que marcar");
     }
 
     #[test]
