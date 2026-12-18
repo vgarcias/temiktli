@@ -662,6 +662,7 @@ mod tests {
     /// Todos los fuentes y assets que llevan textos de interfaz (sin sus tests).
     const SOURCES: &[(&str, &str)] = &[
         ("main.rs", include_str!("../../temiktli-shell/src/main.rs")),
+        ("pages.rs", include_str!("../../temiktli-shell/src/pages.rs")),
         ("site.rs", include_str!("../../temiktli-shell/src/site.rs")),
         ("fileops.rs", include_str!("../../temiktli-shell/src/fileops.rs")),
         ("snippets.rs", include_str!("../../temiktli-shell/src/snippets.rs")),
