@@ -602,15 +602,18 @@
 
   // Elemento que el lienzo tiene seleccionado: se marca en el código (sin tocar el foco).
   let extMark = null;
+  // ¿Se eligió después de la última búsqueda? Entonces se ve aunque Buscar tenga coincidencias.
+  let extNewer = false;
   // Los nombres de la etiqueta que toca el cursor y de su pareja, por orden en el texto.
   let pairMark = null;
 
-  // La capa de marcas enseña una sola cosa: las coincidencias de Buscar, si las hay; si no, el
-  // elemento elegido en el lienzo; y si no, la etiqueta pareja.
+  // La capa de marcas enseña una sola cosa: lo último entre las coincidencias de Buscar, si las
+  // hay, y el elemento elegido en el lienzo; y si no hay nada de eso, la etiqueta pareja.
   function renderMarks() {
-    mkc.classList.toggle('ext', !matches.length && !!extMark);
-    if (matches.length) mkc.innerHTML = find.marksHtml(ta.value, matches, cur) + '\n';
-    else if (extMark) mkc.innerHTML = find.marksHtml(ta.value, [extMark], 0) + '\n';
+    const ext = !!extMark && (extNewer || !matches.length);
+    mkc.classList.toggle('ext', ext);
+    if (ext) mkc.innerHTML = find.marksHtml(ta.value, [extMark], 0) + '\n';
+    else if (matches.length) mkc.innerHTML = find.marksHtml(ta.value, matches, cur) + '\n';
     else if (pairMark) mkc.innerHTML = find.marksHtml(ta.value, pairMark, -1, 'pair') + '\n';
     else mkc.innerHTML = '';
     scrollSync();
@@ -627,6 +630,7 @@
 
   // Vuelve a buscar en el texto actual; la coincidencia actual pasa a ser la más cercana al cursor.
   function runFind() {
+    extNewer = false;
     const re = currentRegex();
     const r = find.findAll(ta.value, re);
     matches = r.matches;
@@ -664,6 +668,7 @@
     if (!matches.length) return;
     const pos = cur >= 0 ? (dir > 0 ? matches[cur].end : matches[cur].start) : ta.selectionStart;
     cur = find.stepFrom(matches, pos, dir);
+    extNewer = false;
     renderMarks();
     updateCount();
     reveal(cur);
@@ -1004,6 +1009,7 @@
       for (let i = 0; i < line; i++) start += lines[i].length + 1;
       start = Math.min(start + col, ta.value.length);
       extMark = { start, end: Math.min(start + len, ta.value.length) };
+      extNewer = true;
       const { x, y } = locate(start);
       if (y < ta.scrollTop || y > ta.scrollTop + ta.clientHeight - LINE_H * 3) {
         ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
@@ -1061,6 +1067,8 @@
     set(text, force, kind, srv, tab, view) {
       const typing = document.hasFocus() && document.activeElement === ta;
       if (typing && !force) return;
+      // Llega el texto de otra pestaña: lo tecleado en esta que aún no se envió sale antes.
+      if (timer && typeof tab === 'string' && tab !== textTab) flush();
       if (typeof tab === 'string') textTab = tab;
       if (kind) {
         if (kind !== mode) { mode = kind; lastLines = 0; }

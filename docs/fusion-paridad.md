@@ -80,7 +80,7 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | Renderizado | WebView real (wry) | Renderizador propio en egui, subconjunto de CSS (`preview.rs`) | ✅ Temiktli |
-| Seleccionar elemento con clic | Sí (`editor-inject.js:79-187`) | Sí | ✅ Temiktli |
+| Seleccionar elemento con clic | Sí (`editor-inject.js:79-187`) | Sí | ✅ Temiktli. Su etiqueta se marca en la vista de código, también con Buscar abierto; si hay un archivo activo (una hoja, un `.js`), se pasa a la pestaña de la página (e2e `selección`) |
 | Editar texto en el lienzo | Sí, doble clic (`editor-inject.js:492-535`) | No | ✅ Temiktli |
 | Arrastrar para mover, con validación de anidado | Sí (`tags.rs:212`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |

@@ -1336,6 +1336,36 @@ async function scenarioPick(root) {
   s = await launch(APP, null, root);
   try {
     ok('tras recuperar la sesión se sigue marcando', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
+
+    // Con Buscar abierto y con resultados, lo recién elegido se ve; al seguir buscando, vuelven ellos.
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+F');
+    await s.code.fill('#fq', 'Nota');
+    const hits = () => s.code.$$eval('#mkc:not(.ext) mark', (ms) => ms.length);
+    ok('(Buscar marca sus resultados)', await until(async () => (await hits()) > 0, 3000));
+    ok('con Buscar abierto, lo elegido en el lienzo se marca', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
+    await s.code.focus('#fq');
+    await s.code.keyboard.press('Enter');
+    ok('…y el resultado siguiente vuelve a marcar los resultados', await until(async () => (await hits()) > 0, 3000));
+    await s.code.keyboard.press('Escape');
+
+    // Con una hoja activa, elegir en el lienzo pasa a la pestaña de la página, sin perder lo
+    // escrito en la hoja.
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'css/main.css' })));
+    await until(async () => (await codeText(s)).startsWith('.titulo'), 4000);
+    await s.code.focus('#src');
+    await s.code.keyboard.type('/* mío */');
+    ok('con una hoja activa, elegir en el lienzo muestra la página y marca la etiqueta', await picks('p.nota', "<p class='nota'>"), (await marked()).slice(0, 80) + ' / ' + (await codeText(s)).slice(0, 40));
+    ok('…su pestaña queda activa', await until(() => s.toolbar.$eval('#tabs .tab[aria-selected="true"], #tabs .tab.active, #tabs .tab.on', (t) => t.dataset.tab.startsWith('p:')), 3000));
+    await showFileTab(s, 'main.css');
+    ok('…y la hoja conserva lo escrito, sin guardar', await until(async () => (await codeText(s)).includes('/* mío */'), 4000) && (await codeTabs(s)).some((t) => t.includes('main.css') && t.includes('●')), (await codeTabs(s)).join(' | '));
+
+    // Elegir justo después de un cambio que aún no ha llegado al editor.
+    await showDocTab(s);
+    await until(async () => (await codeText(s)).startsWith('<!DOCTYPE'), 4000);
+    await s.canvas.dblclick('p.nota');
+    await s.canvas.keyboard.type('Z');
+    ok('tras escribir en el lienzo, el clic siguiente se marca', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
   } finally { await close(s); }
 }
 

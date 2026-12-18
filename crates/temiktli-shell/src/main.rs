@@ -1469,6 +1469,8 @@ struct Page {
     doc_bom: bool,
     /// Selección (línea, columna, largo) que la vista de código aplica al mostrar su próximo texto.
     pending_goto: Option<(usize, usize, usize)>,
+    /// Elemento elegido que la vista de código marca al mostrar su próximo texto.
+    pending_show: Option<NodeId>,
     /// Orden en que se hicieron los cambios deshacibles (documento y hojas externas).
     undo_log: Vec<Step>,
     redo_log: Vec<Step>,
@@ -1512,6 +1514,7 @@ impl Page {
             doc_eol,
             doc_bom,
             pending_goto: None,
+            pending_show: None,
             undo_log: Vec::new(),
             redo_log: Vec::new(),
             outline_sent: None,
@@ -4550,9 +4553,11 @@ impl App {
         self.page.span_index.as_ref().and_then(|c| c.2.as_ref())
     }
 
-    /// Marca en la vista de código la etiqueta de inicio del elemento seleccionado en el lienzo.
+    /// Marca en la vista de código la etiqueta de inicio del elemento seleccionado en el lienzo. Si
+    /// la vista aún no tiene el texto actual de la página, se marca cuando lo reciba (`push_code`).
     fn show_in_code(&mut self, id: NodeId) {
         if !self.code_shows_html() {
+            self.page.pending_show = (self.code_open && self.active_file.is_none()).then_some(id);
             return;
         }
         let Some(r) = self.source_index().and_then(|ix| ix.tag_range(id)) else { return };
@@ -4737,6 +4742,9 @@ impl App {
         self.page.code_force = false;
         if let Some((line, col, len)) = self.page.pending_goto.take() {
             eval(&self.code, &format!("window.__code && window.__code.goto({line}, {col}, {len})"));
+        }
+        if let Some(id) = self.page.pending_show.take() {
+            self.show_in_code(id);
         }
     }
 
@@ -5061,9 +5069,10 @@ impl App {
         if matches!(&msg, FromWebview::Focus { view } if focus_change(self.last_focus, view).is_none()) {
             return;
         }
-        // Lo escrito en la vista de código antes de cambiar de pestaña llega tarde: no es de la
-        // pestaña activa y no se aplica a ella.
-        if let FromWebview::SetSource { tab, .. } | FromWebview::SetFileText { tab, .. } = &msg
+        // Lo escrito en la vista de código antes de cambiar de pestaña llega tarde: el HTML no es
+        // de la pestaña activa y no se aplica a ella. El texto de un archivo sí vale siempre: va
+        // al suyo, por su clave (`set_file_text`), esté activo o no.
+        if let FromWebview::SetSource { tab, .. } = &msg
             && !code_edit_target(Some(&self.active_tab_id()), tab)
         {
             return;
@@ -5249,6 +5258,10 @@ impl App {
                         };
                     }
                     self.highlight();
+                    // Con un archivo activo, el código pasa a la página: es donde está lo elegido.
+                    if self.code_open && self.active_file.is_some() {
+                        self.activate(None);
+                    }
                     self.show_in_code(id);
                     // Viene del panel (un aviso de la revisión) o del lienzo: si no se ve, se trae.
                     eval(&self.canvas, &format!("window.__tk && window.__tk.reveal({id})"));
