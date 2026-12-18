@@ -904,14 +904,17 @@
     clearTimeout(viewTimer);
     viewTimer = setTimeout(() => {
       if (!textTab.startsWith('p:')) return;
-      const view = JSON.stringify({ t: ta.scrollTop, l: ta.scrollLeft, s: ta.selectionStart, e: ta.selectionEnd });
-      send({ type: 'CodeView', tab: textTab, view });
+      send({ type: 'CodeView', tab: textTab, view: currentView() });
     }, 250);
   }
   ta.addEventListener('scroll', reportView);
   ta.addEventListener('select', reportView);
   ta.addEventListener('keyup', reportView);
   ta.addEventListener('mouseup', reportView);
+  const currentView = () => JSON.stringify({ t: ta.scrollTop, l: ta.scrollLeft, s: ta.selectionStart, e: ta.selectionEnd });
+  // El sitio en que se dejó cada pestaña, página o archivo, para volver a él. Manda sobre el que
+  // devuelve Rust, que va con el retraso de `reportView`.
+  const leftAt = new Map();
   // Lo contrario: deja el cuadro como lo describe `view` (lo que mandó `reportView`).
   function restoreView(view) {
     let v = null;
@@ -1069,7 +1072,12 @@
       if (typing && !force) return;
       // Llega el texto de otra pestaña: lo tecleado en esta que aún no se envió sale antes.
       if (timer && typeof tab === 'string' && tab !== textTab) flush();
-      if (typeof tab === 'string') textTab = tab;
+      const moved = typeof tab === 'string' && tab !== textTab;
+      if (moved) {
+        leftAt.set(textTab, currentView());
+        textTab = tab;
+        view = leftAt.get(tab) || view;
+      }
       if (kind) {
         if (kind !== mode) { mode = kind; lastLines = 0; }
         server = kind === 'html' && srv === true;
@@ -1079,7 +1087,8 @@
         if (view) restoreView(view);
         return;
       }
-      const top = ta.scrollTop, left = ta.scrollLeft;
+      // Una pestaña que se ve por primera vez empieza por arriba.
+      const top = moved ? 0 : ta.scrollTop, left = moved ? 0 : ta.scrollLeft;
       extMark = null;
       autoPairs = [];
       ta.value = text;

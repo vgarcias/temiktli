@@ -444,7 +444,7 @@ La Fase 20 ordena el código de la aplicación y cierra los huecos de la Fase 19
   clics, deshacer, borrar, copiar y pegar, y el texto escrito va a la suya. Los arrastres de un lienzo
   anterior no se aplican.
 - **Elegir en el lienzo** marca la etiqueta en el código también con Buscar abierto o con un archivo
-  activo.
+  activo. Cada pestaña de la vista de código, página o archivo, recuerda su desplazamiento y su cursor.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La

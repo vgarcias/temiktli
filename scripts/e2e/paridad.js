@@ -1360,6 +1360,26 @@ async function scenarioPick(root) {
     await showFileTab(s, 'main.css');
     ok('…y la hoja conserva lo escrito, sin guardar', await until(async () => (await codeText(s)).includes('/* mío */'), 4000) && (await codeTabs(s)).some((t) => t.includes('main.css') && t.includes('●')), (await codeTabs(s)).join(' | '));
 
+    // La hoja y la página recuerdan cada una su sitio (desplazamiento y cursor).
+    const sheet = Array.from({ length: 400 }, (_, i) => `.r${i} { color: red; }`).join('\n') + '\n';
+    fs.writeFileSync(path.join(root, 'css', 'larga.css'), sheet);
+    const spot = () => s.code.$eval('#src', (t) => [Math.round(t.scrollTop), t.selectionStart, t.selectionEnd]);
+    const openSheet = () => s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'css/larga.css' })));
+    await openSheet();
+    await until(async () => (await codeText(s)) === sheet, 4000);
+    ok('una hoja recién abierta empieza por arriba', (await spot())[0] === 0, JSON.stringify(await spot()));
+    const at300 = sheet.indexOf('.r300 ');
+    await s.code.$eval('#src', (t, at) => { t.focus(); t.setSelectionRange(at, at + 5); t.scrollTop = 5000; }, at300);
+    const left = await spot();
+    ok('elegir en el lienzo con la hoja desplazada marca la etiqueta', await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 80));
+    await showFileTab(s, 'larga.css');
+    await until(async () => (await codeText(s)) === sheet, 4000);
+    await sleep(300);
+    ok('…y la hoja vuelve a su sitio, con su cursor', left[0] > 1000 && JSON.stringify(await spot()) === JSON.stringify(left), JSON.stringify([left, await spot()]));
+    await showDocTab(s);
+    await until(async () => (await codeText(s)).startsWith('<!DOCTYPE'), 4000);
+    ok('…sin arrastrar su sitio a la página', (await spot())[0] < 1000, JSON.stringify(await spot()));
+
     // Elegir justo después de un cambio que aún no ha llegado al editor.
     await showDocTab(s);
     await until(async () => (await codeText(s)).startsWith('<!DOCTYPE'), 4000);
