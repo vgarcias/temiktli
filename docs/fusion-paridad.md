@@ -439,6 +439,7 @@ La Fase 20 ordena el código de la aplicación y cierra los huecos de la Fase 19
   de mensajes, las plantillas, renombrar, Insertar y las preferencias.
 - **Texto tecleado justo antes de cambiar de pestaña**: llega a su página o a su archivo, como un paso
   de deshacer, aunque ya no sean los activos. No se aplica si la página cambió después por otro camino.
+  Lo tecleado en la página en blanco inicial justo antes de abrir otra la deja abierta como «Sin título N».
 - **Mensajes del lienzo**: llevan la versión de su carga. Si la misma página se recargó, un clic
   elige lo que está en esa posición (si sigue siendo la misma etiqueta). De otra página se descartan los
   clics, deshacer, borrar, copiar y pegar, y el texto escrito va a la suya. Los arrastres de un lienzo

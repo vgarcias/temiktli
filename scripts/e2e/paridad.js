@@ -1488,6 +1488,27 @@ async function scenarioPick(root) {
     await sleep(500);
     ok('si su página ya no está abierta, no pasa nada', (await codeText(s)) === before && await picks('h1', '<h1 class=titulo>'), (await marked()).slice(0, 60));
   } finally { await close(s); }
+
+  // La página en blanco del arranque no es una pestaña hasta que se edita: lo tecleado en ella justo
+  // antes de abrir otra la convierte en «Sin título N», sin quitar del lienzo la que se abrió.
+  resetData();
+  fs.mkdirSync(path.join(APP_DIR, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(APP_DIR, 'data', 'config.json'), JSON.stringify({ recent: [{ path: other, root }] }));
+  s = await launch(APP, null, root);
+  try {
+    await until(async () => (await codeText(s)).includes('</body>'), 5000);
+    await s.popup.keyboard.press('Escape');
+    await s.code.focus('#src');
+    await codeCaret(s, '</body>');
+    await s.code.evaluate(() => { document.execCommand('insertText', false, '<p>Recién</p>'); });
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenRecent', index: 0 })));
+    ok('(se abre otra.html)', await until(async () => (await codeText(s)).includes('id="dos"'), 5000));
+    const blank = await until(() => s.toolbar.$('#tabs .tab:has-text("Sin título")'), 4000);
+    ok('lo tecleado en la página en blanco al abrir otra queda en una pestaña', !!blank, (await codeTabs(s)).join(' | '));
+    ok('…y la que se abrió sigue en el lienzo', !!(await s.canvas.$('h2')) && (await codeText(s)).includes('id="dos"'));
+    if (blank) await blank.click();
+    ok('…con su texto', await until(async () => (await codeText(s)).includes('<p>Recién</p>'), 4000), (await codeText(s)).slice(-80));
+  } finally { await close(s); }
 }
 
 async function scenarioContrast(root) {

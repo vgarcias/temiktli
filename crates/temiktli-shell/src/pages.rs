@@ -408,6 +408,29 @@ fn put_page_back(page: &mut Page, pages: &mut [Page], shown: PageId) -> bool {
     true
 }
 
+/// Aplica con `apply` lo que llega tarde a la página inactiva que cumple `is`: una de `pages` o la
+/// de relleno que dejó el lienzo (`retired`), que si cambia pasa a ser una de verdad, «Sin título N»,
+/// con su pestaña al final y sin activarla. `None`: no está; si no, lo que devolvió `apply`.
+fn with_late_page(
+    pages: &mut Vec<Page>,
+    retired: &mut Option<Page>,
+    tabs: &mut tabs::TabRow,
+    is: impl Fn(&Page) -> bool,
+    apply: impl FnOnce(&mut Page) -> Option<String>,
+) -> Option<Option<String>> {
+    let Some(page) = retired.as_mut().filter(|p| is(p)) else {
+        return pages.iter_mut().find(|p| is(p)).map(apply);
+    };
+    let why = apply(page);
+    if page.dirty && let Some(mut page) = retired.take() {
+        page.filler = false;
+        page.untitled = Some(tabs.untitled_name());
+        tabs.add(tabs::TabId::Page(page.id));
+        pages.push(page);
+    }
+    Some(why)
+}
+
 /// La página abierta cuyo archivo tiene la clave `key` (`site::file_key`), entre `pages`
 /// (id y ruta de cada una).
 pub(crate) fn find_page(pages: &[(PageId, Option<PathBuf>)], key: &Path) -> Option<PageId> {
@@ -629,12 +652,14 @@ impl App {
     }
 
     /// `page` pasa a ser la activa, en una pestaña nueva al final de la fila. La que había queda
-    /// inactiva (la de relleno, en cambio, desaparece).
+    /// inactiva (la de relleno, en cambio, desaparece: `retired_filler`).
     fn push_page(&mut self, page: Page) {
         let id = page.id;
         self.leave_page();
         let old = std::mem::replace(&mut self.page, page);
-        if !old.filler {
+        if old.filler {
+            self.retired_filler = Some(old);
+        } else {
             self.pages.push(old);
         }
         self.tabs.open(tabs::TabId::Page(id));
@@ -652,7 +677,7 @@ impl App {
         self.leave_page();
         std::mem::swap(&mut self.page, &mut self.pages[i]);
         if self.pages[i].filler {
-            self.pages.remove(i);
+            self.retired_filler = Some(self.pages.remove(i));
         }
         self.enter_page();
     }
@@ -697,8 +722,9 @@ impl App {
         if id == self.page.id {
             return !self.page.code_dirty;
         }
-        if let Some(page) = self.pages.iter_mut().find(|p| p.id == id) {
-            if let Some(why) = apply_late_source(page, html) {
+        let late = with_late_page(&mut self.pages, &mut self.retired_filler, &mut self.tabs, |p| p.id == id, |p| apply_late_source(p, html));
+        if let Some(why) = late {
+            if let Some(why) = why {
                 self.status = why;
             }
             self.push_tabs();
@@ -710,8 +736,9 @@ impl App {
     /// Texto escrito en el lienzo de otra página (la de la carga `v`), que llega después de cambiar:
     /// se aplica a ella si sigue abierta.
     pub(crate) fn late_canvas_text(&mut self, v: u32, id: NodeId, text: &str) {
-        let Some(page) = self.pages.iter_mut().find(|p| p.canvas_load == v) else { return };
-        if let Some(why) = apply_late_text(page, id, text) {
+        let late = with_late_page(&mut self.pages, &mut self.retired_filler, &mut self.tabs, |p| p.canvas_load == v, |p| apply_late_text(p, id, text));
+        let Some(why) = late else { return };
+        if let Some(why) = why {
             self.status = why;
         }
         self.push_tabs();
@@ -1088,6 +1115,31 @@ mod tests {
         let mut other = Page::new(12, Document::parse("<p>x</p>"), Some(PathBuf::from("b.html")), None, false, Eol::Lf);
         adopt_saved_filler(&mut other, &mut row);
         assert_eq!(row.order(), &[tabs::TabId::Page(11)]);
+    }
+
+    #[test]
+    fn late_text_for_the_retired_filler_page_gives_it_a_tab() {
+        let mut filler = Page::new(0, Document::parse("<p>uno</p>"), None, None, false, Eol::Lf);
+        filler.filler = true;
+        filler.code_text = "<p>uno</p>".into();
+        filler.code_dirty = false;
+        let (mut pages, mut retired, mut row) = (Vec::new(), Some(filler), tabs::TabRow::default());
+        row.open(tabs::TabId::Page(1));
+        let mut late = |retired: &mut Option<Page>, pages: &mut Vec<Page>, html: &str| {
+            with_late_page(pages, retired, &mut row, |p| p.id == 0, |p| apply_late_source(p, html))
+        };
+        // Sin cambios sigue siendo de relleno: no aparece ninguna pestaña.
+        assert_eq!(late(&mut retired, &mut pages, "<p>uno</p>"), Some(None));
+        assert!(retired.is_some() && pages.is_empty());
+        assert_eq!(late(&mut retired, &mut pages, "<p>dos</p>"), Some(None));
+        assert!(retired.is_none());
+        assert!(pages[0].dirty && !pages[0].filler && pages[0].untitled == Some(1));
+        assert!(pages[0].doc.to_saved_html().html.contains("dos"));
+        // Lo siguiente que llegue ya va a la página abierta.
+        assert_eq!(late(&mut retired, &mut pages, "<p>tres</p>"), Some(None));
+        assert_eq!((pages.len(), pages[0].untitled), (1, Some(1)));
+        assert_eq!(row.order(), &[tabs::TabId::Page(1), tabs::TabId::Page(0)]);
+        assert_eq!(row.active(), Some(&tabs::TabId::Page(1)), "la que se abrió sigue activa");
     }
 
     #[test]

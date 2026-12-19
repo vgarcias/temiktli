@@ -1284,6 +1284,9 @@ struct App {
     page: Page,
     /// Las demás páginas abiertas, inactivas. Cambiar de página es un `mem::swap` con `page`.
     pages: Vec<Page>,
+    /// La última página de relleno que dejó el lienzo al abrirse otra: no está abierta, pero lo
+    /// tecleado en ella justo antes puede llegar después (`pages::with_late_page`).
+    retired_filler: Option<Page>,
     /// La fila de pestañas: páginas y archivos, en orden de apertura, y cuál está activa.
     tabs: tabs::TabRow,
     /// El id de la próxima página que se abra o se cree.
@@ -9231,6 +9234,7 @@ fn run() -> wry::Result<()> {
     let mut app = App {
         page,
         pages: Vec::new(),
+        retired_filler: None,
         tabs: tabs::TabRow::default(),
         next_page_id: 1,
         code_view_restore: None,
