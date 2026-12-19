@@ -361,8 +361,9 @@ Restablecer pide confirmación (y no toca el idioma, que se aplica al reiniciar)
   vistas tienen origen opaco: no hay datos que migrar.
 - Escala, zoom del lienzo, orden de la vista dividida e idiomas externos: hechos en la Fase 17
   (más abajo).
-- Pendientes menores: `--sel-mark` y `--c-tag` siguen con el cobalto fijo, e ir a un elemento con
-  el DOM oculto no lo muestra.
+- El acento elegido llega también a la marca del elemento elegido (`--sel-mark`) y a las etiquetas del
+  código (`--c-tag`). Ir a un elemento desde un aviso de Revisión muestra la sección DOM si estaba
+  oculta; un clic en el lienzo, no.
 
 La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la barra de título.
 - **Escala de la interfaz** (Preferencias → General, de 80 a 160 %): agranda la barra, el panel, la
@@ -429,9 +430,7 @@ barra mezcla páginas y archivos de código, y debajo, una fila de archivos enla
   escribe sobre un archivo abierto en otra pestaña. Los archivos de código abiertos de otro sitio no
   cuentan en estas órdenes, aunque tengan la misma ruta relativa.
 - **Pendientes menores**: un renombrado hecho fuera de Temiktli de una página abierta queda como antes
-  (fuera de alcance); en «Guardar todo», si una
-  plantilla hecha con otra se guarda antes que ella, queda otra vez con cambios: el aviso la nombra y
-  hay que guardar de nuevo.
+  (fuera de alcance). «Guardar todo» guarda cada plantilla después de aquella con la que se hizo.
 
 La Fase 20 ordena el código de la aplicación y cierra los huecos de la Fase 19 al cambiar de página.
 - **Archivos**: `pages.rs` reúne las páginas abiertas, la fila de pestañas y la sesión; `saving.rs`, el

@@ -86,14 +86,32 @@ pub(crate) fn server_save_refusal(doc: &Document, saved: &SavedHtml) -> Option<S
 }
 
 /// La próxima pestaña que guarda «Guardar todo» de las que tienen cambios (`dirty`), sin las ya
-/// intentadas (`tried`). Primero las plantillas (`is_template`), que ponen al día sus páginas; luego
-/// las demás páginas, y al final los archivos.
-fn next_to_save(dirty: Vec<tabs::TabId>, tried: &[tabs::TabId], is_template: impl Fn(PageId) -> bool) -> Option<tabs::TabId> {
+/// intentadas (`tried`). Primero las plantillas, que ponen al día sus páginas, cada una después de
+/// aquella con la que se hizo (`depth`, ver `template_depth`); luego las demás páginas, y al final
+/// los archivos.
+fn next_to_save(dirty: Vec<tabs::TabId>, tried: &[tabs::TabId], depth: impl Fn(PageId) -> Option<usize>) -> Option<tabs::TabId> {
     dirty.into_iter().filter(|tab| !tried.contains(tab)).min_by_key(|tab| match tab {
-        tabs::TabId::Page(id) if is_template(*id) => 0,
-        tabs::TabId::Page(_) => 1,
-        tabs::TabId::File(_) => 2,
+        tabs::TabId::Page(id) => depth(*id).map_or((1, 0), |depth| (0, depth)),
+        tabs::TabId::File(_) => (2, 0),
     })
+}
+
+/// De cuántas plantillas abiertas en `pages` desciende la plantilla `id`: 0 si no se hizo con otra
+/// (o esa no está abierta). `None` si no es una plantilla. Una cadena que vuelve sobre sí misma se
+/// corta.
+fn template_depth(pages: &[&Page], id: PageId) -> Option<usize> {
+    let mut page = *pages.iter().find(|p| p.id == id && is_template_page(p))?;
+    let mut depth = 0;
+    while depth < pages.len() {
+        let parent = template::template_of(&page.doc.to_saved_html().html)
+            .and_then(|rel| site::resolve_in_root(page.root.as_deref()?, rel.trim_start_matches('/')))
+            .map(|abs| site::file_key(&abs))
+            .and_then(|key| pages.iter().find(|p| p.path.as_deref().is_some_and(|path| site::file_key(path) == key)));
+        let Some(parent) = parent else { break };
+        page = parent;
+        depth += 1;
+    }
+    Some(depth)
 }
 
 /// «Guardado todo»: sin nada guardado, que no había nada; con uno, su propio aviso; si no, cuántos.
@@ -427,6 +445,12 @@ impl App {
         self.save_all_noting("status.save_all_failed")
     }
 
+    /// `next_to_save` con las páginas abiertas.
+    fn next_unsaved(&self, tried: &[tabs::TabId]) -> Option<tabs::TabId> {
+        let pages: Vec<&Page> = self.all_pages().collect();
+        next_to_save(self.dirty_tabs(), tried, |id| template_depth(&pages, id))
+    }
+
     /// Guarda todas las pestañas con cambios, en el orden de `next_to_save`: las plantillas, las
     /// páginas (las que no tienen ruta, con su «Guardar como») y los archivos. Lo pendiente se vuelve
     /// a mirar tras cada una: una plantilla pone al día sus páginas, que se guardan en esta pasada.
@@ -436,7 +460,7 @@ impl App {
         let mut saved = Vec::new();
         let mut failed = Vec::new();
         let (mut tried, mut refused) = (Vec::new(), Vec::new());
-        while let Some(tab) = next_to_save(self.dirty_tabs(), &tried, |id| self.all_pages().any(|p| p.id == id && is_template_page(p))) {
+        while let Some(tab) = self.next_unsaved(&tried) {
             tried.push(tab.clone());
             let Some((name, _)) = self.tab_state(&tab) else { continue };
             self.status.clear();
@@ -447,8 +471,8 @@ impl App {
                 refused.push(tab);
             }
         }
-        // Guardada y otra vez con cambios (una plantilla hecha con otra, guardada después): no está
-        // todo guardado, así que se dice y no se sale.
+        // Guardada y otra vez con cambios (dos plantillas hechas la una con la otra): no está todo
+        // guardado, así que se dice y no se sale.
         for tab in self.dirty_tabs().into_iter().filter(|tab| !refused.contains(tab)) {
             failed.extend(self.tab_state(&tab).map(|(name, _)| unsaved_entry(&name, "")));
         }
@@ -573,13 +597,43 @@ mod tests {
     fn save_all_saves_templates_first_then_pages_then_files() {
         use tabs::TabId;
         let (page, template, file) = (TabId::Page(1), TabId::Page(2), TabId::File(PathBuf::from("a.css")));
-        let is_template = |id: PageId| id == 2;
+        let depth = |id: PageId| (id == 2).then_some(0);
         let dirty = || vec![page.clone(), template.clone(), file.clone()];
-        assert_eq!(next_to_save(dirty(), &[], is_template), Some(template.clone()), "pone al día sus páginas antes de que se guarden");
-        assert_eq!(next_to_save(dirty(), std::slice::from_ref(&template), is_template), Some(page.clone()));
-        assert_eq!(next_to_save(dirty(), &[template.clone(), page.clone()], is_template), Some(file.clone()));
+        assert_eq!(next_to_save(dirty(), &[], depth), Some(template.clone()), "pone al día sus páginas antes de que se guarden");
+        assert_eq!(next_to_save(dirty(), std::slice::from_ref(&template), depth), Some(page.clone()));
+        assert_eq!(next_to_save(dirty(), &[template.clone(), page.clone()], depth), Some(file.clone()));
         // Lo que falló sigue con cambios, pero no se intenta dos veces.
-        assert_eq!(next_to_save(dirty(), &dirty(), is_template), None);
+        assert_eq!(next_to_save(dirty(), &dirty(), depth), None);
+    }
+
+    #[test]
+    fn a_template_made_from_another_is_saved_after_it() {
+        use tabs::TabId;
+        let root = std::env::temp_dir().join(format!("tk-template-depth-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("Templates")).unwrap();
+        let page = |id, name: &str, from: Option<&str>| {
+            let mark = from.map_or(String::new(), |f| format!("<!-- InstanceBegin template=\"/Templates/{f}\" -->"));
+            let end = if from.is_some() { "<!-- InstanceEnd -->" } else { "" };
+            let html = format!("<html>{mark}<head><title>A</title></head><body><p>x</p></body>{end}</html>");
+            let path = root.join("Templates").join(name);
+            fs::write(&path, &html).unwrap();
+            Page::new(id, Document::parse(&html), Some(path), Some(root.clone()), false, Eol::Lf)
+        };
+        let (grandchild, child, mother) = (page(1, "nieta.dwt", Some("hija.dwt")), page(2, "hija.dwt", Some("madre.dwt")), page(3, "madre.dwt", None));
+        let plain = page(4, "pagina.html", Some("madre.dwt"));
+        let pages = [&grandchild, &child, &mother, &plain];
+        let depths = [1, 2, 3, 4].map(|id| template_depth(&pages, id));
+        assert_eq!(depths, [Some(2), Some(1), Some(0), None]);
+        let mut tried = Vec::new();
+        while let Some(tab) = next_to_save([4, 1, 2, 3].map(TabId::Page).to_vec(), &tried, |id| template_depth(&pages, id)) {
+            tried.push(tab);
+        }
+        assert_eq!(tried, [3, 2, 1, 4].map(TabId::Page));
+        // Dos hechas la una con la otra: no se queda dando vueltas.
+        let (a, b) = (page(5, "a.dwt", Some("b.dwt")), page(6, "b.dwt", Some("a.dwt")));
+        assert!(template_depth(&[&a, &b], 5).is_some());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

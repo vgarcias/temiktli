@@ -1181,7 +1181,7 @@
       go.append(el('span', { className: 'tag', textContent: t(i.category === 'accessibility' ? 'menu.review.category_accessibility' : 'menu.review.category_html') + ' · ' + i.rule }));
       if (i.id !== null) {
         go.title = t('menu.review.go_to_element');
-        go.addEventListener('click', () => send({ type: 'Select', id: i.id }));
+        go.addEventListener('click', () => send({ type: 'GoToElement', id: i.id }));
       }
       const body = el('div', { className: 'body' }, go);
       if (i.fix) {

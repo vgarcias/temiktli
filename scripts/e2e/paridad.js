@@ -338,7 +338,34 @@ async function scenarioTemplateSaveAll(root) {
     ok('con cambios en las dos, la página se guarda con los suyos y los de la plantilla',
       await until(() => disk('index.html').includes('Mi Contenido propio') && disk('index.html').includes('Dos Pie común'), 5000), disk('index.html'));
     ok('…y nada queda con cambios', await until(async () => !(await anyDirty()), 3000), (await codeTabs(s)).join(' | '));
+
+    // Una plantilla hecha con otra, activa (lo pendiente empieza por la página del lienzo): primero se guarda la madre.
+    await s.toolbar.$$eval('#tabs .tab', (ts) => ts.map((t) => t.dataset.tab)).then(async (ids) => { for (const tab of ids) await post({ type: 'CloseTab', tab }); });
+    await until(async () => !(await codeTabs(s)).length, 4000);
+    fs.writeFileSync(path.join(root, 'Templates', 'hija.dwt'), disk('index.html').replace('Mi Contenido propio', '<!-- TemplateBeginEditable name="dentro" -->De la hija<!-- TemplateEndEditable -->').replace('href="css/', 'href="../css/'));
   } finally { await close(s); }
+
+  resetData();
+  const n = await launch(APP, path.join(root, 'Templates', 'hija.dwt'), root);
+  const write = async (needle, text) => { await n.code.focus('#src'); await codeCaret(n, needle); await n.code.keyboard.type(text); };
+  const dirty = async () => (await codeTabs(n)).filter((x) => x.includes('●')).length;
+  try {
+    await until(async () => (await codeText(n)).includes('De la hija'), 5000);
+    await write('De la hija', 'Algo ');
+    await until(async () => (await dirty()) === 1, 4000);
+    await n.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenPath', path: 'Templates/base.dwt' })));
+    await until(async () => (await codeText(n)).includes('Texto de la plantilla'), 4000);
+    await write('Pie común', 'Tres ');
+    ok('(las dos plantillas tienen cambios)', await until(async () => (await dirty()) === 2, 4000), (await codeTabs(n)).join(' | '));
+    await showFileTab(n, 'hija.dwt');
+    await until(async () => (await codeText(n)).includes('Algo De la hija'), 4000);
+    await n.toolbar.focus('#tabs .tab.active');
+    await n.toolbar.keyboard.press('Control+Alt+s');
+    const child = () => disk('Templates/hija.dwt');
+    ok('Guardar todo con una plantilla hecha con otra: la hija se guarda con lo suyo y lo de su madre',
+      await until(() => child().includes('Algo De la hija') && child().includes('Tres '), 5000), child().slice(-220));
+    ok('…y nada queda con cambios', await until(async () => (await dirty()) === 0, 3000), (await codeTabs(n)).join(' | ') + ' / ' + await n.toolbar.textContent('#status'));
+  } finally { await close(n); }
 }
 
 async function scenarioLocked(root) {
@@ -1607,6 +1634,30 @@ async function scenarioContrast(root) {
     await s.popup.click('#rlist .issue:has-text("doctype") .fix', { timeout: 3000 });
     await until(async () => /<!doctype/i.test(await codeText(s)), 4000);
     ok('…también tras un arreglo que recarga el lienzo', !!(await measured()) && /contrast/.test(await rows()), await summary());
+
+    // Con un acento propio, la marca de lo elegido y las etiquetas del código lo siguen. Con el panel
+    // DOM oculto, un clic en el lienzo no lo muestra, e ir a un elemento desde un aviso sí.
+    const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+    const colors = () => s.code.evaluate(() => {
+      const of = (css) => { const e = document.createElement('i'); e.style.cssText = css; document.body.append(e); const c = getComputedStyle(e); const r = [c.color, c.backgroundColor]; e.remove(); return r; };
+      return { tag: of('color:var(--c-tag)')[0], accent: of('color:var(--accent)')[0], mark: of('background:var(--sel-mark)')[1], own: of('background:color-mix(in srgb, var(--accent) 26%, transparent)')[1], own2: of('background:color-mix(in srgb, var(--accent) 30%, transparent)')[1] };
+    });
+    const before = await colors();
+    await post({ type: 'SetPrefs', prefs: { accent: '#b0125b', hidden_sections: ['dom'] } });
+    const c = await until(async () => { const x = await colors(); return x.accent !== before.accent && x; }, 4000);
+    ok('con un acento propio, las etiquetas del código llevan ese color', c && c.tag === c.accent, JSON.stringify(c));
+    ok('…y la marca de lo elegido en el lienzo también', c && (c.mark === c.own || c.mark === c.own2), JSON.stringify(c));
+    const domShown = () => s.panel.$eval('section[data-sec="dom"]', (e) => !e.hidden);
+    await until(async () => !(await domShown()), 4000);
+    await s.popup.keyboard.press('Escape');
+    await s.canvas.click('p');
+    await sleep(600);
+    ok('con el panel DOM oculto, un clic en el lienzo no lo muestra', !(await domShown()));
+    await openMenu(s, 'review');
+    await s.popup.waitForSelector('#m-review:not([hidden])');
+    await s.popup.click('#rlist .issue:has-text("contrast") .go', { timeout: 3000 });
+    ok('…ir a un elemento desde un aviso de Revisión, sí', await until(domShown, 4000));
+    ok('…y el árbol lo tiene elegido', await until(async () => (await s.panel.$$eval('#dom .n[aria-selected="true"] .lbl', (ns) => ns.map((x) => x.textContent).join())).startsWith('p'), 4000), (await s.panel.$$eval('#dom .n[aria-selected="true"]', (ns) => ns.map((x) => x.textContent).join('|'))));
   } finally { await close(s); }
 }
 

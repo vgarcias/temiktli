@@ -44,13 +44,13 @@
   --mark-fg: #1d1b16;
   --find: rgba(250, 204, 21, .38);      /* coincidencias en el editor (capa bajo el texto) */
   --find-cur: rgba(251, 146, 60, .7);   /* la coincidencia actual */
-  --sel-mark: rgba(9, 104, 198, .26);   /* la etiqueta del elemento elegido en el lienzo */
+  --sel-mark: color-mix(in srgb, var(--accent) 26%, transparent);   /* la etiqueta del elemento elegido en el lienzo */
 
   --shadow: 0 6px 18px rgba(49, 40, 16, .18);
   --radius: 4px;
 
   /* Sintaxis (sobre --field) */
-  --c-tag: #0968c6; --c-attr: #8f4a06; --c-str: #1f6b3a; --c-comment: #566b5c;
+  --c-tag: var(--accent-l, #0968c6); --c-attr: #8f4a06; --c-str: #1f6b3a; --c-comment: #566b5c;
   --c-doctype: #7a2e9e; --c-ent: #7a2e9e; --c-punct: #6b6557; --c-prop: #0b6577;
   --c-sel: #a3261a; --c-num: #a8400a; --c-at: #7a2e9e; --c-fn: #075f8f; --c-kw: #7a2e9e;
   --c-server: #a8266a;   /* bloques de servidor <% … %> */
@@ -81,11 +81,11 @@
     --mark: #f4d35e;
     --mark-fg: #1d1b16;
 
-    --sel-mark: rgba(111, 176, 245, .30);
+    --sel-mark: color-mix(in srgb, var(--accent) 30%, transparent);
 
     --shadow: 0 6px 18px rgba(0, 0, 0, .45);
 
-    --c-tag: #7fb8f7; --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
+    --c-tag: var(--accent-d, #7fb8f7); --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
     --c-doctype: #c9a5f2; --c-ent: #c9a5f2; --c-punct: #9aa7bd; --c-prop: #7fd0e6;
     --c-sel: #ff9a8c; --c-num: #f7a66b; --c-at: #c9a5f2; --c-fn: #7fd6c2; --c-kw: #c9a5f2;
     --c-server: #ff9ccf;
@@ -114,11 +114,11 @@
   --mark: #f4d35e;
   --mark-fg: #1d1b16;
 
-  --sel-mark: rgba(111, 176, 245, .30);
+  --sel-mark: color-mix(in srgb, var(--accent) 30%, transparent);
 
   --shadow: 0 6px 18px rgba(0, 0, 0, .45);
 
-  --c-tag: #7fb8f7; --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
+  --c-tag: var(--accent-d, #7fb8f7); --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
   --c-doctype: #c9a5f2; --c-ent: #c9a5f2; --c-punct: #9aa7bd; --c-prop: #7fd0e6;
   --c-sel: #ff9a8c; --c-num: #f7a66b; --c-at: #c9a5f2; --c-fn: #7fd6c2; --c-kw: #c9a5f2;
   --c-server: #ff9ccf;

@@ -29,6 +29,9 @@ pub enum FromWebview {
         #[serde(default)]
         at: Option<(String, Vec<usize>)>,
     },
+    /// Ir al elemento de un aviso de Revisión: como `Select`, y además muestra la sección DOM del
+    /// panel si Preferencias la ocultó (un clic en el lienzo no lo hace).
+    GoToElement { id: NodeId },
     EditText { id: NodeId, text: String },
     SetAttr { id: NodeId, name: String, value: Option<String> },
     /// Inserta un elemento nuevo relativo a la selección.

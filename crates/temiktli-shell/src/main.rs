@@ -1859,6 +1859,31 @@ impl App {
         }
     }
 
+    /// Elige el elemento `id`, si sigue en el documento, y lo enseña en el lienzo y en el código.
+    fn select_element(&mut self, id: NodeId) {
+        if !self.page.doc.contains(id) {
+            return;
+        }
+        self.close_menu(); // si viene de un aviso de Revisión, se ve el elemento
+        self.page.selection = Some(id);
+        self.clear_notice();
+        if self.is_locked(id) {
+            self.status = if self.page.doc.is_server() {
+                t("status.server_locked_design")
+            } else {
+                t("status.template_locked_select")
+            };
+        }
+        self.highlight();
+        // Con un archivo activo, el código pasa a la página: es donde está lo elegido.
+        if self.code_open && self.active_file.is_some() {
+            self.activate(None);
+        }
+        self.show_in_code(id);
+        // Viene del panel, de un aviso de la revisión o del lienzo: si no se ve, se trae.
+        eval(&self.canvas, &format!("window.__tk && window.__tk.reveal({id})"));
+    }
+
     /// Una orden que lleva a una sección del panel la vuelve a mostrar si Preferencias la ocultó, y
     /// lo dice en la barra de estado.
     fn reveal_section(&mut self, section: &str) {
@@ -4609,26 +4634,11 @@ impl App {
                 Some(a) => self.set_arrangement(a),
                 None => self.status = t!("status.layout_unsupported", layout = layout),
             },
-            FromWebview::Select { id, .. } => {
+            FromWebview::Select { id, .. } => self.select_element(id),
+            FromWebview::GoToElement { id } => {
                 if self.page.doc.contains(id) {
-                    self.close_menu(); // si viene de un aviso de Revisión, se ve el elemento
-                    self.page.selection = Some(id);
-                    self.clear_notice();
-                    if self.is_locked(id) {
-                        self.status = if self.page.doc.is_server() {
-                            t("status.server_locked_design")
-                        } else {
-                            t("status.template_locked_select")
-                        };
-                    }
-                    self.highlight();
-                    // Con un archivo activo, el código pasa a la página: es donde está lo elegido.
-                    if self.code_open && self.active_file.is_some() {
-                        self.activate(None);
-                    }
-                    self.show_in_code(id);
-                    // Viene del panel (un aviso de la revisión) o del lienzo: si no se ve, se trae.
-                    eval(&self.canvas, &format!("window.__tk && window.__tk.reveal({id})"));
+                    self.select_element(id);
+                    self.reveal_section("dom");
                 }
             }
             FromWebview::CursorAt { offset } => self.select_from_cursor(offset),
@@ -6534,6 +6544,9 @@ pub(crate) mod tests {
         assert!(THEME_CSS.contains(r#":root[data-theme="dark"]"#));
         assert!(THEME_CSS.contains(r#":root:not([data-theme="light"])"#));
         // El acento propio se usa si está, y si no el de serie.
+        // La marca de lo elegido y las etiquetas del código siguen al acento en los tres bloques.
+        assert_eq!(THEME_CSS.matches("--sel-mark: color-mix(in srgb, var(--accent)").count(), 3);
+        assert_eq!(THEME_CSS.matches("--c-tag: var(--accent-").count(), 3);
         assert!(THEME_CSS.contains("var(--accent-l, #0968c6)") && THEME_CSS.contains("var(--accent-d, #6fb0f5)"));
         // Con `ui_theme` forzado, la página del primer instante ya lo lleva puesto.
         let p = Prefs { ui_theme: "dark".into(), ..Prefs::default() };
