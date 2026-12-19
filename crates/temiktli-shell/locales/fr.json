@@ -632,7 +632,7 @@
     "viewport_clipped": "{width} px → {seen} px",
     "viewport_clipped_title": "La page voit {seen} px sur les {width} px demandés : elle ne tient pas.",
     "languages_ignored": "⚠ Fichiers de langue ignorés : {files}.",
-    "language_missing": "⚠ La langue enregistrée « {code} » est introuvable ; {language} est utilisée.",
+    "language_missing": "⚠ La langue enregistrée « {code} » est introuvable ; langue utilisée : {language}.",
     "zoom": "Zoom : {percent} %",
     "section_shown": "La section « {section} » était masquée : elle est de nouveau affichée",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",
