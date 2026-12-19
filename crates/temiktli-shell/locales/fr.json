@@ -166,6 +166,10 @@
       "theme_dark": "Sombre"
     },
     "search": {
+      "scope": "Où rechercher",
+      "scope_site": "Tout le site",
+      "scope_open": "Onglets ouverts",
+      "placeholder_open": "Texte à rechercher dans les onglets ouverts",
       "title": "Rechercher dans les fichiers",
       "placeholder": "Texte à rechercher dans les fichiers du site",
       "case": "Respecter la casse",
@@ -862,6 +866,7 @@
   },
 
   "step": {
+    "replace_in_tabs": "Remplacer dans les onglets ouverts",
     "duplicate": "Dupliquer : {tag}",
     "wrap": "Envelopper dans un div : {tag}",
     "unwrap": "Retirer la balise : {tag}",

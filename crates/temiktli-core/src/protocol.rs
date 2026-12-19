@@ -154,8 +154,12 @@ pub enum FromWebview {
     RenamePath { path: String, new_name: String },
     /// Vuelve a leer la carpeta del sitio.
     RefreshFiles,
-    /// El panel pide el texto de los archivos editables del sitio para buscar en ellos.
-    SearchSite,
+    /// El menú Buscar pide el texto de los archivos editables del sitio para buscar en ellos o,
+    /// con `open`, el de las pestañas abiertas (sean del sitio que sean).
+    SearchSite {
+        #[serde(default)]
+        open: bool,
+    },
     /// Copia el elemento seleccionado (con su contenido) al portapapeles del editor.
     Copy,
     /// Pega lo copiado justo después del elemento seleccionado.
@@ -294,8 +298,16 @@ pub enum FromWebview {
     /// de coincidencias (para confirmarlo con el usuario).
     ReplaceInSite { count: usize, files: Vec<SiteEdit> },
     /// Abre `path` (.html o .css) y selecciona `len` caracteres desde la línea y columna
-    /// dadas (ambas desde 0, en unidades de UTF-16 como las de JavaScript).
-    GoTo { path: String, line: usize, col: usize, len: usize },
+    /// dadas (ambas desde 0, en unidades de UTF-16 como las de JavaScript). Con `tab` (el
+    /// resultado de buscar en las pestañas) es esa pestaña, y `path` solo su nombre.
+    GoTo {
+        path: String,
+        line: usize,
+        col: usize,
+        len: usize,
+        #[serde(default)]
+        tab: Option<String>,
+    },
     /// Respuesta del lienzo: qué reglas (en el orden enviado) afectan al elemento `id`.
     Matches { id: NodeId, rules: Vec<bool> },
 }
@@ -312,12 +324,15 @@ pub struct ContrastItem {
 }
 
 /// Texto nuevo de un archivo del sitio. `from_len` (en unidades UTF-16) es el largo del texto
-/// sobre el que se calculó: si el archivo cambió desde entonces, no se aplica.
+/// sobre el que se calculó: si el archivo cambió desde entonces, no se aplica. Con `tab` es el de
+/// esa pestaña abierta, y `path` solo su nombre.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SiteEdit {
     pub path: String,
     pub from_len: usize,
     pub text: String,
+    #[serde(default)]
+    pub tab: Option<String>,
 }
 
 /// Rust → lienzo.

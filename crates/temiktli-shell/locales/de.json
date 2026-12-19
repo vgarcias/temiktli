@@ -166,6 +166,10 @@
       "theme_dark": "Dunkel"
     },
     "search": {
+      "scope": "Suchbereich",
+      "scope_site": "Gesamte Website",
+      "scope_open": "Geöffnete Tabs",
+      "placeholder_open": "Text, der in den geöffneten Tabs gesucht wird",
       "title": "In Dateien suchen",
       "placeholder": "Text, der in den Dateien der Website gesucht wird",
       "case": "Groß-/Kleinschreibung beachten",
@@ -862,6 +866,7 @@
   },
 
   "step": {
+    "replace_in_tabs": "In geöffneten Tabs ersetzen",
     "duplicate": "Duplizieren: {tag}",
     "wrap": "Mit div umschließen: {tag}",
     "unwrap": "Tag entfernen: {tag}",

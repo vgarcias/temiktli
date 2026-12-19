@@ -1511,6 +1511,84 @@ async function scenarioPick(root) {
   } finally { await close(s); }
 }
 
+// Buscar solo en las pestañas abiertas: también las «Sin título» y las de otro sitio, cada
+// resultado con su pestaña. Reemplazar pide confirmación con un diálogo nativo: no se cubre aquí.
+async function scenarioSearchTabs(root) {
+  console.log('\n● Buscar en las pestañas abiertas (uno.html, dos.html, otro sitio)');
+  const html = (body) => `<!DOCTYPE html>\n<html lang="es">\n<head><meta charset="utf-8"><title>T</title></head>\n<body>\n${body}\n</body>\n</html>\n`;
+  const other = path.join(WORK, 'otro-buscar');
+  fs.rmSync(other, { recursive: true, force: true });
+  fs.mkdirSync(other, { recursive: true });
+  for (const f of ['uno', 'dos', 'cerrada']) fs.writeFileSync(path.join(root, f + '.html'), html(`<p>Marca7 ${f}</p>`));
+  fs.writeFileSync(path.join(root, 'css', 'marca.css'), '/* Marca7 hoja */\n');
+  fs.writeFileSync(path.join(other, 'fuera.html'), html('<p>Marca7 fuera</p>'));
+  fs.writeFileSync(path.join(other, 'cerrada2.html'), html('<p>Marca7 cerrada2</p>'));
+  const post = (s, msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  // Los archivos con resultados, sin su número de coincidencias.
+  const found = (s) => s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.firstChild.textContent.trim().replace(/\\/g, '/')));
+  const scope = (s) => s.popup.$$eval('#sscope [aria-pressed="true"]', (bs) => bs.map((b) => b.id).join());
+  // La aplicación no reabre un menú que se acaba de cerrar (400 ms).
+  const search = async (s) => { await sleep(500); await openMenu(s, 'search'); await s.popup.waitForSelector('#m-search:not([hidden])'); };
+  const activeTab = (s) => s.toolbar.$eval('#tabs .tab[aria-selected="true"], #tabs .tab.active, #tabs .tab.on', (t) => t.textContent).catch(() => '');
+  let s = await launch(APP, path.join(root, 'uno.html'), root);
+  try {
+    await until(() => s.canvas.$('p'));
+    await post(s, { type: 'OpenPath', path: 'dos.html' });
+    await until(async () => (await codeText(s)).includes('Marca7 dos'), 4000);
+    await post(s, { type: 'OpenCss', path: 'css/marca.css' });
+    ok('(tres pestañas abiertas)', await until(async () => (await codeTabs(s)).length === 3 && (await codeText(s)).includes('Marca7 hoja'), 4000), (await codeTabs(s)).join(' | '));
+  } finally { await close(s); }
+
+  // Con esa sesión, una página de otro sitio y otra sin guardar.
+  s = await launch(APP, path.join(other, 'fuera.html'), other);
+  try {
+    await until(async () => (await codeText(s)).includes('Marca7 fuera'), 5000);
+    await post(s, { type: 'NewDocument', layout: 'blank' });
+    await until(async () => !(await codeText(s)).includes('Marca7'), 4000);
+    await s.code.focus('#src');
+    await codeCaret(s, '</body>');
+    await s.code.evaluate(() => document.execCommand('insertText', false, '<p>Marca7 nueva</p>'));
+    await until(async () => (await codeTabs(s)).some((t) => t.includes('Sin título') && t.includes('●')), 4000);
+    await post(s, { type: 'ActivateTab', tab: await s.toolbar.$$eval('#tabs .tab', (ts) => ts.find((t) => t.textContent.includes('fuera.html')).dataset.tab) });
+    await until(async () => (await codeText(s)).includes('Marca7 fuera'), 4000);
+
+    await search(s);
+    await s.popup.fill('#sq', 'Marca7');
+    const site = await until(async () => { const f = await found(s); return f.length === 2 && f; }, 4000);
+    ok('por defecto busca en el sitio de la página activa', site && site.includes('fuera.html') && site.includes('cerrada2.html'), (await found(s)).join(' | '));
+    ok('…y el selector lo dice', (await scope(s)) === 's-site');
+
+    await s.popup.click('#s-open', { timeout: 2000 });
+    const open = await until(async () => { const f = await found(s); return f.length === 5 && f; }, 4000);
+    const has = (end) => !!open && open.some((f) => f.endsWith(end));
+    ok('«Pestañas abiertas» busca en las cinco, también en las de otro sitio y en la que no tiene archivo',
+      has('/uno.html') && has('/dos.html') && has('/css/marca.css') && open.includes('fuera.html') && has('Sin título 1'), (await found(s)).join(' | '));
+    ok('…y no en los archivos cerrados', !(await found(s)).some((f) => f.includes('cerrada')));
+
+    // Cada resultado lleva a su pestaña, con la coincidencia seleccionada.
+    const goTo = async (text) => { await s.popup.locator('#sresults .hit', { hasText: text }).click({ timeout: 3000 }); };
+    await goTo('Marca7 nueva');
+    ok('un resultado de la página sin guardar va a su pestaña', await until(async () => (await activeTab(s)).includes('Sin título') && (await codePicked(s)) === 'Marca7', 4000), await activeTab(s));
+    await search(s);
+    ok('al volver a abrir el menú se conserva el ámbito', (await scope(s)) === 's-open');
+    await until(async () => (await found(s)).length === 5, 4000);
+    await goTo('Marca7 uno');
+    ok('…uno de una página de otro sitio, a la suya', await until(async () => (await activeTab(s)).includes('uno.html') && (await codePicked(s)) === 'Marca7', 4000), await activeTab(s));
+    await search(s);
+    await until(async () => (await found(s)).length === 5, 4000);
+    await goTo('Marca7 hoja');
+    ok('…y uno de una hoja, a la de la hoja', await until(async () => (await activeTab(s)).includes('marca.css') && (await codePicked(s)) === 'Marca7', 4000), await activeTab(s));
+
+    // Lo buscado refleja lo que cambió desde que se cerró el menú.
+    await post(s, { type: 'CloseTab', tab: await s.toolbar.$$eval('#tabs .tab', (ts) => ts.find((t) => t.textContent.includes('dos.html')).dataset.tab) });
+    await until(async () => !(await codeTabs(s)).some((t) => t.includes('dos.html')), 4000);
+    await search(s);
+    ok('al reabrir el menú ya no sale una pestaña cerrada', await until(async () => { const f = await found(s); return f.length === 4 && !f.some((x) => x.endsWith('/dos.html')); }, 4000), (await found(s)).join(' | '));
+    await s.popup.click('#s-site');
+    ok('y «Todo el sitio» vuelve a buscar en el sitio', await until(async () => (await found(s)).some((f) => f === 'cerrada.html'), 4000), (await found(s)).join(' | '));
+  } finally { await close(s); }
+}
+
 async function scenarioContrast(root) {
   console.log('\n● La revisión mide el contraste aunque el lienzo se esté recargando (gris.html)');
   const file = path.join(root, 'gris.html');
@@ -3651,7 +3729,7 @@ async function scenarioTabsSession(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

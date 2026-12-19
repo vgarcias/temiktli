@@ -1572,6 +1572,65 @@ fn search_order<'a>(files: &'a [FileEntry], doc_rel: &str) -> Vec<&'a FileEntry>
     first
 }
 
+/// Cuánto texto se manda como mucho al menú Buscar, entre todos los archivos.
+const SEARCH_MAX_TOTAL: usize = 8_000_000;
+
+/// El texto de una pestaña abierta para el menú Buscar: `path` es lo que se lee en los resultados
+/// y `tab` la pestaña a la que vuelve lo que se haga con él (`GoTo`, `SiteEdit`).
+#[derive(serde::Serialize, Debug, PartialEq)]
+struct OpenText {
+    path: String,
+    tab: String,
+    text: String,
+}
+
+/// Los textos de las pestañas `order`, con sus cambios sin guardar y como los tiene la vista de
+/// código, y cuántas no caben en `max`. Se nombran por su ruta en el sitio `root` de la página
+/// activa; las de otro sitio, por su ruta completa, y una página sin archivo, «Sin título N».
+fn open_texts(order: &[tabs::TabId], pages: &[&Page], files: &[TextBuf], root: Option<&Path>, max: usize) -> (Vec<OpenText>, usize) {
+    let shown = |path: &Path| {
+        root.and_then(|r| rel_within(r, path)).unwrap_or_else(|| recent::plain(path).display().to_string())
+    };
+    let (mut texts, mut total, mut skipped) = (Vec::new(), 0, 0);
+    for tab in order {
+        let found = match tab {
+            tabs::TabId::Page(id) => pages.iter().find(|p| p.id == *id).map(|p| {
+                let name = p.path.as_deref().map_or_else(|| p.name(), shown);
+                (name, eol::view_text(&p.doc.to_saved_html().html).into_owned())
+            }),
+            tabs::TabId::File(key) => files.iter().find(|b| b.key == *key).map(|b| (shown(&b.abs), b.text.clone())),
+        };
+        let Some((path, text)) = found else { continue };
+        if total + text.len() > max {
+            skipped += 1;
+            continue;
+        }
+        total += text.len();
+        texts.push(OpenText { path, tab: tab.encode(), text });
+    }
+    (texts, skipped)
+}
+
+/// Dónde está el texto de una pestaña abierta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenPlace {
+    /// La página del lienzo.
+    Canvas,
+    /// Posición en `App::pages`.
+    Page(usize),
+    /// Posición en `App::text_files`.
+    File(usize),
+}
+
+/// Dónde está la pestaña `tab` (`TabId::encode`); `None` si ya no está abierta.
+fn open_place(tab: &str, canvas: PageId, pages: &[Page], files: &[TextBuf]) -> Option<OpenPlace> {
+    match tabs::TabId::decode(tab)? {
+        tabs::TabId::Page(id) if id == canvas => Some(OpenPlace::Canvas),
+        tabs::TabId::Page(id) => pages.iter().position(|p| p.id == id).map(OpenPlace::Page),
+        tabs::TabId::File(key) => files.iter().position(|b| b.key == key).map(OpenPlace::File),
+    }
+}
+
 /// Lo que el lienzo recibe de las pestañas en vez de lo que hay en disco: solo las hojas de
 /// estilo. Cualquier otra pestaña (una imagen `.svg`, un `.js`) le sigue llegando del disco,
 /// con su tipo: servida desde aquí saldría como hoja de estilo.
@@ -2304,7 +2363,8 @@ impl App {
     /// Aplica a varios archivos el reemplazo calculado en el panel, tras confirmarlo. Lo
     /// aplicado queda sin guardar y se deshace paso a paso: cada página (la del lienzo, las
     /// abiertas y las que se abren para esto, inactivas) como un paso de la suya, y los demás
-    /// archivos (hojas, un `.js`…) como pestañas con cambios.
+    /// archivos (hojas, un `.js`…) como pestañas con cambios. Los de buscar en las pestañas
+    /// (`SiteEdit::tab`) van a la suya y no abren ninguna.
     fn replace_in_site(&mut self, count: usize, files: Vec<SiteEdit>) {
         if files.is_empty() {
             return;
@@ -2322,21 +2382,24 @@ impl App {
         let (mut done, mut stale, mut locked) = (0, 0, false);
         for f in files {
             // Solo los tipos en los que busca «Buscar en el sitio»: el panel no manda otros.
-            if !filekind::searchable(&f.path) {
+            if f.tab.is_none() && !filekind::searchable(&f.path) {
                 continue;
             }
-            let result = if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
+            let result = if let Some(tab) = &f.tab {
+                match open_place(tab, self.page.id, &self.pages, &self.text_files) {
+                    Some(OpenPlace::Canvas) => self.replace_in_canvas_page(&f),
+                    Some(OpenPlace::Page(i)) => replace_page_text(&mut self.pages[i], f.from_len, &f.text, REPLACE_IN_TABS),
+                    Some(OpenPlace::File(i)) => self.replace_in_file(i, f),
+                    // Se cerró desde la búsqueda.
+                    None => SiteReplace::Stale,
+                }
+            } else if site::rel_key(&f.path) == site::rel_key(&self.doc_rel()) {
                 self.replace_in_canvas_page(&f)
             } else if site::is_page(&f.path) {
                 self.replace_in_other_page(&f)
             } else {
                 let Some(i) = self.load_buffer(&f.path) else { stale += 1; continue };
-                if self.text_files[i].text.encode_utf16().count() != f.from_len {
-                    SiteReplace::Stale
-                } else {
-                    self.commit_text(i, f.text, StepName::new("step.replace_in_site"));
-                    SiteReplace::Done
-                }
+                self.replace_in_file(i, f)
             };
             match result {
                 SiteReplace::Done => done += 1,
@@ -2356,13 +2419,23 @@ impl App {
         self.status = msg;
     }
 
+    /// «Reemplazar en el sitio» en el archivo de código abierto `i`.
+    fn replace_in_file(&mut self, i: usize, f: SiteEdit) -> SiteReplace {
+        if self.text_files[i].text.encode_utf16().count() != f.from_len {
+            return SiteReplace::Stale;
+        }
+        let step = replace_step(&f);
+        self.commit_text(i, f.text, StepName::new(step));
+        SiteReplace::Done
+    }
+
     /// «Reemplazar en el sitio» en la página del lienzo, como un comando más de su deshacer. El
     /// menú leyó su texto de vista: con él se mide, y lo que devuelve recibe su fin de línea.
     fn replace_in_canvas_page(&mut self, f: &SiteEdit) -> SiteReplace {
         let Some(text) = eol::replacement(&self.page.doc.to_saved_html().html, f.from_len, &f.text) else {
             return SiteReplace::Stale;
         };
-        let step = ReplaceDocument::new(&text, self.page.doc.dialect()).named(StepName::new("step.replace_in_site"));
+        let step = ReplaceDocument::new(&text, self.page.doc.dialect()).named(StepName::new(replace_step(f)));
         if self.run_guarded(Box::new(step), Guard::Typed).is_some() {
             self.page.code_force = true;
             SiteReplace::Done
@@ -2386,7 +2459,7 @@ impl App {
             return self.replace_in_canvas_page(f);
         }
         if let Some(i) = self.inactive_page(&key) {
-            return replace_page_text(&mut self.pages[i], f.from_len, &f.text);
+            return replace_page_text(&mut self.pages[i], f.from_len, &f.text, REPLACE_IN_SITE);
         }
         // Abierto como texto (una página puesta al día por su plantilla): la página nace de él y
         // el búfer se cierra, así que se queda abierta aunque el reemplazo no se aplique.
@@ -2395,7 +2468,7 @@ impl App {
             Ok(page) => page,
             Err(_) => return SiteReplace::Stale,
         };
-        let result = replace_page_text(&mut page, f.from_len, &f.text);
+        let result = replace_page_text(&mut page, f.from_len, &f.text, REPLACE_IN_SITE);
         if result == SiteReplace::Done || from_buffer {
             self.tabs.add(tabs::TabId::Page(page.id));
             self.pages.push(page);
@@ -2921,7 +2994,6 @@ impl App {
     /// guardar; lo que pasa de un tamaño, o del total, se cuenta como omitido.
     fn search_site(&mut self) {
         const MAX_FILE: u64 = 1_000_000;
-        const MAX_TOTAL: usize = 8_000_000;
         if self.site_files.is_empty() {
             self.refresh_files();
         }
@@ -2950,14 +3022,22 @@ impl App {
                     .map(|raw| from_disk(&raw).0),
             };
             match text {
-                Some(t) if total + t.len() <= MAX_TOTAL => {
+                Some(t) if total + t.len() <= SEARCH_MAX_TOTAL => {
                     total += t.len();
                     files.push(serde_json::json!({ "path": f.path, "text": t }));
                 }
                 _ => skipped += 1,
             }
         }
-        let json = serde_json::json!({ "files": files, "skipped": skipped });
+        let json = serde_json::json!({ "files": files, "skipped": skipped, "open": false });
+        eval(&self.popup, &format!("window.__popup && window.__popup.searchData({json})"));
+    }
+
+    /// Como `search_site`, con el texto de las pestañas abiertas, en su orden (`open_texts`).
+    fn search_tabs(&self) {
+        let pages: Vec<&Page> = self.all_pages().collect();
+        let (files, skipped) = open_texts(self.tabs.order(), &pages, &self.text_files, self.site_root().as_deref(), SEARCH_MAX_TOTAL);
+        let json = serde_json::json!({ "files": files, "skipped": skipped, "open": true });
         eval(&self.popup, &format!("window.__popup && window.__popup.searchData({json})"));
     }
 
@@ -3860,6 +3940,14 @@ impl App {
         self.page.pending_goto = Some((line, col, len));
     }
 
+    /// Como `go_to`, en la pestaña abierta `tab` (`TabId::encode`). Si ya se cerró, nada.
+    fn go_to_tab(&mut self, tab: &str, line: usize, col: usize, len: usize) {
+        let Some(tab) = tabs::TabId::decode(tab).filter(|tab| self.tab_state(tab).is_some()) else { return };
+        self.show_code();
+        self.activate_tab(&tab);
+        self.page.pending_goto = Some((line, col, len));
+    }
+
     /// La fila de pestañas de la franja superior (solo se redibuja si cambia): páginas y archivos
     /// en el orden de apertura. `name` es lo que se lee en la pestaña y `title` lo que dice al
     /// pasar por encima (la ruta completa, o que no se guardó todavía).
@@ -4449,7 +4537,8 @@ impl App {
             FromWebview::DeletePath { path } => self.delete_path(&path),
             FromWebview::RenamePath { path, new_name } => self.rename_path(&path, &new_name),
             FromWebview::RefreshFiles => self.refresh_files(),
-            FromWebview::SearchSite => self.search_site(),
+            FromWebview::SearchSite { open: false } => self.search_site(),
+            FromWebview::SearchSite { open: true } => self.search_tabs(),
             FromWebview::CheckLinks => self.check_links(),
             FromWebview::ListAssets => self.list_assets(),
             FromWebview::SetStylesMode { all } => self.styles_all = all,
@@ -4476,9 +4565,12 @@ impl App {
                 self.make_region(&name);
             }
             FromWebview::ReplaceInSite { count, files } => self.replace_in_site(count, files),
-            FromWebview::GoTo { path, line, col, len } => {
+            FromWebview::GoTo { path, line, col, len, tab } => {
                 self.close_menu(); // el resultado se ve en el código: el menú estorbaría
-                self.go_to(&path, line, col, len);
+                match tab {
+                    Some(tab) => self.go_to_tab(&tab, line, col, len),
+                    None => self.go_to(&path, line, col, len),
+                }
             }
             FromWebview::SetSource { html, .. } => {
                 // Lo que ya muestra la vista de código no es un cambio. Lo que sí lo es vuelve
@@ -8129,13 +8221,55 @@ pub(crate) mod tests {
         <!-- InstanceBeginEditable name=\"main\" --><p>Pie común propio</p><!-- InstanceEndEditable -->\n<footer>Pie común</footer>\n</body>\n<!-- InstanceEnd --></html>\n";
 
     #[test]
+    fn the_open_tabs_search_names_every_tab_and_finds_it_again() {
+        use tabs::TabId;
+        let base = std::env::temp_dir().join(format!("tk-open-texts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (root, other) = (base.join("web"), base.join("otro"));
+        fs::create_dir_all(root.join("css")).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        for f in [root.join("a.html"), other.join("b.html"), root.join("css").join("m.css")] {
+            fs::write(f, "").unwrap();
+        }
+        let page = |id, path: Option<PathBuf>, html: &str| Page::new(id, Document::parse(html), path, None, false, Eol::CrLf);
+        let canvas = page(1, Some(root.join("a.html")), "<p>a</p>\r\n<p>a</p>");
+        let mut untitled = page(3, None, "<p>nueva</p>");
+        untitled.untitled = Some(2);
+        let pages = [page(2, Some(other.join("b.html")), "<p>b</p>"), untitled];
+        let mut sheet = new_text_buf("css/m.css", root.join("css").join("m.css"), Some("a{}"), "a{}", Eol::Lf);
+        sheet.text = "b{}".into();
+        let css = TabId::File(sheet.key.clone());
+        let files = [sheet];
+        let order = [TabId::Page(1), TabId::Page(2), css.clone(), TabId::Page(3)];
+        let all: Vec<&Page> = std::iter::once(&canvas).chain(&pages).collect();
+        let (texts, skipped) = open_texts(&order, &all, &files, Some(&root), 1000);
+        assert_eq!(skipped, 0);
+        let names: Vec<_> = texts.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!((names[0], names[2], names[3]), ("a.html", "css/m.css", t!("tabs.untitled", n = 2).as_str()));
+        assert!(Path::new(names[1]).is_absolute() && names[1].ends_with("b.html"), "de otro sitio: {}", names[1]);
+        assert!(!texts[0].text.contains('\r'), "el texto de la vista de código");
+        assert_eq!(texts[2].text, "b{}", "con lo que no se guardó");
+        // Lo que vuelve con cada pestaña va a la suya.
+        let place = |tab: &str| open_place(tab, 1, &pages, &files);
+        let places: Vec<_> = texts.iter().map(|t| place(&t.tab)).collect();
+        assert_eq!(places, [Some(OpenPlace::Canvas), Some(OpenPlace::Page(0)), Some(OpenPlace::File(0)), Some(OpenPlace::Page(1))]);
+        assert_eq!((place("p:9"), place("f:c:/x.css"), place("")), (None, None, None), "ya no está abierta");
+        // Lo que no cabe se cuenta, y lo siguiente que sí cabe entra.
+        let first = texts[0].text.len();
+        let (few, skipped) = open_texts(&order, &all, &files, Some(&root), first + 3);
+        assert_eq!((few.len(), skipped), (2, 2));
+        assert_eq!(few[1].tab, css.encode());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn a_site_replace_on_a_page_is_an_undoable_step_of_that_page() {
         let html = "<!DOCTYPE html>\n<html><head><title>A</title></head>\n<body>\n<p>Pie común</p>\n</body>\n</html>\n";
         let mut page = Page::new(3, Document::parse(html), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
         let view = eol::view_text(&page.doc.to_saved_html().html).into_owned();
         let len = view.encode_utf16().count();
         let new = view.replace("Pie común", "Pie nuevo");
-        assert_eq!(replace_page_text(&mut page, len, &new), SiteReplace::Done);
+        assert_eq!(replace_page_text(&mut page, len, &new, REPLACE_IN_SITE), SiteReplace::Done);
         assert!(page.dirty, "la página queda con cambios");
         assert!(page.doc.to_saved_html().html.contains("Pie nuevo"));
         assert!(matches!(page.undo_log.last(), Some(Step::Doc)), "un paso de su propio deshacer");
@@ -8143,7 +8277,7 @@ pub(crate) mod tests {
         assert!(page.doc.to_saved_html().html.contains("Pie común"));
         // Si cambió desde la búsqueda (ya no mide lo mismo), no se toca.
         let mut changed = Page::new(4, Document::parse(html), None, None, false, Eol::Lf);
-        assert_eq!(replace_page_text(&mut changed, len + 1, &new), SiteReplace::Stale);
+        assert_eq!(replace_page_text(&mut changed, len + 1, &new, REPLACE_IN_SITE), SiteReplace::Stale);
         assert!(!changed.dirty && changed.undo_log.is_empty());
     }
 

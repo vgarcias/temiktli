@@ -166,6 +166,10 @@
       "theme_dark": "Ciemny"
     },
     "search": {
+      "scope": "Gdzie szukać",
+      "scope_site": "Cała witryna",
+      "scope_open": "Otwarte karty",
+      "placeholder_open": "Tekst do wyszukania w otwartych kartach",
       "title": "Szukaj w plikach",
       "placeholder": "Tekst do wyszukania w plikach witryny",
       "case": "Rozróżniaj wielkość liter",
@@ -862,6 +866,7 @@
   },
 
   "step": {
+    "replace_in_tabs": "Zamień w otwartych kartach",
     "duplicate": "Duplikuj: {tag}",
     "wrap": "Otocz elementem div: {tag}",
     "unwrap": "Usuń znacznik: {tag}",

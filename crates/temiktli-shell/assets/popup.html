@@ -129,8 +129,9 @@
   .sitefind input { min-width: 0; }
   .sitereplace { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-bottom: 12px; }
   .sitereplace input { min-width: 0; }
-  .sitefind .opt { padding: 3px 6px; min-width: 26px; }
-  .sitefind .opt[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .sitescope { display: flex; gap: 4px; margin-bottom: 6px; }
+  .sitefind .opt, .sitescope .opt { padding: 3px 6px; min-width: 26px; }
+  .sitefind .opt[aria-pressed="true"], .sitescope .opt[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   #scount { font-size: 11px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   #scount.err { color: var(--danger); }
   .results { max-height: calc(100vh - 200px); overflow: auto; }
@@ -289,6 +290,10 @@
 
 <div class="menu" id="m-search" hidden>
   <h2 data-i18n="menu.search.title"></h2>
+  <div class="sitescope" id="sscope" role="group">
+    <button id="s-site" class="opt" aria-pressed="true" data-i18n="menu.search.scope_site"></button>
+    <button id="s-open" class="opt" aria-pressed="false" data-i18n="menu.search.scope_open"></button>
+  </div>
   <div class="sitefind">
     <input id="sq" data-i18n-placeholder="menu.search.placeholder" spellcheck="false">
     <button id="scase" class="opt" aria-pressed="false" data-i18n-title="menu.search.case">Aa</button>
@@ -1044,7 +1049,8 @@
   const find = window.htmlFind;
   const sopt = { caseSensitive: false, regex: false, word: false };
   const MAX_HITS = 500, MAX_PER_FILE = 100, CONTEXT = 160;
-  let siteData = null, searchTimer = null;
+  // ¿Se busca en las pestañas abiertas (y no en el sitio)? Se recuerda mientras dura la aplicación.
+  let siteData = null, searchTimer = null, inTabs = false;
 
   function renderSearch() {
     const box = $('sresults'), count = $('scount');
@@ -1078,7 +1084,7 @@
           el('mark', { textContent: f.text.slice(m.start, end) }), f.text.slice(end, to).replace(/\r$/, ''));
         row.append(el('span', { className: 'ln', textContent: String(line + 1) }), tx);
         row.addEventListener('click', () =>
-          send({ type: 'GoTo', path: f.path, line, col, len: m.end - m.start }));
+          send({ type: 'GoTo', path: f.path, tab: f.tab, line, col, len: m.end - m.start }));
         box.append(row);
         hits++;
       }
@@ -1102,7 +1108,7 @@
     if (!$('sq').value) { siteData = null; renderSearch(); return; }
     siteData = null;
     renderSearch();
-    searchTimer = setTimeout(() => send({ type: 'SearchSite' }), 250);
+    searchTimer = setTimeout(() => send({ type: 'SearchSite', open: inTabs }), 250);
   }
   // El reemplazo se calcula aquí (con el mismo motor que la búsqueda) y Rust lo aplica
   // tras confirmarlo. Sin resultados cargados no se hace nada.
@@ -1116,12 +1122,22 @@
       const r = find.replaceAll(f.text, re, $('sr').value, sopt.regex);
       if (!r.count) continue;
       total += r.count;
-      changes.push({ path: f.path, from_len: f.text.length, text: r.text });
+      changes.push({ path: f.path, tab: f.tab, from_len: f.text.length, text: r.text });
     }
     if (!changes.length) return;
     send({ type: 'ReplaceInSite', count: total, files: changes });
     requestSearch();
   });
+  function setScope(open) {
+    inTabs = open;
+    $('s-site').setAttribute('aria-pressed', String(!open));
+    $('s-open').setAttribute('aria-pressed', String(open));
+    $('sq').placeholder = t(open ? 'menu.search.placeholder_open' : 'menu.search.placeholder');
+    requestSearch();
+  }
+  $('sscope').setAttribute('aria-label', t('menu.search.scope'));
+  $('s-site').addEventListener('click', () => setScope(false));
+  $('s-open').addEventListener('click', () => setScope(true));
   $('sq').addEventListener('input', requestSearch);
   $('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); requestSearch(); } });
   for (const [id, key] of [['scase', 'caseSensitive'], ['sword', 'word'], ['sregex', 'regex']]) {
@@ -1315,7 +1331,8 @@
       }
       if (name === 'edit') resetRegionForm();
       if (name === 'file') resetPropsForm();
-      if (name === 'search') { $('sq').focus(); $('sq').select(); }
+      // Lo buscado se vuelve a leer: las pestañas y los archivos pudieron cambiar con el menú cerrado.
+      if (name === 'search') { requestSearch(); $('sq').focus(); $('sq').select(); }
       else if (name === 'help') $('help-list').focus();
       else if (name === 'snippets') { if (!editing) filterInput.focus(); }
       else document.body.focus();
@@ -1392,6 +1409,7 @@
       if (current === 'file') propsForm(data);
     },
     searchData(data) {
+      if (data.open !== inTabs) return;   // respuesta a un ámbito que ya no es el elegido
       siteData = data;
       renderSearch();
     },

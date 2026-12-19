@@ -166,6 +166,10 @@
       "theme_dark": "Scuro"
     },
     "search": {
+      "scope": "Dove cercare",
+      "scope_site": "Tutto il sito",
+      "scope_open": "Schede aperte",
+      "placeholder_open": "Testo da cercare nelle schede aperte",
       "title": "Cerca nei file",
       "placeholder": "Testo da cercare nei file del sito",
       "case": "Maiuscole/minuscole",
@@ -862,6 +866,7 @@
   },
 
   "step": {
+    "replace_in_tabs": "Sostituisci nelle schede aperte",
     "duplicate": "Duplica: {tag}",
     "wrap": "Racchiudi in un div: {tag}",
     "unwrap": "Rimuovi tag: {tag}",

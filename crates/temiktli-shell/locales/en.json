@@ -166,6 +166,10 @@
       "theme_dark": "Dark"
     },
     "search": {
+      "scope": "Where to search",
+      "scope_site": "Whole site",
+      "scope_open": "Open tabs",
+      "placeholder_open": "Text to find in the open tabs",
       "title": "Find in files",
       "placeholder": "Text to find in the site's files",
       "case": "Match case",
@@ -862,6 +866,7 @@
   },
 
   "step": {
+    "replace_in_tabs": "Replace in open tabs",
     "duplicate": "Duplicate: {tag}",
     "wrap": "Wrap in div: {tag}",
     "unwrap": "Remove tag: {tag}",

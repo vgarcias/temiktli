@@ -110,7 +110,7 @@ reescriben.
 | En el documento (mayúsculas, palabra, regex) | Sí (`find.js`, `code.html:463-610`) | Sí | ✅ Temiktli |
 | **Buscar en los archivos del sitio** | **Sí** (`search_site` y `search_order` en `main.rs`): los tipos de la tabla de `filekind.rs`, 1 MB/archivo, 8 MB total; las páginas y las hojas se leen primero | Sí, más extensiones, también en carpeta elegida | ✅ Temiktli (extensiones ampliadas en la Fase 8; buscar y reemplazar) |
 | **Reemplazar en los archivos del sitio** | **Parcial**: CSS y el HTML abierto; los demás .html se omiten (`main.rs:712-765`) | Escribe en disco sin deshacer e ignora cambios sin guardar | ✅ Completado (Fase 2): los `.html` no abiertos quedan como pestañas sin guardar, deshacibles |
-| Ámbito "documentos abiertos" | N/A (la búsqueda es del documento activo o del sitio entero) | Sí | ❓ Sin fase: la Fase 19 trajo las pestañas, pero no este ámbito |
+| Ámbito "documentos abiertos" | Sí: «Pestañas abiertas» en el menú Buscar, también las de otro sitio y las que no tienen archivo (`open_texts` en `main.rs`) | Sí | ✅ Hecho en la Fase 21 (e2e `buscar`) |
 
 ### 1.7 Paneles
 
@@ -429,7 +429,7 @@ barra mezcla páginas y archivos de código, y debajo, una fila de archivos enla
   escribe sobre un archivo abierto en otra pestaña. Los archivos de código abiertos de otro sitio no
   cuentan en estas órdenes, aunque tengan la misma ruta relativa.
 - **Pendientes menores**: un renombrado hecho fuera de Temiktli de una página abierta queda como antes
-  (fuera de alcance); la búsqueda no tiene ámbito «páginas abiertas»; en «Guardar todo», si una
+  (fuera de alcance); en «Guardar todo», si una
   plantilla hecha con otra se guarda antes que ella, queda otra vez con cambios: el aviso la nombra y
   hay que guardar de nuevo.
 
@@ -446,6 +446,15 @@ La Fase 20 ordena el código de la aplicación y cierra los huecos de la Fase 19
   anterior no se aplican.
 - **Elegir en el lienzo** marca la etiqueta en el código también con Buscar abierto o con un archivo
   activo. Cada pestaña de la vista de código, página o archivo, recuerda su desplazamiento y su cursor.
+
+La Fase 21 añade al menú Buscar el ámbito «Pestañas abiertas», junto a «Todo el sitio» (el de siempre y
+el inicial; lo elegido se recuerda hasta cerrar la aplicación).
+- **Qué entra**: todas las pestañas, con sus cambios sin guardar: también las de otro sitio (se
+  nombran por su ruta completa) y las páginas «Sin título N». Cada resultado lleva su pestaña.
+- **Reemplazar** pide la misma confirmación, no abre pestañas y se deshace igual que en el sitio; en el
+  Historial sale como «Reemplazar en las pestañas abiertas».
+- Al volver a abrir el menú se busca de nuevo, en los dos ámbitos: antes enseñaba los resultados de
+  cuando se cerró.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
@@ -551,6 +560,7 @@ Detectados al leer el código; la migración los evita:
 | 19 | Textos nuevos en 7 idiomas | Hecho |
 | 20 | Páginas, pestañas y sesión en `pages.rs`; guardado, copias y cambios pendientes en `saving.rs` | Hecho (solo se movieron; mismas pruebas) |
 | 20 | Lo que llega tarde (texto del código o del lienzo, clics, órdenes) no se aplica a otra página | Hecho (pruebas en `pages.rs`; e2e `selección`) |
+| 21 | Buscar y reemplazar en las pestañas abiertas | Hecho (e2e `buscar`; el reemplazo, con su pregunta nativa, a mano) |
 
 ---
 

@@ -330,14 +330,24 @@ pub(crate) enum SiteReplace {
     Locked,
 }
 
+/// El nombre en el Historial de un reemplazo en los archivos del sitio y en las pestañas abiertas.
+pub(crate) const REPLACE_IN_SITE: &str = "step.replace_in_site";
+pub(crate) const REPLACE_IN_TABS: &str = "step.replace_in_tabs";
+
+/// Cuál de los dos es `edit`.
+pub(crate) fn replace_step(edit: &SiteEdit) -> &'static str {
+    if edit.tab.is_some() { REPLACE_IN_TABS } else { REPLACE_IN_SITE }
+}
+
 /// «Reemplazar en el sitio» en una página que no es la del lienzo: `new_text` (el texto de vista
 /// que calculó el menú, con `\n`) pasa a ser su documento como un paso de su deshacer, con el fin
 /// de línea que tenía. Si ya no mide `from_len` (cambió desde la búsqueda), no se toca.
-pub(crate) fn replace_page_text(page: &mut Page, from_len: usize, new_text: &str) -> SiteReplace {
+/// `step` es el nombre de ese paso.
+pub(crate) fn replace_page_text(page: &mut Page, from_len: usize, new_text: &str, step: &str) -> SiteReplace {
     let Some(text) = eol::replacement(&page.doc.to_saved_html().html, from_len, new_text) else {
         return SiteReplace::Stale;
     };
-    let step = ReplaceDocument::new(&text, page.doc.dialect()).named(StepName::new("step.replace_in_site"));
+    let step = ReplaceDocument::new(&text, page.doc.dialect()).named(StepName::new(step));
     match execute_guarded(page, Box::new(step), Guard::Typed) {
         Ran::Done(patches) => {
             // Un documento rehecho: lo seleccionado ya no existe.
@@ -1035,12 +1045,12 @@ mod tests {
         let len = view.encode_utf16().count();
         // El pie lo fija la plantilla: no se cambia, y la página sigue como estaba.
         let locked = view.replace("<footer>Pie común</footer>", "<footer>Pie nuevo</footer>");
-        assert_eq!(replace_page_text(&mut page, len, &locked), SiteReplace::Locked);
+        assert_eq!(replace_page_text(&mut page, len, &locked, REPLACE_IN_SITE), SiteReplace::Locked);
         assert!(!page.dirty && page.undo_log.is_empty());
         assert_eq!(page.doc.to_saved_html().html, crate::tests::INSTANCE);
         // Dentro de su región editable, sí.
         let free = view.replace("Pie común propio", "Pie nuevo propio");
-        assert_eq!(replace_page_text(&mut page, len, &free), SiteReplace::Done);
+        assert_eq!(replace_page_text(&mut page, len, &free, REPLACE_IN_SITE), SiteReplace::Done);
         assert!(page.dirty);
     }
 

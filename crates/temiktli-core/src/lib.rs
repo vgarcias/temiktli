@@ -868,10 +868,15 @@ mod tests {
         let m: FromWebview = serde_json::from_str(r#"{"type":"RefreshFiles"}"#).unwrap();
         assert!(matches!(m, FromWebview::RefreshFiles));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SearchSite"}"#).unwrap();
-        assert!(matches!(m, FromWebview::SearchSite));
+        assert!(matches!(m, FromWebview::SearchSite { open: false }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"SearchSite","open":true}"#).unwrap();
+        assert!(matches!(m, FromWebview::SearchSite { open: true }));
         let m: FromWebview =
             serde_json::from_str(r#"{"type":"GoTo","path":"a.css","line":3,"col":4,"len":5}"#).unwrap();
-        assert!(matches!(m, FromWebview::GoTo { ref path, line: 3, col: 4, len: 5 } if path == "a.css"));
+        assert!(matches!(m, FromWebview::GoTo { ref path, line: 3, col: 4, len: 5, tab: None } if path == "a.css"));
+        let m: FromWebview =
+            serde_json::from_str(r#"{"type":"GoTo","path":"a","line":0,"col":0,"len":1,"tab":"p:3"}"#).unwrap();
+        assert!(matches!(m, FromWebview::GoTo { tab: Some(ref tab), .. } if tab == "p:3"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SaveSnippet","name":"Mi tarjeta"}"#).unwrap();
         assert!(matches!(m, FromWebview::SaveSnippet { ref name } if name == "Mi tarjeta"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"DeleteSnippet","index":7}"#).unwrap();
@@ -900,7 +905,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(m, FromWebview::ReplaceInSite { count: 3, ref files }
-            if files.len() == 1 && files[0].from_len == 4 && files[0].text == "b{}"));
+            if files.len() == 1 && files[0].from_len == 4 && files[0].text == "b{}" && files[0].tab.is_none()));
         let m: FromWebview = serde_json::from_str(r#"{"type":"Matches","id":9,"rules":[true,false]}"#).unwrap();
         assert!(matches!(m, FromWebview::Matches { id: 9, ref rules } if rules == &[true, false]));
     }
