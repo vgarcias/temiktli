@@ -141,8 +141,8 @@ fn scan_css(text: &str) -> Vec<LinkRef> {
     let mut i = 0;
     while i < b.len() {
         let rest = &lower[i..];
-        if rest.starts_with("/*") {
-            i = rest[2..].find("*/").map_or(b.len(), |e| i + 2 + e + 2);
+        if let Some(body) = rest.strip_prefix("/*") {
+            i = body.find("*/").map_or(b.len(), |e| i + 2 + e + 2);
         } else if rest.starts_with("url(") {
             i += 4;
             while i < b.len() && b[i].is_ascii_whitespace() {

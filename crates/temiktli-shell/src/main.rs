@@ -4787,7 +4787,8 @@ impl App {
                         .page.probed_rules
                         .iter()
                         .zip(rules)
-                        .filter_map(|(r, hit)| hit.then(|| r.clone()))
+                        .filter(|(_, hit)| *hit)
+                        .map(|(r, _)| r.clone())
                         .collect();
                 }
             }
@@ -5416,11 +5417,11 @@ impl App {
         let Some(patches) = self.run(Box::new(InsertElement::with_attrs(parent, index, tag, attrs))) else {
             return false;
         };
-        if let Some(Patch::Insert { parent, index, .. }) = patches.first() {
-            if let Some(id) = self.page.doc.child_at(*parent, *index) {
-                self.page.selection = Some(id);
-                self.highlight();
-            }
+        if let Some(Patch::Insert { parent, index, .. }) = patches.first()
+            && let Some(id) = self.page.doc.child_at(*parent, *index)
+        {
+            self.page.selection = Some(id);
+            self.highlight();
         }
         true
     }
@@ -8424,7 +8425,7 @@ fn paint_window_background(window: &Window) {
     }
     // COLORREF es 0x00BBGGRR: #2b2f36, un gris oscuro que se lee como divisor entre vistas.
     const BACKGROUND: u32 = 0x0036_2f2b;
-    let hwnd = window.hwnd() as isize as *mut c_void;
+    let hwnd = window.hwnd() as *mut c_void;
     let mut r = Rc { left: 0, top: 0, right: 0, bottom: 0 };
     // SAFETY: `hwnd` es la ventana viva de `window`; el DC y el pincel creados aquí se
     // liberan antes de salir.
@@ -8460,7 +8461,7 @@ fn capture_mouse(window: &Window, on: bool) {
     // SAFETY: `hwnd` es la ventana viva de `window`; ambas llamadas solo afectan al ratón.
     unsafe {
         if on {
-            SetCapture(window.hwnd() as isize as *mut c_void);
+            SetCapture(window.hwnd() as *mut c_void);
         } else {
             ReleaseCapture();
         }

@@ -915,6 +915,7 @@ mod tests {
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].0, "index.html");
         let mut perms = fs::metadata(root.join("index.html")).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);
         fs::set_permissions(root.join("index.html"), perms).unwrap();
     }

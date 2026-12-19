@@ -576,7 +576,7 @@ mod tests {
         let is_template = |id: PageId| id == 2;
         let dirty = || vec![page.clone(), template.clone(), file.clone()];
         assert_eq!(next_to_save(dirty(), &[], is_template), Some(template.clone()), "pone al día sus páginas antes de que se guarden");
-        assert_eq!(next_to_save(dirty(), &[template.clone()], is_template), Some(page.clone()));
+        assert_eq!(next_to_save(dirty(), std::slice::from_ref(&template), is_template), Some(page.clone()));
         assert_eq!(next_to_save(dirty(), &[template.clone(), page.clone()], is_template), Some(file.clone()));
         // Lo que falló sigue con cambios, pero no se intenta dos veces.
         assert_eq!(next_to_save(dirty(), &dirty(), is_template), None);
