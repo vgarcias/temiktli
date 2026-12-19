@@ -172,11 +172,11 @@ pub(crate) fn accepts_child(parent: &str, child: &str) -> Result<(), String> {
         "hgroup" => only(&["h1", "h2", "h3", "h4", "h5", "h6", "p"])?,
         _ => {}
     }
-    if let Some((_, parents)) = ONLY_INSIDE.iter().find(|(t, _)| *t == child) {
-        if !parents.contains(&parent) {
-            let names: Vec<String> = parents.iter().map(|p| format!("<{p}>")).collect();
-            return Err(t!("nesting.child_goes_inside", child = child, list = names.join(&t("units.list_or"))));
-        }
+    if let Some((_, parents)) = ONLY_INSIDE.iter().find(|(t, _)| *t == child)
+        && !parents.contains(&parent)
+    {
+        let names: Vec<String> = parents.iter().map(|p| format!("<{p}>")).collect();
+        return Err(t!("nesting.child_goes_inside", child = child, list = names.join(&t("units.list_or"))));
     }
     if is_text_only_tag(parent) && !matches!(parent, "a" | "ins" | "del") && !is_phrasing_tag(child) {
         return Err(t!("nesting.text_only_parent", parent = parent, child = child));

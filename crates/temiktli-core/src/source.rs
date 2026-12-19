@@ -395,6 +395,7 @@ impl SourceMap {
     /// Dónde y con qué espacio va el elemento nuevo `child` que cae en `at`: si el hueco ya tiene
     /// saltos de línea, en su propia línea con la sangría de sus hermanos (o la del padre más un
     /// nivel), sin dejar líneas vacías. `None` = va pegado, como estaba escrito el texto.
+    #[allow(clippy::too_many_arguments)]
     fn placed(
         &self,
         doc: &Document,
@@ -1367,11 +1368,11 @@ fn walk_tree(
     out: &mut Vec<(NodeId, Option<NodeId>)>,
 ) {
     let mut me = parent;
-    if matches!(h.data, NodeData::Element { .. }) {
-        if let Some(&id) = ptrs.get(&(Rc::as_ptr(h) as usize)) {
-            out.push((id, parent));
-            me = Some(id);
-        }
+    if matches!(h.data, NodeData::Element { .. })
+        && let Some(&id) = ptrs.get(&(Rc::as_ptr(h) as usize))
+    {
+        out.push((id, parent));
+        me = Some(id);
     }
     for c in h.children.borrow().iter() {
         walk_tree(c, me, ptrs, out);

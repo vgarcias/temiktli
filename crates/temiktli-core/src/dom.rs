@@ -632,7 +632,7 @@ impl Document {
         &mut self,
         tag: &str,
         attrs: &[(&str, &str)],
-        children: &[(&str, &[(&str, &str)], Option<&str>)],
+        children: &[ChildSpec],
     ) -> Handle {
         let parent = self.new_el(tag, attrs, None);
         for (t, a, text) in children {
@@ -718,12 +718,16 @@ impl Document {
     }
 }
 
+/// Un hijo para `with_children`: `(etiqueta, atributos, texto)`.
+type ChildSpec<'a> = (&'a str, &'a [(&'a str, &'a str)], Option<&'a str>);
+
 /// Elementos cuyo contenido es texto crudo: no se resumen sus hijos ni se pueden desenvolver.
 const RAW_TEXT_TAGS: &[&str] = &["script", "style", "title", "textarea"];
 
 /// Longitud máxima, en caracteres, del texto de una línea del resumen.
 const OUTLINE_TEXT_CHARS: usize = 40;
 
+#[allow(clippy::too_many_arguments)]
 fn outline_element(
     node: &Handle,
     id: NodeId,

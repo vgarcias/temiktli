@@ -172,8 +172,8 @@ fn tokenize(src: &str) -> Vec<Tok<'_>> {
         }
         let rest = &src[i..];
         let next_alpha = b.get(i + 1).is_some_and(u8::is_ascii_alphabetic);
-        let parsed: Option<(usize, Tok)> = if rest.starts_with("<!--") {
-            Some(match rest[4..].find("-->") {
+        let parsed: Option<(usize, Tok)> = if let Some(body) = rest.strip_prefix("<!--") {
+            Some(match body.find("-->") {
                 Some(p) => (p + 7, Tok::Comment(&rest[..p + 7])),
                 None => (rest.len(), Tok::Other(rest)),
             })
@@ -417,14 +417,14 @@ pub fn clean_fragment(src: &str) -> (String, CleanReport) {
                     i += 1;
                     continue;
                 }
-                if lname == "style" {
-                    if let (Some(Tok::Text(css)), Some(Tok::Close { name, .. })) = (toks.get(i + 1), toks.get(i + 2)) {
-                        if name.eq_ignore_ascii_case("style") && is_word_style(css) {
-                            r.word += 1;
-                            i += 3;
-                            continue;
-                        }
-                    }
+                if lname == "style"
+                    && let (Some(Tok::Text(css)), Some(Tok::Close { name, .. })) = (toks.get(i + 1), toks.get(i + 2))
+                    && name.eq_ignore_ascii_case("style")
+                    && is_word_style(css)
+                {
+                    r.word += 1;
+                    i += 3;
+                    continue;
                 }
                 let style = o.attrs.iter().find(|a| a.name == "style").and_then(|a| a.value).unwrap_or("");
                 let (bold, italic) = style_flags(style);
@@ -524,42 +524,42 @@ fn simplify(out: &mut Vec<Out>, r: &mut CleanReport) {
         let mut i = 0;
         while i < out.len() {
             // Apertura sin atributos seguida de su cierre con solo espacios dentro.
-            if let Out::Open { name, bare: true, .. } = &out[i] {
-                if EMPTYABLE.contains(&name.as_str()) {
-                    let mut j = i + 1;
-                    while j < out.len() && matches!(out[j], Out::Text(_)) {
-                        j += 1;
+            if let Out::Open { name, bare: true, .. } = &out[i]
+                && EMPTYABLE.contains(&name.as_str())
+            {
+                let mut j = i + 1;
+                while j < out.len() && matches!(out[j], Out::Text(_)) {
+                    j += 1;
+                }
+                let closes_here = matches!(out.get(j), Some(Out::Close { name: n, .. }) if n == name);
+                if closes_here && out[i + 1..j].iter().all(blank_text) {
+                    if name == "p" {
+                        out.drain(i..=j);
+                    } else {
+                        // Un espacio entre palabras tiene que quedarse.
+                        out.remove(j);
+                        out.remove(i);
                     }
-                    let closes_here = matches!(out.get(j), Some(Out::Close { name: n, .. }) if n == name);
-                    if closes_here && out[i + 1..j].iter().all(blank_text) {
-                        if name == "p" {
-                            out.drain(i..=j);
-                        } else {
-                            // Un espacio entre palabras tiene que quedarse.
-                            out.remove(j);
-                            out.remove(i);
-                        }
-                        r.redundant += 1;
-                        changed = true;
-                        continue;
-                    }
+                    r.redundant += 1;
+                    changed = true;
+                    continue;
                 }
             }
             // `</b>` seguido (quizá tras un espacio) de `<b>`: es la misma negrita.
-            if let Out::Close { name, .. } = &out[i] {
-                if MERGEABLE.contains(&name.as_str()) {
-                    let mut j = i + 1;
-                    while j < out.len() && blank_text(&out[j]) {
-                        j += 1;
-                    }
-                    let reopens = matches!(out.get(j), Some(Out::Open { name: n, bare: true, .. }) if n == name);
-                    if reopens && opener_is_bare(out, i, name) {
-                        out.remove(j);
-                        out.remove(i);
-                        r.redundant += 1;
-                        changed = true;
-                        continue;
-                    }
+            if let Out::Close { name, .. } = &out[i]
+                && MERGEABLE.contains(&name.as_str())
+            {
+                let mut j = i + 1;
+                while j < out.len() && blank_text(&out[j]) {
+                    j += 1;
+                }
+                let reopens = matches!(out.get(j), Some(Out::Open { name: n, bare: true, .. }) if n == name);
+                if reopens && opener_is_bare(out, i, name) {
+                    out.remove(j);
+                    out.remove(i);
+                    r.redundant += 1;
+                    changed = true;
+                    continue;
                 }
             }
             i += 1;

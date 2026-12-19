@@ -417,7 +417,7 @@ impl Document {
                         let looks_like_file = [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"]
                             .iter()
                             .any(|x| low.ends_with(x));
-                        if looks_like_file || poor_alt.iter().any(|w| *w == low) {
+                        if looks_like_file || poor_alt.contains(&low) {
                             push(Some(e.id), W, A, "img-alt-poor", t!("lint.img_alt_poor", alt = alt));
                         }
                     }
@@ -430,7 +430,7 @@ impl Document {
                         push(Some(e.id), E, A, "link-name", t("lint.link_name"));
                     } else {
                         let text = e.name.trim().trim_matches(|c: char| c.is_ascii_punctuation()).to_lowercase();
-                        if vague_link.iter().any(|w| *w == text) {
+                        if vague_link.contains(&text) {
                             push(Some(e.id), W, A, "link-vague", t!("lint.link_vague", text = e.name.trim()));
                         }
                     }

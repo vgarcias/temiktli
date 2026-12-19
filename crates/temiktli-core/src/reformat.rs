@@ -94,8 +94,8 @@ fn tokenize(html: &str) -> Vec<Tok<'_>> {
             continue;
         }
         let rest = &html[i..];
-        let parsed: Option<(usize, Tok)> = if rest.starts_with("<!--") {
-            let end = rest[4..].find("-->").map_or(rest.len(), |e| 4 + e + 3);
+        let parsed: Option<(usize, Tok)> = if let Some(body) = rest.strip_prefix("<!--") {
+            let end = body.find("-->").map_or(rest.len(), |e| 4 + e + 3);
             Some((end, Tok::Comment(&rest[..end])))
         } else if rest.starts_with("<!") || rest.starts_with("<?") {
             let end = rest.find('>').map_or(rest.len(), |e| e + 1);

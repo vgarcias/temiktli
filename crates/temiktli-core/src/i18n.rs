@@ -418,7 +418,7 @@ pub fn system_language() -> Option<String> {
         }
         // Sin argumentos ni memoria compartida: solo devuelve un número.
         let langid = unsafe { GetUserDefaultUILanguage() };
-        return language_from_langid(langid).map(str::to_string);
+        language_from_langid(langid).map(str::to_string)
     }
     #[cfg(not(windows))]
     {
