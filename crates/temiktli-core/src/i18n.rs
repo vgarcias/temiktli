@@ -192,7 +192,8 @@ fn external(code: &str) -> Option<Dict> {
 /// Un `en.json` de archivo corrige el inglés cuando es el idioma activo, pero no `FALLBACK`:
 /// lo que falta en otro idioma sale del inglés incluido.
 pub fn set_language(code: &str) -> Result<(), String> {
-    let dict = match (parse_language(code), external(code)) {
+    let code = canonical_code(code).unwrap_or_else(|| code.to_string());
+    let dict = match (parse_language(&code), external(&code)) {
         (Ok(mut base), Some(file)) => {
             base.strings.extend(file.strings);
             base.lists.extend(file.lists);
@@ -211,9 +212,17 @@ pub fn language() -> String {
     read_active(|d| d.map(|d| d.code.clone()).unwrap_or_else(|| DEFAULT.to_string()))
 }
 
-/// ¿Está este código entre los idiomas incrustados o los de archivo?
+/// El código tal como está registrado (incrustado o de archivo), buscado sin distinguir mayúsculas
+/// como en `register_external`: un `ES` guardado es `es`. `None` si no está.
+pub fn canonical_code(code: &str) -> Option<String> {
+    let files = EXTERNAL.read().expect("idiomas externos");
+    let mut codes = LANGUAGES.iter().map(|(c, _)| *c).chain(files.iter().map(|d| d.code.as_str()));
+    codes.find(|c| c.eq_ignore_ascii_case(code)).map(str::to_string)
+}
+
+/// ¿Está este código entre los idiomas incrustados o los de archivo? Sin distinguir mayúsculas.
 pub fn is_available(code: &str) -> bool {
-    LANGUAGES.iter().any(|(c, _)| *c == code) || external(code).is_some()
+    canonical_code(code).is_some()
 }
 
 /// (código, nombre en su propia lengua) de cada idioma: los incrustados en el orden de
@@ -397,15 +406,11 @@ pub fn language_from_env(value: &str) -> Option<&'static str> {
 /// configuración significa «el del sistema».
 pub fn resolve_language(cli: Option<&str>, env: Option<&str>, config: Option<&str>, system: Option<&str>) -> String {
     let explicit = [cli, env, config].into_iter().flatten().map(str::trim).find(|v| !v.is_empty());
-    match explicit {
-        Some("system") | None => {}
-        Some(code) if is_available(code) => return code.to_string(),
-        Some(_) => {}
-    }
-    match system {
-        Some(code) if is_available(code) => code.to_string(),
-        _ => DEFAULT.to_string(),
-    }
+    explicit
+        .filter(|code| *code != "system")
+        .and_then(canonical_code)
+        .or_else(|| system.and_then(canonical_code))
+        .unwrap_or_else(|| DEFAULT.to_string())
 }
 
 /// Idioma en que el usuario ve el sistema operativo, si está entre los incrustados.

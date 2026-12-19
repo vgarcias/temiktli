@@ -6,7 +6,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard};
 use temiktli_core::i18n::{
-    Dict, LANGUAGES, flat_json, is_available, language, language_names, register_external, set_language, t, template,
+    Dict, LANGUAGES, flat_json, is_available, language, language_names, register_external, resolve_language, set_language, t,
+    template,
 };
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -90,6 +91,20 @@ fn codes_ignore_case_and_files_sort_without_case() {
     assert_eq!(names.iter().find(|(c, _)| c == "eo").unwrap().1, "A");
     set_language("es").unwrap();
     assert_eq!(t("menu.file.open"), "Abrir ya");
+}
+
+#[test]
+fn a_saved_code_is_found_whatever_its_case() {
+    let _g = exclusive();
+    register_external(&[("eo.json", r#"{"$meta":{"language":"eo","name":"Esperanto"}}"#), ("x.json", r#"{"$meta":{"language":"Nah-MX","name":"Nahuatl"}}"#)]);
+    for (saved, code) in [("ES", "es"), ("EO", "eo"), ("nah-mx", "Nah-MX"), ("es", "es")] {
+        assert!(is_available(saved), "{saved}");
+        assert_eq!(resolve_language(None, None, Some(saved), None), code);
+        set_language(saved).unwrap();
+        assert_eq!(language(), code, "{saved}");
+    }
+    assert!(!is_available("xx"));
+    assert_eq!(resolve_language(None, None, Some("xx"), Some("pl")), "pl");
 }
 
 #[test]

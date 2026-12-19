@@ -9264,7 +9264,8 @@ fn run() -> wry::Result<()> {
     // `resolve_language` solo da códigos disponibles (o inglés).
     i18n::set_language(&lang).expect("idioma disponible");
     // `config.json` no se toca: si el archivo del idioma vuelve, el idioma vuelve.
-    let language_setting = cfg.language.clone().unwrap_or_else(|| "system".into());
+    // El selector de Preferencias lo recibe como está registrado («es», aunque se guardara «ES»).
+    let language_setting = cfg.language.clone().map_or_else(|| "system".into(), |c| i18n::canonical_code(&c).unwrap_or(c));
     let language_name = i18n::language_names().into_iter().find(|(c, _)| *c == i18n::language()).map(|(_, n)| n).unwrap_or_default();
     let language_notice =
         language_startup_notice(&loaded.ignored, language_missing.then_some((language_setting.as_str(), language_name.as_str())));

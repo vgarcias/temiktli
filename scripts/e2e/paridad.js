@@ -3235,6 +3235,19 @@ async function scenarioPreferences(root) {
     s = await launch(APP, path.join(root, 'normal.html'), root, '');
     ok('con languages/roto.json inválido, el aviso de arranque lo nombra', !!(await until(async () => /roto\.json/.test(await status()), 4000)), await status());
     ok('…y Esperanto sigue funcionando', await s.popup.evaluate(() => document.body.textContent.includes('Malfermi')));
+    // Un código guardado en mayúsculas (de una versión anterior) vale igual, y config.json no se toca.
+    await close(s);
+    const recase = (code) => fs.writeFileSync(config, JSON.stringify({ ...stored(), language: code }));
+    recase('EO');
+    s = await launch(APP, path.join(root, 'normal.html'), root, '');
+    ok('con «EO» guardado, arranca en Esperanto', !!(await until(() => s.popup.evaluate(() => document.body.textContent.includes('Malfermi')), 4000)));
+    ok('…sin avisar de que falte', /roto\.json/.test(await status()) && !/«EO»|“EO”/.test(await status()), await status());
+    pw = await openPrefs();
+    ok('…y el selector tiene elegido Esperanto', !!(await until(() => pw.evaluate(() => document.getElementById('p-lang').selectedOptions[0].textContent === 'Esperanto'), 4000)), await pw.evaluate(() => document.getElementById('p-lang').value));
+    ok('…con config.json como estaba', stored().language === 'EO', JSON.stringify(stored().language));
+    await close(s);
+    recase('eo');
+    s = await launch(APP, path.join(root, 'normal.html'), root, '');
     // El idioma guardado que falta: se arranca sin él, se avisa y config.json no se toca.
     await close(s);
     fs.rmSync(eoFile);

@@ -386,8 +386,8 @@ La Fase 17 («Escala, zoom e idiomas») trae lo que la Fase 16 dejó fuera, y la
   mismo formato que `locales`. Un archivo añade un idioma o corrige uno incluido; lo que le falta
   sale del idioma incluido y después del inglés. Un archivo con errores se ignora y se nombra en un
   aviso al arrancar; si dos tienen el mismo código gana el primero por orden alfabético, y el código
-  «system» no vale. Si el idioma guardado ya no existe, se avisa al arrancar y no se reescribe la
-  preferencia; el selector lo sigue mostrando (opción provisional) y elegir «Como el sistema» lo
+  «system» no vale. El idioma guardado se busca sin distinguir mayúsculas («ES» es «es»). Si ya no
+  existe, se avisa al arrancar y no se reescribe la preferencia; el selector lo sigue mostrando (opción provisional) y elegir «Como el sistema» lo
   guarda (e2e `preferencias`). Preferencias → General tiene «Crear plantilla de idioma…» (escribe
   `languages/<código>.json` con los textos del idioma activo y no pisa un archivo que exista) y
   «Abrir carpeta de idiomas». Elegir un idioma se aplica al reiniciar.
