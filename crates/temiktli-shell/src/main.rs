@@ -1788,6 +1788,8 @@ fn review_page(page: &mut Page) -> temiktli_core::Review {
     if page.code_text != current {
         page.doc_eol = eol::eol_or(&current, page.doc_eol);
         page.code_text = current;
+        // La vista enseñaba otro texto: que reciba este, para que sus posiciones sean las del mapa.
+        page.code_dirty = true;
     }
     page_index(page);
     match page.span_index.as_ref().and_then(|c| c.2.as_ref()) {
@@ -6298,11 +6300,13 @@ pub(crate) mod tests {
         page.history.execute(&mut page.doc, Box::new(SetText::new(h1, "uno".into()))).unwrap();
         page.doc_version += 1;
         page.dirty = true;
+        page.code_dirty = false;
         let before = temiktli_core::source_reads();
         let first = review_page(&mut page);
         let again = review_page(&mut page);
         assert!(page_index(&mut page).is_some());
         assert_eq!(temiktli_core::source_reads() - before, 1);
+        assert!(page.code_dirty, "la vista de código debe recibir el texto revisado");
         assert_eq!(first.issues.len(), again.issues.len());
         assert!(first.issues.iter().any(|i| i.rule == "stray-end-tag"));
     }

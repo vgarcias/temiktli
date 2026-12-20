@@ -84,6 +84,8 @@ struct Tok<'a> {
     /// ¿Empieza una línea (o el texto)?
     newline: bool,
     line: usize,
+    /// Un grupo con comentarios `//` dentro: se copia tal cual, con sus saltos de línea.
+    raw: bool,
 }
 
 /// Fin de la cadena que empieza en `i` (tras su comilla), o `None` si no se cierra.
@@ -105,28 +107,42 @@ fn comment_end(src: &str, i: usize) -> Option<usize> {
     src[i + 2..].find("*/").map(|k| i + 2 + k + 2)
 }
 
-/// Fin del grupo `( … )` o `[ … ]` que empieza en `i`, con cadenas, comentarios y grupos dentro.
-fn group_end(src: &str, i: usize, line: usize) -> Result<usize, FormatError> {
+/// ¿Abre `url(` el paréntesis de `i`? Dentro, `//` es parte de la dirección, no un comentario.
+fn opens_url(b: &[u8], i: usize) -> bool {
+    i >= 3 && b[i - 3..i].eq_ignore_ascii_case(b"url") && (i == 3 || !(b[i - 4].is_ascii_alphanumeric() || matches!(b[i - 4], b'-' | b'_')))
+}
+
+/// Fin del grupo `( … )` o `[ … ]` que empieza en `i`, con cadenas, comentarios y grupos dentro, y
+/// si lleva comentarios `//` (en LESS y SCSS).
+fn group_end(src: &str, i: usize, line: usize, flavor: CssFlavor) -> Result<(usize, bool), FormatError> {
     let b = src.as_bytes();
-    let mut stack = vec![b[i]];
+    // Cada nivel abierto, y si es un `url(`.
+    let mut stack = vec![(b[i], opens_url(b, i))];
     let mut j = i + 1;
+    let mut line_comments = false;
     while j < b.len() {
         match b[j] {
             b'"' | b'\'' => j = string_end(b, j).ok_or(FormatError { line, problem: FormatProblem::UnclosedString })?,
             b'/' if b.get(j + 1) == Some(&b'*') => j = comment_end(src, j).ok_or(FormatError { line, problem: FormatProblem::UnclosedComment })?,
+            b'/' if flavor.line_comments() && b.get(j + 1) == Some(&b'/') && !stack.last().is_some_and(|l| l.1) => {
+                line_comments = true;
+                while j < b.len() && b[j] != b'\n' {
+                    j += 1;
+                }
+            }
             b'\\' => j += 2,
             c @ (b'(' | b'[') => {
-                stack.push(c);
+                stack.push((c, c == b'(' && opens_url(b, j)));
                 j += 1;
             }
             c @ (b')' | b']') => {
                 let want = if c == b')' { b'(' } else { b'[' };
-                if stack.pop() != Some(want) {
+                if stack.pop().map(|l| l.0) != Some(want) {
                     return fail(line, FormatProblem::Unexpected(c as char));
                 }
                 j += 1;
                 if stack.is_empty() {
-                    return Ok(j);
+                    return Ok((j, line_comments));
                 }
             }
             _ => j += 1,
@@ -191,6 +207,7 @@ fn tokenize(src: &str, flavor: CssFlavor) -> Result<Vec<Tok<'_>>, FormatError> {
             continue;
         }
         let start = i;
+        let mut raw = false;
         let kind = match c {
             b'/' if b.get(i + 1) == Some(&b'*') => {
                 i = comment_end(src, i).ok_or(FormatError { line, problem: FormatProblem::UnclosedComment })?;
@@ -207,7 +224,7 @@ fn tokenize(src: &str, flavor: CssFlavor) -> Result<Vec<Tok<'_>>, FormatError> {
                 Kind::Str
             }
             b'(' | b'[' => {
-                i = group_end(src, i, line)?;
+                (i, raw) = group_end(src, i, line, flavor)?;
                 Kind::Group
             }
             b')' | b']' => return fail(line, FormatProblem::Unexpected(c as char)),
@@ -227,7 +244,7 @@ fn tokenize(src: &str, flavor: CssFlavor) -> Result<Vec<Tok<'_>>, FormatError> {
                 Kind::Word
             }
         };
-        out.push(Tok { kind, text: &src[start..i], space, newline, line });
+        out.push(Tok { kind, text: &src[start..i], space, newline, line, raw });
         line += src[start..i].matches('\n').count();
         space = false;
         newline = false;
@@ -333,7 +350,7 @@ fn collapse_group(text: &str) -> String {
 }
 
 fn piece(t: &Tok) -> String {
-    if t.kind == Kind::Group { collapse_group(t.text) } else { t.text.to_string() }
+    if t.kind == Kind::Group && !t.raw { collapse_group(t.text) } else { t.text.to_string() }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -374,16 +391,31 @@ fn join(toks: &[Tok], mode: Mode, tight: &dyn Fn(&Tok) -> bool, cont: &str) -> S
         pending = false;
         prev = Some(t);
     }
+    // Lo que se escriba después no puede quedar dentro del comentario.
+    if prev.is_some_and(|p| p.kind == Kind::LineComment) {
+        out.push('\n');
+        out.push_str(cont);
+    }
     out
+}
+
+/// Separa los comentarios `//` del final (que irían delante de un `;` o de una `{`).
+fn split_line_comments<'t, 'a>(toks: &'t [Tok<'a>]) -> (&'t [Tok<'a>], &'t [Tok<'a>]) {
+    let keep = toks.iter().rposition(|t| t.kind != Kind::LineComment).map_or(0, |p| p + 1);
+    toks.split_at(keep)
 }
 
 fn is_at(toks: &[Tok]) -> bool {
     toks.iter().find(|t| keeps(t, Mode::Minify) && t.kind != Kind::Comment).is_some_and(|t| t.text.starts_with('@'))
 }
 
-/// La posición del `:` que separa propiedad y valor, si la sentencia es una declaración.
+/// La posición del `:` que separa propiedad y valor, si la sentencia es una declaración: delante
+/// solo hay un nombre (no `&:extend(…)` ni `@extend a:hover`).
 fn colon_of(toks: &[Tok]) -> Option<usize> {
-    toks.iter().position(|t| t.kind == Kind::Colon).filter(|&k| k > 0)
+    let k = toks.iter().position(|t| t.kind == Kind::Colon)?;
+    let mut names = toks[..k].iter().filter(|t| !matches!(t.kind, Kind::Comment | Kind::LineComment));
+    let name = names.next()?;
+    (names.next().is_none() && name.kind == Kind::Word && name.text != "&").then_some(k)
 }
 
 fn stmt_text(toks: &[Tok], mode: Mode, cont: &str) -> String {
@@ -439,8 +471,25 @@ fn render_indent(items: &[Item], level: usize, top: bool, out: &mut Vec<String>)
         }
         match item {
             Item::Comment { tok, .. } => out.push(format!("{indent}{}", tok.text)),
-            Item::Stmt(toks) => out.push(format!("{indent}{};", stmt_text(toks, Mode::Indent, &cont))),
+            Item::Stmt(toks) => {
+                // Un `//` al final va tras el `;`, no delante.
+                let (toks, notes) = split_line_comments(toks);
+                let mut line = format!("{indent}{};", stmt_text(toks, Mode::Indent, &cont));
+                for (n, note) in notes.iter().enumerate() {
+                    if n == 0 {
+                        line.push(' ');
+                        line.push_str(note.text);
+                    } else {
+                        out.push(std::mem::take(&mut line));
+                        line = format!("{indent}{}", note.text);
+                    }
+                }
+                out.push(line);
+            }
             Item::Rule { prelude, body } => {
+                // Un `//` antes de la llave va en su línea, encima.
+                let (prelude, notes) = split_line_comments(prelude);
+                out.extend(notes.iter().map(|n| format!("{indent}{}", n.text)));
                 let head = prelude_text(prelude, Mode::Indent, &indent, &cont);
                 out.push(if head.is_empty() { format!("{indent}{{") } else { format!("{indent}{head} {{") });
                 render_indent(body, level + 1, false, out);
@@ -456,7 +505,9 @@ fn render_indent(items: &[Item], level: usize, top: bool, out: &mut Vec<String>)
 fn last_was_comment(out: &[String]) -> bool {
     out.last().is_some_and(|l| {
         let l = l.trim_start();
-        (l.starts_with("/*") && l.ends_with("*/")) || l.starts_with("//")
+        // Una línea de comentarios (que pueden acabar en un `//`): una regla o una sentencia
+        // nunca empiezan por uno.
+        l.starts_with("/*") || l.starts_with("//")
     })
 }
 
@@ -627,20 +678,29 @@ mod tests {
     }
 
     fn sheet(r: &mut Random, depth: usize) -> String {
+        sheet_in(r, depth, false)
+    }
+
+    /// Con `scss`, también comentarios `//` al final de las líneas, mapas de varias líneas con
+    /// comentarios dentro y `url(//…)`.
+    fn sheet_in(r: &mut Random, depth: usize, scss: bool) -> String {
         const SEL: &[&str] = &["a", ".b", "#c", "a:hover", "a :hover", "ul>li", "a + b", "x ~ y", "[d=\"e f\"]", "p::before", "*", "div.x:not(.y, .z)"];
         const PROP: &[&str] = &["color", "*zoom", "_height", "margin", "background", "font-family", "filter"];
         const VAL: &[&str] = &["red", "0", "1px  solid #000", "url(a.png)", "calc(1px + 2px)", "\"A  B\", serif", "progid:DX.A(opacity=50)", "red\\9", "rgba( 0 , 0 , 0 , .5 )", "1e+3", "U+0-7F"];
-        const WS: &[&str] = &["", " ", "\n", "  \n\t", ""];
+        const WS_CSS: &[&str] = &["", " ", "\n", "  \n\t", ""];
+        const WS_SCSS: &[&str] = &["", " ", "\n", " // n\n", "  // a ) b\n\t"];
+        const VAL_SCSS: &[&str] = &["(\n  s: 1px, // uno\n  m: 2px\n)", "url(//cdn.x/a.png)", "fn($a, // x\n $b)"];
+        let ws = if scss { WS_SCSS } else { WS_CSS };
         let mut s = String::new();
         for _ in 0..(r.next() % 4 + 1) {
-            s.push_str(r.pick(WS));
+            s.push_str(r.pick(ws));
             match r.next() % 6 {
                 0 => s.push_str("/* c */"),
                 1 if depth < 2 => {
                     s.push_str("@media (max-width:");
                     s.push_str(r.pick(&["600px", " 10em "]));
                     s.push_str("){");
-                    s.push_str(&sheet(r, depth + 1));
+                    s.push_str(&sheet_in(r, depth + 1, scss));
                     s.push('}');
                 }
                 _ => {
@@ -649,16 +709,16 @@ mod tests {
                         s.push_str(r.pick(&[",", " , ", ",\n"]));
                         s.push_str(r.pick(SEL));
                     }
-                    s.push_str(r.pick(WS));
+                    s.push_str(r.pick(ws));
                     s.push('{');
                     for k in 0..(r.next() % 4) {
                         if k > 0 {
                             s.push(';');
                         }
-                        s.push_str(r.pick(WS));
+                        s.push_str(r.pick(ws));
                         s.push_str(r.pick(PROP));
                         s.push_str(r.pick(&[":", " : ", ":\n"]));
-                        s.push_str(r.pick(VAL));
+                        s.push_str(if scss && r.next().is_multiple_of(3) { r.pick(VAL_SCSS) } else { r.pick(VAL) });
                         if r.next().is_multiple_of(5) {
                             s.push_str(" /* v */");
                         }
@@ -666,7 +726,7 @@ mod tests {
                     if r.next().is_multiple_of(2) {
                         s.push(';');
                     }
-                    s.push_str(r.pick(WS));
+                    s.push_str(r.pick(ws));
                     s.push('}');
                 }
             }
@@ -676,7 +736,11 @@ mod tests {
 
     /// Las piezas sin espacios ni comentarios, y sin los `;` que cierran un bloque o el texto.
     fn pieces(s: &str) -> Vec<String> {
-        let toks: Vec<Tok> = tokenize(s, C).unwrap().into_iter().filter(|t| !matches!(t.kind, Kind::Comment | Kind::LineComment)).collect();
+        pieces_in(s, C)
+    }
+
+    fn pieces_in(s: &str, flavor: CssFlavor) -> Vec<String> {
+        let toks: Vec<Tok> = tokenize(s, flavor).unwrap().into_iter().filter(|t| !matches!(t.kind, Kind::Comment | Kind::LineComment)).collect();
         toks.iter()
             .enumerate()
             .filter(|(n, t)| !(t.kind == Kind::Semi && toks.get(n + 1).is_none_or(|u| u.kind == Kind::Close)))
@@ -696,6 +760,43 @@ mod tests {
             assert_eq!(min(&i), m, "reducir lo indentado no da lo mismo: {s:?}");
             assert_eq!(min(&m), m, "reducir dos veces cambia {s:?}");
         }
+    }
+
+    #[test]
+    fn scss_line_comments_change_only_spaces() {
+        let f = CssFlavor::Scss;
+        let mut r = Random(0x2026_1225);
+        for _ in 0..2000 {
+            let s = sheet_in(&mut r, 0, true);
+            let (i, m) = (indent_css(&s, f, 0).unwrap(), minify_css(&s, f).unwrap());
+            assert_eq!(pieces_in(&i, f), pieces_in(&s, f), "indentar cambió piezas de {s:?}:\n{i}");
+            assert_eq!(pieces_in(&m, f), pieces_in(&s, f), "reducir cambió piezas de {s:?}:\n{m}");
+            assert_eq!(indent_css(&i, f, 0).unwrap(), i, "indentar dos veces cambia {s:?}");
+            assert_eq!(minify_css(&i, f).unwrap(), m, "reducir lo indentado no da lo mismo: {s:?}");
+            assert_eq!(minify_css(&m, f).unwrap(), m, "reducir dos veces cambia {s:?}");
+        }
+    }
+
+    #[test]
+    fn line_comments_never_swallow_code() {
+        let f = CssFlavor::Scss;
+        let map = "$bp: (\n  small: 576px, // phones :)\n  medium: 768px\n);\na{b:c}";
+        let m = minify_css(map, f).unwrap();
+        assert!(m.contains("// phones :)\n") && m.ends_with(");a{b:c}"), "{m}");
+        let i = indent_css(map, f, 0).unwrap();
+        assert!(i.contains("// phones :)\n") && i.contains("medium: 768px\n)") && i.ends_with("a {\n\tb: c;\n}\n"), "{i}");
+        // Antes de la llave de una regla, y al final de la última declaración.
+        assert_eq!(indent_css(".a // c\n{x:y}", f, 0).unwrap(), "// c\n.a {\n\tx: y;\n}\n");
+        let last = indent_css(".a{b:c // n\n}", f, 0).unwrap();
+        assert_eq!(last, ".a {\n\tb: c; // n\n}\n");
+        assert_eq!(indent_css(&last, f, 0).unwrap(), last);
+    }
+
+    #[test]
+    fn extend_is_not_a_declaration() {
+        assert_eq!(indent_css(".a{&:extend(.b all);}", CssFlavor::Less, 0).unwrap(), ".a {\n\t&:extend(.b all);\n}\n");
+        assert_eq!(indent_css(".a{@extend .b:hover;}", CssFlavor::Scss, 0).unwrap(), ".a {\n\t@extend .b:hover;\n}\n");
+        assert_eq!(indent_css(".a{#{$p}-x :1}", CssFlavor::Scss, 0).unwrap(), ".a {\n\t#{$p}-x: 1;\n}\n");
     }
 
     #[test]

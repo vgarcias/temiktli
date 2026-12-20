@@ -1092,7 +1092,15 @@
       const top = moved ? 0 : ta.scrollTop, left = moved ? 0 : ta.scrollLeft;
       extMark = null;
       autoPairs = [];
+      // En la misma pestaña, el cursor sigue tras el mismo carácter que no es espacio (Indentar y
+      // Reducir solo cambian los espacios: queda en la misma pieza).
+      const solid = moved ? -1 : ta.value.slice(0, ta.selectionStart).replace(/\s/g, '').length;
       ta.value = text;
+      if (solid >= 0) {
+        let at = 0;
+        for (let seen = 0; at < text.length && seen < solid; at++) if (!/\s/.test(text[at])) seen++;
+        ta.setSelectionRange(at, at);
+      }
       pairLen = text.length;
       ta.scrollTop = top; ta.scrollLeft = left;
       paint();

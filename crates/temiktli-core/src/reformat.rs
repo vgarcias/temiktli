@@ -138,7 +138,8 @@ fn style_css(html: &str, open: &str, body: &str, format: &dyn Fn(&str) -> Result
     if attr_value(open, "type").is_some_and(|t| !t.trim().is_empty() && !t.trim().eq_ignore_ascii_case("text/css")) {
         return StyleCss::NotCss;
     }
-    if body.contains("<%") || body.contains("<?") {
+    // También las marcas de plantilla (`{% … %}`, `{{ … }}`), que nunca son CSS.
+    if ["<%", "<?", "{%", "{{"].iter().any(|m| body.contains(m)) {
         return StyleCss::Skip(SkipWhy::ServerCode);
     }
     let trimmed = body.trim();
@@ -738,6 +739,14 @@ mod tests {
         let min = super::minify_html(html);
         assert_eq!(min.skipped, out.skipped);
         assert!(min.text.contains("<style>\n\na{b:c</style>"), "{}", min.text);
+    }
+
+    #[test]
+    fn template_tags_in_a_style_are_left_alone() {
+        let html = "<style>{% if x %}a{b:c}{% endif %}</style><style>a{b:{{ c }}}</style>";
+        let out = super::minify_html(html);
+        assert_eq!(out.text, html);
+        assert_eq!(out.skipped.len(), 2);
     }
 
     #[test]

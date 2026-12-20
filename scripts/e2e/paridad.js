@@ -4029,9 +4029,12 @@ async function scenarioFormat(root) {
   try {
     await until(() => s.canvas.$('body'), 5000);
     ok('(abre la hoja apretada)', await openTab('css/apretada.css') && await showsText(CSS));
+    await codeCaret(s, 'margin', 2);
     await post({ type: 'IndentHtml' });
     const INDENTED = 'a {\n\tcolor: red;\n\tmargin: 0 auto;\n}\n\nb>i,\nu {\n\tx: 1;\n}\n';
     ok('Indentar ordena la hoja de la pestaña, una declaración por línea', await showsText(INDENTED), JSON.stringify(await codeText(s)));
+    const afterCaret = await s.code.$eval('#src', (t) => t.value.slice(t.selectionStart, t.selectionStart + 6));
+    ok('el cursor sigue en la misma pieza', afterCaret === 'rgin: ', JSON.stringify(afterCaret));
     ok('…y la pestaña queda con cambios', !!(await until(async () => (await codeTabs(s)).some((t) => t.includes('apretada') && t.includes('●')), 3000)));
     await post({ type: 'Undo' });
     ok('Deshacer la deja como estaba, de un paso', await showsText(CSS), JSON.stringify(await codeText(s)));
