@@ -87,6 +87,8 @@ pub(crate) struct Page {
     /// Última revisión y la versión del documento sobre la que se hizo (`None` = sin
     /// revisión vigente). Los ids que contiene solo valen mientras el documento no cambie.
     pub(crate) review: Option<(u32, Vec<Issue>)>,
+    /// Dónde empieza cada elemento en el texto de esa revisión, para ordenar el contraste.
+    pub(crate) review_positions: HashMap<NodeId, usize>,
     /// Por qué esa revisión no comprobó las etiquetas mal cerradas, si no lo hizo.
     pub(crate) review_note: Option<String>,
     /// Lo que midió el lienzo del contraste en esa revisión (comprobados, omitidos); `None`
@@ -152,6 +154,7 @@ impl Page {
             review_note: None,
             contrast: None,
             span_index: None,
+            review_positions: HashMap::new(),
             code_dirty: true,
             code_force: true,
             code_text: String::new(),

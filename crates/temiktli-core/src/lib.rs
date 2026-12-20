@@ -37,7 +37,7 @@ pub use fmtjson::{indent_json, minify_json};
 pub use reformat::{Reformatted, SkipWhy, SkippedStyle, indent_html, minify_html};
 pub use server::Dialect;
 pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineItem, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
-pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements};
+pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements, source_reads};
 
 #[cfg(test)]
 mod tests {

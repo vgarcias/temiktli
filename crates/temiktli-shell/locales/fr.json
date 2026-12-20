@@ -1022,6 +1022,7 @@
     "stray_p": "</p> à la ligne {line} est en trop : un bloc, comme un <div> ou une liste, avait déjà fermé le paragraphe. Le navigateur en ajoute un vide.",
     "stray_br": "</br> à la ligne {line} n’existe pas : le navigateur le lit comme <br>.",
     "misplaced_tag": "<{tag}> à la ligne {line} est là où HTML ne le permet pas : le navigateur le déplace ou l’ignore.",
+    "misplaced_tolerated": "<{tag}> à la ligne {line} est là où HTML ne le permet pas, bien que le navigateur l’accepte : il le remet à sa place.",
     "misplaced_end_tag": "</{tag}> à la ligne {line} est là où HTML ne le permet pas : le navigateur le déplace ou l’ignore.",
     "repeated": " (et {n} autres comme celui-ci)",
     "tags_fragment": "Balises non vérifiées : c’est un fragment d’une autre page.",

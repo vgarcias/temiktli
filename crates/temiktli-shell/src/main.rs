@@ -1766,16 +1766,37 @@ fn with_skipped(msg: String, skipped: &[SkippedStyle]) -> String {
 
 /// Revisa `page`: sin cambios sin guardar, con lo que se analizó al abrirla o al guardarla; con
 /// cambios, con su texto actual.
-fn review_page(page: &Page) -> temiktli_core::Review {
-    if page.dirty {
-        page.doc.review(Some(&page.doc.to_saved_html().html))
-    } else {
-        page.doc.review(None)
+fn review_page(page: &mut Page) -> temiktli_core::Review {
+    if !page.dirty {
+        return page.doc.review(None);
+    }
+    // Con cambios: el texto actual, con el mapa de la vista de código (que la vista necesita de
+    // todos modos), para no leer la página dos veces.
+    let current = page.doc.to_saved_html().html;
+    if page.code_text != current {
+        page.doc_eol = eol::eol_or(&current, page.doc_eol);
+        page.code_text = current;
+    }
+    page_index(page);
+    match page.span_index.as_ref().and_then(|c| c.2.as_ref()) {
+        Some(ix) => page.doc.review_indexed(ix),
+        None => page.doc.review(Some(&page.code_text)),
     }
 }
 
-/// Añade a `issues` los textos de poco contraste que midió el lienzo, y los deja en el orden del archivo.
-fn add_contrast(issues: &mut Vec<Issue>, doc: &Document, items: Vec<ContrastItem>) {
+/// Mapa de posiciones de `code_text`, reutilizado mientras el documento y el texto no cambien.
+fn page_index(page: &mut Page) -> Option<&SourceIndex> {
+    let key = (page.doc_version, page.code_text.len());
+    if page.span_index.as_ref().is_none_or(|c| (c.0, c.1) != key) {
+        let ix = page.doc.source_index(&page.code_text);
+        page.span_index = Some((key.0, key.1, ix));
+    }
+    page.span_index.as_ref().and_then(|c| c.2.as_ref())
+}
+
+/// Añade a `issues` los textos de poco contraste que midió el lienzo, y los deja en el orden del
+/// archivo: `positions` son las de la revisión (el texto revisado).
+fn add_contrast(issues: &mut Vec<Issue>, positions: &HashMap<NodeId, usize>, items: Vec<ContrastItem>) {
     for it in items {
         let (min, size) = if it.large { (3.0, t("lint.contrast_size_large")) } else { (4.5, t("lint.contrast_size_normal")) };
         issues.push(Issue {
@@ -1787,7 +1808,7 @@ fn add_contrast(issues: &mut Vec<Issue>, doc: &Document, items: Vec<ContrastItem
             // Mejorar el contraste es una decisión de diseño (qué color usar): sin arreglo mecánico.
             fix: None,
             line: None,
-            pos: doc.written_at(it.id),
+            pos: positions.get(&it.id).copied(),
         });
     }
     temiktli_core::sort_issues(issues);
@@ -3965,8 +3986,9 @@ impl App {
     /// Revisa el documento: las reglas de HTML salen al instante y el contraste, que lo mide
     /// el lienzo, llega después en `Contrast`.
     fn start_review(&mut self) {
-        let review = review_page(&self.page);
+        let review = review_page(&mut self.page);
         self.page.review = Some((self.page.doc_version, review.issues));
+        self.page.review_positions = review.positions;
         self.page.review_note = review.tags.note();
         self.page.contrast = None;
         self.send_review(None);
@@ -4051,7 +4073,7 @@ impl App {
         let Some((_, issues)) = self.page.review.as_mut().filter(|(v, _)| *v == version && measuring) else {
             return;
         };
-        add_contrast(issues, &self.page.doc, items);
+        add_contrast(issues, &self.page.review_positions, items);
         self.page.contrast = Some((checked, skipped));
         self.send_review(self.page.contrast);
     }
@@ -4077,12 +4099,7 @@ impl App {
 
     /// Mapa de posiciones de `code_text`, reutilizado mientras el documento y el texto no cambien.
     fn source_index(&mut self) -> Option<&SourceIndex> {
-        let key = (self.page.doc_version, self.page.code_text.len());
-        if self.page.span_index.as_ref().is_none_or(|c| (c.0, c.1) != key) {
-            let ix = self.page.doc.source_index(&self.page.code_text);
-            self.page.span_index = Some((key.0, key.1, ix));
-        }
-        self.page.span_index.as_ref().and_then(|c| c.2.as_ref())
+        page_index(&mut self.page)
     }
 
     /// Marca en la vista de código la etiqueta de inicio del elemento seleccionado en el lienzo. Si
@@ -6234,22 +6251,57 @@ pub(crate) mod tests {
     fn the_review_uses_the_current_text_only_with_unsaved_changes() {
         let html = "<!DOCTYPE html><html><body><h1>a</h1>\n</div></body></html>";
         let mut page = Page::new(1, Document::parse(html), None, None, FileEncoding::UTF8, Eol::Lf);
-        let line = |page: &Page| review_page(page).issues.iter().find(|i| i.rule == "stray-end-tag").and_then(|i| i.line);
-        assert_eq!(line(&page), Some(2));
+        let line = |page: &mut Page| review_page(page).issues.iter().find(|i| i.rule == "stray-end-tag").and_then(|i| i.line);
+        assert_eq!(line(&mut page), Some(2));
         let h1 = page.doc.find_tag("h1").unwrap();
         page.history.execute(&mut page.doc, Box::new(SetText::new(h1, "uno\ndos".into()))).unwrap();
+        page.doc_version += 1;
         page.dirty = true;
-        assert_eq!(line(&page), Some(3), "cuenta el salto de línea que se escribió");
+        assert_eq!(line(&mut page), Some(3), "cuenta el salto de línea que se escribió");
+    }
+
+    #[test]
+    fn contrast_follows_the_reviewed_text_when_dirty() {
+        let html = "<!DOCTYPE html><html><body><h1>a</h1>\n</div><p>b</p></body></html>";
+        let mut page = Page::new(1, Document::parse(html), None, None, FileEncoding::UTF8, Eol::Lf);
+        let h1 = page.doc.find_tag("h1").unwrap();
+        page.history.execute(&mut page.doc, Box::new(SetText::new(h1, "x".repeat(500)))).unwrap();
+        page.dirty = true;
+        let review = review_page(&mut page);
+        let mut issues = review.issues;
+        let p = page.doc.find_tag("p").unwrap();
+        let item = ContrastItem { id: p, ratio: 2.0, fg: "#777".into(), bg: "#888".into(), large: false };
+        add_contrast(&mut issues, &review.positions, vec![item]);
+        let rules: Vec<&str> = issues.iter().filter(|i| i.severity == Severity::Warning && i.pos.is_some()).map(|i| i.rule.as_str()).collect();
+        assert_eq!(rules, ["stray-end-tag", "contrast"]);
+    }
+
+    #[test]
+    fn review_with_the_code_index_reads_the_page_once() {
+        let html = "<!DOCTYPE html><html><body><h1>a</h1>\n</div><p>b</p></body></html>";
+        let mut page = Page::new(1, Document::parse(html), None, None, FileEncoding::UTF8, Eol::Lf);
+        let h1 = page.doc.find_tag("h1").unwrap();
+        page.history.execute(&mut page.doc, Box::new(SetText::new(h1, "uno".into()))).unwrap();
+        page.doc_version += 1;
+        page.dirty = true;
+        let before = temiktli_core::source_reads();
+        let first = review_page(&mut page);
+        let again = review_page(&mut page);
+        assert!(page_index(&mut page).is_some());
+        assert_eq!(temiktli_core::source_reads() - before, 1);
+        assert_eq!(first.issues.len(), again.issues.len());
+        assert!(first.issues.iter().any(|i| i.rule == "stray-end-tag"));
     }
 
     #[test]
     fn contrast_issues_keep_the_order_of_the_file() {
         let html = "<!DOCTYPE html><html><body><p>a</p>\n</div><p>b</p></body></html>";
         let doc = Document::parse(html);
-        let mut issues = doc.review(None).issues;
         let ids: Vec<NodeId> = ["<p>a", "<p>b"].iter().map(|p| doc.element_at(html, html.find(p).unwrap() + 1).unwrap()).collect();
         let item = |id| ContrastItem { id, ratio: 2.0, fg: "#777".into(), bg: "#888".into(), large: false };
-        add_contrast(&mut issues, &doc, vec![item(ids[1]), item(ids[0])]);
+        let review = doc.review(None);
+        let mut issues = review.issues;
+        add_contrast(&mut issues, &review.positions, vec![item(ids[1]), item(ids[0])]);
         let warnings: Vec<(&str, Option<usize>)> =
             issues.iter().filter(|i| i.severity == Severity::Warning && i.pos.is_some()).map(|i| (i.rule.as_str(), i.pos)).collect();
         let rules: Vec<&str> = warnings.iter().map(|w| w.0).collect();

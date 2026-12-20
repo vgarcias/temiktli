@@ -134,28 +134,43 @@ pub(crate) struct Span {
 }
 
 /// Posiciones de los elementos con etiqueta propia en un texto HTML.
-pub struct SourceIndex(Vec<Span>);
+pub struct SourceIndex {
+    spans: Vec<Span>,
+    /// El mapa del que salió: con él se revisa la página sin volver a leerla.
+    pub(crate) map: SourceMap,
+}
+
+thread_local! {
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Cuántas veces se ha leído (analizado) una página en este hilo para saber dónde está cada
+/// elemento. Para las pruebas que comprueban que algo no lee dos veces.
+#[doc(hidden)]
+pub fn source_reads() -> usize {
+    READS.with(|r| r.get())
+}
 
 impl SourceIndex {
     pub fn tag_range(&self, id: NodeId) -> Option<Range<usize>> {
-        self.0.iter().find(|s| s.id == id).map(|s| s.tag.clone())
+        self.spans.iter().find(|s| s.id == id).map(|s| s.tag.clone())
     }
 
     /// De la etiqueta de inicio al final del elemento (incluido su cierre).
     pub fn outer_range(&self, id: NodeId) -> Option<Range<usize>> {
-        let s = self.0.iter().find(|s| s.id == id)?;
+        let s = self.spans.iter().find(|s| s.id == id)?;
         Some(s.tag.start..s.end)
     }
 
     /// El texto entre la etiqueta de inicio y la de cierre. Si el cierre es implícito
     /// (`<li>` sin `</li>`), llega hasta donde acaba el elemento.
     pub fn inner_range(&self, id: NodeId) -> Option<Range<usize>> {
-        self.0.iter().find(|s| s.id == id)?.inner.clone()
+        self.spans.iter().find(|s| s.id == id)?.inner.clone()
     }
 
     /// El elemento más interno (el que empieza más tarde) que contiene el byte `pos`.
     pub fn element_at(&self, pos: usize) -> Option<NodeId> {
-        self.0
+        self.spans
             .iter()
             .filter(|s| s.tag.start <= pos && pos < s.end)
             .max_by_key(|s| s.tag.start)
@@ -194,6 +209,7 @@ impl SourceMap {
     /// servidor, las etiquetas se localizan en `src` con el código tapado (mide lo mismo, así
     /// que los rangos valen tal cual) y el mapa guarda `src`, el original.
     pub(crate) fn build(src: &str, doc: &Document) -> Option<SourceMap> {
+        READS.with(|r| r.set(r.get() + 1));
         match doc.dialect() {
             Dialect::Html => Self::build_located(src, src, doc),
             Dialect::Server => Self::build_located(&server::cover(src)?.text, src, doc),
@@ -273,8 +289,6 @@ impl SourceMap {
         Some(SourceMap { text: src.to_string(), elems, notes: notes.collect() })
     }
 
-    /// ¿Tiene el elemento etiqueta propia en el texto? (`false` en los implícitos: `html`,
-    /// `head`, `body`, `tbody`… que el parser crea sin que estén escritos.)
     /// El texto que se leyó.
     pub(crate) fn text(&self) -> &str {
         &self.text
@@ -290,6 +304,13 @@ impl SourceMap {
         Some(self.elems.get(&id)?.start.as_ref()?.start)
     }
 
+    /// Dónde empieza la etiqueta de inicio de cada elemento que la tiene.
+    pub(crate) fn tag_starts(&self) -> HashMap<NodeId, usize> {
+        self.elems.iter().filter_map(|(id, e)| Some((*id, e.start.as_ref()?.start))).collect()
+    }
+
+    /// ¿Tiene el elemento etiqueta propia en el texto? (`false` en los implícitos: `html`,
+    /// `head`, `body`, `tbody`… que el parser crea sin que estén escritos.)
     pub(crate) fn has_own_tag(&self, id: NodeId) -> bool {
         self.elems.get(&id).is_some_and(|e| e.start.is_some())
     }
@@ -1409,7 +1430,8 @@ impl Document {
     /// Dónde está cada elemento en `html`. Construirlo recorre todo el texto: quien consulte
     /// muchas veces el mismo documento y texto debe guardarlo y reutilizarlo.
     pub fn source_index(&self, html: &str) -> Option<SourceIndex> {
-        Some(SourceIndex(SourceMap::build(html, self)?.ranges()))
+        let map = SourceMap::build(html, self)?;
+        Some(SourceIndex { spans: map.ranges(), map })
     }
 
     /// Elementos de una página de plantilla que la plantilla fija: los que quedan fuera de
@@ -1426,7 +1448,7 @@ impl Document {
         };
         let inside = |r: &Range<usize>, outer: &Range<usize>| outer.start <= r.start && r.end <= outer.end;
         index
-            .0
+            .spans
             .iter()
             .filter(|s| {
                 let outer = s.tag.start..s.end;

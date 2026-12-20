@@ -5,7 +5,7 @@
 //! de la página y lo calcula el lienzo.
 
 use crate::dom::Document;
-use crate::source::SourceMap;
+use crate::source::{SourceIndex, SourceMap};
 use crate::tagcheck::{Hint, TagFault, TagNote};
 use crate::i18n;
 use crate::protocol::NodeId;
@@ -101,6 +101,9 @@ impl TagCheck {
 pub struct Review {
     pub issues: Vec<Issue>,
     pub tags: TagCheck,
+    /// Dónde empieza la etiqueta de cada elemento en el texto revisado: lo que se añada después
+    /// (el contraste) se ordena con estas posiciones.
+    pub positions: HashMap<NodeId, usize>,
 }
 
 /// Cuántos avisos iguales (misma regla y misma etiqueta) se enseñan antes de resumir el resto.
@@ -539,14 +542,19 @@ impl Document {
     /// actual si no es el que se leyó al abrir o al guardar (hay cambios sin guardar); se analiza
     /// entonces, una vez.
     pub fn review(&self, current: Option<&str>) -> Review {
-        let fresh;
-        let map = match current {
-            Some(text) => {
-                fresh = SourceMap::build(text, self);
-                fresh.as_ref()
-            }
-            None => self.source.as_ref(),
-        };
+        match current {
+            Some(text) => self.review_with(SourceMap::build(text, self).as_ref()),
+            None => self.review_with(self.source.as_ref()),
+        }
+    }
+
+    /// Como `review(Some(texto))`, con el mapa de ese texto que ya se tenía (el de la vista de
+    /// código): no lo vuelve a leer.
+    pub fn review_indexed(&self, ix: &SourceIndex) -> Review {
+        self.review_with(Some(&ix.map))
+    }
+
+    fn review_with(&self, map: Option<&SourceMap>) -> Review {
         let mut issues = self.lint();
         for issue in &mut issues {
             issue.pos = issue.id.and_then(|id| map?.tag_start(id));
@@ -569,7 +577,8 @@ impl Document {
         };
         sort_issues(&mut issues);
         issues.truncate(MAX_ISSUES);
-        Review { issues, tags }
+        let positions = map.map(SourceMap::tag_starts).unwrap_or_default();
+        Review { issues, tags, positions }
     }
 
     /// Dónde empieza la etiqueta de `id` en el último texto leído (al abrir o al guardar).
@@ -625,6 +634,7 @@ fn tag_issues(map: &SourceMap) -> Vec<Issue> {
         (TagFault::Stray, Hint::ParagraphAlreadyClosed) => ("stray-end-tag", "lint.stray_p"),
         (TagFault::Stray, Hint::BrEndTag) => ("stray-end-tag", "lint.stray_br"),
         (TagFault::Stray, _) => ("stray-end-tag", "lint.stray_end_tag"),
+        (TagFault::Misplaced, Hint::Tolerated) => ("misplaced-tag", "lint.misplaced_tolerated"),
         (TagFault::Misplaced, _) if note.is_end => ("misplaced-tag", "lint.misplaced_end_tag"),
         (TagFault::Misplaced, _) => ("misplaced-tag", "lint.misplaced_tag"),
     };

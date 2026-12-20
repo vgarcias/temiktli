@@ -26,7 +26,13 @@ pub(crate) enum Hint {
     ParagraphAlreadyClosed,
     /// `</br>` se lee como `<br>`.
     BrEndTag,
+    /// Fuera de sitio, pero el navegador lo acepta tal cual: un `<input type=hidden>` entre las
+    /// filas de una tabla, o un `<link>`, `<script>`… entre `</head>` y `<body>` o tras `</body>`.
+    Tolerated,
 }
+
+/// Lo que el navegador acepta entre `</head>` y `<body>` o tras `</body>`, y pone en su sitio.
+const OUTSIDE_OK: [&str; 7] = ["link", "meta", "script", "style", "base", "noscript", "template"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TagNote {
@@ -337,7 +343,20 @@ impl<'a> Walk<'a> {
     }
 
     fn misplaced(&mut self, i: usize) {
-        self.at_tag(i, TagFault::Misplaced, Hint::None);
+        let hint = if self.tolerated(i) { Hint::Tolerated } else { Hint::None };
+        self.at_tag(i, TagFault::Misplaced, hint);
+    }
+
+    /// ¿Es la etiqueta `i` de las que el navegador acepta donde están? (Se mira antes de abrir su
+    /// elemento: lo último abierto es dónde apareció.)
+    fn tolerated(&self, i: usize) -> bool {
+        let t = &self.spans.tags[i];
+        let Some(e) = t.element.filter(|_| !t.scan.is_end) else { return false };
+        let el = self.elem(e);
+        let top = self.stack.last().map(|&p| self.elem(p).name.as_str());
+        // Un `<input>` en una tabla se saca de ella, salvo el oculto, que se queda.
+        let hidden_input = el.name == "input" && !el.fostered && top.is_some_and(|n| n == "table" || TABLE_PARTS.contains(&n) && !CELLS.contains(&n));
+        hidden_input || (OUTSIDE_OK.contains(&el.name.as_str()) && top.is_none_or(|n| n == "html"))
     }
 
     /// Un aviso sobre la propia etiqueta en la que se reparó, una sola vez.
@@ -417,6 +436,21 @@ mod tests {
             got.sort();
             want.sort();
             assert_eq!(got, want, "{body}");
+        }
+    }
+
+    #[test]
+    fn tolerated_tags_say_the_browser_accepts_them() {
+        let head = "<!DOCTYPE html><html><head><title>t</title>";
+        for (src, want) in [
+            (page("<table><input type=hidden name=a><tr><td>x</td></tr></table>"), "Misplaced input Tolerated"),
+            (page("<table><input type=text><tr><td>x</td></tr></table>"), "Misplaced input None"),
+            (format!("{head}</head><link rel=stylesheet href=a.css><body><p>x</p></body></html>"), "Misplaced link Tolerated"),
+            (format!("{head}</head>\n<script>var a;</script>\n<body><p>x</p></body></html>"), "Misplaced script Tolerated"),
+            (format!("{head}</head><body><p>x</p></body><script>var a;</script></html>"), "Misplaced script Tolerated"),
+            (format!("{head}</head><body><p>x</p></body><div>y</div></html>"), "Misplaced div None"),
+        ] {
+            assert_eq!(notes_of(&src), [want], "{src}");
         }
     }
 
