@@ -18,6 +18,7 @@ mod reformat;
 pub mod server;
 mod source;
 mod spanparse;
+mod tagcheck;
 mod tags;
 pub mod template;
 

@@ -52,6 +52,11 @@ pub(crate) struct TagTok {
 pub(crate) struct ParsedElem {
     pub name: String,
     pub parent: Option<usize>,
+    /// Dentro de qué elemento se puso al crearlo. Puede no ser `parent`: al reparar la página, el
+    /// analizador mueve elementos ya puestos.
+    pub placed_in: Option<usize>,
+    /// Lo que no puede ir en una tabla: se puso fuera de ella (entonces `placed_in` es la tabla).
+    pub fostered: bool,
     /// Fuera del espacio de nombres HTML (SVG, MathML): `<x/>` sí cierra.
     pub foreign: bool,
 }
@@ -94,6 +99,13 @@ pub(crate) fn parse_spans(src: &str) -> Option<Spans> {
     let mut elems = Vec::new();
     let mut keys = HashMap::new();
     collect(&dom.document, None, &mut elems, &mut keys);
+    let placed = st.placed.take();
+    for (k, &i) in &keys {
+        let at = placed.get(k);
+        // Si aquel sitio ya no está en el árbol, vale el de ahora.
+        elems[i].placed_in = at.and_then(|(parent, _)| keys.get(parent).copied()).or(elems[i].parent);
+        elems[i].fostered = at.is_some_and(|(_, fostered)| *fostered);
+    }
 
     let raw = st.tags.take();
     let bytes = src.as_bytes();
@@ -141,6 +153,8 @@ fn collect(
         elems.push(ParsedElem {
             name: name.local.to_string(),
             parent,
+            placed_in: None,
+            fostered: false,
             foreign: name.ns != ns!(html),
         });
         me = Some(i);
@@ -286,6 +300,8 @@ struct State {
     /// Etiqueta que se está procesando, si el token actual es una etiqueta.
     current: Cell<Option<usize>>,
     tags: RefCell<Vec<RawTag>>,
+    /// Dónde se puso cada elemento la primera vez: dentro de cuál, y si lo sacaron de una tabla.
+    placed: RefCell<HashMap<usize, (usize, bool)>>,
     /// ¿Se está procesando el final del archivo?
     at_end: Cell<bool>,
     /// Cada reparación y si fue solo la barra de un `<div/>`.
@@ -342,6 +358,14 @@ struct SpanDom {
     st: Rc<State>,
 }
 
+impl SpanDom {
+    fn note_place(&self, parent: &Handle, child: &NodeOrText<Handle>, fostered: bool) {
+        if let NodeOrText::AppendNode(node) = child {
+            self.st.placed.borrow_mut().entry(key(node)).or_insert((key(parent), fostered));
+        }
+    }
+}
+
 impl TreeSink for SpanDom {
     type Handle = Handle;
     type Output = RcDom;
@@ -387,6 +411,7 @@ impl TreeSink for SpanDom {
         self.dom.create_pi(target, data)
     }
     fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
+        self.note_place(parent, &child, false);
         self.dom.append(parent, child)
     }
     fn append_based_on_parent_node(
@@ -395,6 +420,7 @@ impl TreeSink for SpanDom {
         prev_element: &Handle,
         child: NodeOrText<Handle>,
     ) {
+        self.note_place(element, &child, true);
         self.dom.append_based_on_parent_node(element, prev_element, child)
     }
     fn append_doctype_to_document(
