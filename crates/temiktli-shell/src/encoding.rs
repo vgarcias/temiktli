@@ -149,7 +149,7 @@ fn needs_bom(name: &str, text: &str) -> bool {
         Lang::Html => is_server_page(name) || !within(metas(text)),
         Lang::Css => !within(declarations(name, text)),
         Lang::Js | Lang::Cs | Lang::Vb => true,
-        Lang::Json | Lang::Xml | Lang::Text => false,
+        Lang::Json | Lang::Xml | Lang::Php | Lang::Text => false,
     }
 }
 
@@ -171,7 +171,6 @@ fn declared(name: &str, bytes: &[u8]) -> Option<&'static Encoding> {
 /// Dónde están en `text` los nombres de codificación que declara un archivo como `name`: el
 /// `@charset` de una hoja, el `encoding` de un `<?xml … ?>` y los `<meta>` de una página.
 fn declarations(name: &str, text: &str) -> Vec<Range<usize>> {
-    let is_php = name.to_ascii_lowercase().ends_with(".php");
     match filekind::tab_lang(name) {
         Lang::Css => {
             let open = "@charset \"";
@@ -181,7 +180,7 @@ fn declarations(name: &str, text: &str) -> Vec<Range<usize>> {
         Lang::Xml => xml_declaration(text).into_iter().collect(),
         // Los `<meta>` primero: en una página mandan sobre el `<?xml … ?>`.
         Lang::Html => metas(text).into_iter().chain(xml_declaration(text)).collect(),
-        Lang::Text if is_php => metas(text),
+        Lang::Php => metas(text),
         _ => Vec::new(),
     }
 }

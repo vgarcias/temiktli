@@ -199,7 +199,7 @@
   let timer = null;
   let applied = ''; // último texto que coincide con el documento de Rust
   let suppress = false; // true mientras el propio editor inserta texto (no reabrir sugerencias)
-  let mode = 'html';    // lenguaje de la pestaña activa: 'html', 'css', 'js', 'json', 'xml', 'cs', 'vb' o 'text'
+  let mode = 'html';    // lenguaje de la pestaña activa: 'html', 'css', 'js', 'json', 'xml', 'cs', 'vb', 'php' o 'text'
   let server = false;   // con mode 'html': una página de servidor (.aspx…), con bloques <% … %>
   // La pestaña (`p:<id>` o `f:<ruta>`) a la que pertenece el texto del cuadro: la que Rust dio con
   // él en `set`. Lo escrito vuelve con ella; si entretanto se cambió de pestaña, Rust lo ignora.
@@ -321,6 +321,7 @@
     if (mode === 'js' || mode === 'json') return window.highlightJs(text);
     if (mode === 'cs') return window.highlightCs(text);
     if (mode === 'vb') return window.highlightVb(text);
+    if (mode === 'php') return window.highlightPhp(text);
     return window.highlightPlain(text);
   }
 

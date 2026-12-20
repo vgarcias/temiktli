@@ -17,6 +17,8 @@ pub enum Lang {
     /// Código de servidor: C# y Visual Basic.
     Cs,
     Vb,
+    /// HTML con bloques de PHP: solo color.
+    Php,
     Text,
 }
 
@@ -31,6 +33,7 @@ impl Lang {
             Lang::Xml => "xml",
             Lang::Cs => "cs",
             Lang::Vb => "vb",
+            Lang::Php => "php",
             Lang::Text => "text",
         }
     }
@@ -68,7 +71,8 @@ const TABLE: &[(&[&str], Lang, Class)] = &[
     (&["xml", "svg"], Lang::Xml, Class::Text),
     (&["cs"], Lang::Cs, Class::Text),
     (&["vb"], Lang::Vb, Class::Text),
-    (&["php", "txt", "md"], Lang::Text, Class::Text),
+    (&["php"], Lang::Php, Class::Text),
+    (&["txt", "md"], Lang::Text, Class::Text),
 ];
 
 /// Los tipos que no se crean desde Archivos: la plantilla nace con «Guardar como plantilla»;
@@ -150,7 +154,7 @@ mod tests {
         ("svg", Lang::Xml, Class::Text),
         ("cs", Lang::Cs, Class::Text),
         ("vb", Lang::Vb, Class::Text),
-        ("php", Lang::Text, Class::Text),
+        ("php", Lang::Php, Class::Text),
         ("txt", Lang::Text, Class::Text),
         ("md", Lang::Text, Class::Text),
     ];
@@ -163,11 +167,11 @@ mod tests {
         assert_eq!(of("img/logo.svg"), Some(FileKind { lang: Lang::Xml, class: Class::Text }));
         assert_eq!(of("Templates/base.dwt"), Some(FileKind { lang: Lang::Html, class: Class::Page }));
         let codes: Vec<&str> =
-            [Lang::Html, Lang::Css, Lang::Js, Lang::Json, Lang::Xml, Lang::Cs, Lang::Vb, Lang::Text]
+            [Lang::Html, Lang::Css, Lang::Js, Lang::Json, Lang::Xml, Lang::Cs, Lang::Vb, Lang::Php, Lang::Text]
                 .iter()
                 .map(|l| l.code())
                 .collect();
-        assert_eq!(codes, ["html", "css", "js", "json", "xml", "cs", "vb", "text"]);
+        assert_eq!(codes, ["html", "css", "js", "json", "xml", "cs", "vb", "php", "text"]);
     }
 
     #[test]

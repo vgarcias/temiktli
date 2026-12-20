@@ -394,6 +394,7 @@ for (const x of ['<div', '<div class="a', '<!-- sin fin', '</p>', '<', '<<>>', '
   assert.deepEqual(C.toggleComment('{"a": 1}', 2, 2, 'json'), { error: 'unsupported' });
   assert.deepEqual(C.toggleComment('hola', 1, 1, 'text'), { error: 'unsupported' });
   assert.deepEqual(C.toggleComment('<?php echo 1; ?>', 3, 3, 'text'), { error: 'unsupported' });
+  assert.deepEqual(C.toggleComment('<?php echo 1; ?>', 3, 3, 'php'), { error: 'unsupported' });
   assert.deepEqual(C.toggleComment('<p>a</p>\n<p>b</p>', 0, 17, 'text'), { error: 'unsupported' });
   assert.deepEqual(C.toggleComment('a\n\nb', 2, 2, 'json'), { error: 'unsupported' }, 'también en una línea en blanco');
   // Un lenguaje que no se conoce es texto plano, nunca HTML.

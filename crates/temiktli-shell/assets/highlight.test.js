@@ -239,4 +239,56 @@ assert.equal(textOf(highlightCs('s = $"{f("a"')), 's = $"{f("a"');
 // Lo que no es interpolado no cambia: «{» no abre nada.
 cls(highlightCs('s = "{f(" + x'), 'c-str', '"{f("');
 
+// 15. PHP: HTML alrededor y, dentro de los bloques, PHP.
+const { highlightPhp } = require('./highlight.js');
+const ecls = (h, c, text) => cls(h, c, text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+let php = highlightPhp('<h1 class="a"><?php echo $x; // fin ?></h1>');
+ecls(php, 'c-tag', 'h1');
+ecls(php, 'c-attr', '$x');
+ecls(php, 'c-kw', 'echo');
+ecls(php, 'c-comment', '// fin ');
+ecls(php, 'c-server', '?>');
+assert.match(php, /<span class="c-punct">&lt;\/<\/span><span class="c-tag">h1<\/span>/, 'tras el bloque vuelve el HTML');
+// Entre atributos, como valor entre comillas y sin ellas: lo que sigue conserva su color.
+for (const src of ['<body <?php body_class(); ?> id="b">', '<a href="<?= $u ?>" id="c">', '<a href=<?= $u ?> id="d">']) {
+  const h = highlightPhp(src);
+  assert.match(h, /<span class="c-attr">id<\/span>/, src);
+  assert.equal(textOf(h), src);
+}
+ecls(highlightPhp('<a href="<?= $u ?>" id="c">'), 'c-attr', '$u');
+// `?>` dentro de una cadena no cierra el bloque.
+php = highlightPhp('<?php $a = "x ?> y"; $b->c; ?><p>');
+ecls(php, 'c-str', '"x ?> y"');
+assert.match(php, /<span class="c-tag">p<\/span>/);
+// Heredoc (con `?>` dentro y cierre con sangría) y nowdoc.
+php = highlightPhp('<?php $s = <<<EOT\n a ?> b\n  EOT;\n$t = <<<\'N\'\n$x\nN;\n?><p>');
+ecls(php, 'c-str', '<<<EOT\n a ?> b\n  EOT');
+ecls(php, 'c-str', "<<<'N'\n$x\nN");
+assert.match(php, /<span class="c-tag">p<\/span>/);
+// Mayúsculas, atributos de PHP 8, comentarios con «#» y la declaración XML.
+ecls(highlightPhp('<?PHP if ($a) { } ?>'), 'c-kw', 'if');
+assert.ok(!highlightPhp('<?php #[Attr] function f() {} ?>').includes('c-comment'), '#[ no es un comentario');
+ecls(highlightPhp('<?php # nota\n$a; ?>'), 'c-comment', '# nota');
+ecls(highlightPhp('<?xml version="1.0"?><a/>'), 'c-doctype', '<?xml version="1.0"?>');
+// Dentro de <style> y <script>.
+php = highlightPhp('<style>a { color: <?= $c ?>; }</style><script>var v = <?= json_encode($v) ?>;</script>');
+ecls(php, 'c-attr', '$c');
+ecls(php, 'c-attr', '$v');
+ecls(php, 'c-prop', 'color');
+// Invariante y textos raros.
+{
+  const bits = ['<?php', '<?=', '<?', '?>', '$a', '<<<X\n', 'X;', '"', "'", '/*', '*/', '//', '#', '\n', '<p>', '</p>', ' ', 'echo', '<a href="', '">'];
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  for (let k = 0; k < 2000; k++) {
+    let s = '';
+    for (let j = 0; j < 30; j++) s += bits[rnd(bits.length)];
+    assert.equal(textOf(highlightPhp(s)), s, JSON.stringify(s));
+  }
+  const big = '<?php '.repeat(170000) + '// a\n'.repeat(20000);
+  const t0 = Date.now();
+  assert.equal(textOf(highlightPhp(big)), big);
+  assert.ok(Date.now() - t0 < 2000, 'php tarda ' + (Date.now() - t0) + ' ms con 1 MB sin cerrar');
+}
+
 console.log('highlight: ok');

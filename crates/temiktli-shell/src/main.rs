@@ -6582,6 +6582,7 @@ pub(crate) mod tests {
         assert_eq!(active_lang(Some("datos.json")), "json");
         assert_eq!(active_lang(Some("img/logo.svg")), "xml");
         assert_eq!(active_lang(Some("notas.txt")), "text");
+        assert_eq!(active_lang(Some("index.php")), "php");
         assert_eq!(active_lang(Some("Util.cs")), "cs");
         assert_eq!(active_lang(Some("Util.vb")), "vb");
         assert_eq!(active_lang(Some("Default.aspx")), "html");
