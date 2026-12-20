@@ -795,6 +795,8 @@ mod tests {
         assert!(matches!(m, FromWebview::NewDocument { ref layout } if layout == "sidebar"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"Revert"}"#).unwrap();
         assert!(matches!(m, FromWebview::Revert));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"ConvertToUtf8"}"#).unwrap();
+        assert!(matches!(m, FromWebview::ConvertToUtf8));
     }
 
     #[test]

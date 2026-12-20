@@ -1414,6 +1414,8 @@ struct TextBuf {
     eol: Eol,
     /// La codificación del archivo, con la que se guarda.
     encoding: FileEncoding,
+    /// La que tiene ahora en el disco: distinta de `encoding` si se convirtió y falta guardar.
+    saved_encoding: FileEncoding,
 }
 
 /// Un paso del deshacer unificado: un comando del documento (que guarda `History`) o un
@@ -1490,7 +1492,7 @@ fn history_moves(done_now: usize, done: usize, can_redo: usize) -> Option<(bool,
 
 impl TextBuf {
     fn dirty(&self) -> bool {
-        self.text != self.saved
+        self.text != self.saved || self.encoding != self.saved_encoding
     }
 }
 
@@ -1502,7 +1504,42 @@ fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<(&str, FileEncoding)>, 
     let (saved, disk_eol) = from_disk(raw);
     let eol = if on_disk.is_some() { disk_eol } else { eol };
     let key = site::file_key(&abs);
-    TextBuf { rel: rel.to_string(), abs, key, text: lf(text), saved, raw: raw.to_string(), eol, encoding }
+    TextBuf { rel: rel.to_string(), abs, key, text: lf(text), saved, raw: raw.to_string(), eol, encoding, saved_encoding: encoding }
+}
+
+/// Convierte a UTF-8 el archivo de la página `page`, con la declaración cambiada: queda con cambios
+/// sin guardar y sin historial (deshacer repondría la declaración de antes).
+fn convert_page(page: &mut Page) {
+    let name = page.path.as_deref().map(Path::to_string_lossy).unwrap_or_default().into_owned();
+    let (text, encoding) = encoding::to_utf8(&name, &page.doc.to_saved_html().html);
+    reparse(page, &text, page.doc.dialect());
+    page.encoding = encoding;
+    page.dirty = true;
+}
+
+/// Como `convert_page`, para una pestaña de texto. Sus pasos de deshacer los quita quien llama.
+fn convert_buf(buf: &mut TextBuf) {
+    (buf.text, buf.encoding) = encoding::to_utf8(&buf.rel, &buf.text);
+}
+
+/// Rehace `page` desde `text` con el `dialect` dado, ya como lo tiene el disco: sin cambios, sin
+/// historial ni selección.
+fn reparse(page: &mut Page, text: &str, dialect: Dialect) {
+    page.doc = Document::parse_in(text, dialect);
+    page.doc_version += 1;
+    page.history = History::default();
+    page.lock_told = false;
+    // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
+    page.undo_log.retain(|s| matches!(s, Step::Text(_)));
+    page.redo_log.retain(|s| matches!(s, Step::Text(_)));
+    // Documento nuevo: árbol nuevo aunque la versión coincidiera.
+    page.outline_sent = None;
+    page.selection = None;
+    page.dirty = false;
+    page.code_dirty = true;
+    page.code_force = true;
+    // El fin de línea vuelve a ser el del disco, no el que se recordaba de lo descartado.
+    page.doc_eol = eol::eol_of(text);
 }
 
 /// ¿Se puede externalizar `id`? Un `<script>` de JavaScript sin `src` y con texto (mirado en el
@@ -1729,6 +1766,7 @@ impl App {
             css_open: open_list(&self.text_files, self.site_root().as_deref()),
             active_file: self.active_rel(),
             active_lang: active_lang(self.active_rel().as_deref()).to_string(),
+            encoding: self.active_encoding().label().map(str::to_string),
             server_page: self.page.doc.is_server(),
             recent: self.recent.iter().map(|r| r.path.display().to_string()).collect(),
             insert_where: insert_where(self.arrangement, self.last_focus).to_string(),
@@ -3459,6 +3497,7 @@ impl App {
         // codificación de la página: con BOM lo lee bien.
         if on_disk.is_none() && self.page.encoding.label().is_some() {
             buf.encoding = FileEncoding::UTF8_BOM;
+            buf.saved_encoding = buf.encoding;
         }
         self.page.undo_log.push(Step::Text(TextEdit { file: buf.key.clone(), before: buf.saved.clone(), after: buf.text.clone(), name }));
         self.page.redo_log.clear();
@@ -4488,7 +4527,7 @@ impl App {
         let reports = matches!(
             msg,
             FromWebview::Save | FromWebview::SaveAs | FromWebview::SaveAll | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
-                | FromWebview::Revert | FromWebview::OpenBackups | FromWebview::MoveBackups
+                | FromWebview::Revert | FromWebview::ConvertToUtf8 | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
                 | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
@@ -4822,6 +4861,10 @@ impl App {
             FromWebview::Revert => {
                 self.close_menu();
                 self.revert();
+            }
+            FromWebview::ConvertToUtf8 => {
+                self.close_menu();
+                self.convert_to_utf8();
             }
             FromWebview::OpenBackups => {
                 self.close_menu();
@@ -5623,6 +5666,46 @@ impl App {
         self.status = t!("status.reverted", path = path.display());
     }
 
+    /// La codificación del archivo de la pestaña activa.
+    fn active_encoding(&self) -> FileEncoding {
+        self.active_file.as_deref().and_then(|key| self.find_buf(key)).map_or(self.page.encoding, |i| self.text_files[i].encoding)
+    }
+
+    /// Archivo → Convertir a UTF-8: la pestaña activa (`convert_page`, `convert_buf`). No escribe
+    /// nada hasta que se guarde.
+    fn convert_to_utf8(&mut self) {
+        if self.active_encoding().label().is_none() {
+            return;
+        }
+        if let Some(i) = self.active_file.as_deref().and_then(|key| self.find_buf(key)) {
+            convert_buf(&mut self.text_files[i]);
+            let key = self.text_files[i].key.clone();
+            self.forget_text_steps(&key);
+            self.tab_text_changed(i);
+            self.page.code_dirty = true;
+            self.page.code_force = true;
+        } else {
+            // Con un cambio que no se puede trasladar al texto, se convertiría el de antes.
+            let saved = self.page.doc.to_saved_html();
+            if self.server_save_refused(&saved) {
+                return;
+            }
+            convert_page(&mut self.page);
+            self.sync_shared();
+            self.reload_canvas_fresh();
+        }
+        self.status = t("status.converted");
+    }
+
+    /// Quita del deshacer y el rehacer de todas las páginas los pasos del archivo de texto `key`.
+    fn forget_text_steps(&mut self, key: &Path) {
+        let keep = |s: &Step| !matches!(s, Step::Text(e) if e.file == key);
+        for p in self.all_pages_mut() {
+            p.undo_log.retain(keep);
+            p.redo_log.retain(keep);
+        }
+    }
+
     /// Rehace el documento desde `text` con el `dialect` dado, ya como lo tiene el disco: sin
     /// cambios, sin historial ni selección. Lo hacen Revertir y «Guardar como» con otra extensión
     /// (que cambia cómo se lee el archivo). Las pestañas y sus pasos de deshacer siguen valiendo.
@@ -5634,21 +5717,7 @@ impl App {
 
     /// `reparse_document` sin las vistas: solo la página de `self.page`.
     fn reparse_page(&mut self, text: &str, dialect: Dialect) {
-        self.page.doc = Document::parse_in(text, dialect);
-        self.page.doc_version += 1;
-        self.page.history = History::default();
-        self.page.lock_told = false;
-        // Los pasos del documento ya no existen; los de las hojas de estilo siguen valiendo.
-        self.page.undo_log.retain(|s| matches!(s, Step::Text(_)));
-        self.page.redo_log.retain(|s| matches!(s, Step::Text(_)));
-        // Documento nuevo: árbol nuevo aunque la versión coincidiera.
-        self.page.outline_sent = None;
-        self.page.selection = None;
-        self.page.dirty = false;
-        self.page.code_dirty = true;
-        self.page.code_force = true;
-        // El fin de línea vuelve a ser el del disco, no el que se recordaba de lo descartado.
-        self.page.doc_eol = eol::eol_of(text);
+        reparse(&mut self.page, text, dialect);
     }
 
     /// Archivo → Nuevo: la maqueta `layout` en una página nueva sin ruta (ver `starters`).
@@ -6019,6 +6088,49 @@ pub(crate) mod tests {
         }
         std::fs::write(&path, encoding.encode(&doc.to_saved_html().html).unwrap()).unwrap();
         std::fs::read(&path).unwrap()
+    }
+
+    #[test]
+    fn converting_a_page_marks_it_dirty_and_drops_its_history() {
+        let (root, _) = layout_fixture("convertpage");
+        let path = root.join("v.html");
+        std::fs::write(&path, b"<meta charset=\"iso-8859-1\">\r\n<h1>A\xf1o</h1>\r\n").unwrap();
+        let (text, encoding) = super::read_page(&path).unwrap();
+        let mut page = Page::new(1, Document::parse(&text), Some(path), Some(root), encoding, Eol::CrLf);
+        let h1 = page.doc.find_tag("h1").unwrap();
+        page.history.execute(&mut page.doc, Box::new(SetText::new(h1, "Mañana".into()))).unwrap();
+        let other = TextEdit { file: PathBuf::from("a.css"), before: String::new(), after: String::new(), name: StepName::new("step.edit_code") };
+        page.undo_log = vec![Step::Doc, Step::Text(other)];
+        convert_page(&mut page);
+        let html = page.doc.to_saved_html().html;
+        assert_eq!(html, "<meta charset=\"utf-8\">\r\n<h1>Mañana</h1>\r\n", "con lo editado sin guardar");
+        assert_eq!(page.encoding, FileEncoding::UTF8);
+        assert!(page.dirty);
+        assert!(page.history.undo_names().is_empty() && matches!(page.undo_log[..], [Step::Text(_)]), "los de otros archivos siguen");
+    }
+
+    #[test]
+    fn converting_a_tab_marks_it_dirty_even_if_its_text_does_not_change() {
+        let (root, _) = layout_fixture("converttab");
+        std::fs::write(root.join("a.css"), b"/* a\xf1o */\r\n").unwrap();
+        std::fs::write(root.join("b.css"), b"@charset \"iso-8859-1\";\r\n/* a\xf1o */\r\n").unwrap();
+        for (name, expected) in [("a.css", "/* año */\r\n"), ("b.css", "@charset \"utf-8\";\r\n/* año */\r\n")] {
+            let mut tab = tab_from_disk(&root.join(name));
+            assert!(!tab.dirty());
+            convert_buf(&mut tab);
+            assert!(tab.dirty(), "{name}");
+            assert_eq!(tab_on_disk(&tab).unwrap(), expected.as_bytes());
+        }
+    }
+
+    #[test]
+    fn the_file_menu_offers_to_convert_only_what_is_not_utf8() {
+        let menu = &POPUP_HTML_SRC[POPUP_HTML_SRC.find("id=\"m-file\"").expect("menú Archivo")..];
+        let revert = menu.find("data-msg=\"Revert\"").expect("Revertir");
+        let convert = menu.find("data-msg=\"ConvertToUtf8\"").expect("Convertir a UTF-8");
+        assert!(revert < convert && !menu[revert + 1..convert].contains("data-msg"), "va tras Revertir");
+        assert!(POPUP_HTML_SRC.contains("$('i-utf8').disabled = !state.encoding;"));
+        assert!(TOOLBAR_HTML.contains("showEncoding(s.encoding)"));
     }
 
     #[test]
@@ -8061,7 +8173,7 @@ pub(crate) mod tests {
     fn tab(root: &Path, rel: &str, text: &str) -> TextBuf {
         let abs = root.join(rel);
         let key = site::file_key(&abs);
-        TextBuf { rel: rel.into(), abs, key, text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, encoding: FileEncoding::UTF8 }
+        TextBuf { rel: rel.into(), abs, key, text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, encoding: FileEncoding::UTF8, saved_encoding: FileEncoding::UTF8 }
     }
 
     #[test]

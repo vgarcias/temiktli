@@ -81,6 +81,10 @@
   #status #cliptag { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; }
   #status #cliptag[hidden] { display: none; }
   #status #cliptag:not([hidden]) + #zoomtag { margin-left: 0; }
+  /* La codificación del archivo, si no es UTF-8: la primera de las etiquetas, con el mismo aspecto. */
+  #status #enctag { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; }
+  #status #enctag[hidden] { display: none; }
+  #status #enctag:not([hidden]) ~ #cliptag, #status #enctag:not([hidden]) ~ #zoomtag { margin-left: 0; }
   #status.err { color: var(--danger); font-weight: 600; }
   /* La orden se cumplió, pero con una pega: ámbar, no el rojo de un fallo. */
   #status.warn { color: var(--warn); font-weight: 600; }
@@ -128,7 +132,7 @@
   <button id="newtab" type="button" data-i18n-title="tabs.new">+</button>
  </div>
  <div id="linked" role="group" hidden><span class="label"></span><div id="linkedfiles"></div></div>
- <div id="status" role="status"><span></span><span id="cliptag" hidden></span><span id="zoomtag" hidden></span></div>
+ <div id="status" role="status"><span></span><span id="enctag" hidden></span><span id="cliptag" hidden></span><span id="zoomtag" hidden></span></div>
 
 <script>
 (function () {
@@ -265,6 +269,17 @@
   // Vuelve a ajustar el aviso a su sitio (cuando otra cosa de la franja cambia de ancho).
   function refit() { fitStatus(); }
 
+  // La codificación del archivo de la pestaña activa, si no es UTF-8 (`null` la oculta).
+  function showEncoding(encoding) {
+    const tag = $('enctag');
+    const hidden = !encoding;
+    if (hidden === tag.hidden && (hidden || encoding === tag.textContent)) return;
+    tag.hidden = hidden;
+    tag.textContent = encoding || '';
+    tag.title = hidden ? '' : t('status.encoding_title', { encoding });
+    refit();
+  }
+
   // El ancho de prueba no cabe en el lienzo: «pedido → visto» junto al zoom (`null, null` la oculta).
   function showClip(width, seen) {
     const tag = $('cliptag');
@@ -377,6 +392,7 @@
     update(s) {
       showReview(s.review);
       showZoom(s.prefs);
+      showEncoding(s.encoding);
       // Preferencias → «Mostrar el menú Snippets».
       const snippets = menus.find((b) => b.dataset.menu === 'snippets');
       if (snippets && s.prefs) {

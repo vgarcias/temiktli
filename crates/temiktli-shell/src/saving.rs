@@ -77,6 +77,7 @@ fn write_buf(tab: &mut TextBuf, store: Option<&Path>) -> Result<Option<backups::
     std::fs::write(&tab.abs, bytes).map_err(|e| e.to_string())?;
     tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
     tab.saved = tab.text.clone();
+    tab.saved_encoding = tab.encoding;
     Ok(kept)
 }
 
@@ -550,6 +551,12 @@ mod tests {
             tab.text = tab.text.replace("uno", "año");
             write_buf(&mut tab, Some(&root.join("copias"))).unwrap();
             assert_eq!(fs::read(&path).unwrap(), b"/* ni\xf1o */\r\na\xf1o\n/* \x80 */\r\n", "{name}");
+            assert!(!tab.dirty());
+            // Convertida, se guarda como un cambio más.
+            convert_buf(&mut tab);
+            write_buf(&mut tab, Some(&root.join("copias"))).unwrap();
+            let bom = if name == "U.cs" { "\u{feff}" } else { "" };
+            assert_eq!(fs::read_to_string(&path).unwrap(), format!("{bom}/* niño */\r\naño\n/* € */\r\n"), "{name}");
             assert!(!tab.dirty());
         }
     }

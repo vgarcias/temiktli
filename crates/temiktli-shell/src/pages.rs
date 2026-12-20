@@ -643,11 +643,7 @@ impl App {
                 self.activate(None);
             }
             // Sus pasos de texto ya no tienen búfer que deshacer (el archivo es ahora una página).
-            let keep = |s: &Step| !matches!(s, Step::Text(e) if e.file == gone.key);
-            for p in self.all_pages_mut() {
-                p.undo_log.retain(keep);
-                p.redo_log.retain(keep);
-            }
+            self.forget_text_steps(&gone.key);
         }
         Ok(page)
     }

@@ -128,7 +128,6 @@ pub fn read(path: &Path) -> std::io::Result<Option<(String, FileEncoding)>> {
 /// `text` (del archivo `name`) para guardarlo en UTF-8: con su declaración cambiada, si tiene una,
 /// y la codificación con la que se guarda. El código de servidor lleva BOM: sin él, ASP.NET puede
 /// leerlo con la codificación del sistema.
-#[allow(dead_code)] // Lo usa «Convertir a UTF-8», la tarea 4 de la Fase 22.
 pub fn to_utf8(name: &str, text: &str) -> (String, FileEncoding) {
     let mut out = text.to_string();
     for range in declarations(name, text).into_iter().rev() {

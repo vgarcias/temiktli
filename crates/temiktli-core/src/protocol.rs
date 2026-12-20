@@ -68,6 +68,9 @@ pub enum FromWebview {
     /// Archivo → Revertir al disco: descarta los cambios del documento y vuelve a leer su
     /// archivo. No se puede deshacer: el historial del documento queda vacío.
     Revert,
+    /// Archivo → Convertir a UTF-8: cambia la codificación del archivo de la pestaña activa y la que
+    /// declara. Se escribe al guardar; el historial de ese archivo queda vacío.
+    ConvertToUtf8,
     /// Archivo → Abrir la carpeta de copias: enseña, en el explorador de archivos del sistema,
     /// dónde guarda Temiktli el original de cada archivo antes de sobrescribirlo por primera vez.
     OpenBackups,
@@ -489,6 +492,8 @@ pub struct PanelState {
     /// Lenguaje de la pestaña activa (`html`, `css`, `js`, `json`, `xml`, `cs`, `vb` o `text`; el documento es
     /// `html`): las vistas no lo adivinan mirando cómo acaba el nombre del archivo.
     pub active_lang: String,
+    /// Codificación del archivo de la pestaña activa (`windows-1252`…); `None` si es UTF-8.
+    pub encoding: Option<String>,
     /// El documento es una página de servidor (`.aspx`, `.ascx`, `.master`).
     pub server_page: bool,
     /// Archivos recientes (ruta completa), el último abierto el primero. `OpenRecent` los
