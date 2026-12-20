@@ -1707,7 +1707,7 @@ fn add_contrast(issues: &mut Vec<Issue>, doc: &Document, items: Vec<ContrastItem
 }
 
 /// Anchos que ofrece el selector del panel. Cualquier otro valor se rechaza.
-const VIEWPORT_PRESETS: &[u32] = &[375, 768, 1024];
+const VIEWPORT_PRESETS: [u32; 5] = [375, 414, 768, 1024, 1280];
 
 fn eval(view: &WebView, js: &str) {
     if let Err(e) = view.evaluate_script(js) {
@@ -8105,9 +8105,20 @@ pub(crate) mod tests {
             assert!(serde_json::from_str::<FromWebview>(&json).is_ok(), "{msg} no se entiende");
         }
         // Los submenús de Vista ofrecen todo lo que antes había en las listas.
-        for value in ["375", "768", "1024", "below", "side", "code", "canvas", "system", "light", "dark"] {
+        for value in ["375", "414", "768", "1024", "1280", "below", "side", "code", "canvas", "system", "light", "dark"] {
             assert!(POPUP_HTML_SRC.contains(&format!("data-value=\"{value}\"")), "{value} falta en Vista");
         }
+    }
+
+    #[test]
+    fn every_test_width_is_offered_and_the_toolbar_keeps_four_buttons() {
+        assert_eq!(VIEWPORT_PRESETS, [375, 414, 768, 1024, 1280]);
+        for w in VIEWPORT_PRESETS {
+            assert!(POPUP_HTML_SRC.contains(&format!("data-value=\"{w}\"")), "{w} falta en Vista");
+            let shown = [format!("data-width=\"{w}\""), format!("data-also=\"{w}\"")];
+            assert!(shown.iter().any(|s| TOOLBAR_HTML.contains(s.as_str())), "{w}: ningún botón de la barra lo marca");
+        }
+        assert_eq!(TOOLBAR_HTML.matches("data-width=").count(), 4);
     }
 
     #[test]

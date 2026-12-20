@@ -122,9 +122,9 @@
   </div>
   <div id="viewport" role="radiogroup" data-i18n-title="menu.view.viewport_title">
     <button role="radio" data-width="" data-label="menu.view.viewport_full"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V3h3M14 6V3h-3M2 10v3h3M14 10v3h-3"/></svg></button>
-    <button role="radio" data-width="375" data-label="menu.view.viewport_mobile"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7 12.5h2"/></svg></button>
+    <button role="radio" data-width="375" data-label="menu.view.viewport_mobile" data-also="414" data-also-label="menu.view.viewport_mobile_large"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="1.5" width="7" height="13" rx="1.5"/><path d="M7 12.5h2"/></svg></button>
     <button role="radio" data-width="768" data-label="menu.view.viewport_tablet"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2" width="11" height="12" rx="1.5"/><path d="M7 11.5h2"/></svg></button>
-    <button role="radio" data-width="1024" data-label="menu.view.viewport_desktop"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M5.5 14h5M8 11v3"/></svg></button>
+    <button role="radio" data-width="1024" data-label="menu.view.viewport_desktop" data-also="1280" data-also-label="menu.view.viewport_desktop_wide"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M5.5 14h5M8 11v3"/></svg></button>
   </div>
  </div>
  <div id="tabrow">
@@ -226,12 +226,16 @@
   }
   window.addEventListener('resize', fitStatus);
 
-  // Ancho de prueba: el mismo ajuste que Vista → Ancho de prueba.
+  // Ancho de prueba: el mismo ajuste que Vista → Ancho de prueba. Hay más anchos que botones: el
+  // de móvil marca también el móvil grande (414) y el de escritorio, el escritorio ancho (1280).
   const widths = [...document.querySelectorAll('#viewport button')];
-  widths.forEach((b) => {
-    const label = t(b.dataset.label) + (b.dataset.width ? ' · ' + b.dataset.width + ' px' : '');
+  function labelWidth(b, key, width) {
+    const label = t(key) + (width ? ' · ' + width + ' px' : '');
     b.title = label;
     b.setAttribute('aria-label', label);
+  }
+  widths.forEach((b) => {
+    labelWidth(b, b.dataset.label, b.dataset.width);
     b.addEventListener('click', () => send({ type: 'SetViewport', width: b.dataset.width ? Number(b.dataset.width) : null }));
   });
   $('viewport').setAttribute('aria-label', t('menu.view.viewport'));
@@ -247,7 +251,10 @@
   function showViewport(width) {
     const now = width === null || width === undefined ? '' : String(width);
     widths.forEach((b) => {
-      const on = b.dataset.width === now;
+      const also = b.dataset.also !== undefined && b.dataset.also === now;
+      const on = b.dataset.width === now || also;
+      if (also) labelWidth(b, b.dataset.alsoLabel, b.dataset.also);
+      else labelWidth(b, b.dataset.label, b.dataset.width);
       b.setAttribute('aria-checked', String(on));
       b.tabIndex = on ? 0 : -1;
     });
