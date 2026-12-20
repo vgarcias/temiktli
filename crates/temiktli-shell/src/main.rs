@@ -6114,7 +6114,7 @@ pub(crate) mod tests {
         let (root, _) = layout_fixture("converttab");
         std::fs::write(root.join("a.css"), b"/* a\xf1o */\r\n").unwrap();
         std::fs::write(root.join("b.css"), b"@charset \"iso-8859-1\";\r\n/* a\xf1o */\r\n").unwrap();
-        for (name, expected) in [("a.css", "/* año */\r\n"), ("b.css", "@charset \"utf-8\";\r\n/* año */\r\n")] {
+        for (name, expected) in [("a.css", "\u{feff}/* año */\r\n"), ("b.css", "@charset \"utf-8\";\r\n/* año */\r\n")] {
             let mut tab = tab_from_disk(&root.join(name));
             assert!(!tab.dirty());
             convert_buf(&mut tab);

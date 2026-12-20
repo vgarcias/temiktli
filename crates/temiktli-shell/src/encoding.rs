@@ -107,7 +107,7 @@ pub fn decode(name: &str, bytes: &[u8]) -> Option<(String, FileEncoding)> {
     }
     let ascii = bytes.is_ascii();
     if let Ok(text) = std::str::from_utf8(bytes)
-        && (!ascii || is_server_page(name) || declared(name, bytes).is_none())
+        && (!ascii || is_server_page(name) || declared(name, bytes).is_none_or(|e| e == UTF_8))
     {
         return Some((text.to_string(), FileEncoding::UTF8));
     }
@@ -126,8 +126,7 @@ pub fn read(path: &Path) -> std::io::Result<Option<(String, FileEncoding)>> {
 }
 
 /// `text` (del archivo `name`) para guardarlo en UTF-8: con su declaración cambiada, si tiene una,
-/// y la codificación con la que se guarda. El código de servidor lleva BOM: sin él, ASP.NET puede
-/// leerlo con la codificación del sistema.
+/// y la codificación con la que se guarda, con BOM si sin él no se leería como UTF-8 (`needs_bom`).
 pub fn to_utf8(name: &str, text: &str) -> (String, FileEncoding) {
     let mut out = text.to_string();
     for range in declarations(name, text).into_iter().rev() {
@@ -137,8 +136,21 @@ pub fn to_utf8(name: &str, text: &str) -> (String, FileEncoding) {
             out.replace_range(range, "utf-8");
         }
     }
-    let bom = is_server_page(name) || matches!(filekind::tab_lang(name), Lang::Cs | Lang::Vb);
+    let bom = needs_bom(name, &out);
     (out, if bom { FileEncoding::UTF8_BOM } else { FileEncoding::UTF8 })
+}
+
+/// ¿Necesita el BOM el archivo `name`, con el texto `text`, para que lo lean como UTF-8? Sí el código
+/// de servidor (ASP.NET lo leería con la codificación del sistema) y lo que lee el navegador si no
+/// lo declara donde él mira: una página, una hoja o un script. En los demás sobra o hace daño.
+fn needs_bom(name: &str, text: &str) -> bool {
+    let within = |ranges: Vec<Range<usize>>| ranges.first().is_some_and(|r| r.end <= DECLARED_WITHIN);
+    match filekind::tab_lang(name) {
+        Lang::Html => is_server_page(name) || !within(metas(text)),
+        Lang::Css => !within(declarations(name, text)),
+        Lang::Js | Lang::Cs | Lang::Vb => true,
+        Lang::Json | Lang::Xml | Lang::Text => false,
+    }
 }
 
 fn is_server_page(name: &str) -> bool {
@@ -320,6 +332,8 @@ mod tests {
         }
         assert_eq!(decode("a.html", b"<p>x").unwrap().1, FileEncoding::UTF8);
         assert_eq!(decode("a.html", b"").unwrap().1, FileEncoding::UTF8);
+        // Declarar UTF-8 no cambia nada, ni siquiera con un byte nulo suelto.
+        assert_eq!(decode("a.html", b"<meta charset=utf-8>a\0").unwrap().1, FileEncoding::UTF8);
     }
 
     #[test]
@@ -392,8 +406,22 @@ mod tests {
             ("a.xml", "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><a/>", "<?xml version=\"1.0\" encoding=\"utf-8\"?><a/>", false),
             ("a.aspx", "<%@ Page %>\r\n<meta charset=latin1>ñ", "<%@ Page %>\r\n<meta charset=utf-8>ñ", true),
             ("a.cs", "// ñ", "// ñ", true),
+            // Sin declaración que el navegador vaya a leer, el BOM es lo que dice que es UTF-8.
+            ("a.html", "<p>ñ</p>", "<p>ñ</p>", true),
+            ("a.css", "/* ñ */", "/* ñ */", true),
+            ("a.js", "// ñ", "// ñ", true),
+            // A estos un BOM les haría daño, o no les hace falta.
+            ("a.php", "<?php // ñ", "<?php // ñ", false),
+            ("a.json", "[\"ñ\"]", "[\"ñ\"]", false),
+            ("a.xml", "<a>ñ</a>", "<a>ñ</a>", false),
+            (
+                "a.html",
+                "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><p>ñ</p>",
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?><p>ñ</p>",
+                true,
+            ),
             ("a.html", "<meta charset=\"UTF-8\">", "<meta charset=\"UTF-8\">", false),
-            ("a.html", "<p>charset=iso-8859-1</p>", "<p>charset=iso-8859-1</p>", false),
+            ("a.html", "<p>charset=iso-8859-1</p>", "<p>charset=iso-8859-1</p>", true),
         ] {
             let (got, enc) = to_utf8(name, text);
             assert_eq!(got, expected);
@@ -401,7 +429,10 @@ mod tests {
             let start = if bom { "\u{feff}" } else { "" };
             assert_eq!(enc.encode(&got).unwrap(), format!("{start}{expected}").as_bytes(), "{name}");
         }
-        // Una declaración que queda lejos del principio también cambia.
+        // Una declaración que queda más allá de donde miran los navegadores no basta.
+        let far = format!("{}<meta charset=latin1>", " ".repeat(5000));
+        assert_eq!(to_utf8("a.html", &far).1, FileEncoding::UTF8_BOM);
+        // Pero también cambia.
         let far = format!("<%@ Page %>{}<meta charset=latin1>", " ".repeat(5000));
         assert!(to_utf8("a.aspx", &far).0.ends_with("<meta charset=utf-8>"));
     }

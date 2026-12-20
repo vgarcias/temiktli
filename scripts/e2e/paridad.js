@@ -3870,7 +3870,7 @@ async function scenarioEncoding(root) {
     ok('convertir una hoja sin declaración la deja con cambios', await dirty('vieja.css'), await status());
     await s.code.focus('#src');
     await save();
-    ok('…y al guardar queda en UTF-8', await onDisk('css/vieja.css', Buffer.from(CSS.replace('año', 'otro año'))), await status());
+    ok('…y al guardar queda en UTF-8 con BOM, porque no declara nada', await onDisk('css/vieja.css', Buffer.from('\ufeff' + CSS.replace('año', 'otro año'))), await status());
 
     // UTF-16.
     await post({ type: 'OpenPath', path: 'ancha.html' });
@@ -3879,6 +3879,20 @@ async function scenarioEncoding(root) {
     await dirty('ancha.html');
     await save();
     ok('…y se guarda en UTF-16, con su BOM', await onDisk('ancha.html', utf16(WIDE.replace('ancha', 'más ancha'))), await status());
+
+    // Guardar todo dice qué archivos declaran una codificación que no es la suya.
+    for (const n of ['contra1.html', 'contra2.html']) {
+      fs.writeFileSync(file(n), w1252(page('iso-8859-1', 'año')));
+      await post({ type: 'OpenPath', path: n });
+      await shows(page('iso-8859-1', 'año'));
+      await until(async () => (await s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent)).includes(n), 4000);
+      await s.code.focus('#src');
+      await s.code.evaluate(() => { const ta = document.getElementById('src'); const at = ta.value.indexOf('iso-8859-1'); ta.setSelectionRange(at, at + 10); document.execCommand('insertText', false, 'utf-8'); });
+      await dirty(n);
+    }
+    await post({ type: 'SaveAll' });
+    ok('Guardar todo nombra los archivos que declaran otra codificación', await until(async () => /⚠(?=.*contra1\.html)(?=.*contra2\.html)/.test(await status()), 4000), await status());
+    ok('…que siguen en la suya', fs.readFileSync(file('contra2.html')).equals(w1252(page('utf-8', 'año'))));
 
     // Buscar en el sitio: también en archivos cerrados que no son UTF-8.
     fs.writeFileSync(file('cerrada.html'), w1252(page('iso-8859-1', 'pingüino')));

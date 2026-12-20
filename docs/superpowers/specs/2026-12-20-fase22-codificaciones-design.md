@@ -37,8 +37,9 @@ funciones del sitio (buscar, renombrar, enlaces, plantillas, Recursos) se los sa
    codificación y la declaración del texto, y deja la pestaña con cambios: no escribe hasta guardar.
    - **[decisión mía]** No se puede deshacer (vacía el historial de ese archivo, como Revertir);
      «Revertir al disco» recupera la página mientras no se haya guardado.
-   - **[decisión mía]** `.aspx`, `.ascx`, `.master`, `.cs` y `.vb` se convierten con BOM: sin él,
-     ASP.NET puede leerlos con otra codificación.
+   - **[decisión mía]** Se convierten con BOM los `.aspx`, `.ascx`, `.master`, `.cs` y `.vb` (sin él,
+     ASP.NET puede leerlos con otra codificación) y, desde la revisión final, las páginas, hojas y
+     scripts que no declaran UTF-8 donde mira el navegador, que los leería con otra.
 5. **Todo el sitio con la misma regla:** buscar, reemplazar, renombrar con «actualizar enlaces»,
    comprobar enlaces, plantillas, Recursos, Estilos y lo que el lienzo carga del sitio.
 6. **[decisión mía]** Si al guardar el texto declara una codificación distinta de la del archivo

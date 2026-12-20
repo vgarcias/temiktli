@@ -119,12 +119,19 @@ fn template_depth(pages: &[&Page], id: PageId) -> Option<usize> {
     Some(depth)
 }
 
-/// «Guardado todo»: sin nada guardado, que no había nada; con uno, su propio aviso; si no, cuántos.
-fn saved_all_status(mut saved: Vec<String>) -> String {
+/// Lo que el aviso de un guardado de varios archivos añade si algunos (`names`) declaran otra
+/// codificación que la suya.
+fn mismatch_list(names: &[String]) -> String {
+    if names.is_empty() { String::new() } else { t!("status.declared_mismatch_many", list = names.join(", ")) }
+}
+
+/// «Guardado todo»: sin nada guardado, que no había nada; con uno, su propio aviso; si no, cuántos, y
+/// cuáles declaran otra codificación que la suya (`mismatched`).
+fn saved_all_status(mut saved: Vec<String>, mismatched: &[String]) -> String {
     match saved.len() {
         0 => t("status.nothing_to_save"),
         1 => saved.remove(0),
-        n => t!("status.saved_all", n = n),
+        n => t!("status.saved_all", n = n) + &mismatch_list(mismatched),
     }
 }
 
@@ -385,12 +392,16 @@ impl App {
         let mut saved = 0;
         let mut errors = Vec::new();
         let mut kept = Vec::new();
+        let mut mismatched = Vec::new();
         let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
             match write_buf(tab, store.as_deref()) {
                 Ok(k) => {
                     saved += 1;
                     kept.extend(k);
+                    if !mismatch_note(&tab.abs, &tab.text, tab.encoding).is_empty() {
+                        mismatched.push(tab.rel.clone());
+                    }
                 }
                 Err(e) => errors.push(format!("{}: {e}", tab.rel)),
             }
@@ -398,6 +409,7 @@ impl App {
         if saved > 0 {
             self.status.push_str(&t!("status.css_saved", n = saved));
             self.status.push_str(&beside_note(&kept));
+            self.status.push_str(&mismatch_list(&mismatched));
         }
         if !errors.is_empty() {
             self.status.push_str(&t!("status.css_save_failed", list = errors.join("; ")));
@@ -460,6 +472,19 @@ impl App {
         self.save_all_noting("status.save_all_failed")
     }
 
+    /// ¿Declara el archivo de la pestaña `tab` otra codificación que la suya (`mismatch_note`)?
+    fn declares_another(&self, tab: &tabs::TabId) -> bool {
+        match tab {
+            tabs::TabId::Page(id) => self.all_pages().find(|p| p.id == *id).is_some_and(|p| {
+                p.path.as_deref().is_some_and(|path| !mismatch_note(path, &p.doc.to_saved_html().html, p.encoding).is_empty())
+            }),
+            tabs::TabId::File(key) => self.find_buf(key).is_some_and(|i| {
+                let buf = &self.text_files[i];
+                !mismatch_note(&buf.abs, &buf.text, buf.encoding).is_empty()
+            }),
+        }
+    }
+
     /// `next_to_save` con las páginas abiertas.
     fn next_unsaved(&self, tried: &[tabs::TabId]) -> Option<tabs::TabId> {
         let pages: Vec<&Page> = self.all_pages().collect();
@@ -474,6 +499,7 @@ impl App {
     fn save_all_noting(&mut self, failed_key: &str) -> bool {
         let mut saved = Vec::new();
         let mut failed = Vec::new();
+        let mut mismatched = Vec::new();
         let (mut tried, mut refused) = (Vec::new(), Vec::new());
         while let Some(tab) = self.next_unsaved(&tried) {
             tried.push(tab.clone());
@@ -481,6 +507,8 @@ impl App {
             self.status.clear();
             if self.save_tab(&tab, false) {
                 saved.push(std::mem::take(&mut self.status));
+                // Una página sin nombre acaba de recibir el suyo.
+                mismatched.extend(self.tab_state(&tab).map(|(name, _)| name).filter(|_| self.declares_another(&tab)));
             } else {
                 failed.push(unsaved_entry(&name, &self.status));
                 refused.push(tab);
@@ -491,7 +519,11 @@ impl App {
         for tab in self.dirty_tabs().into_iter().filter(|tab| !refused.contains(tab)) {
             failed.extend(self.tab_state(&tab).map(|(name, _)| unsaved_entry(&name, "")));
         }
-        self.status = if failed.is_empty() { saved_all_status(saved) } else { t!(failed_key, list = failed.join("; ")) };
+        self.status = if failed.is_empty() {
+            saved_all_status(saved, &mismatched)
+        } else {
+            t!(failed_key, list = failed.join("; ")) + &mismatch_list(&mismatched)
+        };
         self.refresh_files();
         failed.is_empty()
     }
@@ -555,8 +587,7 @@ mod tests {
             // Convertida, se guarda como un cambio más.
             convert_buf(&mut tab);
             write_buf(&mut tab, Some(&root.join("copias"))).unwrap();
-            let bom = if name == "U.cs" { "\u{feff}" } else { "" };
-            assert_eq!(fs::read_to_string(&path).unwrap(), format!("{bom}/* niño */\r\naño\n/* € */\r\n"), "{name}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}/* niño */\r\naño\n/* € */\r\n", "{name}");
             assert!(!tab.dirty());
         }
     }
@@ -716,8 +747,18 @@ mod tests {
 
     #[test]
     fn save_all_says_so_when_there_was_nothing_to_save() {
-        assert_eq!(saved_all_status(vec![]), t("status.nothing_to_save"));
-        assert_eq!(saved_all_status(vec!["Saved a.html".into()]), "Saved a.html");
-        assert_eq!(saved_all_status(vec!["a".into(), "b".into()]), t!("status.saved_all", n = 2));
+        assert_eq!(saved_all_status(vec![], &[]), t("status.nothing_to_save"));
+        assert_eq!(saved_all_status(vec!["Saved a.html".into()], &[]), "Saved a.html");
+        assert_eq!(saved_all_status(vec!["a".into(), "b".into()], &[]), t!("status.saved_all", n = 2));
+    }
+
+    #[test]
+    fn save_all_names_the_files_that_declare_another_encoding() {
+        let names = ["uno.html".to_string(), "dos.html".to_string()];
+        let many = saved_all_status(vec!["a".into(), "b".into(), "c".into()], &names);
+        assert!(many.starts_with(&t!("status.saved_all", n = 3)), "{many}");
+        assert!(many.contains('⚠') && many.contains("uno.html, dos.html"), "{many}");
+        // Con uno solo, su propio aviso ya lo dice.
+        assert_eq!(saved_all_status(vec!["Saved a.html · ⚠".into()], &names[..1]), "Saved a.html · ⚠");
     }
 }

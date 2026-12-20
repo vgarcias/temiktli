@@ -776,6 +776,7 @@
     "css_no_folder": "⚠ Save the document to open files from its folder",
     "cannot_open": "⚠ Cannot open “{path}”",
     "unknown_encoding": "⚠ The encoding of “{path}” is not recognized, or it is not a text file",
+    "declared_mismatch_many": " · ⚠ declare an encoding other than their file's: {list}",
     "unencodable": "“{char}” (line {line}) does not exist in {encoding}: remove it or use File → Convert to UTF-8",
     "declared_mismatch": " · ⚠ it declares {declared}, but the file is in {encoding}",
     "cannot_read": "⚠ Could not read “{path}”: {error}",
