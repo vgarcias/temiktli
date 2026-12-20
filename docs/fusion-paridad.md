@@ -199,7 +199,7 @@ el plan; anotado como mejora posible).
 | Fuente de verdad | El texto | El árbol `RcDom` + `SourceMap` del original |
 | Deshacer | Instantánea del texto completo por paso, 500 máx., agrupa "Typing"/"Properties" en <900 ms | `History` de `Command` reversibles + log combinado DOM/CSS en el shell |
 | Fin de línea | Normaliza a `\n` al abrir y escribe el elegido en Preferencias (por defecto CRLF en Windows) | Detecta y respeta el del archivo (`eol.rs`): lo que no se toca se guarda byte a byte como estaba, aunque los fines estén mezclados, tanto en el documento como en las pestañas de código; lo que se escribe nuevo lleva el de la mayoría de líneas del archivo (o el de por defecto, si aún no existe) |
-| Codificación | `from_utf8_lossy` (corrompe no-UTF-8) | Solo UTF-8; quita BOM; rechaza lo demás |
+| Codificación | `from_utf8_lossy` (corrompe no-UTF-8) | Solo UTF-8; conserva el BOM si el archivo lo tenía; rechaza lo demás |
 | Varios documentos | Sí (`id`, `untitled_name`, `is_template`) | Uno |
 | Utilidades | `char_to_byte`, `byte_to_char`, `line_start_byte`, `cursor_line_col` | Equivalentes en JS (`find.js::lineCol`) |
 

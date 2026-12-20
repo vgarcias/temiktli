@@ -71,10 +71,6 @@ const TABLE: &[(&[&str], Lang, Class)] = &[
     (&["php", "txt", "md"], Lang::Text, Class::Text),
 ];
 
-/// Los tipos que conservan la marca de orden de bytes (BOM) que tenía el archivo al guardarlo:
-/// las páginas de servidor y su código. El resto de lo que ya se abría se escribe sin ella.
-const KEEPS_BOM: &[&str] = &["aspx", "ascx", "master", "cs", "vb"];
-
 /// Los tipos que no se crean desde Archivos: la plantilla nace con «Guardar como plantilla»;
 /// una página o un código de servidor, no se estrena con el esqueleto de una página HTML.
 const NOT_CREATABLE: &[&str] = &[TEMPLATE_EXT, "aspx", "ascx", "master", "cs", "vb"];
@@ -117,12 +113,6 @@ pub fn searchable(rel: &str) -> bool {
 /// ¿Se puede crear desde Archivos? Todo lo de la tabla menos lo de `NOT_CREATABLE`.
 pub fn creatable(rel: &str) -> bool {
     of(rel).is_some() && !ext_of(rel).is_some_and(|e| NOT_CREATABLE.contains(&e.as_str()))
-}
-
-/// ¿Se vuelve a escribir con la marca de orden de bytes (BOM) que tenía? Solo los cinco tipos de
-/// servidor; un `.html` con BOM se sigue escribiendo sin ella.
-pub fn keeps_bom(rel: &str) -> bool {
-    ext_of(rel).is_some_and(|e| KEEPS_BOM.contains(&e.as_str()))
 }
 
 /// ¿Tiene límite de tamaño para abrirse en una pestaña (`MAX_TAB_BYTES`)? Las hojas y las
@@ -239,7 +229,7 @@ mod tests {
                 assert_eq!(relink::kind_of(&format!("a/x.{ext}")), expected, "enlaces de {ext}");
             }
         }
-        for ext in KEEPS_BOM.iter().chain(NOT_CREATABLE) {
+        for ext in NOT_CREATABLE {
             assert!(of(&format!("x.{ext}")).is_some(), "{ext} está en la tabla");
         }
     }
@@ -247,17 +237,6 @@ mod tests {
     #[test]
     fn the_creatable_list_follows_the_table() {
         assert_eq!(creatable_list(), ".html, .htm, .css, .less, .scss, .js, .mjs, .json, .xml, .svg, .php, .txt, .md");
-    }
-
-    #[test]
-    fn only_the_five_new_types_keep_their_bom() {
-        for rel in ["a/B.ASPX", "x.cs", "u.ascx", "m/Site.Master", "y.vb"] {
-            assert!(keeps_bom(rel), "{rel}");
-        }
-        // Lo que ya existía sigue escribiéndose sin la marca, como hasta ahora.
-        for rel in ["a.html", "a.htm", "t.dwt", "a.css", "a.js", "a.txt", "foto.png", "README"] {
-            assert!(!keeps_bom(rel), "{rel}");
-        }
     }
 
     #[test]

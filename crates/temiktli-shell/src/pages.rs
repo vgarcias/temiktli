@@ -104,8 +104,8 @@ pub(crate) struct Page {
     /// El último fin de línea que tuvo `code_text`: el que recibe lo que vuelve de la vista
     /// mientras el documento no tiene ningún salto de línea (vaciado en el código, por ejemplo).
     pub(crate) doc_eol: eol::Eol,
-    /// El archivo del documento empezaba con la marca de orden de bytes (BOM). Se repone al guardar
-    /// solo si el tipo del archivo la conserva (`filekind::keeps_bom`).
+    /// El archivo del documento empezaba con la marca de orden de bytes (BOM): se repone al
+    /// guardar.
     pub(crate) doc_bom: bool,
     /// Selección (línea, columna, largo) que la vista de código aplica al mostrar su próximo texto.
     pub(crate) pending_goto: Option<(usize, usize, usize)>,

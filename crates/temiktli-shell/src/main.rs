@@ -1413,8 +1413,7 @@ struct TextBuf {
     raw: String,
     /// El fin de línea del archivo: el que reciben las líneas nuevas o cambiadas al guardar.
     eol: Eol,
-    /// El archivo empezaba con la marca de orden de bytes. Solo se repone al guardar en los tipos
-    /// que la conservan (`filekind::keeps_bom`).
+    /// El archivo empezaba con la marca de orden de bytes (BOM): se repone al guardar.
     bom: bool,
 }
 
@@ -6038,7 +6037,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_tab_of_server_code_keeps_its_bom_on_disk() {
+    fn a_tab_keeps_its_bom_on_disk() {
         let (root, _) = layout_fixture("tabbom");
         let write = |name: &str, raw: &str, edit: &str| {
             let abs = root.join(name);
@@ -6051,9 +6050,10 @@ pub(crate) mod tests {
         assert_eq!(write("U.cs", "\u{feff}// uno\r\n", "dos"), "\u{feff}// dos\r\n");
         assert_eq!(write("V.vb", "' uno\r\n", "dos"), "' dos\r\n");
         assert_eq!(write("Default.aspx", "\u{feff}<p>uno</p>\n", "dos"), "\u{feff}<p>dos</p>\n");
-        // Las pestañas de siempre no ganan un BOM que se les quitaba al abrir.
-        assert_eq!(write("a.js", "\u{feff}// uno\n", "dos"), "// dos\n");
-        assert_eq!(write("a.css", "\u{feff}/* uno */\n", "dos"), "/* dos */\n");
+        assert_eq!(write("a.js", "\u{feff}// uno\n", "dos"), "\u{feff}// dos\n");
+        assert_eq!(write("a.css", "\u{feff}/* uno */\n", "dos"), "\u{feff}/* dos */\n");
+        // Y no lo gana quien no lo tenía.
+        assert_eq!(write("b.css", "/* uno */\n", "dos"), "/* dos */\n");
     }
 
     #[test]

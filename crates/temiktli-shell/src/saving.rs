@@ -49,21 +49,19 @@ pub(crate) fn backup_store() -> Option<PathBuf> {
     config::data_dir().map(|dir| dir.join("backups"))
 }
 
-/// `text` como se escribe en el archivo `name`: con la marca de orden de bytes solo si la tenía
-/// (`bom`) y el tipo la conserva (`filekind::keeps_bom`). Un `.html` con ella se escribe sin ella.
-fn with_bom(name: &str, text: &str, bom: bool) -> String {
-    if bom && filekind::keeps_bom(name) { format!("\u{feff}{text}") } else { text.to_string() }
+/// `text` como se escribe en su archivo: con la marca de orden de bytes solo si la tenía (`bom`).
+fn with_bom(text: &str, bom: bool) -> String {
+    if bom { format!("\u{feff}{text}") } else { text.to_string() }
 }
 
 /// Escribe el documento `html` en `path` (ver `with_bom`).
 pub(crate) fn write_page(path: &Path, html: &str, bom: bool) -> std::io::Result<()> {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    std::fs::write(path, with_bom(&name, html, bom))
+    std::fs::write(path, with_bom(html, bom))
 }
 
 /// El texto de la pestaña `tab` como se escribe en su archivo: su fin de línea y su BOM.
 pub(crate) fn tab_on_disk(tab: &TextBuf) -> String {
-    with_bom(&tab.rel, &eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol), tab.bom)
+    with_bom(&eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol), tab.bom)
 }
 
 /// Escribe el búfer `tab` en su archivo, con la copia de su original en `store` (la primera vez)
@@ -488,7 +486,7 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn server_page_keeps_bom_and_eol() {
+    fn a_page_keeps_its_bom_and_eol() {
         let (root, _) = crate::tests::layout_fixture("serverbom");
         let with_bom = "\u{feff}<%@ Page %>\r\n<h1>Año</h1>\r\n";
         let without = "<%@ Page %>\r\n<h1>Año</h1>\r\n";
@@ -500,10 +498,11 @@ mod tests {
             assert_eq!(crate::tests::round_trip(&root, name, with_bom, true), with_bom.replace("Año", "Mañana"), "{name}");
             assert_eq!(crate::tests::round_trip(&root, name, without, true), without.replace("Año", "Mañana"), "{name}");
         }
-        // Un `.html` con BOM se escribe sin él, como siempre.
-        let html = "\u{feff}<h1>Año</h1>\r\n";
-        assert_eq!(crate::tests::round_trip(&root, "d.html", html, false), html.trim_start_matches('\u{feff}'));
-        assert_eq!(crate::tests::round_trip(&root, "e.html", html, true), "<h1>Mañana</h1>\r\n");
+        // Un `.html`, igual: sin `<meta charset>`, el BOM es lo que dice que es UTF-8.
+        for html in ["\u{feff}<h1>Año</h1>\r\n", "<h1>Año</h1>\r\n"] {
+            assert_eq!(crate::tests::round_trip(&root, "d.html", html, false), html);
+            assert_eq!(crate::tests::round_trip(&root, "e.html", html, true), html.replace("Año", "Mañana"));
+        }
     }
 
     #[test]
