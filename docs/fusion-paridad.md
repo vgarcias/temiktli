@@ -37,7 +37,7 @@ reescriben.
 | Copia del original antes de la primera sobrescritura | Sí, fuera del sitio: en `backups`, dentro de la carpeta de datos, con la ruta completa del archivo (`backups.rs`). **Archivo** abre esa carpeta y muda allí las `.bak` que quedaron junto a los archivos | No | ✅ Temiktli (fuera del sitio desde la Fase 9; antes, una `.bak` junto al archivo) |
 | Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli (desde la Fase 19, por pestaña: al cerrar una con cambios pregunta Guardar / No guardar / Cancelar, y al salir hace una sola pregunta por todo lo pendiente) |
 | Varios documentos abiertos en pestañas | Sí: una sola fila de pestañas en la franja superior con las páginas y los archivos de código, en orden de apertura, con punto de cambios y botón de cerrar (el clic central también cierra). Cada página conserva su documento, selección, desplazamiento, deshacer, bloqueo de plantilla y revisión; el lienzo muestra la página activa. **Archivo → Guardar todo** (Ctrl+Alt+S) guarda todas las pestañas con cambios; Ctrl+S guarda la activa; Ctrl+Tab, Ctrl+Mayús+Tab y Ctrl+W recorren y cierran pestañas; el botón `+` abre el diálogo Nuevo. «Reemplazar en el sitio» abre como páginas las que cambia. Las páginas sin guardar son «Sin título N» | Sí (`ui_main.rs:776-834`) | ✅ Hecho en la Fase 19 (`tabs.rs`; e2e `pestañas`) |
-| Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT, C#, VB) | Sí, en pestañas de la vista de código: `.js .mjs .json .xml .svg .less .scss .php .txt .md .cs .vb`, además de `.css` y las páginas (`filekind.rs`) | Sí, 12 tipos (`data.rs:282`) | ✅ Hecho en la Fase 8 (`.cs` y `.vb` se añadieron en la Fase 15). Solo archivos del sitio y de hasta 1 MB (las hojas y las páginas, sin tope). Color aproximado: JS y JSON con su lector, XML y SVG como marcado, LESS y SCSS como CSS, C# y VB con su lector, PHP, TXT y MD sin color. Solo las hojas `.css` llegan al lienzo desde su pestaña; un `.svg` abierto se sigue sirviendo del disco, como imagen |
+| Editar otros tipos (JS, PHP, JSON, XML, SVG, LESS/SCSS, TXT, C#, VB) | Sí, en pestañas de la vista de código: `.js .mjs .json .xml .svg .less .scss .php .txt .md .cs .vb`, además de `.css` y las páginas (`filekind.rs`) | Sí, 12 tipos (`data.rs:282`) | ✅ Hecho en la Fase 8 (`.cs` y `.vb` se añadieron en la Fase 15). Solo archivos del sitio y de hasta 1 MB (las hojas y las páginas, sin tope). Color aproximado: JS y JSON con su lector, XML y SVG como marcado, LESS y SCSS como CSS, C# y VB con su lector, PHP con el HTML de alrededor (Fase 23), TXT y MD sin color. Solo las hojas `.css` llegan al lienzo desde su pestaña; un `.svg` abierto se sigue sirviendo del disco, como imagen |
 | Páginas de servidor (.aspx, .ascx, .master) | Sí: se abren como páginas, con lienzo y vista de código, desde Archivos, Abrir, Recientes y Buscar en el sitio. El código de servidor (bloques `<% … %>` y etiquetas con prefijo, como `asp:`) no se dibuja y se conserva letra por letra al guardar, con su BOM y sus fines de línea; desde el diseño no se puede cambiar, solo desde la vista de código. Una página de contenido solo se edita dentro de sus regiones (`server.rs`, `source.rs`) | No (petición externa, incidencia n.º 1) | ✅ Hecha en la Fase 15, fuera de la paridad. Límites: los controles no se dibujan ni salen en el árbol; una página de contenido se ve sin su página maestra; Limpiar, Indentar, Reducir, plantillas y vista previa en el navegador no se ofrecen; sin color ni sugerencias para el C# o el VB de dentro de un bloque; no se crean desde Archivos |
 | Diálogo Nuevo con maquetas iniciales (5) | No: página en blanco | Sí (`data.rs:314-334`) | ✅ Hecho en la Fase 6: **Archivo → Nuevo** y la pantalla de inicio ofrecen cuatro maquetas (en blanco, básica, dos columnas y portada), con el texto de ejemplo siempre en inglés y `lang="en"` en las cuatro, también la página en blanco (`starters.rs`). La que dependía de un framework CSS externo no se portó |
 | Pantalla de inicio con recientes | No | Sí (`ui_main.rs:711-772`) | ✅ Hecho en la Fase 6; desde la Fase 19, al arrancar se reabren las pestañas de la última sesión (ver la fila de la sesión, más abajo) y, si no hay nada que reabrir, aparece la pantalla de inicio (recientes, Nuevo y Abrir), que se cierra con Esc |
@@ -85,14 +85,14 @@ reescriben.
 | Arrastrar para mover, con validación de anidado | Sí (`tags.rs:212`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
 | Copiar / pegar elementos | Sí, texto original (`source.rs:685-719`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
-| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) | 🔁 Fase 23: 414 y 1280. El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × escala × zoom y la página sigue viendo el ancho anunciado; si el marco no cabe en el lienzo, la franja de la barra lo avisa («1024 px → 341 px») |
+| Anchos de vista (375/414/768/1024/1280/completo) | Sí | Sí (+414, 1280) | ✅ Hecho en la Fase 23: 414 y 1280 en Vista → Ancho de prueba; la barra sigue con cuatro botones (414 marca el de móvil y 1280 el de escritorio, y su ayuda dice el ancho real). El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × escala × zoom y la página sigue viendo el ancho anunciado; si el marco no cabe en el lienzo, la franja de la barra lo avisa («1024 px → 341 px») |
 | Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (se guarda desde la Fase 16) | Código / dividida / en vivo, orientación y tamaño guardados | ✅ Temiktli (la disposición y el divisor se guardan desde la Fase 16) |
 
 ### 1.5 Vista de código
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; C# y VB (archivos `.cs` y `.vb`); los bloques `<% … %>` de una página de servidor, en un color propio; PHP, TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lector propio de PHP, 🔁 Fase 23; los de LESS y SCSS, aplazados; C#, VB y los bloques de servidor, en la Fase 15) |
+| Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; C# y VB (archivos `.cs` y `.vb`); los bloques `<% … %>` de una página de servidor, en un color propio; PHP con el HTML de alrededor; TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lector propio de PHP en la Fase 23: bloques también entre atributos, en valores, `<style>` y `<script>`, heredoc y nowdoc; los de LESS y SCSS, aplazados; C#, VB y los bloques de servidor, en la Fase 15) |
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
 | Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
 | **Expandir abreviatura con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
@@ -130,7 +130,7 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs:187-454`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto) |
+| Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs:187-454`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto). La Fase 23 añade las etiquetas que no se cierran, que sobran o que están fuera de sitio, con su línea, solo donde html5ever reparó la página (`tagcheck.rs`) |
 | Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; `clean_up_html` no aporta reglas nuevas (§3.8) |
 | **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Enlaces del sitio, con páginas huérfanas, sobre `relink::scan/resolve` |
 | Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
@@ -188,9 +188,8 @@ especificidad las sigue resolviendo el navegador; no se porta `selector_matches`
 | Reindentado | `format_source`: espacios siempre | `reformat.rs::indent_html` (tabulaciones) y `minify_html` |
 
 **Conclusión:** nada que portar; Temiktli cubre todo con un motor más sólido. Único
-candidato a idea: avisar de etiquetas **sin cerrar / cierres sueltos** en el texto original,
-que la revisión de Temiktli hoy no ve. Podría salir de `spanparse` si se quiere (diseñado en la
-Fase 23).
+candidato a idea: avisar de etiquetas **sin cerrar / cierres sueltos** en el texto original.
+Hecho en la Fase 23, sobre `spanparse`.
 
 ### 2.3 `doc.rs`
 
@@ -571,7 +570,14 @@ Detectados al leer el código; la migración los evita:
 | 21 | Buscar y reemplazar en las pestañas abiertas | Hecho (e2e `buscar`; el reemplazo, con su pregunta nativa, a mano) |
 | 22 | Archivos que no son UTF-8: abrir, editar, guardar y convertir; todo el sitio lee cada archivo en su codificación | Hecho (escenario e2e `codificación`) |
 | 22 | «Reemplazar en el sitio» con archivos que no son UTF-8 (pregunta nativa) | Pendiente de comprobar a mano |
-| 23 | Anchos de vista 414 y 1280, color para PHP y etiquetas mal cerradas en Revisión | Diseño escrito |
+| 23 | Anchos de vista 414 y 1280 | Hecho (e2e `zoom`) |
+| 23 | Color para PHP | Hecho (`highlight.test.js`; e2e `tipos`, con un `.php` en Windows-1252) |
+| 23 | Etiquetas mal cerradas en Revisión, con su línea; nota en fragmentos y páginas con código de servidor | Hecho (pruebas de `tagcheck.rs` y `lint.rs`, 3000 páginas generadas y 62 025 reales; e2e `etiquetas`) |
+
+Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
+21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;
+`review(Some(texto))` —con cambios, que vuelve a leer el texto— 37, 103 y 376 ms. `Document::parse` pasó
+de 20, 94 y 398 ms a 23, 98 y 409 ms (+3 %, por anotar dónde repara html5ever).
 
 ---
 

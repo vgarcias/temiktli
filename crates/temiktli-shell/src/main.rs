@@ -4703,7 +4703,8 @@ impl App {
                 self.close_menu(); // el aviso se ve en el código: el menú estorbaría
                 self.show_code();
                 self.activate(None);
-                self.page.pending_goto = Some((line, 1, 0));
+                // La vista de código cuenta líneas y columnas desde 0; el aviso, las líneas desde 1.
+                self.page.pending_goto = Some((line.saturating_sub(1), 0, 0));
             }
             FromWebview::GoToElement { id } => {
                 if self.page.doc.contains(id) {

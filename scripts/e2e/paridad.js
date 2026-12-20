@@ -13,7 +13,8 @@ const path = require('path');
 const EXE = path.resolve(process.argv[2] || 'target/debug/temiktli-shell.exe');
 // Fuera del repo: cada ejecución rehace aquí el sitio de prueba y la copia portable del programa.
 const WORK = path.resolve(process.argv[3] || path.join(os.tmpdir(), 'temiktli-e2e'));
-const PORT = 9333;
+// E2E_PORT: otro puerto, para ejecutar varias tandas a la vez (cada una con su carpeta de trabajo).
+const PORT = Number(process.env.E2E_PORT || 9333);
 // Todos los escenarios usan una copia portable del programa (con `portable.txt` a su lado): sus
 // datos (`config.json` con los recientes, `snippets.json`) quedan en `data/`, junto a la copia, y
 // la prueba nunca escribe en la carpeta de datos del usuario.
@@ -966,6 +967,9 @@ async function scenarioTypes(root) {
   const WIN = '// uno\r\n// dos\r\nconst marca = "crlf-abierto";\r\n';
   w('js/win.js', WIN);
   w('js/cerrado.js', '// uno\r\n// dos\r\nconst otra = "crlf-cerrado";\r\n');
+  // Un .php de un sitio antiguo, en Windows-1252, que declara su codificación con <meta>.
+  const PHP = '<?php $titulo = "Año"; ?><html><head><meta charset="windows-1252"></head><body><h1 class="<?= $clase ?>">Canción</h1></body></html>\n';
+  w('viejo.php', Buffer.from(PHP, 'latin1'));
   const s = await launch(APP, path.join(root, 'normal.html'), root);
   const status = () => s.toolbar.textContent('#status');
   const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
@@ -1063,6 +1067,10 @@ async function scenarioTypes(root) {
     await s.code.keyboard.press('Control+/');
     ok('Ctrl+/ en un .txt avisa de que no tiene comentarios', await until(async () => /no tiene comentarios/.test(await status()), 3000), await status());
     ok('…y no cambia nada', (await codeText(s)) === TXT, JSON.stringify(await codeText(s)));
+
+    ok('un .php en Windows-1252 se abre con sus tildes', await openTab('viejo.php') && await until(async () => (await codeText(s)) === PHP, 3000), JSON.stringify((await codeText(s)).slice(0, 80)));
+    colors = await hl('<?php');
+    ok('…con color de PHP: $titulo y $clase como variables', colors.includes('<span class="c-attr">$titulo</span>') && colors.includes('<span class="c-attr">$clase</span>') && has(colors, 'c-tag', 'c-server'), colors.slice(0, 300));
 
     // El lienzo solo ve desde su pestaña las hojas: un .svg abierto y sin guardar sigue llegándole
     // del disco, como imagen.
@@ -1659,6 +1667,64 @@ async function scenarioContrast(root) {
     ok('…ir a un elemento desde un aviso de Revisión, sí', await until(domShown, 4000));
     ok('…y el árbol lo tiene elegido', await until(async () => (await s.panel.$$eval('#dom .n[aria-selected="true"] .lbl', (ns) => ns.map((x) => x.textContent).join())).startsWith('p'), 4000), (await s.panel.$$eval('#dom .n[aria-selected="true"]', (ns) => ns.map((x) => x.textContent).join('|'))));
   } finally { await close(s); }
+}
+
+// Revisión: las etiquetas mal cerradas, con su línea; la nota de los fragmentos.
+async function scenarioTags(root) {
+  console.log('\n● Etiquetas mal cerradas en Revisión (cierres.html)');
+  const file = path.join(root, 'cierres.html');
+  fs.writeFileSync(file, '<!DOCTYPE html>\r\n<html lang="es">\r\n<head><meta charset="utf-8"><title>Cierres</title></head>\r\n<body>\r\n<h1>Título ñandú</h1></div>\r\n<div class="clear"/>\r\n<p>Texto</p>\r\n</body>\r\n</html>\r\n');
+  fs.writeFileSync(path.join(root, 'trozo.html'), '<div class="menu"><a href="index.html">Inicio</a></div>\n');
+  const s = await launch(APP, file, root);
+  const rows = () => s.popup.$$eval('#rlist .issue', (r) => r.map((x) => x.textContent).join(' | '));
+  const summary = () => s.popup.textContent('#rsummary');
+  // Abre Revisión aunque el menú se hubiera quedado abierto (`openMenu` lo cerraría).
+  const reviewMenu = async () => {
+    await s.popup.keyboard.press('Escape');
+    await sleep(300);
+    for (let i = 0; i < 2; i++) {
+      await openMenu(s, 'review');
+      if (await s.popup.waitForSelector('#m-review:not([hidden])', { timeout: 1500 }).catch(() => null)) return;
+    }
+    throw new Error('Revisión no se abre');
+  };
+  const review = async () => {
+    await reviewMenu();
+    await s.popup.click('#review');
+    await until(async () => /contraste/.test(await summary()) && !/midiendo/.test(await summary()), 6000);
+  };
+  const caretLine = () => s.code.$eval('#src', (t) => t.value.slice(0, t.selectionStart).split('\n').length);
+  try {
+    await until(() => s.canvas.$('h1'), 5000);
+    await review();
+    const text = await rows();
+    ok('Revisión: el <div/> que no se cierra, en la línea 6', /<div\/> de la línea 6 no se cierra/.test(text), text);
+    ok('…y el </div> de más, en la línea 5', /<\/div> de la línea 5 sobra/.test(text), text);
+    await s.popup.click('#rlist .issue:has-text("línea 6") .go', { timeout: 3000 });
+    ok('ir al primero elige el div', await until(async () => (await currentCrumb(s)).startsWith('div'), 4000), await currentCrumb(s));
+    await reviewMenu();
+    await s.popup.click('#rlist .issue:has-text("línea 5") .go', { timeout: 3000 });
+    ok('ir al otro lleva el cursor del código a la línea 5', await until(async () => (await caretLine()) === 5, 4000), String(await caretLine()));
+    // Editar en el lienzo sin guardar: la revisión mira el texto de ahora.
+    await s.canvas.dblclick('h1');
+    await until(() => s.canvas.$eval('h1', (h) => h.isContentEditable));
+    await s.canvas.keyboard.press('End');
+    await s.canvas.keyboard.type(' bis');
+    await s.canvas.click('p');
+    await until(async () => (await codeTabs(s)).some((t) => t.includes('●')), 4000);
+    await review();
+    const after = await rows();
+    ok('con cambios sin guardar, las líneas siguen bien', /línea 6 no se cierra/.test(after) && /línea 5 sobra/.test(after), after);
+    await s.popup.keyboard.press('Escape');
+  } finally { await close(s); }
+  const f = await launch(APP, path.join(root, 'trozo.html'), root);
+  try {
+    await until(() => f.canvas.$('a'), 5000);
+    await openMenu(f, 'review');
+    await f.popup.waitForSelector('#m-review:not([hidden])');
+    await f.popup.click('#review');
+    ok('un trozo sin doctype ni <html>: Revisión dice que es un fragmento', await until(async () => /fragmento/.test(await f.popup.textContent('#rsummary')), 5000), await f.popup.textContent('#rsummary'));
+  } finally { await close(f); }
 }
 
 async function scenarioEol(root) {
@@ -3375,6 +3441,26 @@ async function scenarioZoom(root) {
     await s.popup.waitForSelector('#m-view:not([hidden])');
     await s.popup.click('#codefirst-toggle');
     ok('…y sin «Código primero», a la derecha', !!(await until(async () => !(await codeIsLeft()), 4000)), JSON.stringify([await left(s.code), await left(s.canvas)]));
+    // Los anchos de 414 y 1280: en Vista, y en la barra marcan el botón de móvil o el de escritorio.
+    const mobile = () => s.toolbar.$eval('#viewport [data-width="375"]', (b) => [b.getAttribute('aria-checked'), b.title]);
+    const clip = () => s.toolbar.evaluate(() => { const c = document.getElementById('cliptag'); return c.hidden ? '' : c.textContent; });
+    await s.popup.keyboard.press('Escape');
+    await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'SetLayout', layout: 'below' })));
+    await sleep(400);
+    await openMenu(s, 'view');
+    await s.popup.waitForSelector('#m-view:not([hidden])');
+    await s.popup.click('#m-view [data-sub="viewport"]');
+    await s.popup.click('#sub-viewport [data-value="414"]');
+    ok('Vista → Ancho de prueba → 414: el lienzo mide 414', !!(await until(async () => (await s.canvas.evaluate(() => innerWidth)) === 414, 4000)), String(await s.canvas.evaluate(() => innerWidth)));
+    const m = await mobile();
+    ok('…el botón de móvil queda marcado y su ayuda dice 414', m[0] === 'true' && /414 px/.test(m[1]), JSON.stringify(m));
+    await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'SetLayout', layout: 'side' })));
+    await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'SetViewport', width: 1280 })));
+    ok('1280 al lado, donde no cabe: sale el aviso de recorte', !!(await until(async () => /^1280 px/.test(await clip()), 4000)), await clip());
+    const desk = await s.toolbar.$eval('#viewport [data-width="1024"]', (b) => [b.getAttribute('aria-checked'), b.title]);
+    ok('…y marca el botón de escritorio, con 1280 en su ayuda', desk[0] === 'true' && /1280 px/.test(desk[1]), JSON.stringify(desk));
+    ok('…y el de móvil vuelve a decir 375', /375 px/.test((await mobile())[1]), JSON.stringify(await mobile()));
+    await s.popup.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'SetViewport', width: null })));
   } finally { await close(s); }
 }
 
@@ -3926,7 +4012,7 @@ async function scenarioEncoding(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
