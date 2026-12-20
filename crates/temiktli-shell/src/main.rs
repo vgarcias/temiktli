@@ -1677,6 +1677,35 @@ fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<PathBuf, String> {
 /// El interior que Propiedades ofrece para editar y si era demasiado grande (`inner_html`, `inner_large`).
 type InnerShown = (Option<String>, bool);
 
+/// Revisa `page`: sin cambios sin guardar, con lo que se analizó al abrirla o al guardarla; con
+/// cambios, con su texto actual.
+fn review_page(page: &Page) -> temiktli_core::Review {
+    if page.dirty {
+        page.doc.review(Some(&page.doc.to_saved_html().html))
+    } else {
+        page.doc.review(None)
+    }
+}
+
+/// Añade a `issues` los textos de poco contraste que midió el lienzo, y los deja en el orden del archivo.
+fn add_contrast(issues: &mut Vec<Issue>, doc: &Document, items: Vec<ContrastItem>) {
+    for it in items {
+        let (min, size) = if it.large { (3.0, t("lint.contrast_size_large")) } else { (4.5, t("lint.contrast_size_normal")) };
+        issues.push(Issue {
+            id: Some(it.id),
+            severity: Severity::Warning,
+            category: Category::Accessibility,
+            rule: "contrast".into(),
+            message: t!("lint.contrast", ratio = it.ratio, min = min, size = size, fg = it.fg, bg = it.bg),
+            // Mejorar el contraste es una decisión de diseño (qué color usar): sin arreglo mecánico.
+            fix: None,
+            line: None,
+            pos: doc.written_at(it.id),
+        });
+    }
+    temiktli_core::sort_issues(issues);
+}
+
 /// Anchos que ofrece el selector del panel. Cualquier otro valor se rechaza.
 const VIEWPORT_PRESETS: &[u32] = &[375, 768, 1024];
 
@@ -3823,7 +3852,9 @@ impl App {
     /// Revisa el documento: las reglas de HTML salen al instante y el contraste, que lo mide
     /// el lienzo, llega después en `Contrast`.
     fn start_review(&mut self) {
-        self.page.review = Some((self.page.doc_version, self.page.doc.lint()));
+        let review = review_page(&self.page);
+        self.page.review = Some((self.page.doc_version, review.issues));
+        self.page.review_note = review.tags.note();
         self.page.contrast = None;
         self.send_review(None);
         eval(&self.canvas, MEASURE_CONTRAST);
@@ -3907,21 +3938,7 @@ impl App {
         let Some((_, issues)) = self.page.review.as_mut().filter(|(v, _)| *v == version && measuring) else {
             return;
         };
-        for it in items {
-            let (min, size) = if it.large { (3.0, t("lint.contrast_size_large")) } else { (4.5, t("lint.contrast_size_normal")) };
-            issues.push(Issue {
-                id: Some(it.id),
-                severity: Severity::Warning,
-                category: Category::Accessibility,
-                rule: "contrast".into(),
-                message: t!("lint.contrast", ratio = it.ratio, min = min, size = size, fg = it.fg, bg = it.bg),
-                // Mejorar el contraste es una decisión de diseño (qué color usar): sin arreglo mecánico.
-                fix: None,
-                line: None,
-                pos: None,
-            });
-        }
-        issues.sort_by_key(|i| (i.severity, i.id.unwrap_or(0)));
+        add_contrast(issues, &self.page.doc, items);
         self.page.contrast = Some((checked, skipped));
         self.send_review(self.page.contrast);
     }
@@ -3931,6 +3948,7 @@ impl App {
         let Some((_, issues)) = &self.page.review else { return };
         let json = serde_json::json!({
             "issues": issues,
+            "note": self.page.review_note,
             "contrast": contrast.map(|(checked, skipped)| serde_json::json!({ "checked": checked, "skipped": skipped })),
         });
         eval(&self.popup, &format!("window.__popup && window.__popup.review({json})"));
@@ -4681,6 +4699,12 @@ impl App {
                 None => self.status = t!("status.layout_unsupported", layout = layout),
             },
             FromWebview::Select { id, .. } => self.select_element(id),
+            FromWebview::GoToLine { line } => {
+                self.close_menu(); // el aviso se ve en el código: el menú estorbaría
+                self.show_code();
+                self.activate(None);
+                self.page.pending_goto = Some((line, 1, 0));
+            }
             FromWebview::GoToElement { id } => {
                 if self.page.doc.contains(id) {
                     self.select_element(id);
@@ -6090,6 +6114,37 @@ pub(crate) mod tests {
         }
         std::fs::write(&path, encoding.encode(&doc.to_saved_html().html).unwrap()).unwrap();
         std::fs::read(&path).unwrap()
+    }
+
+    #[test]
+    fn the_review_uses_the_current_text_only_with_unsaved_changes() {
+        let html = "<!DOCTYPE html><html><body><h1>a</h1>\n</div></body></html>";
+        let mut page = Page::new(1, Document::parse(html), None, None, FileEncoding::UTF8, Eol::Lf);
+        let line = |page: &Page| review_page(page).issues.iter().find(|i| i.rule == "stray-end-tag").and_then(|i| i.line);
+        assert_eq!(line(&page), Some(2));
+        let h1 = page.doc.find_tag("h1").unwrap();
+        page.history.execute(&mut page.doc, Box::new(SetText::new(h1, "uno\ndos".into()))).unwrap();
+        page.dirty = true;
+        assert_eq!(line(&page), Some(3), "cuenta el salto de línea que se escribió");
+    }
+
+    #[test]
+    fn contrast_issues_keep_the_order_of_the_file() {
+        let html = "<!DOCTYPE html><html><body><p>a</p>\n</div><p>b</p></body></html>";
+        let doc = Document::parse(html);
+        let mut issues = doc.review(None).issues;
+        let ids: Vec<NodeId> = ["<p>a", "<p>b"].iter().map(|p| doc.element_at(html, html.find(p).unwrap() + 1).unwrap()).collect();
+        let item = |id| ContrastItem { id, ratio: 2.0, fg: "#777".into(), bg: "#888".into(), large: false };
+        add_contrast(&mut issues, &doc, vec![item(ids[1]), item(ids[0])]);
+        let warnings: Vec<(&str, Option<usize>)> =
+            issues.iter().filter(|i| i.severity == Severity::Warning && i.pos.is_some()).map(|i| (i.rule.as_str(), i.pos)).collect();
+        let rules: Vec<&str> = warnings.iter().map(|w| w.0).collect();
+        assert_eq!(rules, ["contrast", "stray-end-tag", "contrast"], "{warnings:?}");
+    }
+
+    #[test]
+    fn a_review_without_an_element_goes_to_its_line() {
+        assert!(POPUP_HTML_SRC.contains("GoToLine") && POPUP_HTML_SRC.contains("data.note"));
     }
 
     #[test]

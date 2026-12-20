@@ -87,6 +87,8 @@ pub(crate) struct Page {
     /// Última revisión y la versión del documento sobre la que se hizo (`None` = sin
     /// revisión vigente). Los ids que contiene solo valen mientras el documento no cambie.
     pub(crate) review: Option<(u32, Vec<Issue>)>,
+    /// Por qué esa revisión no comprobó las etiquetas mal cerradas, si no lo hizo.
+    pub(crate) review_note: Option<String>,
     /// Lo que midió el lienzo del contraste en esa revisión (comprobados, omitidos); `None`
     /// mientras mide. Con ella se vuelve a mostrar la revisión al volver a la página.
     pub(crate) contrast: Option<(usize, usize)>,
@@ -147,6 +149,7 @@ impl Page {
             locks: None,
             lock_told: false,
             review: None,
+            review_note: None,
             contrast: None,
             span_index: None,
             code_dirty: true,

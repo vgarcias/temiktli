@@ -222,6 +222,7 @@
       "contrast_skipped": " (pominięto {n}: tło z obrazem lub niemierzalny kolor)",
       "category_accessibility": "dostępność",
       "category_html": "html",
+      "go_to_line": "Przejdź do wiersza w kodzie",
       "go_to_element": "Przejdź do elementu",
       "fix": "Napraw · {label}",
       "fix_title": "Stosuje się do dokumentu i można cofnąć"

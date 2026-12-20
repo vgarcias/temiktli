@@ -222,6 +222,7 @@
       "contrast_skipped": " ({n} ignorati: sfondo con immagine o colore non misurabile)",
       "category_accessibility": "accessibilità",
       "category_html": "html",
+      "go_to_line": "Vai alla riga nel codice",
       "go_to_element": "Vai all'elemento",
       "fix": "Correggi · {label}",
       "fix_title": "Si applica al documento e si può annullare"

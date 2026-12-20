@@ -1175,15 +1175,20 @@
       (data.contrast.skipped ? t('menu.review.contrast_skipped', { n: data.contrast.skipped }) : '');
     summary.className = 'empty';
     summary.textContent = text;
+    // Por qué no se comprobaron las etiquetas mal cerradas: que no parezca que están bien.
+    if (data.note && !stale) summary.append(el('div', { className: 'note', textContent: data.note }));
     issues.forEach((i, index) => {
       const [icon, cls] = SEVERITY[i.severity];
       const row = el('div', { className: 'issue ' + cls });
-      const go = el('button', { className: 'go msg', disabled: !!stale || i.id === null });
+      const go = el('button', { className: 'go msg', disabled: !!stale || (i.id === null && !i.line) });
       go.append(i.message);
       go.append(el('span', { className: 'tag', textContent: t(i.category === 'accessibility' ? 'menu.review.category_accessibility' : 'menu.review.category_html') + ' · ' + i.rule }));
       if (i.id !== null) {
         go.title = t('menu.review.go_to_element');
         go.addEventListener('click', () => send({ type: 'GoToElement', id: i.id }));
+      } else if (i.line) {
+        go.title = t('menu.review.go_to_line');
+        go.addEventListener('click', () => send({ type: 'GoToLine', line: i.line }));
       }
       const body = el('div', { className: 'body' }, go);
       if (i.fix) {

@@ -903,6 +903,8 @@ mod tests {
         assert!(matches!(m, FromWebview::OpenLanguagesFolder));
         let m: FromWebview = serde_json::from_str(r#"{"type":"FixIssue","index":4}"#).unwrap();
         assert!(matches!(m, FromWebview::FixIssue { index: 4 }));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"GoToLine","line":7}"#).unwrap();
+        assert!(matches!(m, FromWebview::GoToLine { line: 7 }));
         let m: FromWebview = serde_json::from_str(
             r#"{"type":"ReplaceInSite","count":3,"files":[{"path":"a.css","from_len":4,"text":"b{}"}]}"#,
         )

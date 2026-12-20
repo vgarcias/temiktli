@@ -32,6 +32,9 @@ pub enum FromWebview {
     /// Ir al elemento de un aviso de Revisión: como `Select`, y además muestra la sección DOM del
     /// panel si Preferencias la ocultó (un clic en el lienzo no lo hace).
     GoToElement { id: NodeId },
+    /// Ir a la línea `line` (desde 1) de la página en la vista de código: un aviso de Revisión que
+    /// no tiene elemento, como un cierre de más.
+    GoToLine { line: usize },
     EditText { id: NodeId, text: String },
     SetAttr { id: NodeId, name: String, value: Option<String> },
     /// Inserta un elemento nuevo relativo a la selección.

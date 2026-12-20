@@ -222,6 +222,7 @@
       "contrast_skipped": " ({n} übersprungen: Bildhintergrund oder nicht messbare Farbe)",
       "category_accessibility": "Barrierefreiheit",
       "category_html": "html",
+      "go_to_line": "Zur Zeile im Code",
       "go_to_element": "Zum Element",
       "fix": "Beheben · {label}",
       "fix_title": "Wird auf das Dokument angewendet und kann rückgängig gemacht werden"
