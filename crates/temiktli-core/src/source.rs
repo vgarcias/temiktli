@@ -17,6 +17,7 @@ use crate::protocol::NodeId;
 use crate::server::{self, Dialect, FILL};
 use crate::tags::is_phrasing_tag;
 use crate::spanparse::{ParsedElem, TagScan, parse_spans};
+use crate::tagcheck::{TagNote, tag_notes};
 use markup5ever_rcdom::{Handle, NodeData};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -178,6 +179,8 @@ pub(crate) struct ElemSrc {
 pub(crate) struct SourceMap {
     text: String,
     elems: HashMap<NodeId, ElemSrc>,
+    /// Las etiquetas mal cerradas del texto, con el elemento al que se refieren.
+    notes: Vec<(TagNote, Option<NodeId>)>,
 }
 
 pub(crate) enum ChildKind {
@@ -263,11 +266,30 @@ impl SourceMap {
                 },
             );
         }
-        Some(SourceMap { text: src.to_string(), elems })
+        let notes = tag_notes(&spans).into_iter().map(|n| {
+            let id = n.element.map(|k| tree[k].0);
+            (n, id)
+        });
+        Some(SourceMap { text: src.to_string(), elems, notes: notes.collect() })
     }
 
     /// ¿Tiene el elemento etiqueta propia en el texto? (`false` en los implícitos: `html`,
     /// `head`, `body`, `tbody`… que el parser crea sin que estén escritos.)
+    /// El texto que se leyó.
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Las etiquetas mal cerradas, en el orden del texto.
+    pub(crate) fn tag_notes(&self) -> &[(TagNote, Option<NodeId>)] {
+        &self.notes
+    }
+
+    /// Dónde empieza la etiqueta de inicio de `id`, si está escrita.
+    pub(crate) fn tag_start(&self, id: NodeId) -> Option<usize> {
+        Some(self.elems.get(&id)?.start.as_ref()?.start)
+    }
+
     pub(crate) fn has_own_tag(&self, id: NodeId) -> bool {
         self.elems.get(&id).is_some_and(|e| e.start.is_some())
     }

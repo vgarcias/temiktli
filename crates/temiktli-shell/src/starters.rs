@@ -165,6 +165,9 @@ mod tests {
             let issues = Document::parse(&html).lint();
             let counts = ReviewCounts::of(&issues);
             assert_eq!((counts.errors, counts.warnings), (0, 0), "{kind}: {issues:#?}");
+            let review = Document::parse(&html).review(None);
+            assert_eq!(review.tags, temiktli_core::TagCheck::Done, "{kind}");
+            assert!(review.issues.iter().all(|i| !i.rule.ends_with("-tag")), "{kind}: {:#?}", review.issues);
         }
     }
 

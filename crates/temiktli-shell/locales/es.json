@@ -993,6 +993,17 @@
   },
 
   "lint": {
+    "unclosed_tag": "<{tag}> de la línea {line} no se cierra.",
+    "unclosed_slash": "<{tag}/> de la línea {line} no se cierra: en HTML, la barra final no cierra un <{tag}>.",
+    "stray_end_tag": "</{tag}> de la línea {line} sobra: no hay ningún <{tag}> abierto.",
+    "stray_p": "</p> de la línea {line} sobra: un bloque, como un <div> o una lista, ya había cerrado el párrafo. El navegador añade otro vacío.",
+    "stray_br": "</br> de la línea {line} no existe: el navegador lo lee como <br>.",
+    "misplaced_tag": "<{tag}> de la línea {line} está donde HTML no lo permite: el navegador lo recoloca o lo ignora.",
+    "misplaced_end_tag": "</{tag}> de la línea {line} está donde HTML no lo permite: el navegador lo recoloca o lo ignora.",
+    "repeated": " (y {n} más como este)",
+    "tags_fragment": "Etiquetas sin comprobar: es un fragmento de otra página.",
+    "tags_server_code": "Etiquetas sin comprobar: la página tiene código de servidor que puede abrirlas o cerrarlas.",
+    "tags_unlocated": "Etiquetas sin comprobar: no se pudieron localizar en el texto.",
     "summary_ok": "sin problemas",
     "doctype": "Falta <!DOCTYPE html> al principio: sin él el navegador usa el modo de compatibilidad (quirks) y la página puede verse distinta.",
     "lang": "<html> no tiene el atributo lang (por ejemplo lang=\"es\"): los lectores de pantalla no sabrían con qué idioma pronunciar el texto.",

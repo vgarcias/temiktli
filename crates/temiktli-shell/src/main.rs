@@ -3917,6 +3917,8 @@ impl App {
                 message: t!("lint.contrast", ratio = it.ratio, min = min, size = size, fg = it.fg, bg = it.bg),
                 // Mejorar el contraste es una decisión de diseño (qué color usar): sin arreglo mecánico.
                 fix: None,
+                line: None,
+                pos: None,
             });
         }
         issues.sort_by_key(|i| (i.severity, i.id.unwrap_or(0)));

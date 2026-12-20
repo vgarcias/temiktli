@@ -29,7 +29,7 @@ pub use dom::{Document, ID_ATTR, MAX_INNER_HTML, is_void, valid_attr_name};
 pub use emmet::{Expansion, expand_abbreviation};
 pub use i18n::{t, tn, tnr, tr};
 pub use tags::{CATEGORIES as TAG_CATEGORIES, Category as TagCategory, is_insertable, menu_json as tag_menu_json};
-pub use lint::{Category, Fix, FixAction, Issue, ReviewCounts, Severity};
+pub use lint::{Category, Fix, FixAction, Issue, Review, ReviewCounts, Severity, TagCheck, sort_issues};
 pub use reformat::{indent_html, minify_html};
 pub use server::Dialect;
 pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineItem, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};

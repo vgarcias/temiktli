@@ -993,6 +993,17 @@
   },
 
   "lint": {
+    "unclosed_tag": "<{tag}> in Zeile {line} wird nicht geschlossen.",
+    "unclosed_slash": "<{tag}/> in Zeile {line} wird nicht geschlossen: In HTML schließt der Schrägstrich am Ende kein <{tag}>.",
+    "stray_end_tag": "</{tag}> in Zeile {line} ist überzählig: Es ist kein <{tag}> geöffnet.",
+    "stray_p": "</p> in Zeile {line} ist überzählig: Ein Block wie ein <div> oder eine Liste hatte den Absatz schon geschlossen. Der Browser fügt einen leeren hinzu.",
+    "stray_br": "</br> in Zeile {line} gibt es nicht: Der Browser liest es als <br>.",
+    "misplaced_tag": "<{tag}> in Zeile {line} steht, wo HTML es nicht erlaubt: Der Browser verschiebt oder ignoriert es.",
+    "misplaced_end_tag": "</{tag}> in Zeile {line} steht, wo HTML es nicht erlaubt: Der Browser verschiebt oder ignoriert es.",
+    "repeated": " (und {n} weitere wie dieses)",
+    "tags_fragment": "Tags nicht geprüft: Dies ist ein Ausschnitt einer anderen Seite.",
+    "tags_server_code": "Tags nicht geprüft: Die Seite enthält Servercode, der sie öffnen oder schließen kann.",
+    "tags_unlocated": "Tags nicht geprüft: Sie ließen sich im Text nicht finden.",
     "summary_ok": "keine Probleme",
     "doctype": "<!DOCTYPE html> fehlt am Anfang: ohne ihn verwendet der Browser den Kompatibilitätsmodus (Quirks) und die Seite kann anders aussehen.",
     "lang": "<html> hat kein lang-Attribut (zum Beispiel lang=\"de\"): Screenreader wüssten nicht, in welcher Sprache sie den Text vorlesen sollen.",

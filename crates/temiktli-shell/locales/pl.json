@@ -993,6 +993,17 @@
   },
 
   "lint": {
+    "unclosed_tag": "<{tag}> w wierszu {line} nie jest zamknięty.",
+    "unclosed_slash": "<{tag}/> w wierszu {line} nie jest zamknięty: w HTML końcowy ukośnik nie zamyka <{tag}>.",
+    "stray_end_tag": "</{tag}> w wierszu {line} jest zbędny: żaden <{tag}> nie jest otwarty.",
+    "stray_p": "</p> w wierszu {line} jest zbędny: blok, na przykład <div> albo lista, już zamknął akapit. Przeglądarka dodaje pusty akapit.",
+    "stray_br": "</br> w wierszu {line} nie istnieje: przeglądarka czyta go jako <br>.",
+    "misplaced_tag": "<{tag}> w wierszu {line} stoi tam, gdzie HTML na to nie pozwala: przeglądarka go przenosi albo pomija.",
+    "misplaced_end_tag": "</{tag}> w wierszu {line} stoi tam, gdzie HTML na to nie pozwala: przeglądarka go przenosi albo pomija.",
+    "repeated": " (i jeszcze {n} takich samych)",
+    "tags_fragment": "Znaczniki niesprawdzone: to fragment innej strony.",
+    "tags_server_code": "Znaczniki niesprawdzone: strona zawiera kod serwera, który może je otwierać lub zamykać.",
+    "tags_unlocated": "Znaczniki niesprawdzone: nie udało się ich znaleźć w tekście.",
     "summary_ok": "bez problemów",
     "doctype": "Brakuje <!DOCTYPE html> na początku: bez niego przeglądarka używa trybu zgodności (quirks) i strona może wyglądać inaczej.",
     "lang": "<html> nie ma atrybutu lang (na przykład lang=\"pl\"): czytniki ekranu nie wiedziałyby, w jakim języku czytać tekst.",

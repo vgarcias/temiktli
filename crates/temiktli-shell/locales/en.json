@@ -993,6 +993,17 @@
   },
 
   "lint": {
+    "unclosed_tag": "<{tag}> on line {line} is never closed.",
+    "unclosed_slash": "<{tag}/> on line {line} is never closed: in HTML, a final slash does not close a <{tag}>.",
+    "stray_end_tag": "</{tag}> on line {line} is extra: no <{tag}> is open.",
+    "stray_p": "</p> on line {line} is extra: a block, such as a <div> or a list, had already closed the paragraph. The browser adds an empty one.",
+    "stray_br": "</br> on line {line} does not exist: the browser reads it as <br>.",
+    "misplaced_tag": "<{tag}> on line {line} is where HTML does not allow it: the browser moves it or ignores it.",
+    "misplaced_end_tag": "</{tag}> on line {line} is where HTML does not allow it: the browser moves it or ignores it.",
+    "repeated": " (and {n} more like this)",
+    "tags_fragment": "Tags not checked: this is a fragment of another page.",
+    "tags_server_code": "Tags not checked: the page has server code that can open or close them.",
+    "tags_unlocated": "Tags not checked: they could not be located in the text.",
     "summary_ok": "no problems",
     "doctype": "<!DOCTYPE html> is missing at the top: without it the browser uses compatibility (quirks) mode and the page may look different.",
     "lang": "<html> has no lang attribute (for example lang=\"en\"): screen readers would not know which language to pronounce the text in.",

@@ -476,6 +476,17 @@ pub(crate) fn cover_for_display(src: &str) -> Option<String> {
 }
 
 /// ¿Es el dato de un comentario HTML el de un comentario de servidor (`<%-- … --%>`)?
+/// ¿Hay algún bloque `<% … %>` con instrucciones, que pueda abrir o cerrar etiquetas según lo que
+/// pase al ejecutarlo? No lo son las expresiones (`<%=`, `<%:`, `<%#`, `<%$`), las directivas
+/// (`<%@`), los comentarios (`<%--`) ni `<%%>`. Si el código no se puede tapar, se da por que sí.
+pub(crate) fn has_statements(src: &str) -> bool {
+    let Some(covered) = cover(src) else { return true };
+    covered.pieces.iter().filter(|p| !matches!(p.kind, PieceKind::Tag { .. })).any(|p| {
+        let code = &src[p.range.clone()];
+        code.starts_with("<%") && !matches!(code.as_bytes().get(2), Some(b'=' | b':' | b'#' | b'$' | b'@' | b'-' | b'%'))
+    })
+}
+
 pub(crate) fn is_server_comment(data: &str) -> bool {
     data.strip_prefix('?').is_some_and(|r| r.chars().all(|c| matches!(c, FILL | '\n' | '\r')))
 }

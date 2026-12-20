@@ -5,6 +5,8 @@
 //! de la página y lo calcula el lienzo.
 
 use crate::dom::Document;
+use crate::source::SourceMap;
+use crate::tagcheck::{Hint, TagFault, TagNote};
 use crate::i18n;
 use crate::protocol::NodeId;
 use crate::{t, tn};
@@ -61,6 +63,53 @@ pub struct Issue {
     pub message: String,
     /// Cómo arreglarlo con un clic, si se puede.
     pub fix: Option<Fix>,
+    /// Línea (desde 1) de la etiqueta culpable, en los avisos de etiquetas mal cerradas.
+    #[serde(default)]
+    pub line: Option<usize>,
+    /// Dónde empieza su etiqueta en el texto revisado: para ordenar los avisos como el archivo.
+    #[serde(default)]
+    pub pos: Option<usize>,
+}
+
+/// Si se comprobaron las etiquetas mal cerradas y, si no, por qué.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TagCheck {
+    Done,
+    /// Un fragmento de otra página: lo que lo rodea está en otro archivo.
+    Fragment,
+    /// Código de servidor que puede abrir o cerrar etiquetas según lo que pase al ejecutarlo.
+    ServerCode,
+    /// No se pudieron localizar las etiquetas en el texto.
+    Unlocated,
+}
+
+impl TagCheck {
+    /// Lo que dice Revisión cuando no se comprobaron.
+    pub fn note(self) -> Option<String> {
+        match self {
+            TagCheck::Done => None,
+            TagCheck::Fragment => Some(t("lint.tags_fragment")),
+            TagCheck::ServerCode => Some(t("lint.tags_server_code")),
+            TagCheck::Unlocated => Some(t("lint.tags_unlocated")),
+        }
+    }
+}
+
+/// Resultado de `Document::review`.
+#[derive(Debug, Clone)]
+pub struct Review {
+    pub issues: Vec<Issue>,
+    pub tags: TagCheck,
+}
+
+/// Cuántos avisos iguales (misma regla y misma etiqueta) se enseñan antes de resumir el resto.
+const SAME_FAULT_SHOWN: usize = 20;
+
+/// Ordena los avisos: los más graves primero y, dentro de cada gravedad, como en el archivo (los
+/// que no tienen sitio en él, delante).
+pub fn sort_issues(issues: &mut [Issue]) {
+    issues.sort_by_key(|i| (i.severity, i.pos.unwrap_or(0), i.id.unwrap_or(0)));
 }
 
 /// Cuántos avisos hay de cada gravedad.
@@ -241,7 +290,7 @@ impl Document {
 
         let mut out = Vec::new();
         let mut push = |id: Option<NodeId>, severity, category, rule: &str, message: String| {
-            out.push(Issue { id, severity, category, rule: rule.to_string(), message, fix: None });
+            out.push(Issue { id, severity, category, rule: rule.to_string(), message, fix: None, line: None, pos: None });
         };
         use Category::{Accessibility as A, Validation as V};
         use Severity::{Error as E, Info as I, Warning as W};
@@ -486,6 +535,48 @@ impl Document {
         out
     }
 
+    /// `lint()` más las etiquetas mal cerradas, todo en el orden del archivo. `current` es el texto
+    /// actual si no es el que se leyó al abrir o al guardar (hay cambios sin guardar); se analiza
+    /// entonces, una vez.
+    pub fn review(&self, current: Option<&str>) -> Review {
+        let fresh;
+        let map = match current {
+            Some(text) => {
+                fresh = SourceMap::build(text, self);
+                fresh.as_ref()
+            }
+            None => self.source.as_ref(),
+        };
+        let mut issues = self.lint();
+        for issue in &mut issues {
+            issue.pos = issue.id.and_then(|id| map?.tag_start(id));
+        }
+        let tags = match map {
+            None => TagCheck::Unlocated,
+            Some(map) => {
+                let html = self.find_tag("html");
+                let own_html = html.is_some_and(|h| map.has_own_tag(h));
+                let has_doctype = self.dom.document.children.borrow().iter().any(|c| matches!(c.data, NodeData::Doctype { .. }));
+                if !own_html && (self.is_server() || !has_doctype) {
+                    TagCheck::Fragment
+                } else if self.is_server() && crate::server::has_statements(map.text()) {
+                    TagCheck::ServerCode
+                } else {
+                    issues.extend(tag_issues(map));
+                    TagCheck::Done
+                }
+            }
+        };
+        sort_issues(&mut issues);
+        issues.truncate(MAX_ISSUES);
+        Review { issues, tags }
+    }
+
+    /// Dónde empieza la etiqueta de `id` en el último texto leído (al abrir o al guardar).
+    pub fn written_at(&self, id: NodeId) -> Option<usize> {
+        self.source.as_ref()?.tag_start(id)
+    }
+
     /// El arreglo de un clic para este aviso, si lo hay.
     fn fix_for(&self, issue: &Issue) -> Option<Fix> {
         let set = |id: NodeId, name: &str, value: &str, label: String| Fix {
@@ -521,6 +612,54 @@ impl Document {
             _ => return None,
         })
     }
+}
+
+/// Los avisos de las etiquetas mal cerradas que encontró el mapa, con los repetidos resumidos.
+fn tag_issues(map: &SourceMap) -> Vec<Issue> {
+    let text = map.text();
+    let line_starts: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    let line_of = |at: usize| line_starts.partition_point(|&s| s <= at);
+    let rule_and_key = |note: &TagNote| match (note.fault, note.hint) {
+        (TagFault::Unclosed, Hint::SlashDoesNotClose) => ("unclosed-tag", "lint.unclosed_slash"),
+        (TagFault::Unclosed, _) => ("unclosed-tag", "lint.unclosed_tag"),
+        (TagFault::Stray, Hint::ParagraphAlreadyClosed) => ("stray-end-tag", "lint.stray_p"),
+        (TagFault::Stray, Hint::BrEndTag) => ("stray-end-tag", "lint.stray_br"),
+        (TagFault::Stray, _) => ("stray-end-tag", "lint.stray_end_tag"),
+        (TagFault::Misplaced, _) if note.is_end => ("misplaced-tag", "lint.misplaced_end_tag"),
+        (TagFault::Misplaced, _) => ("misplaced-tag", "lint.misplaced_tag"),
+    };
+    let mut total: HashMap<(&str, &str), usize> = HashMap::new();
+    for (note, _) in map.tag_notes() {
+        *total.entry((rule_and_key(note).0, note.tag.as_str())).or_insert(0) += 1;
+    }
+    let mut shown: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut out = Vec::new();
+    for (note, id) in map.tag_notes() {
+        let (rule, key) = rule_and_key(note);
+        let group = (rule, note.tag.as_str());
+        let count = shown.entry(group).or_insert(0);
+        *count += 1;
+        if *count > SAME_FAULT_SHOWN {
+            continue;
+        }
+        let line = line_of(note.at);
+        let mut message = t!(key, tag = note.tag, line = line);
+        // El último que se enseña de su grupo dice cuántos más hay.
+        if *count == SAME_FAULT_SHOWN && total[&group] > SAME_FAULT_SHOWN {
+            message.push_str(&t!("lint.repeated", n = total[&group] - SAME_FAULT_SHOWN));
+        }
+        out.push(Issue {
+            id: *id,
+            severity: Severity::Warning,
+            category: Category::Validation,
+            rule: rule.into(),
+            message,
+            fix: None,
+            line: Some(line),
+            pos: Some(note.at),
+        });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -714,6 +853,80 @@ mod tests {
     }
 
     const S: Dialect = Dialect::Server;
+
+    fn tag_issues(review: &Review) -> Vec<&Issue> {
+        review.issues.iter().filter(|i| i.rule.ends_with("-tag")).collect()
+    }
+
+    #[test]
+    fn a_review_says_the_line_and_the_element() {
+        let src = "<!DOCTYPE html>\r\n<html lang=\"es\">\r\n<body>\r\n<p>ñandú</p><div>\r\n</body></html>";
+        let doc = Document::parse(src);
+        let review = doc.review(None);
+        assert_eq!(review.tags, TagCheck::Done);
+        let found = tag_issues(&review);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let i = found[0];
+        assert_eq!((i.rule.as_str(), i.line, i.severity), ("unclosed-tag", Some(4), Severity::Warning));
+        assert_eq!(i.id, doc.find_tag("div"));
+        assert!(src[i.pos.unwrap()..].starts_with("<div>"));
+        assert!(i.fix.is_none());
+    }
+
+    #[test]
+    fn a_stray_end_tag_has_a_line_and_no_element() {
+        let src = "<!DOCTYPE html><html lang=\"es\"><body>\n<p>a</p>\n</div>\n</body></html>";
+        let review = Document::parse(src).review(None);
+        let found = tag_issues(&review);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!((found[0].rule.as_str(), found[0].id, found[0].line), ("stray-end-tag", None, Some(3)));
+        assert!(found[0].message.contains("</div>"), "{}", found[0].message);
+    }
+
+    #[test]
+    fn repeated_faults_are_summed_up() {
+        let cells = "<td><font>x</td>".repeat(100);
+        let src = format!("<!DOCTYPE html><html><body><img src=a.png><table><tr>{cells}</tr></table></body></html>");
+        let review = Document::parse(&src).review(None);
+        let fonts: Vec<&Issue> = review.issues.iter().filter(|i| i.rule == "unclosed-tag").collect();
+        assert_eq!(fonts.len(), 20);
+        assert!(fonts[19].message.ends_with(&t!("lint.repeated", n = 80)), "{}", fonts[19].message);
+        assert!(review.issues.iter().any(|i| i.rule == "img-alt"));
+    }
+
+    #[test]
+    fn issues_follow_the_order_of_the_file() {
+        let src = "<!DOCTYPE html><html lang=es><head><title>t</title></head><body><img src=a.png>\n</div>\n<img src=b.png></body></html>";
+        let review = Document::parse(src).review(None);
+        let warnings: Vec<usize> = review.issues.iter().filter(|i| i.severity == Severity::Warning).filter_map(|i| i.pos).collect();
+        assert!(warnings.windows(2).all(|w| w[0] <= w[1]), "{:?}", review.issues);
+        assert!(review.issues.iter().any(|i| i.rule == "stray-end-tag"));
+    }
+
+    #[test]
+    fn unsaved_edits_are_reviewed_in_the_current_text() {
+        let doc = Document::parse("<!DOCTYPE html><html><body><p>a</p></body></html>");
+        assert!(tag_issues(&doc.review(None)).is_empty());
+        let review = doc.review(Some("<!DOCTYPE html><html><body>\n</div><p>a</p></body></html>"));
+        let found = tag_issues(&review);
+        assert_eq!(found.iter().map(|i| (i.rule.as_str(), i.line)).collect::<Vec<_>>(), [("stray-end-tag", Some(2))]);
+    }
+
+    #[test]
+    fn fragments_and_server_code_are_not_judged() {
+        let check = |src: &str, d: Dialect| {
+            let review = Document::parse_in(src, d).review(None);
+            (review.tags, tag_issues(&review).len())
+        };
+        assert_eq!(check("<div><span>x</div>", Dialect::Html), (TagCheck::Fragment, 0));
+        let page = |code: &str| format!("<%@ Page Language=\"C#\" %><!DOCTYPE html><html><body>{code}<div><span>x</div></body></html>");
+        assert_eq!(check(&page("<% if (x) { %><p><% } %>"), S), (TagCheck::ServerCode, 0));
+        for code in ["<%: x %>", "<%= x %>", "<%# x %>", "<%$ x %>", "<%-- if --%>", ""] {
+            assert_eq!(check(&page(code), S), (TagCheck::Done, 1), "{code}");
+        }
+        let content = "<%@ Page MasterPageFile=\"a.master\" %><asp:Content runat=\"server\" ContentPlaceHolderID=\"m\"><div><span>x</div></asp:Content>";
+        assert_eq!(check(content, S), (TagCheck::Fragment, 0));
+    }
 
     fn server_rules(html: &str) -> Vec<String> {
         Document::parse_in(html, S).lint().into_iter().map(|i| i.rule).collect()

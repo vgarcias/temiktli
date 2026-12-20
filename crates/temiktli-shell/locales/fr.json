@@ -993,6 +993,17 @@
   },
 
   "lint": {
+    "unclosed_tag": "<{tag}> à la ligne {line} n’est pas fermé.",
+    "unclosed_slash": "<{tag}/> à la ligne {line} n’est pas fermé : en HTML, la barre finale ne ferme pas un <{tag}>.",
+    "stray_end_tag": "</{tag}> à la ligne {line} est en trop : aucun <{tag}> n’est ouvert.",
+    "stray_p": "</p> à la ligne {line} est en trop : un bloc, comme un <div> ou une liste, avait déjà fermé le paragraphe. Le navigateur en ajoute un vide.",
+    "stray_br": "</br> à la ligne {line} n’existe pas : le navigateur le lit comme <br>.",
+    "misplaced_tag": "<{tag}> à la ligne {line} est là où HTML ne le permet pas : le navigateur le déplace ou l’ignore.",
+    "misplaced_end_tag": "</{tag}> à la ligne {line} est là où HTML ne le permet pas : le navigateur le déplace ou l’ignore.",
+    "repeated": " (et {n} autres comme celui-ci)",
+    "tags_fragment": "Balises non vérifiées : c’est un fragment d’une autre page.",
+    "tags_server_code": "Balises non vérifiées : la page contient du code serveur qui peut les ouvrir ou les fermer.",
+    "tags_unlocated": "Balises non vérifiées : elles n’ont pas pu être localisées dans le texte.",
     "summary_ok": "aucun problème",
     "doctype": "<!DOCTYPE html> manque au début : sans lui le navigateur utilise le mode de compatibilité (quirks) et la page peut s'afficher différemment.",
     "lang": "<html> n'a pas d'attribut lang (par exemple lang=\"fr\") : les lecteurs d'écran ne sauraient pas dans quelle langue prononcer le texte.",
