@@ -26,6 +26,8 @@
   los anchos de prueba de 414 y 1280; un `.php` en Windows-1252 con su color;
 - archivos que no son UTF-8 (Windows-1252 y UTF-16): abrirlos, guardarlos en su codificación, lo que no
   cabe en ella, convertirlos a UTF-8 y buscar en ellos;
+- Indentar y Reducir en pestañas de CSS y JSON (deshacer de un paso, un JSON roto que no cambia y dice
+  su línea, los dos desactivados con un `.js`) y el CSS de un `<style>` con su `<!-- -->`;
 - modo portable.
 
 Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo. Todos
@@ -60,7 +62,7 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `externalizar`, `vista`, `insertar`,
-`arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar`, `codificación` y `etiquetas` (p. ej. `E2E_ONLY=subcarpeta`). Para ejecutar varias tandas a la vez, cada una con su carpeta de trabajo (el segundo argumento) y su puerto en `E2E_PORT` (de serie, 9333). `recientes` arranca la aplicación varias
+`arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar`, `codificación`, `etiquetas` y `formatear` (p. ej. `E2E_ONLY=subcarpeta`). Para ejecutar varias tandas a la vez, cada una con su carpeta de trabajo (el segundo argumento) y su puerto en `E2E_PORT` (de serie, 9333). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
 `.txt`, uno binario, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.

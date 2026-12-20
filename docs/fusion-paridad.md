@@ -101,7 +101,7 @@ reescriben.
 | Duplicar línea, cambiar mayúsculas, ir a línea | No | Sí | ✅ Hecho en la Fase 7: **Ctrl+D**, **Ctrl+Mayús+U** / **Ctrl+U** (la selección o la palabra del cursor) y **Ctrl+G**, que abre una barra donde se escribe `línea` o `línea:columna`. Cada cambio se deshace con un solo Ctrl+Z |
 | Editor rápido de etiqueta (Ctrl+T) | Propiedades cubre atributos | Sí (`ui_dialogs.rs:560`) | ⛔ No migrar (equivalente) |
 | Resaltar etiqueta pareja | No | Sí (`ui_main.rs:1114`) | ✅ Hecho en la Fase 7: con el cursor en el nombre de una etiqueta se recuadran ese nombre y el de su pareja. Las coincidencias de Buscar y la marca del elemento elegido en el lienzo tienen preferencia, y por encima de 300 000 caracteres no se calcula |
-| Formatear fuente | Indentar/Reducir todo el HTML (`reformat.rs`) | HTML (espacios, ignora tabulaciones), CSS, JSON | ✅ Temiktli; ➕ CSS/JSON (opcional, sin fase) |
+| Formatear fuente | Indentar/Reducir la pestaña activa: HTML (con el CSS de sus `<style>`), CSS, LESS, SCSS y JSON (`reformat.rs`, `fmtcss.rs`, `fmtjson.rs`) | HTML (espacios, ignora tabulaciones), CSS, JSON | ✅ Temiktli (CSS y JSON en la Fase 24: solo cambian los espacios y, al reducir, los comentarios, salvo `/*! */`; lo que no se entiende no se toca y la barra dice la línea) |
 
 ### 1.6 Buscar y reemplazar
 
@@ -460,8 +460,6 @@ y los guarda en la suya, byte a byte salvo lo editado.
   cuál es y en qué línea. Las entidades (`&rarr;`) que no se tocan siguen escritas como estaban.
 - **Archivo → Convertir a UTF-8** cambia también la declaración; si no hay ninguna, pone BOM a lo que lee
   el navegador. La barra de estado muestra la codificación cuando no es UTF-8.
-- **Pendientes menores**: convertir con cambios que obligan a reformatear no repite ese aviso, y un
-  `<meta>` dentro de un `<script>` o de un comentario de servidor se toma por una declaración.
 
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
@@ -573,11 +571,21 @@ Detectados al leer el código; la migración los evita:
 | 23 | Anchos de vista 414 y 1280 | Hecho (e2e `zoom`) |
 | 23 | Color para PHP | Hecho (`highlight.test.js`; e2e `tipos`, con un `.php` en Windows-1252) |
 | 23 | Etiquetas mal cerradas en Revisión, con su línea; nota en fragmentos y páginas con código de servidor | Hecho (pruebas de `tagcheck.rs` y `lint.rs`, 3000 páginas generadas y 62 025 reales; e2e `etiquetas`) |
+| 24 | Indentar y Reducir en pestañas de CSS, LESS, SCSS y JSON, y en los `<style>` de las páginas | Hecho (pruebas de `fmtcss.rs` y `fmtjson.rs` con 2000 hojas y 1000 valores generados; e2e `formatear`) |
+| 24 | Revisión: el contraste se ordena con el texto revisado; un arreglo lee la página una sola vez; «aunque el navegador lo acepta» | Hecho (pruebas de `main.rs` y `tagcheck.rs`) |
+| 24 | Codificación: un `<meta>` dentro de código no es una declaración; convertir avisa si reescribe la página | Hecho (pruebas de `encoding.rs` y `main.rs`) |
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;
 `review(Some(texto))` —con cambios, que vuelve a leer el texto— 37, 103 y 376 ms. `Document::parse` pasó
 de 20, 94 y 398 ms a 23, 98 y 409 ms (+3 %, por anotar dónde repara html5ever).
+
+Tiempos de la Fase 24 (publicación, el mejor de 7; páginas con un `<style>` de 40 reglas): indentar una
+página de 50, 200 y 800 KB pasa de 3,2–3,7, 15,6 y 65 ms a 3,5–4,2, 16,7 y 62 ms (lo que sube en las
+pequeñas es ordenar su `<style>`, trabajo nuevo); reducir, de 2,2, 9,0 y 41 ms a 2,6, 10,4 y 36 ms. Una
+hoja de 1 MB se indenta en 58–84 ms y se reduce en 43–63 ms. Un arreglo de Revisión en una página de
+781 KB con cambios baja de 681 a 395 ms: la página se lee una vez, en el mapa que la vista de código
+necesita de todos modos (revisar sin cambios, 125 ms; un mapa, 319 ms).
 
 ---
 

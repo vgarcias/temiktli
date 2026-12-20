@@ -4008,11 +4008,65 @@ async function scenarioEncoding(root) {
   } finally { await close(s); }
 }
 
+async function scenarioFormat(root) {
+  console.log('\n● Indentar y Reducir en pestañas de CSS y JSON, y en los <style> (normal.html)');
+  const w = (rel, data) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
+  const CSS = 'a{color:red;margin:0 auto}b>i,u{x:1}\n';
+  w('css/apretada.css', CSS);
+  w('datos.json', '{\n  "a": [1, 2.50],\n  "b": null\n}\n');
+  w('roto.json', '[1,\n2,\n]\n');
+  w('js/app.js', 'var a=1;\n');
+  w('estilo.html', '<!DOCTYPE html>\n<html lang="es">\n<head><meta charset="utf-8"><title>E</title><style><!--\nh1{color:red}p{margin:0}\n--></style></head>\n<body><h1>Hola</h1><p>x</p></body>\n</html>\n');
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const status = () => s.toolbar.textContent('#status');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const activeTab = () => s.toolbar.$eval('#tabs .tab.active', (t) => t.textContent).catch(() => '');
+  const openTab = async (rel) => {
+    await post({ type: 'OpenCss', path: rel });
+    return !!(await until(async () => (await activeTab()).includes(rel.split('/').pop()), 4000));
+  };
+  const showsText = (want) => until(async () => (await codeText(s)) === want, 4000);
+  try {
+    await until(() => s.canvas.$('body'), 5000);
+    ok('(abre la hoja apretada)', await openTab('css/apretada.css') && await showsText(CSS));
+    await post({ type: 'IndentHtml' });
+    const INDENTED = 'a {\n\tcolor: red;\n\tmargin: 0 auto;\n}\n\nb>i,\nu {\n\tx: 1;\n}\n';
+    ok('Indentar ordena la hoja de la pestaña, una declaración por línea', await showsText(INDENTED), JSON.stringify(await codeText(s)));
+    ok('…y la pestaña queda con cambios', !!(await until(async () => (await codeTabs(s)).some((t) => t.includes('apretada') && t.includes('●')), 3000)));
+    await post({ type: 'Undo' });
+    ok('Deshacer la deja como estaba, de un paso', await showsText(CSS), JSON.stringify(await codeText(s)));
+
+    ok('(abre el .json)', await openTab('datos.json'));
+    await post({ type: 'MinifyHtml' });
+    ok('Reducir deja el JSON en una línea, con cada valor tal cual', await showsText('{"a":[1,2.50],"b":null}'), JSON.stringify(await codeText(s)));
+
+    ok('(abre el .json roto)', await openTab('roto.json'));
+    await post({ type: 'IndentHtml' });
+    ok('un JSON roto no cambia y la barra dice la línea', await until(async () => /línea 3/.test(await status()), 3000) && (await codeText(s)) === '[1,\n2,\n]\n', await status());
+
+    ok('(abre el .js)', await openTab('js/app.js'));
+    await openMenu(s, 'review');
+    await s.popup.waitForSelector('#m-review:not([hidden])');
+    const off = await s.popup.$eval('#indenthtml', (b) => b.disabled) && await s.popup.$eval('#minifyhtml', (b) => b.disabled);
+    ok('con un .js activo, Indentar y Reducir están desactivados', off);
+    ok('…y su ayuda dice para qué sirven', /HTML, CSS, LESS, SCSS y JSON/.test(await s.popup.$eval('#indenthtml', (b) => b.title)));
+    await s.popup.keyboard.press('Escape');
+
+    await post({ type: 'OpenPath', path: 'estilo.html' });
+    await until(async () => (await s.canvas.textContent('h1').catch(() => '')) === 'Hola', 5000);
+    await s.toolbar.click('#tabs .tab:has-text("estilo.html")');
+    await until(async () => (await codeText(s)).includes('<style>'), 4000);
+    await post({ type: 'IndentHtml' });
+    const want = '\t\t<style>\n\t\t\t<!--\n\t\t\th1 {\n\t\t\t\tcolor: red;\n\t\t\t}\n\n\t\t\tp {\n\t\t\t\tmargin: 0;\n\t\t\t}\n\t\t\t-->\n\t\t</style>';
+    ok('Indentar una página ordena el CSS de su <style> y guarda el <!-- -->', await until(async () => (await codeText(s)).includes(want), 4000), JSON.stringify(await codeText(s)));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
