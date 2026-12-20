@@ -8,6 +8,9 @@
 mod accent;
 mod backups;
 mod config;
+// Lo que falta por usar lo usan las tareas siguientes de la Fase 22.
+#[allow(dead_code)]
+mod encoding;
 mod eol;
 mod filekind;
 mod fileops;
