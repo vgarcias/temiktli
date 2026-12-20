@@ -56,12 +56,25 @@ pub(crate) struct ParsedElem {
     pub foreign: bool,
 }
 
+/// Una reparación: una etiqueta con la que el analizador tuvo que arreglar la estructura de la
+/// página, como haría el navegador.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Repair {
+    /// Índice en `Spans::tags`; `None` si fue al llegar al final del archivo.
+    pub tag: Option<usize>,
+    /// Solo se ignoró la barra de un `<div/>`: por sí sola no cambia la estructura.
+    pub slash: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct Spans {
     /// Elementos del árbol en preorden, igual que el orden de asignación de ids.
     pub elems: Vec<ParsedElem>,
     /// Etiquetas de inicio y fin localizadas, en orden de aparición.
     pub tags: Vec<TagTok>,
+    /// Dónde reparó la página el analizador, en orden. Sin los errores de caracteres ni los del
+    /// doctype, que no son de ninguna etiqueta.
+    pub repairs: Vec<Repair>,
 }
 
 pub(crate) fn parse_spans(src: &str) -> Option<Spans> {
@@ -85,12 +98,15 @@ pub(crate) fn parse_spans(src: &str) -> Option<Spans> {
     let raw = st.tags.take();
     let bytes = src.as_bytes();
     let mut tags = Vec::new();
+    // A qué etiqueta localizada corresponde cada una de las que avisó el tokenizador.
+    let mut located = vec![None; raw.len()];
     let mut prev_end = 0;
-    for r in raw {
+    for (i, r) in raw.into_iter().enumerate() {
         let element = r.element.and_then(|k| keys.get(&k).copied());
         match locate(bytes, prev_end, r.end, r.is_end, &r.name) {
             Some(scan) => {
                 prev_end = scan.end;
+                located[i] = Some(tags.len());
                 tags.push(TagTok { name: r.name, scan, element });
             }
             // Una etiqueta sin efecto en el árbol se puede ignorar; cualquier otra no.
@@ -98,7 +114,18 @@ pub(crate) fn parse_spans(src: &str) -> Option<Spans> {
             None => return None,
         }
     }
-    Some(Spans { elems, tags })
+    let mut repairs: Vec<Repair> = Vec::new();
+    for (at, slash) in st.repairs.take() {
+        let repair = match at {
+            RepairAt::End => Repair { tag: None, slash },
+            RepairAt::Tag(i) if located[i].is_some() => Repair { tag: located[i], slash },
+            RepairAt::Tag(_) => continue,
+        };
+        if !repairs.contains(&repair) {
+            repairs.push(repair);
+        }
+    }
+    Some(Spans { elems, tags, repairs })
 }
 
 fn collect(
@@ -244,6 +271,14 @@ struct RawTag {
     element: Option<usize>,
 }
 
+/// El token con el que se reparó algo.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RepairAt {
+    /// Índice en `State::tags`.
+    Tag(usize),
+    End,
+}
+
 #[derive(Default)]
 struct State {
     /// Bytes entregados al tokenizador hasta ahora.
@@ -251,7 +286,14 @@ struct State {
     /// Etiqueta que se está procesando, si el token actual es una etiqueta.
     current: Cell<Option<usize>>,
     tags: RefCell<Vec<RawTag>>,
+    /// ¿Se está procesando el final del archivo?
+    at_end: Cell<bool>,
+    /// Cada reparación y si fue solo la barra de un `<div/>`.
+    repairs: RefCell<Vec<(RepairAt, bool)>>,
 }
+
+/// Lo que dice html5ever cuando ignora la barra de un `<div/>`.
+const SLASH_ERROR: &str = "Unacknowledged self-closing tag";
 
 fn key(h: &Handle) -> usize {
     Rc::as_ptr(h) as usize
@@ -279,6 +321,7 @@ impl<S: TokenSink> TokenSink for SpanSink<S> {
             }
             _ => self.st.current.set(None),
         }
+        self.st.at_end.set(matches!(token, Token::EOFToken));
         let r = self.inner.process_token(token, line);
         self.st.current.set(None);
         r
@@ -308,6 +351,13 @@ impl TreeSink for SpanDom {
         self.dom.finish()
     }
     fn parse_error(&self, msg: Cow<'static, str>) {
+        let at = match self.st.current.get() {
+            Some(i) => Some(RepairAt::Tag(i)),
+            None => self.st.at_end.get().then_some(RepairAt::End),
+        };
+        if let Some(at) = at {
+            self.st.repairs.borrow_mut().push((at, msg == SLASH_ERROR));
+        }
         self.dom.parse_error(msg)
     }
     fn get_document(&self) -> Handle {
@@ -368,6 +418,11 @@ impl TreeSink for SpanDom {
         self.dom.same_node(x, y)
     }
     fn set_quirks_mode(&self, mode: QuirksMode) {
+        // Sin doctype, html5ever se queja en la primera etiqueta (o al final) y pasa al modo de
+        // compatibilidad: ese error no es de la etiqueta.
+        if self.st.current.get().is_some() || self.st.at_end.get() {
+            self.st.repairs.borrow_mut().pop();
+        }
         self.dom.set_quirks_mode(mode)
     }
     fn append_before_sibling(&self, sibling: &Handle, new_node: NodeOrText<Handle>) {
@@ -409,6 +464,28 @@ mod tests {
     fn tags_of(src: &str) -> Vec<String> {
         let s = parse_spans(src).expect("debe localizar todas las etiquetas");
         s.tags.iter().map(|t| src[t.scan.start..t.scan.end].to_string()).collect()
+    }
+
+    /// (texto de la etiqueta o "EOF", barra) de cada reparación.
+    fn repairs_of(src: &str) -> Vec<(String, bool)> {
+        let s = parse_spans(src).unwrap();
+        let text = |i: usize| src[s.tags[i].scan.start..s.tags[i].scan.end].to_string();
+        s.repairs.iter().map(|r| (r.tag.map_or("EOF".into(), text), r.slash)).collect()
+    }
+
+    #[test]
+    fn notes_where_the_parser_repaired() {
+        let page = |body: &str| format!("<!DOCTYPE html><html><head><title>t</title></head><body>{body}</body></html>");
+        assert_eq!(repairs_of(&page("<ul><li>a<li>b</ul><p>x<p>y<br>")), []);
+        assert_eq!(repairs_of(&page("<div>a</div></div>")), [("</div>".to_string(), false)]);
+        assert!(repairs_of(&page("<div id=\"c\"/>")).contains(&("<div id=\"c\"/>".to_string(), true)));
+        assert!(repairs_of("<!DOCTYPE html><div>").contains(&("EOF".to_string(), false)));
+        // Ni el doctype que falta ni los errores de caracteres son reparaciones de una etiqueta.
+        assert_eq!(repairs_of("<p>a &foo; &#0; b</p>"), []);
+        // …pero la primera etiqueta de una página sin doctype sí puede tener la suya.
+        assert_eq!(repairs_of("</div><p>a</p>"), [("</div>".to_string(), false)]);
+        // Un doctype anticuado tampoco es de ninguna etiqueta.
+        assert_eq!(repairs_of("<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\"><p>a"), []);
     }
 
     #[test]
