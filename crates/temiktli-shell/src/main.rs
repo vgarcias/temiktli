@@ -4759,11 +4759,11 @@ impl App {
             }
             FromWebview::IndentHtml => {
                 self.close_menu();
-                self.reformat_html(temiktli_core::indent_html, &t("status.indent_done"), StepName::new("step.indent_html"));
+                self.reformat_html(|s| temiktli_core::indent_html(s).text, &t("status.indent_done"), StepName::new("step.indent_html"));
             }
             FromWebview::MinifyHtml => {
                 self.close_menu();
-                self.reformat_html(temiktli_core::minify_html, &t("status.minify_done"), StepName::new("step.minify_html"));
+                self.reformat_html(|s| temiktli_core::minify_html(s).text, &t("status.minify_done"), StepName::new("step.minify_html"));
             }
             FromWebview::SetLanguage { lang } => {
                 self.close_menu();

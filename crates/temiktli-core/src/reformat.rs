@@ -3,6 +3,7 @@
 //! (nivel básico: sin comentarios ni espacios sobrantes). Trabajan sobre el texto, no sobre el
 //! DOM, para no tocar atributos, entidades ni mayúsculas: solo cambian los espacios y saltos de
 //! línea entre etiquetas y los comentarios.
+use crate::fmtcss::{CssFlavor, FormatError, FormatProblem, indent_css, minify_css};
 
 use crate::dom::is_void;
 
@@ -41,6 +42,137 @@ fn implied_close(top: &str, new: &str) -> bool {
                 | "pre" | "section" | "table" | "ul"
         ),
         _ => false,
+    }
+}
+
+/// Resultado de indentar o reducir una página: el texto y los `<style>` que se dejaron como
+/// estaban (con código de servidor dentro, o con un CSS que no se entiende).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reformatted {
+    pub text: String,
+    pub skipped: Vec<SkippedStyle>,
+}
+
+/// Un `<style>` que no se formateó: su línea (desde 1) en el texto de entrada y el motivo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkippedStyle {
+    pub line: usize,
+    pub why: SkipWhy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SkipWhy {
+    /// Lleva `<%` o `<?`: su CSS se escribe al ejecutar la página.
+    ServerCode,
+    /// Su CSS no se entiende; la línea del error es la de la página.
+    Broken(FormatError),
+}
+
+// ---------- El CSS de los `<style>` ----------
+
+/// Qué hacer con un `<style>`.
+enum StyleCss {
+    /// No es CSS (otro `type`): como siempre.
+    NotCss,
+    /// Se deja como estaba, y se avisa.
+    Skip(SkipWhy),
+    /// Su CSS formateado, con el envoltorio `<!-- -->` o `<![CDATA[ ]]>` si lo tenía.
+    Css { wrap: Option<(&'static str, &'static str)>, formatted: String },
+}
+
+/// Línea (desde 1) en la que empieza `part`, un trozo de `html`.
+fn line_at(html: &str, part: &str) -> usize {
+    let off = (part.as_ptr() as usize).saturating_sub(html.as_ptr() as usize).min(html.len());
+    html[..off].matches('\n').count() + 1
+}
+
+/// El valor del atributo `want` de la etiqueta de apertura `open`, sin comillas.
+fn attr_value(open: &str, want: &str) -> Option<String> {
+    let b = open.as_bytes();
+    let mut i = 1;
+    while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' && b[i] != b'/' {
+        i += 1;
+    }
+    loop {
+        while i < b.len() && (b[i].is_ascii_whitespace() || b[i] == b'/') {
+            i += 1;
+        }
+        if i >= b.len() || b[i] == b'>' {
+            return None;
+        }
+        let start = i;
+        while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'=' | b'>' | b'/') {
+            i += 1;
+        }
+        let name = &open[start..i];
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let mut value = String::new();
+        if b.get(i) == Some(&b'=') {
+            i += 1;
+            while i < b.len() && b[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let from = i;
+            if let Some(&q @ (b'"' | b'\'')) = b.get(i) {
+                let end = open[i + 1..].find(q as char).map_or(b.len(), |e| i + 1 + e);
+                value = open[i + 1..end].to_string();
+                i = (end + 1).min(b.len());
+            } else {
+                while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
+                    i += 1;
+                }
+                value = open[from..i].to_string();
+            }
+        }
+        if name.eq_ignore_ascii_case(want) {
+            return Some(value);
+        }
+    }
+}
+
+/// Decide qué hacer con el `<style>` de apertura `open` y contenido `body` (trozos de `html`), y
+/// formatea su CSS con `format`.
+fn style_css(html: &str, open: &str, body: &str, format: &dyn Fn(&str) -> Result<String, FormatError>) -> StyleCss {
+    if attr_value(open, "type").is_some_and(|t| !t.trim().is_empty() && !t.trim().eq_ignore_ascii_case("text/css")) {
+        return StyleCss::NotCss;
+    }
+    if body.contains("<%") || body.contains("<?") {
+        return StyleCss::Skip(SkipWhy::ServerCode);
+    }
+    let trimmed = body.trim();
+    let mut wrap = None;
+    let mut inner = body;
+    for (a, z) in [("<!--", "-->"), ("<![CDATA[", "]]>")] {
+        if trimmed.len() >= a.len() + z.len() && trimmed.starts_with(a) && trimmed.ends_with(z) {
+            wrap = Some((a, z));
+            inner = &trimmed[a.len()..trimmed.len() - z.len()];
+        }
+    }
+    // Un `<!--` o un `-->` que no envuelve todo el CSS no se entiende.
+    let stray = ["<!--", "-->"].iter().filter_map(|m| inner.find(m)).min();
+    if let Some(p) = stray {
+        let problem = FormatProblem::Unexpected(inner[p..].chars().next().unwrap_or('<'));
+        return StyleCss::Skip(SkipWhy::Broken(FormatError { line: line_at(html, &inner[p..]), problem }));
+    }
+    match format(inner) {
+        Ok(formatted) => StyleCss::Css { wrap, formatted },
+        Err(e) => StyleCss::Skip(SkipWhy::Broken(FormatError { line: line_at(html, inner) + e.line - 1, problem: e.problem })),
+    }
+}
+
+/// Lo que se va reuniendo al reformatear una página: su texto, para las líneas, y los `<style>`
+/// saltados.
+struct Ctx<'h> {
+    html: &'h str,
+    skipped: Vec<SkippedStyle>,
+}
+
+impl Ctx<'_> {
+    fn skip(&mut self, open: &str, why: SkipWhy) {
+        let line = line_at(self.html, open);
+        self.skipped.push(SkippedStyle { line, why });
     }
 }
 
@@ -307,12 +439,12 @@ fn flush_run(run: &mut Vec<&Node>, level: usize, out: &mut Vec<String>) {
     }
 }
 
-fn render(nodes: &[Node], level: usize, out: &mut Vec<String>) {
+fn render(nodes: &[Node], level: usize, out: &mut Vec<String>, ctx: &mut Ctx) {
     let mut run: Vec<&Node> = Vec::new();
     for node in nodes {
         if block_like(node) {
             flush_run(&mut run, level, out);
-            render_block(node, level, out);
+            render_block(node, level, out, ctx);
         } else {
             run.push(node);
         }
@@ -320,7 +452,7 @@ fn render(nodes: &[Node], level: usize, out: &mut Vec<String>) {
     flush_run(&mut run, level, out);
 }
 
-fn render_block(node: &Node, level: usize, out: &mut Vec<String>) {
+fn render_block(node: &Node, level: usize, out: &mut Vec<String>, ctx: &mut Ctx) {
     let ind = indent_of(level);
     match node {
         Node::Doctype(d) => out.push(format!("{ind}{}", d.trim())),
@@ -328,6 +460,31 @@ fn render_block(node: &Node, level: usize, out: &mut Vec<String>) {
             if name == "pre" {
                 out.push(format!("{ind}{open}{body}{close}"));
                 return;
+            }
+            if name == "style" {
+                match style_css(ctx.html, open, body, &|css| indent_css(css, CssFlavor::Css, level + 1)) {
+                    StyleCss::Css { wrap, formatted } => {
+                        if formatted.is_empty() && wrap.is_none() {
+                            out.push(format!("{ind}{open}{close}"));
+                            return;
+                        }
+                        out.push(format!("{ind}{open}"));
+                        let inner = indent_of(level + 1);
+                        if let Some((a, _)) = wrap {
+                            out.push(format!("{inner}{a}"));
+                        }
+                        out.extend(formatted.lines().map(String::from));
+                        if let Some((_, z)) = wrap {
+                            out.push(format!("{inner}{z}"));
+                        }
+                        if !close.is_empty() {
+                            out.push(format!("{ind}{close}"));
+                        }
+                        return;
+                    }
+                    StyleCss::Skip(why) => ctx.skip(open, why),
+                    StyleCss::NotCss => {}
+                }
             }
             let block = reindent_block(body, level + 1);
             if block.is_empty() {
@@ -355,7 +512,7 @@ fn render_block(node: &Node, level: usize, out: &mut Vec<String>) {
                 out.push(format!("{ind}{}{}{}", e.open, s.trim(), e.close.unwrap_or("")));
             } else {
                 out.push(format!("{ind}{}", e.open));
-                render(&e.kids, level + 1, out);
+                render(&e.kids, level + 1, out, ctx);
                 if let Some(c) = e.close {
                     out.push(format!("{ind}{c}"));
                 }
@@ -372,16 +529,19 @@ fn uses_crlf(html: &str) -> bool {
     crlf > 0 && crlf * 2 >= html.matches('\n').count()
 }
 
-/// Reparte el HTML en líneas con una tabulación por nivel.
-pub fn indent_html(html: &str) -> String {
+/// Reparte el HTML en líneas con una tabulación por nivel, y el CSS de los `<style>` en reglas
+/// y declaraciones.
+pub fn indent_html(html: &str) -> Reformatted {
+    let mut ctx = Ctx { html, skipped: Vec::new() };
     let mut lines = Vec::new();
-    render(&build(tokenize(html)), 0, &mut lines);
+    render(&build(tokenize(html)), 0, &mut lines, &mut ctx);
     let mut out = lines.join("\n");
     if !out.is_empty() {
         out.push('\n');
     }
     let out = out.replace("\r\n", "\n");
-    if uses_crlf(html) { out.replace('\n', "\r\n") } else { out }
+    let text = if uses_crlf(html) { out.replace('\n', "\r\n") } else { out };
+    Reformatted { text, skipped: ctx.skipped }
 }
 
 // ---------- Reducir ----------
@@ -432,8 +592,10 @@ fn compact_tag(raw: &str) -> String {
     out
 }
 
-/// Quita comentarios y espacios y saltos de línea sobrantes, sin cambiar cómo se ve la página.
-pub fn minify_html(html: &str) -> String {
+/// Quita comentarios y espacios y saltos de línea sobrantes, sin cambiar cómo se ve la página; el
+/// CSS de los `<style>` queda en una línea.
+pub fn minify_html(html: &str) -> Reformatted {
+    let mut ctx = Ctx { html, skipped: Vec::new() };
     let toks = tokenize(html);
     let kept: Vec<&Tok> = toks.iter().filter(|t| !matches!(t, Tok::Comment(c) if !is_conditional(c))).collect();
     let mut out = String::with_capacity(html.len());
@@ -455,14 +617,27 @@ pub fn minify_html(html: &str) -> String {
             }
             Tok::Open { raw, .. } | Tok::Close { raw, .. } => out.push_str(&compact_tag(raw)),
             Tok::Comment(c) | Tok::Doctype(c) => out.push_str(c),
-            Tok::Verbatim { open, body, close, .. } => {
+            Tok::Verbatim { name, open, body, close } => {
                 out.push_str(&compact_tag(open));
-                out.push_str(body);
+                let style = if name == "style" { style_css(html, open, body, &|css| minify_css(css, CssFlavor::Css)) } else { StyleCss::NotCss };
+                match style {
+                    StyleCss::Css { wrap, formatted } => {
+                        let (a, z) = wrap.unwrap_or(("", ""));
+                        out.push_str(a);
+                        out.push_str(&formatted);
+                        out.push_str(z);
+                    }
+                    StyleCss::Skip(why) => {
+                        ctx.skip(open, why);
+                        out.push_str(body);
+                    }
+                    StyleCss::NotCss => out.push_str(body),
+                }
                 out.push_str(&compact_tag(close));
             }
         }
     }
-    out
+    Reformatted { text: out, skipped: ctx.skipped }
 }
 
 #[cfg(test)]
@@ -470,9 +645,17 @@ mod tests {
     use super::*;
     use crate::Document;
 
-    /// Solo los caracteres que no son espacio, para comprobar que nada se perdió ni se movió.
+    fn indent_html(html: &str) -> String {
+        super::indent_html(html).text
+    }
+    fn minify_html(html: &str) -> String {
+        super::minify_html(html).text
+    }
+
+    /// Solo los caracteres que no son espacio, para comprobar que nada se perdió ni se movió (sin
+    /// el `;` que el CSS indentado añade antes de `}`).
     fn solid(s: &str) -> String {
-        s.chars().filter(|c| !c.is_whitespace()).collect()
+        s.chars().filter(|c| !c.is_whitespace()).collect::<String>().replace(";}", "}")
     }
 
     const MESSY: &str = "<!DOCTYPE html>\n<html lang=\"es\">\n<head>\n  <meta charset=\"utf-8\">\n  <title> Mi página </title>\n  <style>\n    body { margin: 0 }\n      p { color: red }\n  </style>\n</head>\n<body>\n  <!-- cabecera -->\n  <header><h1>Hola   mundo</h1></header>\n  <p>Texto <a href=\"#\">enlace</a>\n   y <strong>más</strong>.</p>\n  <ul><li>uno<li>dos</ul>\n  <pre>  a\n    b</pre>\n  <textarea>\n x </textarea>\n  <script>\n    var a = 1;\n  </script>\n</body>\n</html>\n";
@@ -510,14 +693,61 @@ mod tests {
     }
 
     #[test]
-    fn indent_reindents_style_and_script_blocks_keeping_their_text() {
-        let out = indent_html(
-            "<head><style>\n  body{margin:0}\n    p{color:red}\n</style><script>var a=1;</script><script src=\"a.js\"></script></head>",
-        );
+    fn indent_reindents_script_blocks_keeping_their_text() {
+        let out = indent_html("<head><script>\n  var a=1;\n    b();\n</script><script src=\"a.js\"></script></head>");
+        assert_eq!(out, "<head>\n\t<script>\n\t\tvar a=1;\n\t\t  b();\n\t</script>\n\t<script src=\"a.js\"></script>\n</head>\n");
+    }
+
+    #[test]
+    fn style_css_is_indented_one_level_below_its_tag() {
+        let out = indent_html("<head><style>\n  body{margin:0}\n    p{color:red}\n</style></head>");
+        assert_eq!(out, "<head>\n\t<style>\n\t\tbody {\n\t\t\tmargin: 0;\n\t\t}\n\n\t\tp {\n\t\t\tcolor: red;\n\t\t}\n\t</style>\n</head>\n");
+        assert_eq!(indent_html(&out), out);
+        assert_eq!(indent_html("<style>  </style>"), "<style></style>\n");
+    }
+
+    #[test]
+    fn style_is_minified_into_one_line() {
+        let html = "<head>\n<style media=\"print\">\n  body { margin: 0 }\n  /* x */ p { color: red }\n</style>\n</head>";
+        assert_eq!(minify_html(html), "<head><style media=\"print\">body{margin:0}p{color:red}</style></head>");
+    }
+
+    #[test]
+    fn comment_and_cdata_wrappers_are_kept() {
+        let html = "<style><!--\na{b:c}\n--></style>";
+        assert_eq!(indent_html(html), "<style>\n\t<!--\n\ta {\n\t\tb: c;\n\t}\n\t-->\n</style>\n");
+        assert_eq!(minify_html(html), "<style><!--a{b:c}--></style>");
+        assert_eq!(minify_html("<style> <![CDATA[ a { b : c } ]]> </style>"), "<style><![CDATA[a{b:c}]]></style>");
+        assert_eq!(indent_html(&indent_html(html)), indent_html(html));
+    }
+
+    #[test]
+    fn server_code_and_broken_css_are_left_alone_and_reported() {
+        let html = "<head>\n<style>a{b:<%= c %>}</style>\n<style>\n\na{b:c</style>\n<style>x{<?php echo 1 ?>}</style>\n<style>a{b:c}\n<!-- x --></style></head>";
+        let out = super::indent_html(html);
         assert_eq!(
-            out,
-            "<head>\n\t<style>\n\t\tbody{margin:0}\n\t\t  p{color:red}\n\t</style>\n\t<script>\n\t\tvar a=1;\n\t</script>\n\t<script src=\"a.js\"></script>\n</head>\n"
+            out.skipped,
+            [
+                SkippedStyle { line: 2, why: SkipWhy::ServerCode },
+                SkippedStyle { line: 3, why: SkipWhy::Broken(FormatError { line: 5, problem: FormatProblem::UnclosedBrace }) },
+                SkippedStyle { line: 6, why: SkipWhy::ServerCode },
+                SkippedStyle { line: 7, why: SkipWhy::Broken(FormatError { line: 8, problem: FormatProblem::Unexpected('<') }) },
+            ]
         );
+        assert!(out.text.contains("\t<style>\n\t\ta{b:<%= c %>}\n\t</style>"), "{}", out.text);
+        let min = super::minify_html(html);
+        assert_eq!(min.skipped, out.skipped);
+        assert!(min.text.contains("<style>\n\na{b:c</style>"), "{}", min.text);
+    }
+
+    #[test]
+    fn only_css_types_are_formatted() {
+        for open in ["<style>", "<style type=\"\">", "<style TYPE=\" Text/CSS \">", "<style type=text/css>"] {
+            assert_eq!(minify_html(&format!("{open} a {{ b : c }} </style>")), format!("{open}a{{b:c}}</style>"), "{open}");
+        }
+        let less = "<style type=\"text/less\"> a { b : c } </style>";
+        assert_eq!(minify_html(less), less);
+        assert!(super::minify_html(less).skipped.is_empty());
     }
 
     #[test]
@@ -575,12 +805,9 @@ mod tests {
     }
 
     #[test]
-    fn minify_never_touches_pre_textarea_script_and_style() {
-        let html = "<body>\n <pre>  a\n  b</pre>\n <textarea>\n x </textarea>\n <script> var a = 1;\n </script>\n <style>\n p { color: red }\n </style>\n</body>";
-        assert_eq!(
-            minify_html(html),
-            "<body><pre>  a\n  b</pre><textarea>\n x </textarea><script> var a = 1;\n </script><style>\n p { color: red }\n </style></body>"
-        );
+    fn minify_never_touches_pre_textarea_and_script() {
+        let html = "<body>\n <pre>  a\n  b</pre>\n <textarea>\n x </textarea>\n <script> var a = 1;\n </script>\n</body>";
+        assert_eq!(minify_html(html), "<body><pre>  a\n  b</pre><textarea>\n x </textarea><script> var a = 1;\n </script></body>");
     }
 
     #[test]
@@ -608,9 +835,9 @@ mod tests {
 
     #[test]
     fn minify_and_indent_roundtrip_to_the_same_page() {
-        // Reducir lo indentado da lo mismo que reducir el original. (Sin `<style>` ni `<script>`:
-        // indentar re-indenta su contenido y reducir no lo toca.)
-        let page = "<!DOCTYPE html>\n<html>\n<head>\n  <title> Mi página </title>\n</head>\n<body>\n  <!-- c -->\n  <header><h1>Hola   mundo</h1></header>\n  <p>Texto <a href=\"#\">enlace</a>\n   y <strong>más</strong>.</p>\n  <ul><li>uno<li>dos</ul>\n  <pre>  a\n    b</pre>\n  <textarea>\n x </textarea>\n</body>\n</html>\n";
+        // Reducir lo indentado da lo mismo que reducir el original. (Sin `<script>`: indentar
+        // re-indenta su contenido y reducir no lo toca.)
+        let page = "<!DOCTYPE html>\n<html>\n<head>\n  <title> Mi página </title>\n  <style> a { b : c } /* x */ </style>\n</head>\n<body>\n  <!-- c -->\n  <header><h1>Hola   mundo</h1></header>\n  <p>Texto <a href=\"#\">enlace</a>\n   y <strong>más</strong>.</p>\n  <ul><li>uno<li>dos</ul>\n  <pre>  a\n    b</pre>\n  <textarea>\n x </textarea>\n</body>\n</html>\n";
         assert_eq!(minify_html(&indent_html(page)), minify_html(page));
     }
 }

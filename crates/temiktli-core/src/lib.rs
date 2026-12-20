@@ -34,7 +34,7 @@ pub use tags::{CATEGORIES as TAG_CATEGORIES, Category as TagCategory, is_inserta
 pub use lint::{Category, Fix, FixAction, Issue, Review, ReviewCounts, Severity, TagCheck, sort_issues};
 pub use fmtcss::{CssFlavor, FormatError, FormatProblem, indent_css, minify_css};
 pub use fmtjson::{indent_json, minify_json};
-pub use reformat::{indent_html, minify_html};
+pub use reformat::{Reformatted, SkipWhy, SkippedStyle, indent_html, minify_html};
 pub use server::Dialect;
 pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineItem, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
 pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements};
