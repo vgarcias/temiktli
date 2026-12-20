@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::encoding;
 use crate::relink;
 use crate::site;
 use temiktli_core::t;
@@ -19,7 +20,7 @@ pub struct Referrer {
 pub struct Impact {
     /// Archivos que enlazan al elemento (o a algo dentro, si es carpeta), por ruta.
     pub referrers: Vec<Referrer>,
-    /// `.html/.htm/.css` que no se pudieron revisar (no UTF-8 o ilegibles).
+    /// `.html/.htm/.css` que no se pudieron leer como texto.
     pub not_checked: usize,
     /// Archivos y subcarpetas que contiene el elemento (0 y 0 si es un archivo).
     pub files: usize,
@@ -102,11 +103,11 @@ pub fn impact(root: &Path, target_rel: &str, is_dir: bool, ignore_inside: bool) 
         if ignore_inside && relink::points_into(rel, target_rel, is_dir) {
             continue;
         }
-        let Some(text) = std::fs::read(root.join(rel)).ok().and_then(|b| String::from_utf8(b).ok()) else {
+        let Some(text) = read_text(&root.join(rel)) else {
             im.not_checked += 1;
             continue;
         };
-        let links = relink::scan(text.trim_start_matches('\u{feff}'), kind)
+        let links = relink::scan(&text, kind)
             .iter()
             .filter(|r| relink::resolve(rel, &r.value).is_some_and(|p| relink::points_into(&p, target_rel, is_dir)))
             .count();
@@ -218,6 +219,11 @@ pub fn apply_rename(plan: &RenamePlan, replace: bool, trash: &dyn Trash) -> Resu
     std::fs::rename(&plan.from_abs, &plan.to_abs).map_err(|e| t!("site.rename_failed", path = plan.from_rel, error = e))
 }
 
+/// El texto del archivo `abs`, en la codificación que tenga. `None` si no se puede leer como texto.
+fn read_text(abs: &Path) -> Option<String> {
+    encoding::read(abs).ok()?.map(|(text, _)| text)
+}
+
 #[derive(Debug, Default)]
 pub struct RelinkReport {
     pub updated: Vec<String>,
@@ -244,19 +250,24 @@ pub fn relink_site(
         if skip.iter().any(|s| site::rel_key(s) == site::rel_key(&rel)) {
             continue;
         }
-        // Los no UTF-8 ya se avisaron en `Impact::not_checked`. La ruta se une por partes: con
-        // una raíz `\\?\` de Windows, `/` no separa carpetas.
+        // Los que no se pueden leer ya se avisaron en `Impact::not_checked`. La ruta se une por
+        // partes: con una raíz `\\?\` de Windows, `/` no separa carpetas.
         let abs = rel.split('/').fold(root.to_path_buf(), |p, s| p.join(s));
-        let Some(text) = std::fs::read(&abs).ok().and_then(|b| String::from_utf8(b).ok()) else { continue };
-        let (body, bom) = match text.strip_prefix('\u{feff}') {
-            Some(b) => (b, true),
-            None => (text.as_str(), false),
-        };
+        let Ok(Some((text, encoding))) = encoding::read(&abs) else { continue };
         let from_old = location_before(plan, &rel);
-        let (new_body, n) = relink::retarget(body, kind, &from_old, &rel, &plan.from_rel, &plan.to_rel, plan.is_dir);
+        let (new_body, n) = relink::retarget(&text, kind, &from_old, &rel, &plan.from_rel, &plan.to_rel, plan.is_dir);
         if n == 0 {
             continue;
         }
+        // Antes de la copia: un nombre que no existe en la codificación de este archivo no se
+        // puede escribir en él, y entonces no se toca.
+        let out = match encoding.encode(&new_body) {
+            Ok(out) => out,
+            Err(e) => {
+                report.failed.push((rel, crate::saving::unencodable_text(e, encoding)));
+                continue;
+            }
+        };
         let kept = match keep(&abs) {
             Ok(kept) => kept,
             Err(e) => {
@@ -264,7 +275,6 @@ pub fn relink_site(
                 continue;
             }
         };
-        let out = if bom { format!("\u{feff}{new_body}") } else { new_body };
         match std::fs::write(&abs, out) {
             Ok(()) => report.updated.push(rel),
             Err(e) => report.failed.push((rel, e.to_string())),
@@ -310,7 +320,7 @@ pub struct LinkReport {
     pub broken: Vec<BrokenLink>,
     /// Páginas a las que no enlaza ningún otro archivo (salvo las `index.*`, que son la entrada).
     pub orphans: Vec<String>,
-    /// `.html/.htm/.css` revisados, y los que no se pudieron leer (no UTF-8, demasiado grandes…).
+    /// `.html/.htm/.css` revisados, y los que no se pudieron leer (de codificación desconocida, demasiado grandes…).
     pub checked: usize,
     pub not_checked: usize,
 }
@@ -425,8 +435,7 @@ pub fn site_assets(root: &Path, open: &[(String, String)]) -> SiteAssets {
             None => std::fs::metadata(root.join(&rel))
                 .ok()
                 .filter(|m| m.len() <= MAX_CHECKED_FILE)
-                .and_then(|_| std::fs::read(root.join(&rel)).ok())
-                .and_then(|b| String::from_utf8(b).ok()),
+                .and_then(|_| read_text(&root.join(&rel))),
         };
         let Some(text) = text else { continue };
         read_count += 1;
@@ -457,7 +466,7 @@ pub fn template_pages(root: &Path, template_rel: &str, open: &[(String, String)]
         .filter_map(|(rel, _)| {
             let text = match open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(&rel)) {
                 Some((_, t)) => t.clone(),
-                None => String::from_utf8(std::fs::read(root.join(&rel)).ok()?).ok()?.trim_start_matches('\u{feff}').to_string(),
+                None => read_text(&root.join(&rel))?,
             };
             let from = temiktli_core::template::template_of(&text)?;
             (site::rel_key(from.trim_start_matches('/')) == site::rel_key(wanted.trim_start_matches('/'))).then_some((rel, text))
@@ -478,8 +487,7 @@ pub fn check_site_links(root: &Path, open: &[(String, String)]) -> LinkReport {
         if std::fs::metadata(&abs).ok()?.len() > MAX_CHECKED_FILE {
             return None;
         }
-        let text = String::from_utf8(std::fs::read(abs).ok()?).ok()?;
-        Some(text.trim_start_matches('\u{feff}').to_string())
+        read_text(&abs)
     };
     let exists = |rel: &str| site::resolve_in_root(root, rel).is_some_and(|p| p.exists());
     check_links(&entries, &mut read, &exists)
@@ -996,6 +1004,56 @@ mod tests {
         assert_eq!(report.kept, [crate::backups::Kept::Beside(bak.clone())]);
         assert_eq!(fs::read_to_string(&bak).unwrap(), link);
         assert_eq!(fs::read_to_string(root.join("blog/p.html.bak")).unwrap(), "la de antes");
+    }
+
+    #[test]
+    fn relinking_keeps_each_files_encoding() {
+        let root = site("relinkenc");
+        let page = b"<p>ni\xf1o \x80</p>\r\n<link href=\"css/main.css\">\n";
+        fs::write(root.join("latin.html"), page).unwrap();
+        let utf16 = |s: &str| format!("\u{feff}{s}").encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        fs::write(root.join("ancha.html"), utf16("<link href=\"css/main.css\">ñ")).unwrap();
+        let im = impact(&root, "css/main.css", false, false);
+        assert_eq!((im.not_checked, im.referrers.len()), (0, 2));
+        let plan = plan_rename(&root, "css/main.css", "tema.css").unwrap();
+        apply_rename(&plan, false, &FakeTrash::new(&root, false)).unwrap();
+        let report = relink_site(&root, &plan, &[], &mut |_| Ok(None));
+        assert_eq!(report.updated, ["ancha.html", "latin.html"]);
+        assert_eq!(fs::read(root.join("latin.html")).unwrap(), b"<p>ni\xf1o \x80</p>\r\n<link href=\"css/tema.css\">\n");
+        assert_eq!(fs::read(root.join("ancha.html")).unwrap(), utf16("<link href=\"css/tema.css\">ñ"));
+    }
+
+    #[test]
+    fn a_new_name_that_does_not_fit_leaves_the_file_alone() {
+        let root = site("relinkfit");
+        let page = b"<p>ni\xf1o</p><link href=\"css/main.css\">";
+        fs::write(root.join("latin.html"), page).unwrap();
+        fs::write(root.join("utf8.html"), "<p>ñ</p><link href=\"css/main.css\">").unwrap();
+        let plan = plan_rename(&root, "css/main.css", "日本.css").unwrap();
+        apply_rename(&plan, false, &FakeTrash::new(&root, false)).unwrap();
+        let mut copied = Vec::new();
+        let report = relink_site(&root, &plan, &[], &mut |p| {
+            copied.push(p.file_name().unwrap().to_owned());
+            Ok(None)
+        });
+        assert_eq!(report.updated, ["utf8.html"], "los demás se actualizan");
+        assert_eq!(report.failed.len(), 1);
+        assert!(report.failed[0].0 == "latin.html" && report.failed[0].1.contains("windows-1252"), "{:?}", report.failed);
+        assert_eq!(fs::read(root.join("latin.html")).unwrap(), page);
+        assert_eq!(copied, ["utf8.html"], "sin copia de lo que no se toca");
+    }
+
+    #[test]
+    fn links_assets_and_templates_read_other_encodings() {
+        let root = site("readenc");
+        let mark = "<html><!-- InstanceBegin template=\"/Templates/base.dwt\" --><body style=\"color:#123456\">";
+        let page = [mark.as_bytes(), b"ni\xf1o<a href=\"a\xf1o.html\">x</a><!-- InstanceEnd --></body></html>"].concat();
+        fs::write(root.join("latin.html"), page).unwrap();
+        let links = check_site_links(&root, &[]);
+        assert!(links.broken.iter().any(|b| b.file == "latin.html" && b.value == "año.html"), "{links:?}");
+        assert!(site_assets(&root, &[]).colors.iter().any(|c| c.eq_ignore_ascii_case("#123456")));
+        let pages = template_pages(&root, "Templates/base.dwt", &[]);
+        assert!(matches!(&pages[..], [(rel, text)] if rel == "latin.html" && text.contains("niño")), "{pages:?}");
     }
 
     #[test]

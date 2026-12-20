@@ -365,11 +365,17 @@ fn from_site_root(url_path: &str) -> &str {
     }
 }
 
-/// Lee un archivo del sitio. Rechaza cualquier ruta que, ya resuelta, salga de la raíz.
+/// Lee un archivo del sitio. Rechaza cualquier ruta que, ya resuelta, salga de la raíz. Lo que se
+/// sirve como UTF-8 se convierte desde la codificación de su archivo; si no se reconoce, va tal cual.
 fn read_site_file(root: Option<&Path>, url_path: &str) -> Option<(Vec<u8>, &'static str)> {
     let full = site::resolve_in_root(root?, from_site_root(url_path))?;
-    let bytes = std::fs::read(&full).ok()?;
-    Some((bytes, mime_for(&full)))
+    let (bytes, mime) = (std::fs::read(&full).ok()?, mime_for(&full));
+    if mime.ends_with("charset=utf-8")
+        && let Some((text, _)) = encoding::decode(&full.to_string_lossy(), &bytes)
+    {
+        return Some((text.into_bytes(), mime));
+    }
+    Some((bytes, mime))
 }
 
 fn mime_for(path: &Path) -> &'static str {
@@ -2106,15 +2112,15 @@ impl App {
     }
 
     /// El CSS de la hoja del sitio `rel`: el de su pestaña si está abierta (con lo editado); si
-    /// no, el del disco, sin la marca de orden de bytes.
+    /// no, el del disco.
     fn sheet_text(&self, rel: &str) -> Option<String> {
         match self.tab_index(rel) {
             Some(i) => Some(self.text_files[i].text.clone()),
             None => self
                 .site_root()
                 .and_then(|r| site::resolve_in_root(&r, rel))
-                .and_then(|abs| std::fs::read_to_string(abs).ok())
-                .map(|t| t.trim_start_matches('\u{feff}').to_string()),
+                .and_then(|abs| encoding::read(&abs).ok().flatten())
+                .map(|(text, _)| text),
         }
     }
 
@@ -8143,6 +8149,21 @@ pub(crate) mod tests {
         let served = sheet_overrides(&tabs);
         assert_eq!(served.len(), 1, "{served:?}");
         assert_eq!(served.get(&site::file_key(&root.join("css/Main.css"))).map(String::as_str), Some("p{}"));
+    }
+
+    #[test]
+    fn the_canvas_gets_site_text_as_utf8() {
+        let (root, _) = layout_fixture("serveenc");
+        std::fs::write(root.join("a.css"), b"a::after{content:\"\xbb\"}").unwrap();
+        std::fs::write(root.join("marco.html"), b"<meta charset=windows-1251>\xcf").unwrap();
+        std::fs::write(root.join("a.png"), b"\x89PNG\xff\0").unwrap();
+        std::fs::write(root.join("roto.css"), b"a\0\xff").unwrap();
+        let get = |path: &str| read_site_file(Some(&root), path).unwrap().0;
+        assert_eq!(get("/a.css"), "a::after{content:\"»\"}".as_bytes());
+        assert_eq!(get("/marco.html"), "<meta charset=windows-1251>П".as_bytes());
+        // Lo que no es texto, o no se entiende, va tal cual.
+        assert_eq!(get("/a.png"), b"\x89PNG\xff\0");
+        assert_eq!(get("/roto.css"), b"a\0\xff");
     }
 
     #[test]
