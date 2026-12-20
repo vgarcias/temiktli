@@ -373,7 +373,7 @@ impl SourceMap {
             if let (Some(old), Some(new)) = (&el.text, doc.raw_text(id))
                 && new != *old
             {
-                edits.push(text_edit(el, &new)?);
+                edits.push(text_edit(&self.text, el, &new)?);
             }
         }
 
@@ -634,6 +634,83 @@ fn escape_text(v: &str) -> String {
     v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+/// Un trozo de un texto o de un atributo tal como está escrito (`raw`) y lo que vale (`value`):
+/// una entidad, un salto de línea o un carácter. `None` si fuera de su sitio no valdría lo mismo.
+struct Piece<'a> {
+    raw: &'a str,
+    value: Option<String>,
+}
+
+/// Lo que vale la entidad `raw` (`&…;`), según el propio parser. `None` si no es una entera.
+fn entity_value(raw: &str) -> Option<String> {
+    let doc = Document::parse(&format!("<p>{raw}</p>"));
+    doc.raw_text(doc.find_tag("p")?).filter(|value| !value.contains(';') || raw == "&semi;" || raw == "&#59;")
+}
+
+/// `raw` en trozos. Un carácter que `escape` cambiaría no se puede reutilizar tal cual.
+fn pieces(raw: &str, escape: fn(&str) -> String) -> Vec<Piece<'_>> {
+    const LONGEST: usize = 40;
+    let mut known: HashMap<&str, Option<String>> = HashMap::new();
+    let mut out = Vec::new();
+    let mut rest = raw;
+    while let Some(c) = rest.chars().next() {
+        let name = rest.bytes().skip(1).take(LONGEST).take_while(|b| b.is_ascii_alphanumeric() || *b == b'#').count();
+        let (len, value) = if c == '&' && name > 0 && rest.as_bytes().get(name + 1) == Some(&b';') {
+            let entity = &rest[..name + 2];
+            let value = known.entry(entity).or_insert_with(|| entity_value(entity)).clone();
+            // Si no es una entidad, es un `&` suelto.
+            if value.is_some() { (entity.len(), value) } else { (1, None) }
+        } else if rest.starts_with("\r\n") {
+            (2, Some("\n".to_string()))
+        } else {
+            let own = &rest[..c.len_utf8()];
+            (own.len(), (escape(own) == own).then(|| own.to_string()))
+        };
+        out.push(Piece { raw: &rest[..len], value });
+        rest = &rest[len..];
+    }
+    out
+}
+
+/// `new` escrito para sustituir a `old`, que está así en el texto original. El principio y el final
+/// que no cambian se quedan como estaban escritos (entidades y fines de línea); lo demás va con
+/// `escape`, y un carácter que `old` escribía solo como entidad lo sigue siendo: una página en una
+/// codificación antigua no puede llevarlo de otra manera.
+fn rewrite(old: &str, new: &str, escape: fn(&str) -> String) -> String {
+    let pieces = pieces(old, escape);
+    let mut middle = new;
+    let mut head = 0;
+    while let Some(rest) = pieces.get(head).and_then(|p| middle.strip_prefix(p.value.as_deref()?)) {
+        middle = rest;
+        head += 1;
+    }
+    let mut tail = pieces.len();
+    while tail > head
+        && let Some(rest) = pieces[tail - 1].value.as_deref().and_then(|value| middle.strip_suffix(value))
+    {
+        middle = rest;
+        tail -= 1;
+    }
+    let raw = |range: &[Piece]| range.iter().map(|p| p.raw).collect::<String>();
+    let mut out = raw(&pieces[..head]);
+    for c in middle.chars() {
+        let own = c.to_string();
+        let mut spelled = pieces.iter().filter(|p| p.value.as_deref() == Some(&own)).map(|p| p.raw);
+        match spelled.next() {
+            Some(entity) if entity.starts_with('&') && spelled.all(|raw| raw.starts_with('&')) => out.push_str(entity),
+            _ => out.push_str(&escape(&own)),
+        }
+    }
+    out + &raw(&pieces[tail..])
+}
+
+/// El valor de un atributo escrito como `raw` (`a="b"`, `a='b'`, `a=b` o `a`), sin comillas.
+fn attr_value(raw: &str) -> &str {
+    let value = raw.split_once('=').map_or("", |(_, value)| value.trim());
+    let quoted = |q: char| value.strip_prefix(q).and_then(|v| v.strip_suffix(q));
+    quoted('"').or_else(|| quoted('\'')).unwrap_or(value)
+}
+
 fn is_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
 }
@@ -648,7 +725,8 @@ fn attr_edits(src: &str, el: &ElemSrc, cur: &[(String, String)], out: &mut Vec<E
             Some((_, old)) if old == val => {}
             Some(_) => {
                 let r = raw(name)?;
-                out.push(Edit { start: r.start, end: r.end, text: format!("{name}=\"{}\"", escape_attr(val)) });
+                let value = rewrite(attr_value(src.get(r.clone())?), val, escape_attr);
+                out.push(Edit { start: r.start, end: r.end, text: format!("{name}=\"{value}\"") });
             }
             None => added.push_str(&format!(" {name}=\"{}\"", escape_attr(val))),
         }
@@ -670,7 +748,7 @@ fn attr_edits(src: &str, el: &ElemSrc, cur: &[(String, String)], out: &mut Vec<E
     Some(())
 }
 
-fn text_edit(el: &ElemSrc, new: &str) -> Option<Edit> {
+fn text_edit(src: &str, el: &ElemSrc, new: &str) -> Option<Edit> {
     if is_void(&el.tag) {
         return None;
     }
@@ -682,10 +760,10 @@ fn text_edit(el: &ElemSrc, new: &str) -> Option<Edit> {
     let mut text = if matches!(el.tag.as_str(), "script" | "style") {
         new.to_string()
     } else {
-        escape_text(new)
+        rewrite(src.get(from..to)?, new, escape_text)
     };
     // El parser descarta un salto de línea inicial en estos elementos.
-    if matches!(el.tag.as_str(), "pre" | "textarea" | "listing") && text.starts_with('\n') {
+    if matches!(el.tag.as_str(), "pre" | "textarea" | "listing") && new.starts_with('\n') {
         text.insert(0, '\n');
     }
     Some(Edit { start: from, end: to, text })
@@ -1521,6 +1599,72 @@ mod tests {
             out.html,
             MESSY.replace("Hola&nbsp;mundo", "Adiós &lt;todos&gt; &amp; más")
         );
+    }
+
+    /// Guarda `src` con el texto de su `<p>` cambiado por `text`.
+    fn retyped(src: &str, text: &str) -> String {
+        let out = save(src, |d, h| {
+            let p = id(d, "p");
+            h.execute(d, Box::new(SetText::new(p, text.into()))).unwrap();
+        });
+        assert_eq!(out.mode, SaveMode::Preserved, "{src} → {text}");
+        out.html
+    }
+
+    #[test]
+    fn a_text_edit_keeps_the_entities_it_did_not_touch() {
+        // Lo que no cambió, como estaba escrito: también los fines de línea.
+        assert_eq!(retyped("<p>caf&eacute; &rarr; x</p>", "café → xy"), "<p>caf&eacute; &rarr; xy</p>");
+        assert_eq!(retyped("<p>x &#8594; b &nbsp;c</p>", "Xx → b \u{a0}c"), "<p>Xx &#8594; b &nbsp;c</p>");
+        assert_eq!(retyped("<p>a\r\nb &rarr; c</p>", "a\nb → d"), "<p>a\r\nb &rarr; d</p>");
+        // Dentro de lo que cambió, el carácter que el texto escribía como entidad lo sigue siendo…
+        assert_eq!(retyped("<p>a &rarr; b</p>", "1 → 2 → 3"), "<p>1 &rarr; 2 &rarr; 3</p>");
+        // …salvo si también lo escribía tal cual.
+        assert_eq!(retyped("<p>a → b &rarr; c</p>", "1 → 2"), "<p>1 → 2</p>");
+        // Lo que no estaba como entidad no se convierte en una.
+        assert_eq!(retyped("<p>a b</p>", "a → b"), "<p>a → b</p>");
+        assert_eq!(retyped("<p>a &amp; b</p>", "a & <b>"), "<p>a &amp; &lt;b&gt;</p>");
+    }
+
+    #[test]
+    fn a_text_edit_next_to_odd_entities_is_still_the_typed_text() {
+        for (src, text) in [
+            ("<p>&copy 2020</p>", "&copy 2020"),
+            ("<p>&copy 2020</p>", "© 2021"),
+            ("<p>AT&T &notit; &foo;</p>", "AT&T ¬it; &foo; x"),
+            ("<p>a & b</p>", "a &copy; b"),
+            ("<p>&amp;</p>", "&amp;"),
+            ("<p>&lt;b&gt;</p>", "<b>c"),
+            ("<p>&rarr;</p>", ""),
+            ("<p>&rarr;&rarr;</p>", "→"),
+            ("<p></p>", "→"),
+        ] {
+            let html = retyped(src, text);
+            let doc = Document::parse(&html);
+            assert_eq!(doc.raw_text(id(&doc, "p")).unwrap_or_default(), text, "{src} → {html}");
+        }
+        let out = save("<pre>\r\n\r\na &rarr; b</pre>", |d, h| {
+            let pre = id(d, "pre");
+            h.execute(d, Box::new(SetText::new(pre, "\na → c".into()))).unwrap();
+        });
+        assert_eq!(out.mode, SaveMode::Preserved);
+        assert!(out.html.ends_with("a &rarr; c</pre>"), "{}", out.html);
+    }
+
+    #[test]
+    fn an_attribute_edit_keeps_its_entities() {
+        let alt = |src: &str, new: &str| {
+            let out = save(src, |d, h| {
+                let img = id(d, "img");
+                h.execute(d, Box::new(SetAttr::new(img, "alt".into(), Some(new.into())))).unwrap();
+            });
+            assert_eq!(out.mode, SaveMode::Preserved, "{src}");
+            out.html
+        };
+        assert_eq!(alt("<img alt='a &rarr; b'>", "a → c"), "<img alt=\"a &rarr; c\">");
+        assert_eq!(alt("<img alt = 'di \"x\" &rarr;'>", "di \"y\" →"), "<img alt=\"di &quot;y&quot; &rarr;\">");
+        assert_eq!(alt("<img alt=a&rarr;b>", "a→b c"), "<img alt=\"a&rarr;b c\">");
+        assert_eq!(alt("<img alt>", "→"), "<img alt=\"→\">");
     }
 
     #[test]

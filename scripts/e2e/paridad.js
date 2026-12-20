@@ -3894,6 +3894,22 @@ async function scenarioEncoding(root) {
     ok('Guardar todo nombra los archivos que declaran otra codificación', await until(async () => /⚠(?=.*contra1\.html)(?=.*contra2\.html)/.test(await status()), 4000), await status());
     ok('…que siguen en la suya', fs.readFileSync(file('contra2.html')).equals(w1252(page('utf-8', 'año'))));
 
+    // Editar en el lienzo un texto con entidades: las que no se tocan siguen escritas igual.
+    const ENT = page('iso-8859-1', 'caf&eacute; &rarr; x');
+    fs.writeFileSync(file('entidad.html'), w1252(ENT));
+    await post({ type: 'OpenPath', path: 'entidad.html' });
+    await shows(ENT);
+    await inCanvas('café → x');
+    await s.canvas.dblclick('#x');
+    await until(() => s.canvas.$eval('#x', (p) => p.isContentEditable), 3000);
+    await s.canvas.keyboard.press('End');
+    await s.canvas.keyboard.type('yz');
+    await s.canvas.keyboard.press('Enter');
+    await dirty('entidad.html');
+    await s.code.focus('#src');
+    await save();
+    ok('editar en el lienzo un texto con &rarr; lo deja como entidad y se guarda en Windows-1252', await onDisk('entidad.html', w1252(ENT.replace('&rarr; x', '&rarr; xyz'))), await status());
+
     // Buscar en el sitio: también en archivos cerrados que no son UTF-8.
     fs.writeFileSync(file('cerrada.html'), w1252(page('iso-8859-1', 'pingüino')));
     await post({ type: 'RefreshFiles' });
