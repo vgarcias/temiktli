@@ -144,23 +144,10 @@ pub fn view_len(part: &str) -> usize {
     part.char_indices().filter(|&(i, _)| !cr_of_crlf(part, i)).map(|(_, c)| c.len_utf16()).sum()
 }
 
-/// Un texto leído del disco como lo tiene la vista de código —sin la marca de orden de bytes
-/// y con `\n` en cada línea— y el fin de línea que tenía.
+/// Un texto leído del disco (`encoding::decode`) como lo tiene la vista de código, con `\n` en cada
+/// línea, y el fin de línea que tenía.
 pub fn from_disk(raw: &str) -> (String, Eol) {
-    let raw = raw.trim_start_matches('\u{feff}');
     (lf(raw), eol_of(raw))
-}
-
-/// `raw` sin la marca de orden de bytes.
-pub fn without_bom(raw: &str) -> &str {
-    raw.trim_start_matches('\u{feff}')
-}
-
-/// Como `from_disk`, y si el texto empezaba con la marca de orden de bytes.
-pub fn from_disk_keeping_bom(raw: &str) -> (String, Eol, bool) {
-    let bom = raw.starts_with('\u{feff}');
-    let (text, eol) = from_disk(raw);
-    (text, eol, bom)
 }
 
 /// El texto de una pestaña como se escribe en el disco: con el fin de línea de su archivo.
@@ -174,7 +161,7 @@ pub fn to_disk(text: &str, eol: Eol) -> String {
 }
 
 /// El texto de una pestaña como se escribe en el disco, con lo que no cambió tal como estaba:
-/// `raw` es lo que se leyó del disco (sin la marca de orden de bytes), `saved` su texto con `\n`
+/// `raw` es lo que se leyó del disco (`encoding::decode`), `saved` su texto con `\n`
 /// (lo que la pestaña tenía como guardado) y `text` lo editado. Lo que no se tocó conserva sus
 /// fines de línea aunque estén mezclados; lo escrito lleva `eol`. Si `raw` ya no corresponde a
 /// `saved`, todo se escribe con `eol`.
@@ -243,8 +230,6 @@ mod tests {
             assert_eq!((text.as_str(), eol), (raw, Eol::Lf), "{raw:?}");
             assert_eq!(to_disk(&text, eol), raw, "{raw:?}");
         }
-        // La marca de orden de bytes se quita al abrir.
-        assert_eq!(from_disk("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf));
         // Mezclados: manda el de la mayoría de las líneas. Un «\r» suelto cuenta como salto,
         // igual que en el cuadro de texto de la vista de código.
         assert_eq!(from_disk("a\r\nb\r\nc\n"), ("a\nb\nc\n".to_string(), Eol::CrLf));
@@ -260,15 +245,6 @@ mod tests {
         assert_eq!(lf("a\r\nb\rc\n"), "a\nb\nc\n");
         // …y un «\r\n» que se hubiera colado no se duplica al guardar.
         assert_eq!(to_disk("a\r\nb\n", Eol::CrLf), "a\r\nb\r\n");
-    }
-
-    #[test]
-    fn from_disk_keeping_bom_says_whether_there_was_one() {
-        assert_eq!(from_disk_keeping_bom("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf, true));
-        assert_eq!(from_disk_keeping_bom("a\r\nb"), ("a\nb".to_string(), Eol::CrLf, false));
-        assert_eq!(from_disk_keeping_bom(""), (String::new(), Eol::Lf, false));
-        // `from_disk` sigue siendo lo mismo sin el dato.
-        assert_eq!(from_disk("\u{feff}a\r\nb"), ("a\nb".to_string(), Eol::CrLf));
     }
 
     #[test]

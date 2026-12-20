@@ -49,26 +49,32 @@ pub(crate) fn backup_store() -> Option<PathBuf> {
     config::data_dir().map(|dir| dir.join("backups"))
 }
 
-/// `text` como se escribe en su archivo: con la marca de orden de bytes solo si la tenía (`bom`).
-fn with_bom(text: &str, bom: bool) -> String {
-    if bom { format!("\u{feff}{text}") } else { text.to_string() }
+/// Por qué no se puede guardar un texto en `encoding`: el carácter que no existe en ella.
+pub(crate) fn unencodable_text(e: Unencodable, encoding: FileEncoding) -> String {
+    t!("status.unencodable", char = e.ch, line = e.line, encoding = encoding.name())
 }
 
-/// Escribe el documento `html` en `path` (ver `with_bom`).
-pub(crate) fn write_page(path: &Path, html: &str, bom: bool) -> std::io::Result<()> {
-    std::fs::write(path, with_bom(html, bom))
+/// Lo que el aviso de guardado dice si `text`, del archivo `path`, declara otra codificación que la
+/// suya (`encoding`).
+fn mismatch_note(path: &Path, text: &str, encoding: FileEncoding) -> String {
+    match encoding.declared_mismatch(&path.to_string_lossy(), text) {
+        Some(declared) => t!("status.declared_mismatch", declared = declared, encoding = encoding.name()),
+        None => String::new(),
+    }
 }
 
-/// El texto de la pestaña `tab` como se escribe en su archivo: su fin de línea y su BOM.
-pub(crate) fn tab_on_disk(tab: &TextBuf) -> String {
-    with_bom(&eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol), tab.bom)
+/// El texto de la pestaña `tab` como se escribe en su archivo: su fin de línea y su codificación.
+pub(crate) fn tab_on_disk(tab: &TextBuf) -> Result<Vec<u8>, Unencodable> {
+    tab.encoding.encode(&eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol))
 }
 
-/// Escribe el búfer `tab` en su archivo, con la copia de su original en `store` (la primera vez)
-/// y el fin de línea que tenía; lo escrito pasa a ser lo guardado. Devuelve la copia hecha.
+/// Escribe el búfer `tab` en su archivo, con la copia de su original en `store` (la primera vez),
+/// el fin de línea y la codificación que tenía; lo escrito pasa a ser lo guardado. Devuelve la copia
+/// hecha. Si algo no cabe en la codificación no toca nada, ni hace la copia.
 fn write_buf(tab: &mut TextBuf, store: Option<&Path>) -> Result<Option<backups::Kept>, String> {
+    let bytes = tab_on_disk(tab).map_err(|e| unencodable_text(e, tab.encoding))?;
     let kept = backups::keep_original(store, &tab.abs)?;
-    std::fs::write(&tab.abs, tab_on_disk(tab)).map_err(|e| e.to_string())?;
+    std::fs::write(&tab.abs, bytes).map_err(|e| e.to_string())?;
     tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
     tab.saved = tab.text.clone();
     Ok(kept)
@@ -271,6 +277,13 @@ impl App {
         if self.server_save_refused(&saved) {
             return false;
         }
+        let bytes = match self.page.encoding.encode(&saved.html) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.status = t!("status.save_failed", error = unencodable_text(e, self.page.encoding));
+                return false;
+            }
+        };
         // Temiktli reescribe el archivo normalizado: antes se conserva el original.
         let store = backup_store();
         let kept = match backups::keep_original(store.as_deref(), &target) {
@@ -280,7 +293,7 @@ impl App {
                 return false;
             }
         };
-        if let Err(e) = write_page(&target, &saved.html, self.page.doc_bom) {
+        if let Err(e) = std::fs::write(&target, bytes) {
             self.status = t!("status.save_failed", error = e);
             return false;
         }
@@ -309,6 +322,7 @@ impl App {
             }
         }
         self.status = save_status(&target, kept.as_ref(), &saved.mode);
+        self.status.push_str(&mismatch_note(&target, &saved.html, self.page.encoding));
         if shown {
             if moved {
                 // Cambió la carpeta: los recursos relativos se resuelven desde la nueva. Los
@@ -341,7 +355,9 @@ impl App {
         }
         match write_buf(&mut self.text_files[i], backup_store().as_deref()) {
             Ok(kept) => {
-                self.status = format!("{}{}", t!("status.saved", path = path.display()), kept_note(kept.as_ref()));
+                let tab = &self.text_files[i];
+                let mismatch = mismatch_note(&path, &tab.text, tab.encoding);
+                self.status = format!("{}{}{mismatch}", t!("status.saved", path = path.display()), kept_note(kept.as_ref()));
                 true
             }
             Err(e) => {
@@ -492,17 +508,73 @@ mod tests {
         let without = "<%@ Page %>\r\n<h1>Año</h1>\r\n";
         for name in ["a.aspx", "b.ascx", "c.master"] {
             // Abrir y guardar sin editar: los mismos bytes.
-            assert_eq!(crate::tests::round_trip(&root, name, with_bom, false), with_bom, "{name}");
-            assert_eq!(crate::tests::round_trip(&root, name, without, false), without, "{name}");
+            assert_eq!(crate::tests::round_trip(&root, name, with_bom, false), with_bom.as_bytes(), "{name}");
+            assert_eq!(crate::tests::round_trip(&root, name, without, false), without.as_bytes(), "{name}");
             // Editado: el original con solo ese texto cambiado, con su BOM y sus «\r\n».
-            assert_eq!(crate::tests::round_trip(&root, name, with_bom, true), with_bom.replace("Año", "Mañana"), "{name}");
-            assert_eq!(crate::tests::round_trip(&root, name, without, true), without.replace("Año", "Mañana"), "{name}");
+            assert_eq!(crate::tests::round_trip(&root, name, with_bom, true), with_bom.replace("Año", "Mañana").into_bytes(), "{name}");
+            assert_eq!(crate::tests::round_trip(&root, name, without, true), without.replace("Año", "Mañana").into_bytes(), "{name}");
         }
         // Un `.html`, igual: sin `<meta charset>`, el BOM es lo que dice que es UTF-8.
         for html in ["\u{feff}<h1>Año</h1>\r\n", "<h1>Año</h1>\r\n"] {
-            assert_eq!(crate::tests::round_trip(&root, "d.html", html, false), html);
-            assert_eq!(crate::tests::round_trip(&root, "e.html", html, true), html.replace("Año", "Mañana"));
+            assert_eq!(crate::tests::round_trip(&root, "d.html", html, false), html.as_bytes());
+            assert_eq!(crate::tests::round_trip(&root, "e.html", html, true), html.replace("Año", "Mañana").into_bytes());
         }
+    }
+
+    #[test]
+    fn a_windows_1252_page_is_saved_byte_for_byte() {
+        let (root, _) = crate::tests::layout_fixture("latin1page");
+        let page = b"<%@ Page %>\r\n<h1>A\xf1o</h1>\r\n<p>caf\xe9 \x80 \x93x\x94</p>\n";
+        let edited = b"<%@ Page %>\r\n<h1>Ma\xf1ana</h1>\r\n<p>caf\xe9 \x80 \x93x\x94</p>\n";
+        for name in ["a.aspx", "a.master"] {
+            assert_eq!(crate::tests::round_trip(&root, name, page, false), page, "{name}");
+            assert_eq!(crate::tests::round_trip(&root, name, page, true), edited, "{name}");
+        }
+        let html = &page["<%@ Page %>\r\n".len()..];
+        assert_eq!(crate::tests::round_trip(&root, "a.html", html, false), html);
+        assert_eq!(crate::tests::round_trip(&root, "a.html", html, true), &edited["<%@ Page %>\r\n".len()..]);
+        // Solo ASCII pero declarada: lo que se escriba va en la declarada.
+        let ascii = b"<meta charset=\"iso-8859-1\">\r\n<h1>x</h1>";
+        assert_eq!(crate::tests::round_trip(&root, "b.html", ascii, true), b"<meta charset=\"iso-8859-1\">\r\n<h1>Ma\xf1ana</h1>");
+    }
+
+    #[test]
+    fn a_windows_1252_tab_is_saved_byte_for_byte() {
+        let (root, _) = crate::tests::layout_fixture("latin1tab");
+        for name in ["a.css", "U.cs"] {
+            let path = root.join(name);
+            fs::write(&path, b"/* ni\xf1o */\r\nuno\n/* \x80 */\r\n").unwrap();
+            let mut tab = crate::tests::tab_from_disk(&path);
+            assert_eq!(tab.text, "/* niño */\nuno\n/* € */\n");
+            assert_eq!(tab_on_disk(&tab).unwrap(), fs::read(&path).unwrap(), "sin tocar, idéntico");
+            tab.text = tab.text.replace("uno", "año");
+            write_buf(&mut tab, Some(&root.join("copias"))).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"/* ni\xf1o */\r\na\xf1o\n/* \x80 */\r\n", "{name}");
+            assert!(!tab.dirty());
+        }
+    }
+
+    #[test]
+    fn an_unencodable_save_writes_nothing() {
+        let (root, _) = crate::tests::layout_fixture("unencodable");
+        let (path, store) = (root.join("a.css"), root.join("copias"));
+        fs::write(&path, b"/* ni\xf1o */\n").unwrap();
+        let mut tab = crate::tests::tab_from_disk(&path);
+        tab.text.push_str("/* 😀 */\n");
+        let error = write_buf(&mut tab, Some(&store)).unwrap_err();
+        assert_eq!(error, t!("status.unencodable", char = "😀", line = 2, encoding = "windows-1252"));
+        assert_eq!(fs::read(&path).unwrap(), b"/* ni\xf1o */\n");
+        assert!(!store.exists() && !root.join("a.css.bak").exists() && tab.dirty());
+    }
+
+    #[test]
+    fn a_declaration_that_contradicts_the_file_is_told() {
+        let encoding = crate::encoding::decode("a.html", b"\xe9").unwrap().1;
+        let note = mismatch_note(Path::new("a.html"), "<meta charset=\"utf-8\">é", encoding);
+        assert_eq!(note, t!("status.declared_mismatch", declared = "utf-8", encoding = "windows-1252"));
+        assert_eq!(mismatch_note(Path::new("a.html"), "é", encoding), "");
+        let utf8 = mismatch_note(Path::new("a.html"), "<meta charset=\"iso-8859-1\">é", FileEncoding::UTF8);
+        assert!(utf8.contains("iso-8859-1") && utf8.contains("UTF-8"), "{utf8}");
     }
 
     #[test]
@@ -617,7 +689,7 @@ mod tests {
             let html = format!("<html>{mark}<head><title>A</title></head><body><p>x</p></body>{end}</html>");
             let path = root.join("Templates").join(name);
             fs::write(&path, &html).unwrap();
-            Page::new(id, Document::parse(&html), Some(path), Some(root.clone()), false, Eol::Lf)
+            Page::new(id, Document::parse(&html), Some(path), Some(root.clone()), FileEncoding::UTF8, Eol::Lf)
         };
         let (grandchild, child, mother) = (page(1, "nieta.dwt", Some("hija.dwt")), page(2, "hija.dwt", Some("madre.dwt")), page(3, "madre.dwt", None));
         let plain = page(4, "pagina.html", Some("madre.dwt"));

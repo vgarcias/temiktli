@@ -104,9 +104,8 @@ pub(crate) struct Page {
     /// El último fin de línea que tuvo `code_text`: el que recibe lo que vuelve de la vista
     /// mientras el documento no tiene ningún salto de línea (vaciado en el código, por ejemplo).
     pub(crate) doc_eol: eol::Eol,
-    /// El archivo del documento empezaba con la marca de orden de bytes (BOM): se repone al
-    /// guardar.
-    pub(crate) doc_bom: bool,
+    /// La codificación del archivo del documento, con la que se guarda.
+    pub(crate) encoding: FileEncoding,
     /// Selección (línea, columna, largo) que la vista de código aplica al mostrar su próximo texto.
     pub(crate) pending_goto: Option<(usize, usize, usize)>,
     /// Elemento elegido que la vista de código marca al mostrar su próximo texto.
@@ -132,7 +131,7 @@ pub(crate) struct Page {
 
 impl Page {
     /// Una página recién abierta o creada: `doc` sin cambios, sin historial ni selección.
-    pub(crate) fn new(id: PageId, doc: Document, path: Option<PathBuf>, root: Option<PathBuf>, doc_bom: bool, doc_eol: Eol) -> Page {
+    pub(crate) fn new(id: PageId, doc: Document, path: Option<PathBuf>, root: Option<PathBuf>, encoding: FileEncoding, doc_eol: Eol) -> Page {
         Page {
             id,
             doc,
@@ -154,7 +153,7 @@ impl Page {
             code_force: true,
             code_text: String::new(),
             doc_eol,
-            doc_bom,
+            encoding,
             pending_goto: None,
             pending_show: None,
             undo_log: Vec::new(),
@@ -396,17 +395,17 @@ pub(crate) fn adopt_saved_filler(page: &mut Page, tabs: &mut tabs::TabRow) {
     }
 }
 
-/// El texto con el que se abre una página como documento, si tenía la marca de orden de bytes y si
+/// El texto con el que se abre una página como documento, su codificación y si
 /// nace con cambios: el de su búfer de texto si ya estaba abierta así (con lo editado y sin
 /// guardar, en la forma del disco: sus fines de línea), o el del disco (`read`) si no lo hay o no
 /// tiene cambios.
 pub(crate) fn opened_page_text(
     buf: Option<&TextBuf>,
-    read: impl FnOnce() -> Result<(String, bool), String>,
-) -> Result<(String, bool, bool), String> {
+    read: impl FnOnce() -> Result<(String, FileEncoding), String>,
+) -> Result<(String, FileEncoding, bool), String> {
     match buf {
-        Some(b) if b.dirty() => Ok((eol::tab_to_disk(&b.raw, &b.saved, &b.text, b.eol), b.bom, true)),
-        _ => read().map(|(text, bom)| (text, bom, false)),
+        Some(b) if b.dirty() => Ok((eol::tab_to_disk(&b.raw, &b.saved, &b.text, b.eol), b.encoding, true)),
+        _ => read().map(|(text, encoding)| (text, encoding, false)),
     }
 }
 
@@ -554,7 +553,7 @@ impl App {
     fn filler_page(&mut self) -> Page {
         let new_eol = eol::default_eol(&self.prefs);
         let doc = Document::parse(&eol::to_disk(&blank_html(), new_eol));
-        let mut page = Page::new(self.take_page_id(), doc, None, None, false, new_eol);
+        let mut page = Page::new(self.take_page_id(), doc, None, None, FileEncoding::UTF8, new_eol);
         page.filler = true;
         page
     }
@@ -627,11 +626,11 @@ impl App {
     pub(crate) fn load_page(&mut self, path: &Path, root: Option<PathBuf>) -> Result<Page, String> {
         let key = site::file_key(path);
         let buf = self.find_buf(&key);
-        let (text, bom, dirty) = opened_page_text(buf.map(|i| &self.text_files[i]), || read_page(path))?;
+        let (text, encoding, dirty) = opened_page_text(buf.map(|i| &self.text_files[i]), || read_page(path))?;
         let doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
         let root = pick_root(Some(path), root.as_deref(), &self.recent);
         // Su fin de línea es el suyo: `push_code` lo toma de su texto.
-        let mut page = Page::new(self.take_page_id(), doc, Some(path.to_path_buf()), root, bom, Eol::Lf);
+        let mut page = Page::new(self.take_page_id(), doc, Some(path.to_path_buf()), root, encoding, Eol::Lf);
         page.dirty = dirty;
         if let Some(i) = buf {
             let gone = self.text_files.remove(i);
@@ -656,7 +655,7 @@ impl App {
     /// Una página nueva sin ruta («Sin título N») con el HTML `html`, activa.
     pub(crate) fn new_page(&mut self, html: String) {
         let new_eol = eol::default_eol(&self.prefs);
-        let mut page = Page::new(self.take_page_id(), Document::parse(&eol::to_disk(&html, new_eol)), None, None, false, new_eol);
+        let mut page = Page::new(self.take_page_id(), Document::parse(&eol::to_disk(&html, new_eol)), None, None, FileEncoding::UTF8, new_eol);
         page.untitled = Some(self.tabs.untitled_name());
         self.push_page(page);
     }
@@ -914,7 +913,7 @@ mod tests {
 
     #[test]
     fn an_untitled_page_is_named_by_its_number() {
-        let mut page = Page::new(2, Document::parse("<p>x</p>"), None, None, false, Eol::Lf);
+        let mut page = Page::new(2, Document::parse("<p>x</p>"), None, None, FileEncoding::UTF8, Eol::Lf);
         assert_eq!(page.name(), t("app.new_file_name"), "sin número, el nombre de archivo nuevo");
         page.untitled = Some(3);
         assert_eq!(page.name(), t!("tabs.untitled", n = 3));
@@ -925,7 +924,7 @@ mod tests {
 
     #[test]
     fn a_missing_canvas_page_is_reported_not_a_crash() {
-        let page = |id| Page::new(id, Document::parse("<p>x</p>"), None, None, false, Eol::Lf);
+        let page = |id| Page::new(id, Document::parse("<p>x</p>"), None, None, FileEncoding::UTF8, Eol::Lf);
         let (mut current, mut pages) = (page(2), vec![page(1), page(3)]);
         assert!(put_page_back(&mut current, &mut pages, 1));
         assert_eq!((current.id, pages[0].id, pages[1].id), (1, 2, 3));
@@ -964,7 +963,7 @@ mod tests {
 
     #[test]
     fn late_canvas_text_goes_to_its_page_unless_it_cannot() {
-        let mut page = Page::new(3, Document::parse("<p>uno</p>"), None, None, false, Eol::Lf);
+        let mut page = Page::new(3, Document::parse("<p>uno</p>"), None, None, FileEncoding::UTF8, Eol::Lf);
         let p = page.doc.outline().into_iter().find(|i| !i.text && page.doc.tag(i.id).as_deref() == Some("p")).unwrap().id;
         assert_eq!(apply_late_text(&mut page, p, "dos"), None);
         assert!(page.doc.to_saved_html().html.contains("<p>dos</p>") && page.dirty && page.undo_log.len() == 1);
@@ -976,7 +975,7 @@ mod tests {
 
     #[test]
     fn late_canvas_text_respects_the_template() {
-        let mut page = Page::new(5, Document::parse(crate::tests::INSTANCE), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let mut page = Page::new(5, Document::parse(crate::tests::INSTANCE), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
         let before = page.doc.to_saved_html().html;
         let title = page.doc.outline().into_iter().find(|i| !i.text && page.doc.tag(i.id).as_deref() == Some("title")).unwrap().id;
         assert_eq!(apply_late_text(&mut page, title, "otro"), Some(t("status.template_locked")));
@@ -986,7 +985,7 @@ mod tests {
     #[test]
     fn late_code_reaches_its_own_page_as_an_undo_step() {
         let html = "<p>uno</p>\r\n<p>dos</p>\r\n";
-        let mut page = Page::new(3, Document::parse(html), None, None, false, Eol::CrLf);
+        let mut page = Page::new(3, Document::parse(html), None, None, FileEncoding::UTF8, Eol::CrLf);
         page.code_text = html.into();
         page.code_dirty = false;
         // El mismo texto no es un cambio.
@@ -1003,7 +1002,7 @@ mod tests {
 
     #[test]
     fn late_code_respects_what_the_template_locks() {
-        let mut page = Page::new(5, Document::parse(crate::tests::INSTANCE), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let mut page = Page::new(5, Document::parse(crate::tests::INSTANCE), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
         page.code_text = crate::tests::INSTANCE.into();
         page.code_dirty = false;
         let before = page.doc.to_saved_html().html;
@@ -1040,7 +1039,7 @@ mod tests {
 
     #[test]
     fn a_site_replace_respects_what_the_template_fixes() {
-        let mut page = Page::new(5, Document::parse(crate::tests::INSTANCE), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let mut page = Page::new(5, Document::parse(crate::tests::INSTANCE), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
         let view = eol::view_text(&page.doc.to_saved_html().html).into_owned();
         let len = view.encode_utf16().count();
         // El pie lo fija la plantilla: no se cambia, y la página sigue como estaba.
@@ -1115,21 +1114,21 @@ mod tests {
     #[test]
     fn saving_the_filler_page_gives_it_a_tab() {
         let mut row = tabs::TabRow::default();
-        let mut page = Page::new(11, Document::parse("<p>x</p>"), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let mut page = Page::new(11, Document::parse("<p>x</p>"), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
         page.filler = true;
         adopt_saved_filler(&mut page, &mut row);
         assert!(!page.filler);
         assert_eq!(row.order(), &[tabs::TabId::Page(11)]);
         assert_eq!(row.active(), Some(&tabs::TabId::Page(11)));
         // Una página corriente no cambia.
-        let mut other = Page::new(12, Document::parse("<p>x</p>"), Some(PathBuf::from("b.html")), None, false, Eol::Lf);
+        let mut other = Page::new(12, Document::parse("<p>x</p>"), Some(PathBuf::from("b.html")), None, FileEncoding::UTF8, Eol::Lf);
         adopt_saved_filler(&mut other, &mut row);
         assert_eq!(row.order(), &[tabs::TabId::Page(11)]);
     }
 
     #[test]
     fn late_text_for_the_retired_filler_page_gives_it_a_tab() {
-        let mut filler = Page::new(0, Document::parse("<p>uno</p>"), None, None, false, Eol::Lf);
+        let mut filler = Page::new(0, Document::parse("<p>uno</p>"), None, None, FileEncoding::UTF8, Eol::Lf);
         filler.filler = true;
         filler.code_text = "<p>uno</p>".into();
         filler.code_dirty = false;

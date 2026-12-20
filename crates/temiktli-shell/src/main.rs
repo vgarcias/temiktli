@@ -8,8 +8,6 @@
 mod accent;
 mod backups;
 mod config;
-// Lo que falta por usar lo usan las tareas siguientes de la Fase 22.
-#[allow(dead_code)]
 mod encoding;
 mod eol;
 mod filekind;
@@ -30,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use encoding::{FileEncoding, Unencodable};
 use eol::{Eol, from_disk, lf};
 use recent::Recent;
 use tabs::PageId;
@@ -824,20 +823,11 @@ const PAGE_FILTER: [&str; 6] = ["html", "htm", template::TEMPLATE_EXT, "aspx", "
 const BACKUPS_COUNT_ENTRIES: usize = 5_000;
 const BACKUPS_COUNT_TIME: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// El texto de una página en disco: UTF-8, sin la marca de orden de bytes (BOM), y si la tenía.
-/// Si no se puede leer o no es UTF-8, el aviso que lo explica.
-fn read_page(path: &Path) -> Result<(String, bool), String> {
-    let bytes = std::fs::read(path).map_err(|e| t!("status.read_failed", error = e))?;
-    let text = String::from_utf8(bytes).map_err(|_| t("status.file_not_utf8"))?;
-    Ok(split_bom(text))
-}
-
-/// `text` sin la marca de orden de bytes y si la tenía.
-fn split_bom(text: String) -> (String, bool) {
-    match text.strip_prefix('\u{feff}') {
-        Some(rest) => (rest.to_string(), true),
-        None => (text, false),
-    }
+/// El texto de una página en disco y su codificación. Si no se puede leer o no se reconoce su
+/// codificación, el aviso que lo explica.
+fn read_page(path: &Path) -> Result<(String, FileEncoding), String> {
+    let read = encoding::read(path).map_err(|e| t!("status.read_failed", error = e))?;
+    read.ok_or_else(|| t("status.file_unknown_encoding"))
 }
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
@@ -1410,14 +1400,14 @@ struct TextBuf {
     /// Siempre con `\n` en cada línea, como lo tiene la vista de código.
     text: String,
     saved: String,
-    /// El texto de `saved` tal como está en el disco (sin la marca de orden de bytes): con sus
+    /// El texto de `saved` tal como está en el disco: con sus
     /// fines de línea, mezclados o no, para que al guardar lo que no se tocó quede igual. Vacío
     /// si el archivo aún no existe.
     raw: String,
     /// El fin de línea del archivo: el que reciben las líneas nuevas o cambiadas al guardar.
     eol: Eol,
-    /// El archivo empezaba con la marca de orden de bytes (BOM): se repone al guardar.
-    bom: bool,
+    /// La codificación del archivo, con la que se guarda.
+    encoding: FileEncoding,
 }
 
 /// Un paso del deshacer unificado: un comando del documento (que guarda `History`) o un
@@ -1498,14 +1488,15 @@ impl TextBuf {
     }
 }
 
-/// Una pestaña para `rel` con `text` sin guardar: sobre el archivo que hay (`on_disk`, con lo
-/// que tenía como guardado y su fin de línea) o, si aún no existe, vacía en disco (sucia desde el
-/// principio) y con el fin de línea `eol`.
-fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<&str>, text: &str, eol: Eol) -> TextBuf {
-    let (saved, eol, bom) = on_disk.map_or((String::new(), eol, false), eol::from_disk_keeping_bom);
-    let raw = on_disk.map_or(String::new(), |d| eol::without_bom(d).to_string());
+/// Una pestaña para `rel` con `text` sin guardar: sobre el archivo que hay (`on_disk`: su texto, que
+/// es lo guardado, y su codificación) o, si aún no existe, vacía en disco (sucia desde el principio)
+/// y con el fin de línea `eol`.
+fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<(&str, FileEncoding)>, text: &str, eol: Eol) -> TextBuf {
+    let (raw, encoding) = on_disk.unwrap_or(("", FileEncoding::UTF8));
+    let (saved, disk_eol) = from_disk(raw);
+    let eol = if on_disk.is_some() { disk_eol } else { eol };
     let key = site::file_key(&abs);
-    TextBuf { rel: rel.to_string(), abs, key, text: lf(text), saved, raw, eol, bom }
+    TextBuf { rel: rel.to_string(), abs, key, text: lf(text), saved, raw: raw.to_string(), eol, encoding }
 }
 
 /// ¿Se puede externalizar `id`? Un `<script>` de JavaScript sin `src` y con texto (mirado en el
@@ -2068,17 +2059,14 @@ impl App {
             self.status = t!("status.cannot_open", path = rel);
             return None;
         };
-        match std::fs::read(&abs).map(String::from_utf8) {
-            Ok(Ok(raw)) => {
-                let (text, eol, bom) = eol::from_disk_keeping_bom(&raw);
-                let raw = eol::without_bom(&raw).to_string();
-                let key = site::file_key(&abs);
-                self.text_files.push(TextBuf { rel: rel.to_string(), abs, key, saved: text.clone(), text, raw, eol, bom });
+        match encoding::read(&abs) {
+            Ok(Some((raw, encoding))) => {
+                self.text_files.push(new_text_buf(rel, abs, Some((&raw, encoding)), &raw, Eol::Lf));
                 self.sync_overrides();
                 Some(self.text_files.len() - 1)
             }
-            Ok(Err(_)) => {
-                self.status = t!("status.not_utf8", path = rel);
+            Ok(None) => {
+                self.status = t!("status.unknown_encoding", path = rel);
                 None
             }
             Err(e) => {
@@ -2858,10 +2846,10 @@ impl App {
             self.status = t("status.template_outside");
             return;
         };
-        let tpl_text = match std::fs::read(&tpl_path).map(String::from_utf8) {
-            Ok(Ok(text)) => text.trim_start_matches('\u{feff}').to_string(),
-            Ok(Err(_)) => {
-                self.status = t!("status.not_utf8", path = tpl_rel);
+        let (tpl_text, encoding) = match encoding::read(&tpl_path) {
+            Ok(Some(read)) => read,
+            Ok(None) => {
+                self.status = t!("status.unknown_encoding", path = tpl_rel);
                 return;
             }
             Err(e) => {
@@ -2894,9 +2882,12 @@ impl App {
                 return;
             }
         };
-        let written = backups::keep_original(backup_store().as_deref(), &page).and_then(|k| {
-            std::fs::write(&page, eol::to_disk(&lf(&html), eol::default_eol(&self.prefs))).map_err(|e| e.to_string())?;
-            Ok(k)
+        // Con la codificación de la plantilla, que es la que declara su `<head>`.
+        let bytes = encoding.encode(&eol::to_disk(&lf(&html), eol::default_eol(&self.prefs)));
+        let written = bytes.map_err(|e| unencodable_text(e, encoding)).and_then(|bytes| {
+            let kept = backups::keep_original(backup_store().as_deref(), &page)?;
+            std::fs::write(&page, bytes).map_err(|e| e.to_string())?;
+            Ok(kept)
         });
         let kept = match written {
             Ok(k) => k,
@@ -3043,10 +3034,10 @@ impl App {
                     .as_deref()
                     .and_then(|r| site::resolve_in_root(r, &f.path))
                     .filter(|abs| std::fs::metadata(abs).is_ok_and(|m| m.len() <= MAX_FILE))
-                    .and_then(|abs| std::fs::read_to_string(abs).ok())
+                    .and_then(|abs| encoding::read(&abs).ok().flatten())
                     // Como lo tendrá su pestaña si un reemplazo lo abre: las longitudes y las
                     // posiciones que calcula el menú tienen que valer para ese texto.
-                    .map(|raw| from_disk(&raw).0),
+                    .map(|(raw, _)| from_disk(&raw).0),
             };
             match text {
                 Some(t) if total + t.len() <= SEARCH_MAX_TOTAL => {
@@ -3442,10 +3433,10 @@ impl App {
             return Some(i);
         }
         let on_disk = if abs.is_file() {
-            match std::fs::read(&abs).map(String::from_utf8) {
-                Ok(Ok(raw)) => Some(raw),
-                Ok(Err(_)) => {
-                    self.status = t!("status.not_utf8", path = rel);
+            match encoding::read(&abs) {
+                Ok(Some(read)) => Some(read),
+                Ok(None) => {
+                    self.status = t!("status.unknown_encoding", path = rel);
                     return None;
                 }
                 Err(e) => {
@@ -3456,7 +3447,13 @@ impl App {
         } else {
             None
         };
-        let buf = new_text_buf(rel, abs, on_disk.as_deref(), text, eol::default_eol(&self.prefs));
+        let on_disk = on_disk.as_ref().map(|(raw, encoding)| (raw.as_str(), *encoding));
+        let mut buf = new_text_buf(rel, abs, on_disk, text, eol::default_eol(&self.prefs));
+        // Un archivo nuevo enlazado desde una página que no es UTF-8 lo leería el navegador con la
+        // codificación de la página: con BOM lo lee bien.
+        if on_disk.is_none() && self.page.encoding.label().is_some() {
+            buf.encoding = FileEncoding::UTF8_BOM;
+        }
         self.page.undo_log.push(Step::Text(TextEdit { file: buf.key.clone(), before: buf.saved.clone(), after: buf.text.clone(), name }));
         self.page.redo_log.clear();
         self.text_files.push(buf);
@@ -5608,14 +5605,14 @@ impl App {
         if self.page.dirty && !confirm(&t("dialog.revert_title"), t!("dialog.revert_text", name = self.file_name())) {
             return;
         }
-        let (text, bom) = match read_page(&path) {
+        let (text, encoding) = match read_page(&path) {
             Ok(read) => read,
             Err(e) => {
                 self.status = format!("⚠ {e}");
                 return;
             }
         };
-        self.page.doc_bom = bom;
+        self.page.encoding = encoding;
         self.reparse_document(&text, Dialect::of_path(&path.to_string_lossy()));
         self.status = t!("status.reverted", path = path.display());
     }
@@ -5985,44 +5982,50 @@ pub(crate) mod tests {
         let (root, _) = layout_fixture("revert");
         let gone = super::read_page(&root.join("borrado.html")).unwrap_err();
         assert!(gone.starts_with(&t!("status.read_failed", error = "")), "{gone}");
-        std::fs::write(root.join("latin1.html"), b"<p>caf\xe9</p>").unwrap();
-        assert_eq!(super::read_page(&root.join("latin1.html")), Err(t("status.file_not_utf8")));
+        std::fs::write(root.join("binario.html"), b"\x89PNG\0").unwrap();
+        assert_eq!(super::read_page(&root.join("binario.html")), Err(t("status.file_unknown_encoding")));
     }
 
     #[test]
     fn read_page_strips_the_bom_and_says_there_was_one() {
         let (root, _) = layout_fixture("bom");
         std::fs::write(root.join("bom.html"), "\u{feff}<p>ñ</p>").unwrap();
-        assert_eq!(super::read_page(&root.join("bom.html")), Ok(("<p>ñ</p>".to_string(), true)));
-        assert_eq!(super::read_page(&root.join("index.html")), Ok(("<p>x</p>".to_string(), false)));
+        assert_eq!(super::read_page(&root.join("bom.html")), Ok(("<p>ñ</p>".to_string(), FileEncoding::UTF8_BOM)));
+        assert_eq!(super::read_page(&root.join("index.html")), Ok(("<p>x</p>".to_string(), FileEncoding::UTF8)));
     }
 
-    /// Lee `name` con `read_page`, cambia el `<h1>` a `Mañana` si `edit`, y lo escribe con
-    /// `write_page` en el mismo archivo. Devuelve los bytes que quedan en disco.
-    pub(crate) fn round_trip(root: &Path, name: &str, original: &str, edit: bool) -> String {
+    /// La pestaña del archivo `path`, como la abre la aplicación.
+    pub(crate) fn tab_from_disk(path: &Path) -> TextBuf {
+        let (raw, encoding) = crate::encoding::read(path).unwrap().unwrap();
+        new_text_buf(&path.file_name().unwrap().to_string_lossy(), path.to_path_buf(), Some((&raw, encoding)), &raw, Eol::Lf)
+    }
+
+    /// Lee `name` con `read_page`, cambia el `<h1>` a `Mañana` si `edit`, y lo escribe en el mismo
+    /// archivo con su codificación. Devuelve los bytes que quedan en disco.
+    pub(crate) fn round_trip(root: &Path, name: &str, original: impl AsRef<[u8]>, edit: bool) -> Vec<u8> {
         let path = root.join(name);
         std::fs::write(&path, original).unwrap();
-        let (text, bom) = super::read_page(&path).unwrap();
+        let (text, encoding) = super::read_page(&path).unwrap();
         let mut doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
         if edit {
             let h1 = doc.find_tag("h1").expect("h1");
             History::default().execute(&mut doc, Box::new(SetText::new(h1, "Mañana".into()))).unwrap();
         }
-        super::write_page(&path, &doc.to_saved_html().html, bom).unwrap();
-        String::from_utf8(std::fs::read(&path).unwrap()).unwrap()
+        std::fs::write(&path, encoding.encode(&doc.to_saved_html().html).unwrap()).unwrap();
+        std::fs::read(&path).unwrap()
     }
 
     #[test]
     fn a_tab_keeps_the_mixed_line_endings_of_what_it_did_not_touch() {
-        let raw = "\u{feff}// a\r\nb\nc\rd\r\n";
-        let (text, eol, bom) = eol::from_disk_keeping_bom(raw);
-        let mut tab = new_text_buf("U.cs", PathBuf::from("U.cs"), Some(raw), &text, Eol::Lf);
-        assert!(bom && !tab.dirty());
-        assert_eq!(tab_on_disk(&tab), raw, "sin tocar, idéntico");
+        let raw = "// a\r\nb\nc\rd\r\n";
+        let mut tab = new_text_buf("U.cs", PathBuf::from("U.cs"), Some((raw, FileEncoding::UTF8_BOM)), raw, Eol::Lf);
+        assert!(!tab.dirty());
+        let tab_on_disk = |tab: &TextBuf| String::from_utf8(super::tab_on_disk(tab).unwrap()).unwrap();
+        assert_eq!(tab_on_disk(&tab), format!("\u{feff}{raw}"), "sin tocar, idéntico");
         tab.text = tab.text.replace("b\n", "B\n");
         assert_eq!(tab_on_disk(&tab), "\u{feff}// a\r\nB\nc\rd\r\n");
         // Tras guardar, lo guardado es la nueva base: una segunda edición tampoco unifica.
-        tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, eol);
+        tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
         tab.saved = tab.text.clone();
         tab.text.push_str("e\n");
         assert_eq!(tab_on_disk(&tab), "\u{feff}// a\r\nB\nc\rd\r\ne\r\n");
@@ -6036,7 +6039,7 @@ pub(crate) mod tests {
     }
 
     fn tab_with_disk(raw: &str) -> TextBuf {
-        new_text_buf("p.js", PathBuf::from("p.js"), Some(raw), raw, Eol::Lf)
+        new_text_buf("p.js", PathBuf::from("p.js"), Some((raw, FileEncoding::UTF8)), raw, Eol::Lf)
     }
 
     #[test]
@@ -6045,9 +6048,9 @@ pub(crate) mod tests {
         let write = |name: &str, raw: &str, edit: &str| {
             let abs = root.join(name);
             std::fs::write(&abs, raw).unwrap();
-            let (text, eol, bom) = eol::from_disk_keeping_bom(raw);
-            let tab = TextBuf { rel: name.into(), abs: abs.clone(), key: site::file_key(&abs), saved: text.clone(), text: text.replace("uno", edit), raw: eol::without_bom(raw).to_string(), eol, bom };
-            std::fs::write(&abs, tab_on_disk(&tab)).unwrap();
+            let mut tab = tab_from_disk(&abs);
+            tab.text = tab.text.replace("uno", edit);
+            std::fs::write(&abs, tab_on_disk(&tab).unwrap()).unwrap();
             std::fs::read_to_string(&abs).unwrap()
         };
         assert_eq!(write("U.cs", "\u{feff}// uno\r\n", "dos"), "\u{feff}// dos\r\n");
@@ -8052,7 +8055,7 @@ pub(crate) mod tests {
     fn tab(root: &Path, rel: &str, text: &str) -> TextBuf {
         let abs = root.join(rel);
         let key = site::file_key(&abs);
-        TextBuf { rel: rel.into(), abs, key, text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, bom: false }
+        TextBuf { rel: rel.into(), abs, key, text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, encoding: FileEncoding::UTF8 }
     }
 
     #[test]
@@ -8073,7 +8076,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_new_tab_over_an_existing_file_keeps_what_was_saved() {
-        let b = new_text_buf("js/p.js", PathBuf::from("p.js"), Some("\u{feff}viejo();\r\n"), "nuevo();\n", Eol::Lf);
+        let b = new_text_buf("js/p.js", PathBuf::from("p.js"), Some(("viejo();\r\n", FileEncoding::UTF8_BOM)), "nuevo();\n", Eol::Lf);
         assert_eq!(b.saved, "viejo();\n");
         assert_eq!(b.text, "nuevo();\n");
         assert_eq!(b.eol, Eol::CrLf);
@@ -8218,16 +8221,16 @@ pub(crate) mod tests {
 
     #[test]
     fn a_page_opened_over_a_pending_buffer_takes_its_text() {
-        let disk = || -> Result<(String, bool), String> { Ok(("<p>disco</p>\r\n".into(), false)) };
+        let disk = || -> Result<(String, FileEncoding), String> { Ok(("<p>disco</p>\r\n".into(), FileEncoding::UTF8)) };
         // Sin búfer, o con uno sin cambios: lo del disco, sin cambios.
-        assert_eq!(opened_page_text(None, disk), Ok(("<p>disco</p>\r\n".into(), false, false)));
-        let mut buf = new_text_buf("a.html", PathBuf::from("a.html"), Some("\u{feff}<p>uno</p>\r\n<p>dos</p>\r\n"), "<p>uno</p>\n<p>dos</p>\n", Eol::Lf);
-        assert_eq!(opened_page_text(Some(&buf), disk), Ok(("<p>disco</p>\r\n".into(), false, false)));
+        assert_eq!(opened_page_text(None, disk), Ok(("<p>disco</p>\r\n".into(), FileEncoding::UTF8, false)));
+        let mut buf = new_text_buf("a.html", PathBuf::from("a.html"), Some(("<p>uno</p>\r\n<p>dos</p>\r\n", FileEncoding::UTF8_BOM)), "<p>uno</p>\n<p>dos</p>\n", Eol::Lf);
+        assert_eq!(opened_page_text(Some(&buf), disk), Ok(("<p>disco</p>\r\n".into(), FileEncoding::UTF8, false)));
         // Con cambios (p. ej. de «Reemplazar en el sitio»): su texto, en la forma del disco (sus
         // fines de línea y su BOM), y la página nace con cambios. El disco no se lee.
         buf.text = "<p>UNO</p>\n<p>dos</p>\n".into();
-        let unread = || -> Result<(String, bool), String> { panic!("no debe leer el disco") };
-        assert_eq!(opened_page_text(Some(&buf), unread), Ok(("<p>UNO</p>\r\n<p>dos</p>\r\n".into(), true, true)));
+        let unread = || -> Result<(String, FileEncoding), String> { panic!("no debe leer el disco") };
+        assert_eq!(opened_page_text(Some(&buf), unread), Ok(("<p>UNO</p>\r\n<p>dos</p>\r\n".into(), FileEncoding::UTF8_BOM, true)));
         // Un error al leer el disco se devuelve tal cual.
         assert_eq!(opened_page_text(None, || Err("no existe".into())), Err("no existe".into()));
     }
@@ -8247,12 +8250,12 @@ pub(crate) mod tests {
         for f in [root.join("a.html"), other.join("b.html"), root.join("css").join("m.css")] {
             fs::write(f, "").unwrap();
         }
-        let page = |id, path: Option<PathBuf>, html: &str| Page::new(id, Document::parse(html), path, None, false, Eol::CrLf);
+        let page = |id, path: Option<PathBuf>, html: &str| Page::new(id, Document::parse(html), path, None, FileEncoding::UTF8, Eol::CrLf);
         let canvas = page(1, Some(root.join("a.html")), "<p>a</p>\r\n<p>a</p>");
         let mut untitled = page(3, None, "<p>nueva</p>");
         untitled.untitled = Some(2);
         let pages = [page(2, Some(other.join("b.html")), "<p>b</p>"), untitled];
-        let mut sheet = new_text_buf("css/m.css", root.join("css").join("m.css"), Some("a{}"), "a{}", Eol::Lf);
+        let mut sheet = new_text_buf("css/m.css", root.join("css").join("m.css"), Some(("a{}", FileEncoding::UTF8)), "a{}", Eol::Lf);
         sheet.text = "b{}".into();
         let css = TabId::File(sheet.key.clone());
         let files = [sheet];
@@ -8281,7 +8284,7 @@ pub(crate) mod tests {
     #[test]
     fn a_site_replace_on_a_page_is_an_undoable_step_of_that_page() {
         let html = "<!DOCTYPE html>\n<html><head><title>A</title></head>\n<body>\n<p>Pie común</p>\n</body>\n</html>\n";
-        let mut page = Page::new(3, Document::parse(html), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let mut page = Page::new(3, Document::parse(html), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
         let view = eol::view_text(&page.doc.to_saved_html().html).into_owned();
         let len = view.encode_utf16().count();
         let new = view.replace("Pie común", "Pie nuevo");
@@ -8292,7 +8295,7 @@ pub(crate) mod tests {
         page.history.undo(&mut page.doc).expect("se deshace");
         assert!(page.doc.to_saved_html().html.contains("Pie común"));
         // Si cambió desde la búsqueda (ya no mide lo mismo), no se toca.
-        let mut changed = Page::new(4, Document::parse(html), None, None, false, Eol::Lf);
+        let mut changed = Page::new(4, Document::parse(html), None, None, FileEncoding::UTF8, Eol::Lf);
         assert_eq!(replace_page_text(&mut changed, len + 1, &new, REPLACE_IN_SITE), SiteReplace::Stale);
         assert!(!changed.dirty && changed.undo_log.is_empty());
     }
@@ -8314,25 +8317,25 @@ pub(crate) mod tests {
     #[test]
     fn an_inactive_page_gets_its_links_retargeted_as_an_undoable_step() {
         let html = "<!DOCTYPE html>\n<html><head><link rel=\"stylesheet\" href=\"../css/a.css\"></head>\n<body><p>x</p></body></html>\n";
-        let mut page = Page::new(7, Document::parse(html), Some(PathBuf::from("blog/x.html")), None, false, Eol::Lf);
+        let mut page = Page::new(7, Document::parse(html), Some(PathBuf::from("blog/x.html")), None, FileEncoding::UTF8, Eol::Lf);
         assert_eq!(retarget_page(&mut page, "blog/x.html", "blog/x.html", "css/a.css", "css/b.css", false), 1);
         assert!(page.doc.to_saved_html().html.contains("href=\"../css/b.css\""));
         assert!(page.dirty && matches!(page.undo_log.last(), Some(Step::Doc)));
         page.history.undo(&mut page.doc).expect("se deshace");
         assert!(page.doc.to_saved_html().html.contains("../css/a.css"));
         // Sin enlaces que cambien no hay paso.
-        let mut other = Page::new(8, Document::parse(html), None, None, false, Eol::Lf);
+        let mut other = Page::new(8, Document::parse(html), None, None, FileEncoding::UTF8, Eol::Lf);
         assert_eq!(retarget_page(&mut other, "blog/x.html", "blog/x.html", "img/a.png", "img/b.png", false), 0);
         assert!(!other.dirty && other.undo_log.is_empty());
         // Lo que fija la plantilla también se reajusta (no es editarlo).
         let locked = INSTANCE.replace("<head><title>A</title></head>", "<head><title>A</title><link rel=\"stylesheet\" href=\"../css/a.css\"></head>");
-        let mut inst = Page::new(9, Document::parse(&locked), Some(PathBuf::from("blog/x.html")), None, false, Eol::Lf);
+        let mut inst = Page::new(9, Document::parse(&locked), Some(PathBuf::from("blog/x.html")), None, FileEncoding::UTF8, Eol::Lf);
         assert_eq!(retarget_page(&mut inst, "blog/x.html", "blog/x.html", "css/a.css", "css/b.css", false), 1);
     }
 
     #[test]
     fn an_open_page_is_updated_from_its_template_as_an_undoable_step() {
-        let mut page = Page::new(10, Document::parse(INSTANCE), Some(PathBuf::from("a.html")), None, false, Eol::Lf);
+        let mut page = Page::new(10, Document::parse(INSTANCE), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
         let new = INSTANCE.replace("<footer>Pie común</footer>", "<footer>Pie nuevo</footer>");
         assert!(update_page_from_template(&mut page, &new, "Templates/base.dwt"));
         assert!(page.dirty && page.doc.to_saved_html().html.contains("Pie nuevo"));
@@ -9381,7 +9384,7 @@ fn run() -> wry::Result<()> {
 
     // La página en blanco, con el fin de línea de Preferencias, es la de relleno: no es una
     // pestaña hasta que se edita. Las de la sesión la sustituyen al abrirse.
-    let mut page = Page::new(0, doc, None, root, false, new_eol);
+    let mut page = Page::new(0, doc, None, root, FileEncoding::UTF8, new_eol);
     page.filler = true;
     let mut app = App {
         page,

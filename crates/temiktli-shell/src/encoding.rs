@@ -3,6 +3,7 @@
 //! a codificar su texto da los mismos bytes, así que lo que no se edita no cambia.
 
 use std::ops::Range;
+use std::path::Path;
 
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252};
 
@@ -33,9 +34,16 @@ impl FileEncoding {
     /// UTF-8 sin BOM: la de lo que Temiktli crea.
     pub const UTF8: FileEncoding = FileEncoding { encoding: &encoding_rs::UTF_8_INIT, bom: false };
 
+    /// UTF-8 con BOM.
+    pub const UTF8_BOM: FileEncoding = FileEncoding { bom: true, ..FileEncoding::UTF8 };
+
     /// Su nombre para enseñarlo; `None` si es UTF-8.
     pub fn label(self) -> Option<&'static str> {
-        (self.encoding != UTF_8).then(|| self.encoding.name())
+        (self.encoding != UTF_8).then(|| self.name())
+    }
+
+    pub fn name(self) -> &'static str {
+        self.encoding.name()
     }
 
     /// `text` como se escribe en el archivo, con su BOM si lo tenía. Nunca cambia un carácter por
@@ -112,9 +120,15 @@ pub fn decode(name: &str, bytes: &[u8]) -> Option<(String, FileEncoding)> {
     found.encode(&text).is_ok_and(|back| back == bytes).then_some((text, found))
 }
 
+/// `decode` de lo que hay en `path`. `Ok(None)` si no se reconoce su codificación.
+pub fn read(path: &Path) -> std::io::Result<Option<(String, FileEncoding)>> {
+    Ok(decode(&path.to_string_lossy(), &std::fs::read(path)?))
+}
+
 /// `text` (del archivo `name`) para guardarlo en UTF-8: con su declaración cambiada, si tiene una,
 /// y la codificación con la que se guarda. El código de servidor lleva BOM: sin él, ASP.NET puede
 /// leerlo con la codificación del sistema.
+#[allow(dead_code)] // Lo usa «Convertir a UTF-8», la tarea 4 de la Fase 22.
 pub fn to_utf8(name: &str, text: &str) -> (String, FileEncoding) {
     let mut out = text.to_string();
     for range in declarations(name, text).into_iter().rev() {
@@ -125,7 +139,7 @@ pub fn to_utf8(name: &str, text: &str) -> (String, FileEncoding) {
         }
     }
     let bom = is_server_page(name) || matches!(filekind::tab_lang(name), Lang::Cs | Lang::Vb);
-    (out, FileEncoding { bom, ..FileEncoding::UTF8 })
+    (out, if bom { FileEncoding::UTF8_BOM } else { FileEncoding::UTF8 })
 }
 
 fn is_server_page(name: &str) -> bool {
