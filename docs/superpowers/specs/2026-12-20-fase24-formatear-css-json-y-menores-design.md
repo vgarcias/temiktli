@@ -1,6 +1,6 @@
 # Fase 24: formatear CSS y JSON, y los menores de las fases 22 y 23
 
-Estado: borrador del 2026-12-20, pendiente de aprobar; incluye las respuestas a la lectura del constructor.
+Estado: aprobado el 2026-12-20; incluye las respuestas a la lectura del constructor.
 
 ## Por qué
 
