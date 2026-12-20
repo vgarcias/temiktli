@@ -1,6 +1,6 @@
 # Fase 23: anchos de vista, color para PHP y etiquetas mal cerradas — diseño
 
-Estado: pendiente de aprobación. Segunda versión, tras la revisión independiente del 2026-12-20. Lo
+Estado: aprobado el 2026-12-20. Segunda versión, tras la revisión independiente del 2026-12-20. Lo
 marcado **[decisión mía]** no lo pidió el usuario.
 
 ## Para qué
