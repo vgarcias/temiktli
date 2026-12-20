@@ -428,6 +428,7 @@
     send({ type: 'MoveBackups' });
   });
 
+  const FORMATTABLE = ['html', 'css', 'json'];
   function refreshCommands() {
     refreshBackups();
     if (!state) return;
@@ -436,6 +437,12 @@
     $('i-code').disabled = !state.code_open;
     if (!state.code_open && !$('sub-code').hidden) showSub('m-edit', null);
     $('c-parent').disabled = $('c-child').disabled = state.active_lang !== 'html' && state.active_lang !== 'xml';
+    // Indentar y Reducir saben de HTML, CSS (y LESS y SCSS) y JSON.
+    const canFormat = FORMATTABLE.includes(state.active_lang);
+    for (const [id, title] of [['indenthtml', 'menu.review.indent_title'], ['minifyhtml', 'menu.review.minify_title']]) {
+      $(id).disabled = !canFormat;
+      $(id).title = t(canFormat ? title : 'menu.review.format_unavailable');
+    }
     $('i-utf8').disabled = !state.encoding;
     $('i-copy').disabled = !state.selection || !state.selection.can_delete;
     $('i-paste').disabled = !state.can_paste;

@@ -212,9 +212,10 @@
       "clean": "Wyczyść HTML (Word)",
       "clean_title": "Usuwa pozostałości Worda, atrybuty style i lang, puste i powtórzone znaczniki oraz zamienia b/i na strong/em. Działa na zaznaczonym elemencie lub, bez zaznaczenia, na całym body. Można cofnąć.",
       "indent": "Wcięcia kodu",
-      "indent_title": "Formatuje cały HTML tabulatorami: każdy element blokowy w osobnym wierszu, elementy liniowe w wierszu swojego tekstu. Można cofnąć.",
+      "indent_title": "Formatuje aktywną kartę tabulatorami: w HTML każdy element blokowy w osobnym wierszu i uporządkowany CSS jego <style>; w CSS jedna deklaracja w wierszu; w JSON jeden element w wierszu. Zmieniają się tylko odstępy. Można cofnąć.",
       "minify": "Zmniejsz kod",
-      "minify_title": "Zmniejsza HTML: usuwa komentarze oraz zbędne spacje i podziały wierszy. Nie zmienia wyglądu strony. Można cofnąć.",
+      "minify_title": "Zmniejsza aktywną kartę: usuwa komentarze oraz zbędne spacje i podziały wierszy (na stronie także w jej <style>). Nie zmienia wyglądu ani treści. Można cofnąć.",
+      "format_unavailable": "Wcięcia i Zmniejszanie działają tylko dla HTML, CSS, LESS, SCSS i JSON",
       "reviewing": "Sprawdzanie…",
       "ok": "Brak problemów z HTML i dostępnością ✔",
       "stale": "Nieaktualne: dokument się zmienił. Sprawdź ponownie.",
@@ -623,7 +624,22 @@
     "no_storage": "Brak miejsca na zapis ustawień: zmiany obowiązują tylko w tej sesji."
   },
 
+  "format": {
+    "unclosed_brace": "nawias klamrowy w wierszu {line} nie jest zamknięty",
+    "extra_brace": "nawias klamrowy w wierszu {line} niczego nie zamyka",
+    "unclosed_string": "ciąg znaków w wierszu {line} nie jest zamknięty",
+    "unclosed_comment": "komentarz w wierszu {line} nie jest zamknięty",
+    "unclosed_paren": "nawias w wierszu {line} nie jest zamknięty",
+    "unexpected": "„{ch}” w wierszu {line} nie pasuje w tym miejscu",
+    "trailing_comma": "w wierszu {line} jest zbędny przecinek",
+    "empty": "nie ma czego formatować"
+  },
   "status": {
+  "indent_failed": "Nie udało się wciąć: {what}",
+  "minify_failed": "Nie udało się zmniejszyć: {what}",
+  "style_skipped": "<style> w wierszu {line} zostawiono bez zmian: {why}{more}",
+  "style_skipped_more": " (i jeszcze {n})",
+  "style_why_server": "zawiera kod serwera",
     "nothing_to_save": "Nic do zapisania",
     "session_missing_one": "⚠ Nie znaleziono {n} pliku z ostatniej sesji",
     "session_missing_other": "⚠ Nie znaleziono plików z ostatniej sesji: {n}",
@@ -876,6 +892,10 @@
   },
 
   "step": {
+  "indent_css": "Wcięcia CSS",
+  "minify_css": "Minimalizacja CSS",
+  "indent_json": "Wcięcia JSON",
+  "minify_json": "Minimalizacja JSON",
     "replace_in_tabs": "Zamień w otwartych kartach",
     "duplicate": "Duplikuj: {tag}",
     "wrap": "Otocz elementem div: {tag}",

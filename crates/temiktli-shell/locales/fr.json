@@ -212,9 +212,10 @@
       "clean": "Nettoyer le HTML (Word)",
       "clean_title": "Retire les restes de Word, les attributs style et lang, les balises vides et répétées, et remplace b/i par strong/em. Agit sur l'élément sélectionné ou, sans sélection, sur tout le corps. Peut être annulé.",
       "indent": "Indenter le code",
-      "indent_title": "Reformate tout le HTML avec des tabulations : chaque élément de bloc sur sa ligne et les éléments en ligne dans la ligne de leur texte. Peut être annulé.",
+      "indent_title": "Reformate l’onglet actif avec des tabulations : en HTML, chaque élément de bloc sur sa ligne et le CSS de ses <style> ordonné ; en CSS, une déclaration par ligne ; en JSON, un élément par ligne. Seuls les espaces changent. Peut être annulé.",
       "minify": "Réduire le code",
-      "minify_title": "Réduit le HTML : retire les commentaires et les espaces et sauts de ligne superflus. Ne change pas l'apparence de la page. Peut être annulé.",
+      "minify_title": "Réduit l’onglet actif : enlève les commentaires et les espaces et sauts de ligne superflus (dans une page, aussi ceux de ses <style>). Ne change ni l’aspect ni le contenu. Peut être annulé.",
+      "format_unavailable": "Indenter et Réduire ne servent que pour HTML, CSS, LESS, SCSS et JSON",
       "reviewing": "Vérification…",
       "ok": "Aucun problème de HTML ni d'accessibilité ✔",
       "stale": "Obsolète : le document a changé. Vérifiez à nouveau.",
@@ -623,7 +624,22 @@
     "no_storage": "Aucun endroit où enregistrer les préférences : les changements ne valent que pour cette session."
   },
 
+  "format": {
+    "unclosed_brace": "l’accolade de la ligne {line} n’est pas fermée",
+    "extra_brace": "l’accolade de la ligne {line} ne ferme rien",
+    "unclosed_string": "la chaîne de la ligne {line} n’est pas fermée",
+    "unclosed_comment": "le commentaire de la ligne {line} n’est pas fermé",
+    "unclosed_paren": "la parenthèse de la ligne {line} n’est pas fermée",
+    "unexpected": "« {ch} » à la ligne {line} n’a rien à faire là",
+    "trailing_comma": "il y a une virgule en trop à la ligne {line}",
+    "empty": "il n’y a rien à formater"
+  },
   "status": {
+  "indent_failed": "Impossible d’indenter : {what}",
+  "minify_failed": "Impossible de réduire : {what}",
+  "style_skipped": "Le <style> de la ligne {line} a été laissé tel quel : {why}{more}",
+  "style_skipped_more": " (et {n} de plus)",
+  "style_why_server": "il contient du code serveur",
     "nothing_to_save": "Rien à enregistrer",
     "session_missing_one": "⚠ {n} fichier de la dernière session introuvable",
     "session_missing_other": "⚠ {n} fichiers de la dernière session introuvables",
@@ -876,6 +892,10 @@
   },
 
   "step": {
+  "indent_css": "Indenter le CSS",
+  "minify_css": "Minifier le CSS",
+  "indent_json": "Indenter le JSON",
+  "minify_json": "Minifier le JSON",
     "replace_in_tabs": "Remplacer dans les onglets ouverts",
     "duplicate": "Dupliquer : {tag}",
     "wrap": "Envelopper dans un div : {tag}",

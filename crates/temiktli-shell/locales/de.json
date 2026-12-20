@@ -212,9 +212,10 @@
       "clean": "HTML bereinigen (Word)",
       "clean_title": "Entfernt Word-Reste, style- und lang-Attribute, leere und doppelte Tags und ersetzt b/i durch strong/em. Wirkt auf das ausgewählte Element oder, ohne Auswahl, auf den ganzen Body. Kann rückgängig gemacht werden.",
       "indent": "Code einrücken",
-      "indent_title": "Formatiert das gesamte HTML mit Tabulatoren neu: jedes Blockelement in eigener Zeile, Inline-Elemente in der Zeile ihres Textes. Kann rückgängig gemacht werden.",
+      "indent_title": "Formatiert den aktiven Tab mit Tabulatoren neu: in HTML jedes Blockelement in eigener Zeile und das CSS seiner <style> geordnet; in CSS eine Deklaration pro Zeile; in JSON ein Element pro Zeile. Nur Leerraum ändert sich. Lässt sich rückgängig machen.",
       "minify": "Code verkleinern",
-      "minify_title": "Verkleinert das HTML: entfernt Kommentare sowie überflüssige Leerzeichen und Zeilenumbrüche. Ändert das Aussehen der Seite nicht. Kann rückgängig gemacht werden.",
+      "minify_title": "Verkleinert den aktiven Tab: entfernt Kommentare und überflüssige Leerzeichen und Zeilenumbrüche (in einer Seite auch die ihrer <style>). Aussehen und Inhalt ändern sich nicht. Lässt sich rückgängig machen.",
+      "format_unavailable": "Einrücken und Verkleinern gibt es nur für HTML, CSS, LESS, SCSS und JSON",
       "reviewing": "Prüfung läuft…",
       "ok": "Keine HTML- oder Barrierefreiheitsprobleme ✔",
       "stale": "Veraltet: das Dokument hat sich geändert. Erneut prüfen.",
@@ -623,7 +624,22 @@
     "no_storage": "Kein Speicherort für die Einstellungen: Änderungen gelten nur für diese Sitzung."
   },
 
+  "format": {
+    "unclosed_brace": "die Klammer in Zeile {line} wird nicht geschlossen",
+    "extra_brace": "die Klammer in Zeile {line} schließt nichts",
+    "unclosed_string": "die Zeichenkette in Zeile {line} wird nicht geschlossen",
+    "unclosed_comment": "der Kommentar in Zeile {line} wird nicht geschlossen",
+    "unclosed_paren": "die runde Klammer in Zeile {line} wird nicht geschlossen",
+    "unexpected": "„{ch}“ in Zeile {line} gehört dort nicht hin",
+    "trailing_comma": "in Zeile {line} ist ein Komma zu viel",
+    "empty": "es gibt nichts zu formatieren"
+  },
   "status": {
+  "indent_failed": "Einrücken nicht möglich: {what}",
+  "minify_failed": "Verkleinern nicht möglich: {what}",
+  "style_skipped": "Das <style> in Zeile {line} blieb unverändert: {why}{more}",
+  "style_skipped_more": " (und {n} weitere)",
+  "style_why_server": "es enthält Servercode",
     "nothing_to_save": "Nichts zu speichern",
     "session_missing_one": "⚠ {n} Datei der letzten Sitzung nicht gefunden",
     "session_missing_other": "⚠ {n} Dateien der letzten Sitzung nicht gefunden",
@@ -876,6 +892,10 @@
   },
 
   "step": {
+  "indent_css": "CSS einrücken",
+  "minify_css": "CSS minimieren",
+  "indent_json": "JSON einrücken",
+  "minify_json": "JSON minimieren",
     "replace_in_tabs": "In geöffneten Tabs ersetzen",
     "duplicate": "Duplizieren: {tag}",
     "wrap": "Mit div umschließen: {tag}",

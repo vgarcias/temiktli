@@ -212,9 +212,10 @@
       "clean": "Pulisci HTML (Word)",
       "clean_title": "Rimuove i residui di Word, gli attributi style e lang, i tag vuoti e ripetuti, e sostituisce b/i con strong/em. Agisce sull'elemento selezionato o, senza selezione, su tutto il body. Si può annullare.",
       "indent": "Indenta codice",
-      "indent_title": "Riformatta tutto l'HTML con tabulazioni: ogni elemento di blocco sulla sua riga e gli elementi inline nella riga del loro testo. Si può annullare.",
+      "indent_title": "Riformatta la scheda attiva con tabulazioni: in HTML ogni elemento di blocco sulla sua riga e il CSS dei suoi <style> ordinato; in CSS una dichiarazione per riga; in JSON un elemento per riga. Cambiano solo gli spazi. Si può annullare.",
       "minify": "Riduci codice",
-      "minify_title": "Riduce l'HTML: rimuove i commenti e gli spazi e a capo superflui. Non cambia l'aspetto della pagina. Si può annullare.",
+      "minify_title": "Riduce la scheda attiva: toglie i commenti e gli spazi e gli a capo superflui (in una pagina, anche quelli dei suoi <style>). Non cambia l’aspetto né il contenuto. Si può annullare.",
+      "format_unavailable": "Indenta e Riduci funzionano solo con HTML, CSS, LESS, SCSS e JSON",
       "reviewing": "Verifica in corso…",
       "ok": "Nessun problema di HTML e accessibilità ✔",
       "stale": "Non aggiornata: il documento è cambiato. Verifica di nuovo.",
@@ -623,7 +624,22 @@
     "no_storage": "Nessun posto dove salvare le preferenze: le modifiche valgono solo per questa sessione."
   },
 
+  "format": {
+    "unclosed_brace": "la graffa della riga {line} non viene chiusa",
+    "extra_brace": "la graffa della riga {line} non chiude nulla",
+    "unclosed_string": "la stringa della riga {line} non viene chiusa",
+    "unclosed_comment": "il commento della riga {line} non viene chiuso",
+    "unclosed_paren": "la parentesi della riga {line} non viene chiusa",
+    "unexpected": "«{ch}» alla riga {line} non va lì",
+    "trailing_comma": "c’è una virgola di troppo alla riga {line}",
+    "empty": "non c’è nulla da formattare"
+  },
   "status": {
+  "indent_failed": "Impossibile indentare: {what}",
+  "minify_failed": "Impossibile ridurre: {what}",
+  "style_skipped": "Lo <style> della riga {line} è stato lasciato com’era: {why}{more}",
+  "style_skipped_more": " (e altri {n})",
+  "style_why_server": "contiene codice server",
     "nothing_to_save": "Niente da salvare",
     "session_missing_one": "⚠ Non è stato trovato {n} file dell'ultima sessione",
     "session_missing_other": "⚠ Non sono stati trovati {n} file dell'ultima sessione",
@@ -876,6 +892,10 @@
   },
 
   "step": {
+  "indent_css": "Indenta CSS",
+  "minify_css": "Minimizza CSS",
+  "indent_json": "Indenta JSON",
+  "minify_json": "Minimizza JSON",
     "replace_in_tabs": "Sostituisci nelle schede aperte",
     "duplicate": "Duplica: {tag}",
     "wrap": "Racchiudi in un div: {tag}",

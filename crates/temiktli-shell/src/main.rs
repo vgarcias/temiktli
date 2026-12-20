@@ -46,6 +46,7 @@ use temiktli_core::{
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SavedHtml, SelectionInfo, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
     add_rule, CssStyle, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
+    CssFlavor, FormatError, FormatProblem, SkipWhy, SkippedStyle,
     expand_abbreviation, parse_rules, rule_views_for, set_decl, t, tn, tnr, MAX_INNER_HTML,
 };
 use wry::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
@@ -1676,6 +1677,92 @@ fn sheet_overrides(tabs: &[TextBuf]) -> HashMap<PathBuf, String> {
 
 /// El interior que Propiedades ofrece para editar y si era demasiado grande (`inner_html`, `inner_large`).
 type InnerShown = (Option<String>, bool);
+
+/// Lo que Indentar o Reducir hacen con el texto de una pestaña.
+enum Formatted {
+    /// No sabe formatear su lenguaje.
+    Unsupported,
+    /// Ya estaba así.
+    Same,
+    /// No se entiende: no se toca.
+    Failed(FormatError),
+    /// El texto nuevo, y los `<style>` que se dejaron como estaban (en un HTML).
+    Changed(String, Vec<SkippedStyle>),
+}
+
+/// Indenta (o reduce, con `minify`) el texto de la pestaña `rel` según su lenguaje.
+fn format_tab(rel: &str, text: &str, minify: bool) -> Formatted {
+    let result = match filekind::tab_lang(rel) {
+        filekind::Lang::Css => {
+            let flavor = CssFlavor::of(rel);
+            if minify { temiktli_core::minify_css(text, flavor) } else { temiktli_core::indent_css(text, flavor, 0) }.map(|t| (t, Vec::new()))
+        }
+        filekind::Lang::Json => if minify { temiktli_core::minify_json(text) } else { temiktli_core::indent_json(text) }.map(|t| (t, Vec::new())),
+        filekind::Lang::Html => {
+            let out = if minify { temiktli_core::minify_html(text) } else { temiktli_core::indent_html(text) };
+            Ok((out.text, out.skipped))
+        }
+        _ => return Formatted::Unsupported,
+    };
+    match result {
+        Ok((new, skipped)) if new == text => {
+            let _ = skipped;
+            Formatted::Same
+        }
+        Ok((new, skipped)) => Formatted::Changed(new, skipped),
+        Err(e) => Formatted::Failed(e),
+    }
+}
+
+/// El nombre del paso del historial al formatear la pestaña `rel`.
+fn format_step(rel: &str, minify: bool) -> &'static str {
+    match (filekind::tab_lang(rel), minify) {
+        (filekind::Lang::Css, false) => "step.indent_css",
+        (filekind::Lang::Css, true) => "step.minify_css",
+        (filekind::Lang::Json, false) => "step.indent_json",
+        (filekind::Lang::Json, true) => "step.minify_json",
+        (_, false) => "step.indent_html",
+        (_, true) => "step.minify_html",
+    }
+}
+
+/// Qué impide formatear, dicho con su línea.
+fn problem_text(e: &FormatError) -> String {
+    let line = e.line;
+    match &e.problem {
+        FormatProblem::UnclosedBrace => t!("format.unclosed_brace", line = line),
+        FormatProblem::ExtraBrace => t!("format.extra_brace", line = line),
+        FormatProblem::UnclosedString => t!("format.unclosed_string", line = line),
+        FormatProblem::UnclosedComment => t!("format.unclosed_comment", line = line),
+        FormatProblem::UnclosedParen => t!("format.unclosed_paren", line = line),
+        FormatProblem::Unexpected(c) => t!("format.unexpected", ch = c, line = line),
+        FormatProblem::TrailingComma => t!("format.trailing_comma", line = line),
+        FormatProblem::Empty => t("format.empty"),
+    }
+}
+
+/// El aviso de la barra cuando no se pudo indentar (o reducir, con `minify`).
+fn format_failed(minify: bool, e: &FormatError) -> String {
+    t!(if minify { "status.minify_failed" } else { "status.indent_failed" }, what = problem_text(e))
+}
+
+/// Lo que se añade al aviso si se dejaron `<style>` como estaban: el primero, y cuántos más.
+fn skipped_text(skipped: &[SkippedStyle]) -> Option<String> {
+    let first = skipped.first()?;
+    let why = match &first.why {
+        SkipWhy::ServerCode => t("status.style_why_server"),
+        SkipWhy::Broken(e) => problem_text(e),
+    };
+    let more = if skipped.len() > 1 { t!("status.style_skipped_more", n = skipped.len() - 1) } else { String::new() };
+    Some(t!("status.style_skipped", line = first.line, why = why, more = more))
+}
+
+fn with_skipped(msg: String, skipped: &[SkippedStyle]) -> String {
+    match skipped_text(skipped) {
+        Some(note) => format!("{msg}. {note}"),
+        None => msg,
+    }
+}
 
 /// Revisa `page`: sin cambios sin guardar, con lo que se analizó al abrirla o al guardarla; con
 /// cambios, con su texto actual.
@@ -3829,23 +3916,49 @@ impl App {
         }
     }
 
-    /// «Indentar código» / «Reducir código»: reformatea todo el HTML del documento con `format`
-    /// como una sola acción que se puede deshacer. `done` abre el mensaje de la barra de estado.
-    fn reformat_html(&mut self, format: fn(&str) -> String, done: &str, name: StepName) {
+    /// «Indentar código» / «Reducir código» (`minify`) sobre la pestaña activa: la página, o una
+    /// pestaña de CSS, LESS, SCSS, JSON o HTML. Una sola acción que se puede deshacer.
+    fn reformat(&mut self, minify: bool) {
+        let done = t(if minify { "status.minify_done" } else { "status.indent_done" });
+        let Some(i) = self.active_file.as_deref().and_then(|k| self.find_buf(k)) else {
+            self.reformat_html(minify, &done);
+            return;
+        };
+        let rel = self.text_files[i].rel.clone();
+        let before = self.text_files[i].text.len();
+        self.status = match format_tab(&rel, &self.text_files[i].text, minify) {
+            Formatted::Unsupported => t("menu.review.format_unavailable"),
+            Formatted::Same => t!("status.reformat_nothing", done = done),
+            Formatted::Failed(e) => format_failed(minify, &e),
+            Formatted::Changed(new, skipped) => {
+                let after = new.len();
+                self.commit_text(i, new, StepName::new(format_step(&rel, minify)).arg("file", &rel));
+                self.page.code_dirty = true;
+                self.page.code_force = true;
+                with_skipped(t!("status.reformat_done", done = done, sizes = size_summary(before, after)), &skipped)
+            }
+        };
+    }
+
+    /// Reformatea todo el HTML del documento (y el CSS de sus `<style>`). `done` abre el mensaje
+    /// de la barra de estado.
+    fn reformat_html(&mut self, minify: bool, done: &str) {
         if self.server_refuses(Some(ServerCheck::Unavailable)) {
             return;
         }
         let current = self.page.doc.to_saved_html().html;
-        let new = format(&current);
-        if new == current {
-            self.status = t!("status.reformat_nothing", done = done);
+        let out = if minify { temiktli_core::minify_html(&current) } else { temiktli_core::indent_html(&current) };
+        if out.text == current {
+            self.status = with_skipped(t!("status.reformat_nothing", done = done), &out.skipped);
             return;
         }
         let key = self.selection_key();
-        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&new, self.page.doc.dialect()).named(name))) {
+        let name = StepName::new(if minify { "step.minify_html" } else { "step.indent_html" });
+        if let Some(patches) = self.run(Box::new(ReplaceDocument::new(&out.text, self.page.doc.dialect()).named(name))) {
             self.restore_selection(&patches, key);
             self.page.code_force = true;
-            self.status = t!("status.reformat_done", done = done, sizes = size_summary(current.len(), new.len()));
+            let msg = t!("status.reformat_done", done = done, sizes = size_summary(current.len(), out.text.len()));
+            self.status = with_skipped(msg, &out.skipped);
         }
     }
 
@@ -4759,11 +4872,11 @@ impl App {
             }
             FromWebview::IndentHtml => {
                 self.close_menu();
-                self.reformat_html(|s| temiktli_core::indent_html(s).text, &t("status.indent_done"), StepName::new("step.indent_html"));
+                self.reformat(false);
             }
             FromWebview::MinifyHtml => {
                 self.close_menu();
-                self.reformat_html(|s| temiktli_core::minify_html(s).text, &t("status.minify_done"), StepName::new("step.minify_html"));
+                self.reformat(true);
             }
             FromWebview::SetLanguage { lang } => {
                 self.close_menu();
@@ -6146,6 +6259,49 @@ pub(crate) mod tests {
     #[test]
     fn a_review_without_an_element_goes_to_its_line() {
         assert!(POPUP_HTML_SRC.contains("GoToLine") && POPUP_HTML_SRC.contains("data.note"));
+    }
+
+    #[test]
+    fn formatting_a_tab_uses_its_language() {
+        let changed = |f: Formatted| match f {
+            Formatted::Changed(t, _) => t,
+            _ => panic!("sin cambios"),
+        };
+        assert_eq!(changed(format_tab("css/a.css", "a{b:c}", false)), "a {\n\tb: c;\n}\n");
+        assert_eq!(changed(format_tab("css/a.scss", "a{ // x\n b:c}", true)), "a{b:c}");
+        assert_eq!(changed(format_tab("datos.json", "[1, 2]", true)), "[1,2]");
+        assert_eq!(changed(format_tab("otra.html", "<p>a</p>\n<p>b</p>", true)), "<p>a</p><p>b</p>");
+        assert!(matches!(format_tab("a.css", "a {\n\tb: c;\n}\n", false), Formatted::Same));
+        assert!(matches!(format_tab("js/app.js", "var a=1;", false), Formatted::Unsupported));
+        assert!(matches!(format_tab("notas.txt", "x", true), Formatted::Unsupported));
+        assert_eq!(format_step("a.less", false), "step.indent_css");
+        assert_eq!(format_step("a.json", true), "step.minify_json");
+        assert_eq!(format_step("a.html", false), "step.indent_html");
+    }
+
+    #[test]
+    fn broken_json_changes_nothing_and_says_where() {
+        let Formatted::Failed(e) = format_tab("a.json", "[1,\n]", false) else { panic!("se formateó") };
+        assert_eq!(problem_text(&e), t!("format.trailing_comma", line = 2));
+        let Formatted::Failed(e) = format_tab("a.css", "a{b:'c}", false) else { panic!("se formateó") };
+        assert_eq!(problem_text(&e), t!("format.unclosed_string", line = 1));
+    }
+
+    #[test]
+    fn a_skipped_style_is_named_in_the_status() {
+        assert_eq!(skipped_text(&[]), None);
+        let one = SkippedStyle { line: 4, why: SkipWhy::ServerCode };
+        let broken = SkippedStyle { line: 9, why: SkipWhy::Broken(FormatError { line: 10, problem: FormatProblem::UnclosedBrace }) };
+        let text = skipped_text(std::slice::from_ref(&one)).unwrap();
+        assert!(text.contains('4') && text.contains(&t("status.style_why_server")), "{text}");
+        let text = skipped_text(&[broken, one]).unwrap();
+        assert!(text.contains(&t!("format.unclosed_brace", line = 10)) && text.contains(&t!("status.style_skipped_more", n = 1)), "{text}");
+    }
+
+    #[test]
+    fn the_review_menu_turns_formatting_off_for_other_tabs() {
+        assert!(POPUP_HTML_SRC.contains("menu.review.format_unavailable"));
+        assert!(POPUP_HTML_SRC.contains("FORMATTABLE"));
     }
 
     #[test]

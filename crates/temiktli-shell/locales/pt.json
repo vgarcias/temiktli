@@ -212,9 +212,10 @@
       "clean": "Limpar HTML (Word)",
       "clean_title": "Remove restos do Word, atributos style e lang, tags vazias e repetidas, e troca b/i por strong/em. Atua sobre o elemento selecionado ou, sem seleção, sobre todo o corpo. Pode ser desfeito.",
       "indent": "Indentar código",
-      "indent_title": "Reformata todo o HTML com tabulações: cada elemento de bloco na sua linha e os elementos inline dentro da linha do seu texto. Pode ser desfeito.",
+      "indent_title": "Reformata a aba ativa com tabulações: em HTML, cada elemento de bloco na sua linha e o CSS dos seus <style> ordenado; em CSS, uma declaração por linha; em JSON, um elemento por linha. Só mudam os espaços. Pode ser desfeito.",
       "minify": "Reduzir código",
-      "minify_title": "Reduz o HTML: remove os comentários e os espaços e quebras de linha sobrantes. Não muda a aparência da página. Pode ser desfeito.",
+      "minify_title": "Reduz a aba ativa: tira os comentários e os espaços e quebras de linha que sobram (numa página, também os dos seus <style>). Não muda a aparência nem o conteúdo. Pode ser desfeito.",
+      "format_unavailable": "Indentar e Reduzir só servem para HTML, CSS, LESS, SCSS e JSON",
       "reviewing": "Revisando…",
       "ok": "Sem problemas de HTML e acessibilidade ✔",
       "stale": "Desatualizada: o documento mudou. Revise de novo.",
@@ -623,7 +624,22 @@
     "no_storage": "Não há onde guardar as preferências: as alterações só se aplicam nesta sessão."
   },
 
+  "format": {
+    "unclosed_brace": "a chave da linha {line} não é fechada",
+    "extra_brace": "a chave da linha {line} não fecha nada",
+    "unclosed_string": "a cadeia da linha {line} não é fechada",
+    "unclosed_comment": "o comentário da linha {line} não é fechado",
+    "unclosed_paren": "o parêntese da linha {line} não é fechado",
+    "unexpected": "«{ch}» na linha {line} não cabe ali",
+    "trailing_comma": "sobra uma vírgula na linha {line}",
+    "empty": "não há nada para formatar"
+  },
   "status": {
+  "indent_failed": "Não foi possível indentar: {what}",
+  "minify_failed": "Não foi possível reduzir: {what}",
+  "style_skipped": "O <style> da linha {line} ficou como estava: {why}{more}",
+  "style_skipped_more": " (e mais {n})",
+  "style_why_server": "tem código de servidor",
     "nothing_to_save": "Nada para salvar",
     "session_missing_one": "⚠ Não foi encontrado {n} arquivo da última sessão",
     "session_missing_other": "⚠ Não foram encontrados {n} arquivos da última sessão",
@@ -876,6 +892,10 @@
   },
 
   "step": {
+  "indent_css": "Indentar CSS",
+  "minify_css": "Minimizar CSS",
+  "indent_json": "Indentar JSON",
+  "minify_json": "Minimizar JSON",
     "replace_in_tabs": "Substituir nas abas abertas",
     "duplicate": "Duplicar: {tag}",
     "wrap": "Envolver com div: {tag}",
