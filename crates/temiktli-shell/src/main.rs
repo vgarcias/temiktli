@@ -1510,12 +1510,24 @@ fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<(&str, FileEncoding)>, 
 
 /// Convierte a UTF-8 el archivo de la página `page`, con la declaración cambiada: queda con cambios
 /// sin guardar y sin historial (deshacer repondría la declaración de antes).
-fn convert_page(page: &mut Page) {
+/// Devuelve cómo salió el texto convertido: `Normalized` si hubo que reescribir la página entera.
+fn convert_page(page: &mut Page) -> SaveMode {
     let name = page.path.as_deref().map(Path::to_string_lossy).unwrap_or_default().into_owned();
-    let (text, encoding) = encoding::to_utf8(&name, &page.doc.to_saved_html().html);
+    let saved = page.doc.to_saved_html();
+    let (text, encoding) = encoding::to_utf8(&name, &saved.html);
     reparse(page, &text, page.doc.dialect());
     page.encoding = encoding;
     page.dirty = true;
+    saved.mode
+}
+
+/// El aviso de la conversión, con el de guardar si la página se reescribió entera.
+fn convert_status(mode: &SaveMode) -> String {
+    let mut msg = t("status.converted");
+    if let SaveMode::Normalized(why) = mode {
+        msg.push_str(&t!("status.saved_normalized", why = why));
+    }
+    msg
 }
 
 /// Como `convert_page`, para una pestaña de texto. Sus pasos de deshacer los quita quien llama.
@@ -5847,9 +5859,11 @@ impl App {
             if self.server_save_refused(&saved) {
                 return;
             }
-            convert_page(&mut self.page);
+            let mode = convert_page(&mut self.page);
             self.sync_shared();
             self.reload_canvas_fresh();
+            self.status = convert_status(&mode);
+            return;
         }
         self.status = t("status.converted");
     }
@@ -6373,6 +6387,20 @@ pub(crate) mod tests {
         assert_eq!(page.encoding, FileEncoding::UTF8);
         assert!(page.dirty);
         assert!(page.history.undo_names().is_empty() && matches!(page.undo_log[..], [Step::Text(_)]), "los de otros archivos siguen");
+    }
+
+    #[test]
+    fn converting_with_a_full_reformat_says_so() {
+        let encoding = crate::encoding::decode("a.html", b"\xe9").unwrap().1;
+        let mut page = Page::new(1, Document::parse("<p>a</p>"), None, None, encoding, Eol::Lf);
+        assert_eq!(convert_status(&convert_page(&mut page)), t("status.converted"));
+        // Documento vacío: lo insertado no tiene dónde anclarse y la página se reescribe entera.
+        let mut page = Page::new(2, Document::parse(""), None, None, encoding, Eol::Lf);
+        let body = page.doc.find_tag("body").unwrap();
+        page.history.execute(&mut page.doc, Box::new(InsertElement::new(body, 0, "hr".into()))).unwrap();
+        let msg = convert_status(&convert_page(&mut page));
+        assert!(msg.starts_with(&t("status.converted")) && msg.contains('⚠'), "{msg}");
+        assert_eq!(status_kind(&msg), "warning");
     }
 
     #[test]

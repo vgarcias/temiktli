@@ -197,9 +197,9 @@ fn metas(text: &str) -> Vec<Range<usize>> {
     let mut at = 0;
     while let Some(open) = text[at..].find('<').map(|i| at + i) {
         at = open + 1;
-        if text[open..].starts_with("<!--") {
-            let Some(close) = text[open..].find("-->") else { break };
-            at = open + close;
+        if let Some(close) = skip_code(text, open) {
+            let Some(close) = close else { break };
+            at = close;
         } else if bytes.get(open + 1..open + 5).is_some_and(|tag| tag.eq_ignore_ascii_case(b"meta"))
             && bytes.get(open + 5).is_some_and(|b| b.is_ascii_whitespace() || *b == b'/')
             && let Some(end) = tag_end(bytes, open + 5)
@@ -209,6 +209,37 @@ fn metas(text: &str) -> Vec<Range<usize>> {
         }
     }
     found
+}
+
+/// Si en `open` empieza algo cuyo texto no son etiquetas (un comentario, código de servidor, o el
+/// contenido de `<script>`, `<style>` o `<textarea>`), dónde seguir buscando: `Some(None)` si no
+/// se cierra.
+fn skip_code(text: &str, open: usize) -> Option<Option<usize>> {
+    let rest = &text[open..];
+    let until = |end: &str, from: usize| Some(rest[from..].find(end).map(|i| open + from + i + end.len()));
+    if rest.starts_with("<!--") {
+        return until("-->", 4);
+    }
+    if rest.starts_with("<%") {
+        return until("%>", 2);
+    }
+    if rest.starts_with("<?") {
+        return until("?>", 2);
+    }
+    let b = rest.as_bytes();
+    for name in ["script", "style", "textarea"] {
+        let n = name.len();
+        let named = b.get(1..=n).is_some_and(|t| t.eq_ignore_ascii_case(name.as_bytes()));
+        if named && b.get(n + 1).is_some_and(|c| c.is_ascii_whitespace() || matches!(c, b'>' | b'/')) {
+            // El primer `</name` (sin distinguir mayúsculas) tras la etiqueta de apertura.
+            let found = rest[n + 1..]
+                .match_indices("</")
+                .map(|(i, _)| n + 1 + i)
+                .find(|&i| b.get(i + 2..i + 2 + n).is_some_and(|t| t.eq_ignore_ascii_case(name.as_bytes())));
+            return Some(found.map(|i| open + i + 2 + n));
+        }
+    }
+    None
 }
 
 /// Dónde acaba (su `>`) la etiqueta cuyos atributos empiezan en `at`; `None` si está cortada.
@@ -312,6 +343,24 @@ mod tests {
             assert_eq!(enc.label(), Some(label), "{text}");
             assert!(text.ends_with(has), "{text}");
             assert_eq!(enc.encode(&text).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn meta_inside_script_style_or_server_code_is_not_a_declaration() {
+        for text in [
+            "<script>var a = \"<meta charset=iso-8859-2>\";</script>",
+            "<SCRIPT type=text/javascript>document.write('<meta charset=iso-8859-2>')</SCRIPT>",
+            "<style>/* <meta charset=iso-8859-2> */</style>",
+            "<textarea><meta charset=iso-8859-2></textarea>",
+            "<% Response.Write(\"<meta charset=iso-8859-2>\") %>",
+            "<?php echo '<meta charset=iso-8859-2>'; ?>",
+        ] {
+            assert_eq!(metas(text), [], "{text}");
+        }
+        // Lo de después del código sí cuenta, y también lo de `<noscript>`.
+        for text in ["<script>x</script><meta charset=iso-8859-2>", "<?php ?><meta charset=iso-8859-2>", "<noscript><meta charset=iso-8859-2></noscript>"] {
+            assert_eq!(metas(text).len(), 1, "{text}");
         }
     }
 
