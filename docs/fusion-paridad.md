@@ -1,6 +1,6 @@
 # Fusión Temiktli + Zahualli: paridad de funciones
 
-Rama: `fusion`. Base: Temiktli (`crates/temiktli-core`, `crates/temiktli-shell`). Origen de
+Rama: `main` (la de la fusión, `fusion`, ya se integró). Base: Temiktli (`crates/temiktli-core`, `crates/temiktli-shell`). Origen de
 funciones: Zahualli (`app/`, solo lectura).
 
 **Método.** Leído del código real de ambos repos (no de palabras clave). Los módulos
@@ -21,7 +21,7 @@ reescriben.
 | ✅ Temiktli | Ya existe en Temiktli; se conserva su versión. |
 | 🔁 Fase N | Falta en Temiktli; se migra en la fase indicada del plan. |
 | ➕ Completar | Existe en Temiktli pero más limitado; se amplía con la idea de Zahualli. |
-| ❓ Sin fase | Existe solo en Zahualli y el plan actual no le asigna fase. **Requiere decisión.** |
+| ❓ Sin fase | Existe solo en Zahualli y el plan no le asignaba fase. Ya no queda ninguna (§3.4). |
 | ⛔ No migrar | Zahualli lo tiene pero no aporta (equivalente mejor en Temiktli, o es un stub). |
 
 ---
@@ -85,14 +85,14 @@ reescriben.
 | Arrastrar para mover, con validación de anidado | Sí (`tags.rs:212`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
 | Copiar / pegar elementos | Sí, texto original (`source.rs:685-719`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
-| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) | ➕ Completar 414 y 1280 (opcional). El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × escala × zoom y la página sigue viendo el ancho anunciado; si el marco no cabe en el lienzo, la franja de la barra lo avisa («1024 px → 341 px») |
+| Anchos de vista (375/768/1024/completo) | Sí | Sí (+414, 1280) | 🔁 Fase 23: 414 y 1280. El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × escala × zoom y la página sigue viendo el ancho anunciado; si el marco no cabe en el lienzo, la franja de la barra lo avisa («1024 px → 341 px») |
 | Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (se guarda desde la Fase 16) | Código / dividida / en vivo, orientación y tamaño guardados | ✅ Temiktli (la disposición y el divisor se guardan desde la Fase 16) |
 
 ### 1.5 Vista de código
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; C# y VB (archivos `.cs` y `.vb`); los bloques `<% … %>` de una página de servidor, en un color propio; PHP, TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lectores propios de PHP, LESS y SCSS, aplazados; C#, VB y los bloques de servidor, en la Fase 15) |
+| Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; C# y VB (archivos `.cs` y `.vb`); los bloques `<% … %>` de una página de servidor, en un color propio; PHP, TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lector propio de PHP, 🔁 Fase 23; los de LESS y SCSS, aplazados; C#, VB y los bloques de servidor, en la Fase 15) |
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
 | Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
 | **Expandir abreviatura con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
@@ -101,7 +101,7 @@ reescriben.
 | Duplicar línea, cambiar mayúsculas, ir a línea | No | Sí | ✅ Hecho en la Fase 7: **Ctrl+D**, **Ctrl+Mayús+U** / **Ctrl+U** (la selección o la palabra del cursor) y **Ctrl+G**, que abre una barra donde se escribe `línea` o `línea:columna`. Cada cambio se deshace con un solo Ctrl+Z |
 | Editor rápido de etiqueta (Ctrl+T) | Propiedades cubre atributos | Sí (`ui_dialogs.rs:560`) | ⛔ No migrar (equivalente) |
 | Resaltar etiqueta pareja | No | Sí (`ui_main.rs:1114`) | ✅ Hecho en la Fase 7: con el cursor en el nombre de una etiqueta se recuadran ese nombre y el de su pareja. Las coincidencias de Buscar y la marca del elemento elegido en el lienzo tienen preferencia, y por encima de 300 000 caracteres no se calcula |
-| Formatear fuente | Indentar/Reducir todo el HTML (`reformat.rs`) | HTML (espacios, ignora tabulaciones), CSS, JSON | ✅ Temiktli; ➕ CSS/JSON si se aprueba §1.1 |
+| Formatear fuente | Indentar/Reducir todo el HTML (`reformat.rs`) | HTML (espacios, ignora tabulaciones), CSS, JSON | ✅ Temiktli; ➕ CSS/JSON (opcional, sin fase) |
 
 ### 1.6 Buscar y reemplazar
 
@@ -124,14 +124,14 @@ reescriben.
 | Snippets | 5 de serie + del usuario (`snippets.rs`) | ~64 de serie en 9 carpetas + del usuario, con envoltura antes/después | ✅ Hecho en la Fase 13: 69 de serie en 10 carpetas (HTML, CSS, Efectos CSS, Animaciones y transiciones, JavaScript, PHP, Preprocesador, Diseño adaptable, Rejilla y Temiktli) y los del usuario con carpeta, descripción y envoltura (antes/después). El menú Snippets tiene carpetas como submenús, filtro y vista previa; Nuevo y Editar abren un formulario dentro del menú. Un `snippets.json` anterior se lee igual |
 | Árbol DOM | No (solo migas de pan) | Sí, con menú contextual (`ui_panels.rs:837-941`) | ✅ Hecho en la Fase 14: el panel DOM muestra el árbol del documento con `tag#id.clase` y líneas de texto recortadas; abre por defecto 3 niveles y siempre los antepasados de la selección. Clic o Intro selecciona el elemento. El menú contextual ofrece Seleccionar, Duplicar, Envolver con `<div>`, Quitar etiqueta (conserva el contenido) y Eliminar, con las que no aplican desactivadas. Un elemento se arrastra para moverlo antes, después o dentro de otro, con la misma regla de anidado válido que el lienzo. Se usa con teclado, y el árbol solo se envía con la sección abierta |
 | Historial de deshacer navegable | No (pila de comandos sin panel) | Sí (`ui_panels.rs:945-987`) | ✅ Hecho en la Fase 14: el panel Historial muestra «● Documento abierto», los pasos hechos con el actual marcado y los que se pueden rehacer atenuados. Un clic en un paso vuelve a él y el lienzo se refresca una sola vez. Incluye los pasos del documento y los de hojas CSS externas; cada paso tiene un nombre concreto, que también se ve en la barra de estado. Si un paso no se puede aplicar, el salto se detiene y lo explica, y ese paso no se pierde de la pila |
-| Panel de resultados | Revisión en menú emergente | Panel común (validación, enlaces, búsqueda) | Se resuelve con Fase 2 |
+| Panel de resultados | Revisión en menú emergente | Panel común (validación, enlaces, búsqueda) | ✅ Temiktli: menús Revisión y Buscar |
 
 ### 1.8 Herramientas
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs:187-454`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto) |
-| Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; revisar si `clean_up_html` aporta reglas que falten |
+| Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; `clean_up_html` no aporta reglas nuevas (§3.8) |
 | **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Enlaces del sitio, con páginas huérfanas, sobre `relink::scan/resolve` |
 | Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
 | Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | No | Stubs desactivados ("planned") | ⛔ No migrar |
@@ -189,8 +189,8 @@ especificidad las sigue resolviendo el navegador; no se porta `selector_matches`
 
 **Conclusión:** nada que portar; Temiktli cubre todo con un motor más sólido. Único
 candidato a idea: avisar de etiquetas **sin cerrar / cierres sueltos** en el texto original,
-que la revisión de Temiktli hoy no ve. Podría salir de `spanparse` si se quiere (no está en
-el plan; anotado como mejora posible).
+que la revisión de Temiktli hoy no ve. Podría salir de `spanparse` si se quiere (diseñado en la
+Fase 23).
 
 ### 2.3 `doc.rs`
 
@@ -200,7 +200,7 @@ el plan; anotado como mejora posible).
 | Deshacer | Instantánea del texto completo por paso, 500 máx., agrupa "Typing"/"Properties" en <900 ms | `History` de `Command` reversibles + log combinado DOM/CSS en el shell |
 | Fin de línea | Normaliza a `\n` al abrir y escribe el elegido en Preferencias (por defecto CRLF en Windows) | Detecta y respeta el del archivo (`eol.rs`): lo que no se toca se guarda byte a byte como estaba, aunque los fines estén mezclados, tanto en el documento como en las pestañas de código; lo que se escribe nuevo lleva el de la mayoría de líneas del archivo (o el de por defecto, si aún no existe) |
 | Codificación | `from_utf8_lossy` (corrompe no-UTF-8) | Cada archivo se abre y se guarda en la suya, con su BOM si lo tenía (`encoding.rs`, Fase 22); rechaza lo binario y lo que no se puede reproducir byte a byte; **Archivo → Convertir a UTF-8** |
-| Varios documentos | Sí (`id`, `untitled_name`, `is_template`) | Uno |
+| Varios documentos | Sí (`id`, `untitled_name`, `is_template`) | Sí, en pestañas (Fase 19) |
 | Utilidades | `char_to_byte`, `byte_to_char`, `line_start_byte`, `cursor_line_col` | Equivalentes en JS (`find.js::lineCol`) |
 
 **Conclusión:** no se porta. Si se aprueba "varios documentos" (§1.1), se diseña sobre el
@@ -300,8 +300,8 @@ Orden acordado para lo que queda, por grupos: Página y tablas (hecho en la Fase
 (el catálogo grande y los fragmentos; hecho en la Fase 13) → Paneles (DOM e Historial; hecho en
 la Fase 14) → Preferencias (preferencias, tema y paquetes de idioma; las preferencias y el tema,
 hechos en la Fase 16, y la escala, el zoom, el orden de la vista dividida y los idiomas de archivo,
-en la Fase 17) → Varias páginas en pestañas (hecho en la Fase 19). Sigue sin fase el ámbito
-«documentos abiertos» de la búsqueda.
+en la Fase 17) → Varias páginas en pestañas (hecho en la Fase 19). El ámbito
+«documentos abiertos» de la búsqueda se hizo en la Fase 21. No queda ninguna función sin fase.
 
 La Fase 9 («guardado seguro») no porta nada de Zahualli: cierra dos pendientes de la revisión de
 la Fase 8. La copia del original sale de la carpeta del sitio (un `config.php.bak` subido con el
@@ -455,6 +455,15 @@ el inicial; lo elegido se recuerda hasta cerrar la aplicación).
 - Al volver a abrir el menú se busca de nuevo, en los dos ámbitos: antes enseñaba los resultados de
   cuando se cerró.
 
+La Fase 22 abre los archivos que no son UTF-8 (Windows-1252, UTF-16 y las demás codificaciones de la web)
+y los guarda en la suya, byte a byte salvo lo editado.
+- **Qué no cabe**: un carácter que no existe en la codificación del archivo no se guarda; el aviso dice
+  cuál es y en qué línea. Las entidades (`&rarr;`) que no se tocan siguen escritas como estaban.
+- **Archivo → Convertir a UTF-8** cambia también la declaración; si no hay ninguna, pone BOM a lo que lee
+  el navegador. La barra de estado muestra la codificación cuando no es UTF-8.
+- **Pendientes menores**: convertir con cambios que obligan a reformatear no repite ese aviso, y un
+  `<meta>` dentro de un `<script>` o de un comentario de servidor se toma por una declaración.
+
 ### 3.5 Dependencia `regex`
 `tools.rs` y la búsqueda de Zahualli usan el crate `regex`, que Temiktli no tiene. La
 búsqueda de Temiktli usa el motor de regex de JavaScript en la WebView. Portar
@@ -560,6 +569,9 @@ Detectados al leer el código; la migración los evita:
 | 20 | Páginas, pestañas y sesión en `pages.rs`; guardado, copias y cambios pendientes en `saving.rs` | Hecho (solo se movieron; mismas pruebas) |
 | 20 | Lo que llega tarde (texto del código o del lienzo, clics, órdenes) no se aplica a otra página | Hecho (pruebas en `pages.rs`; e2e `selección`) |
 | 21 | Buscar y reemplazar en las pestañas abiertas | Hecho (e2e `buscar`; el reemplazo, con su pregunta nativa, a mano) |
+| 22 | Archivos que no son UTF-8: abrir, editar, guardar y convertir; todo el sitio lee cada archivo en su codificación | Hecho (escenario e2e `codificación`) |
+| 22 | «Reemplazar en el sitio» con archivos que no son UTF-8 (pregunta nativa) | Pendiente de comprobar a mano |
+| 23 | Anchos de vista 414 y 1280, color para PHP y etiquetas mal cerradas en Revisión | Diseño escrito |
 
 ---
 
@@ -598,6 +610,5 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 - **Corregido durante la verificación:** las plantillas `.dwt` aparecían como «páginas huérfanas» al comprobar enlaces.
 - **Corregido en la Fase 5 (era anterior a la fusión):** una página de una subcarpeta (p. ej. `blog/nueva.html`) era su propio sitio, así que el lienzo no servía recursos de fuera (`../css/main.css`). Ahora la raíz del sitio se conserva mientras el documento abierto esté dentro de ella (`site_layout` con la raíz actual) y el lienzo se sirve en la carpeta del documento (`/blog/__canvas.html`). Límite: abrir `blog/x.html` directamente con el diálogo, sin pasar antes por el sitio, sigue tomando `blog/` como raíz.
 - **Fase 6, sobre ese límite:** cada archivo reciente guarda la raíz de su sitio. Al reabrirlo —desde Archivo → Recientes, desde la pantalla de inicio, al arrancar, con Abrir o por argumento— la raíz se restaura si el archivo sigue dentro, así que una página de subcarpeta abierta una vez desde su sitio vuelve a ver sus recursos de arriba. Solo toma su carpeta como raíz la página que nunca se abrió desde su sitio, o que ya salió de los 12 recientes. Renombrar o borrar desde Archivos mantiene la lista al día: los recientes siguen al archivo (o a lo que hay en la carpeta) renombrado y lo enviado a la Papelera deja de ofrecerse.
-- **Pendiente de decidir:**
-  - la lógica de regiones opcionales y repetibles (el bloqueo de lo no editable se hizo en la Fase 5);
-  - las funciones de Zahualli marcadas ❓ en §1.
+- **Pendiente de decidir:** la lógica de regiones opcionales y repetibles (el bloqueo de lo no editable se
+  hizo en la Fase 5).
