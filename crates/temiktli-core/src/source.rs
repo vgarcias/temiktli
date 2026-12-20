@@ -310,12 +310,13 @@ impl SourceMap {
         // Los que siguen con su padre pero cambiaron de orden entre sus hermanos: solo los que
         // sobran de la secuencia que sigue en el orden original (el resto no se toca).
         let mut reordered: HashSet<NodeId> = HashSet::new();
+        let ptrs = doc.pointer_ids();
         for &pid in attached.keys() {
             if !self.elems.contains_key(&pid) {
                 continue;
             }
             let order: Vec<(NodeId, usize)> = doc
-                .children_kinds(pid)
+                .children_kinds_in(pid, &ptrs)
                 .into_iter()
                 .filter_map(|k| match k {
                     ChildKind::Elem(c) => {
@@ -701,13 +702,21 @@ impl Document {
         out
     }
 
+    /// El id de cada nodo por su puntero. Recorre todos los nodos: dentro de un bucle por
+    /// elementos se calcula una vez, fuera (ver `children_kinds_in`).
     pub(crate) fn pointer_ids(&self) -> HashMap<usize, NodeId> {
+        #[cfg(test)]
+        tests::POINTER_MAPS.with(|n| n.set(n.get() + 1));
         self.nodes.iter().map(|(id, h)| (Rc::as_ptr(h) as usize, *id)).collect()
     }
 
     pub(crate) fn children_kinds(&self, id: NodeId) -> Vec<ChildKind> {
+        self.children_kinds_in(id, &self.pointer_ids())
+    }
+
+    /// Como `children_kinds`, con el mapa de `pointer_ids` ya calculado.
+    fn children_kinds_in(&self, id: NodeId, ptrs: &HashMap<usize, NodeId>) -> Vec<ChildKind> {
         let Some(node) = self.nodes.get(&id) else { return Vec::new() };
-        let ptrs = self.pointer_ids();
         node.children
             .borrow()
             .iter()
@@ -1431,8 +1440,29 @@ fn fp(h: &Handle, out: &mut String, loose: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
     use crate::command::{DeleteNode, History, InsertElement, ReplaceDocument, SetAttr, SetText};
     use crate::protocol::Patch;
+
+    thread_local! {
+        /// Cuántas veces se ha llamado a `pointer_ids` en este hilo.
+        pub(super) static POINTER_MAPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// `pointer_ids` recorre todos los nodos: llamarlo por cada elemento hacía que cada cambio en
+    /// una página de servidor grande dejara la aplicación sin responder muchos segundos.
+    #[test]
+    fn the_node_map_is_not_rebuilt_for_every_element() {
+        let maps = |rows: usize| {
+            let src = format!("<%@ Page %>\n<div>{}</div>", "<p><b>a</b></p>\n".repeat(rows));
+            let before = POINTER_MAPS.with(Cell::get);
+            let doc = Document::parse_in(&src, Dialect::Server);
+            assert!(doc.design_editable());
+            assert_eq!(doc.to_saved_html().html, src);
+            POINTER_MAPS.with(Cell::get) - before
+        };
+        assert_eq!(maps(5), maps(50));
+    }
 
     /// Parsea, aplica ediciones y guarda.
     fn save(src: &str, edit: impl FnOnce(&mut Document, &mut History)) -> SavedHtml {
