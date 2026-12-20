@@ -1,0 +1,716 @@
+//! Indentar y reducir hojas de estilo (CSS, LESS y SCSS) sin cambiar más que los espacios, los
+//! saltos de línea y, al reducir, los comentarios. El texto se trocea en piezas (palabras,
+//! cadenas, paréntesis, llaves, `;`, `,`, `:`, combinadores y comentarios) y cada pieza se vuelve
+//! a escribir tal cual; solo cambia lo que hay entre ellas. Un texto que no se entiende (una llave
+//! sin cerrar, una cadena abierta…) no se formatea: se dice qué falla y en qué línea.
+
+/// El lenguaje de la hoja: LESS y SCSS añaden los comentarios `//`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CssFlavor {
+    Css,
+    Less,
+    Scss,
+}
+
+impl CssFlavor {
+    /// El de un archivo, por su extensión (`.less`, `.scss`; lo demás, CSS).
+    pub fn of(path: &str) -> CssFlavor {
+        let lower = path.to_ascii_lowercase();
+        if lower.ends_with(".less") {
+            CssFlavor::Less
+        } else if lower.ends_with(".scss") {
+            CssFlavor::Scss
+        } else {
+            CssFlavor::Css
+        }
+    }
+
+    fn line_comments(self) -> bool {
+        self != CssFlavor::Css
+    }
+}
+
+/// Por qué no se pudo formatear un texto, y en qué línea (desde 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormatError {
+    pub line: usize,
+    pub problem: FormatProblem,
+}
+
+/// Lo que impide formatear. Los tres últimos son del JSON.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormatProblem {
+    /// Una `{` (o un `[` del JSON) que no se cierra.
+    UnclosedBrace,
+    /// Una `}` que no cierra nada.
+    ExtraBrace,
+    UnclosedString,
+    UnclosedComment,
+    /// Un `(` o un `[` que no se cierra.
+    UnclosedParen,
+    /// Un carácter que no cabe donde está.
+    Unexpected(char),
+    TrailingComma,
+    Empty,
+}
+
+fn fail<T>(line: usize, problem: FormatProblem) -> Result<T, FormatError> {
+    Err(FormatError { line, problem })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Word,
+    Str,
+    /// `( … )` o `[ … ]`, entero.
+    Group,
+    Comment,
+    LineComment,
+    Open,
+    Close,
+    Semi,
+    Comma,
+    Colon,
+    /// `>`, `+` o `~`.
+    Comb,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Tok<'a> {
+    kind: Kind,
+    text: &'a str,
+    /// ¿Había espacio (o un salto de línea) justo antes?
+    space: bool,
+    /// ¿Empieza una línea (o el texto)?
+    newline: bool,
+    line: usize,
+}
+
+/// Fin de la cadena que empieza en `i` (tras su comilla), o `None` si no se cierra.
+fn string_end(b: &[u8], i: usize) -> Option<usize> {
+    let q = b[i];
+    let mut j = i + 1;
+    while j < b.len() {
+        match b[j] {
+            b'\\' => j += 2,
+            c if c == q => return Some(j + 1),
+            b'\n' => return None,
+            _ => j += 1,
+        }
+    }
+    None
+}
+
+fn comment_end(src: &str, i: usize) -> Option<usize> {
+    src[i + 2..].find("*/").map(|k| i + 2 + k + 2)
+}
+
+/// Fin del grupo `( … )` o `[ … ]` que empieza en `i`, con cadenas, comentarios y grupos dentro.
+fn group_end(src: &str, i: usize, line: usize) -> Result<usize, FormatError> {
+    let b = src.as_bytes();
+    let mut stack = vec![b[i]];
+    let mut j = i + 1;
+    while j < b.len() {
+        match b[j] {
+            b'"' | b'\'' => j = string_end(b, j).ok_or(FormatError { line, problem: FormatProblem::UnclosedString })?,
+            b'/' if b.get(j + 1) == Some(&b'*') => j = comment_end(src, j).ok_or(FormatError { line, problem: FormatProblem::UnclosedComment })?,
+            b'\\' => j += 2,
+            c @ (b'(' | b'[') => {
+                stack.push(c);
+                j += 1;
+            }
+            c @ (b')' | b']') => {
+                let want = if c == b')' { b'(' } else { b'[' };
+                if stack.pop() != Some(want) {
+                    return fail(line, FormatProblem::Unexpected(c as char));
+                }
+                j += 1;
+                if stack.is_empty() {
+                    return Ok(j);
+                }
+            }
+            _ => j += 1,
+        }
+    }
+    fail(line, FormatProblem::UnclosedParen)
+}
+
+fn ends_word(b: &[u8], j: usize, flavor: CssFlavor) -> bool {
+    match b[j] {
+        c if c.is_ascii_whitespace() => true,
+        b'{' | b'}' | b';' | b',' | b':' | b'(' | b')' | b'[' | b']' | b'"' | b'\'' | b'>' | b'+' | b'~' => true,
+        b'/' => b.get(j + 1) == Some(&b'*') || (flavor.line_comments() && b.get(j + 1) == Some(&b'/')),
+        _ => false,
+    }
+}
+
+/// Fin de la palabra que empieza en `i`. Las interpolaciones `#{…}` y `@{…}` son parte de ella.
+fn word_end(b: &[u8], i: usize, flavor: CssFlavor, line: usize) -> Result<usize, FormatError> {
+    let mut j = i;
+    while j < b.len() {
+        match b[j] {
+            b'\\' => j = (j + 2).min(b.len()),
+            b'#' | b'@' if b.get(j + 1) == Some(&b'{') => {
+                let mut depth = 0;
+                loop {
+                    match b.get(j) {
+                        None => return fail(line, FormatProblem::UnclosedBrace),
+                        Some(b'{') => depth += 1,
+                        Some(b'}') => {
+                            depth -= 1;
+                            if depth == 0 {
+                                j += 1;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    j += 1;
+                }
+            }
+            _ if j > i && ends_word(b, j, flavor) => break,
+            _ => j += 1,
+        }
+    }
+    Ok(j)
+}
+
+fn tokenize(src: &str, flavor: CssFlavor) -> Result<Vec<Tok<'_>>, FormatError> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let (mut i, mut line, mut space, mut newline) = (0, 1, false, true);
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_whitespace() {
+            if c == b'\n' {
+                line += 1;
+                newline = true;
+            }
+            space = true;
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let kind = match c {
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i = comment_end(src, i).ok_or(FormatError { line, problem: FormatProblem::UnclosedComment })?;
+                Kind::Comment
+            }
+            b'/' if flavor.line_comments() && b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                Kind::LineComment
+            }
+            b'"' | b'\'' => {
+                i = string_end(b, i).ok_or(FormatError { line, problem: FormatProblem::UnclosedString })?;
+                Kind::Str
+            }
+            b'(' | b'[' => {
+                i = group_end(src, i, line)?;
+                Kind::Group
+            }
+            b')' | b']' => return fail(line, FormatProblem::Unexpected(c as char)),
+            b'{' | b'}' | b';' | b',' | b':' | b'>' | b'+' | b'~' => {
+                i += 1;
+                match c {
+                    b'{' => Kind::Open,
+                    b'}' => Kind::Close,
+                    b';' => Kind::Semi,
+                    b',' => Kind::Comma,
+                    b':' => Kind::Colon,
+                    _ => Kind::Comb,
+                }
+            }
+            _ => {
+                i = word_end(b, i, flavor, line)?;
+                Kind::Word
+            }
+        };
+        out.push(Tok { kind, text: &src[start..i], space, newline, line });
+        line += src[start..i].matches('\n').count();
+        space = false;
+        newline = false;
+    }
+    Ok(out)
+}
+
+/// Lo que hay en un bloque: comentarios sueltos, sentencias (`…;`) y reglas (`… { … }`).
+enum Item<'a> {
+    Comment { tok: Tok<'a>, trailing: bool },
+    Stmt(Vec<Tok<'a>>),
+    Rule { prelude: Vec<Tok<'a>>, body: Vec<Item<'a>> },
+}
+
+fn parse_block<'a>(toks: &[Tok<'a>], pos: &mut usize, open: Option<usize>) -> Result<Vec<Item<'a>>, FormatError> {
+    let mut items = Vec::new();
+    loop {
+        let Some(t) = toks.get(*pos) else {
+            return match open {
+                Some(line) => fail(line, FormatProblem::UnclosedBrace),
+                None => Ok(items),
+            };
+        };
+        match t.kind {
+            Kind::Close => {
+                return match open {
+                    Some(_) => {
+                        *pos += 1;
+                        Ok(items)
+                    }
+                    None => fail(t.line, FormatProblem::ExtraBrace),
+                };
+            }
+            Kind::Comment | Kind::LineComment => {
+                items.push(Item::Comment { tok: *t, trailing: !t.newline && !items.is_empty() });
+                *pos += 1;
+                continue;
+            }
+            _ => {}
+        }
+        let mut cur = Vec::new();
+        loop {
+            match toks.get(*pos) {
+                None => {
+                    items.push(Item::Stmt(cur));
+                    break;
+                }
+                Some(t) if t.kind == Kind::Semi => {
+                    *pos += 1;
+                    items.push(Item::Stmt(cur));
+                    break;
+                }
+                Some(t) if t.kind == Kind::Close => {
+                    items.push(Item::Stmt(cur));
+                    break;
+                }
+                Some(t) if t.kind == Kind::Open => {
+                    *pos += 1;
+                    let body = parse_block(toks, pos, Some(t.line))?;
+                    items.push(Item::Rule { prelude: cur, body });
+                    break;
+                }
+                Some(t) => {
+                    cur.push(*t);
+                    *pos += 1;
+                }
+            }
+        }
+    }
+}
+
+/// Dentro de un grupo, los espacios (fuera de las cadenas) se reducen a uno.
+fn collapse_group(text: &str) -> String {
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' | b'\'' => {
+                let end = string_end(b, i).unwrap_or(b.len());
+                out.push_str(&text[i..end]);
+                i = end;
+            }
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                let end = comment_end(text, i).unwrap_or(b.len());
+                out.push_str(&text[i..end]);
+                i = end;
+            }
+            c if c.is_ascii_whitespace() => {
+                while i < b.len() && b[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                out.push(' ');
+            }
+            _ => {
+                let ch = text[i..].chars().next().unwrap_or(' ');
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+fn piece(t: &Tok) -> String {
+    if t.kind == Kind::Group { collapse_group(t.text) } else { t.text.to_string() }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Indent,
+    Minify,
+}
+
+fn keeps(t: &Tok, mode: Mode) -> bool {
+    match t.kind {
+        Kind::Comment => mode == Mode::Indent || t.text.starts_with("/*!"),
+        Kind::LineComment => mode == Mode::Indent,
+        _ => true,
+    }
+}
+
+/// Junta piezas con un espacio donde lo había (un comentario quitado cuenta como espacio).
+/// `tight` dice si junto a una pieza sobra el espacio. `cont` es la sangría que sigue a un
+/// comentario `//` dentro de la línea.
+fn join(toks: &[Tok], mode: Mode, tight: &dyn Fn(&Tok) -> bool, cont: &str) -> String {
+    let mut out = String::new();
+    let mut pending = false;
+    let mut prev: Option<&Tok> = None;
+    for t in toks {
+        if !keeps(t, mode) {
+            pending = true;
+            continue;
+        }
+        if let Some(p) = prev {
+            if p.kind == Kind::LineComment {
+                out.push('\n');
+                out.push_str(cont);
+            } else if (t.space || pending) && !tight(p) && !tight(t) {
+                out.push(' ');
+            }
+        }
+        out.push_str(&piece(t));
+        pending = false;
+        prev = Some(t);
+    }
+    out
+}
+
+fn is_at(toks: &[Tok]) -> bool {
+    toks.iter().find(|t| keeps(t, Mode::Minify) && t.kind != Kind::Comment).is_some_and(|t| t.text.starts_with('@'))
+}
+
+/// La posición del `:` que separa propiedad y valor, si la sentencia es una declaración.
+fn colon_of(toks: &[Tok]) -> Option<usize> {
+    toks.iter().position(|t| t.kind == Kind::Colon).filter(|&k| k > 0)
+}
+
+fn stmt_text(toks: &[Tok], mode: Mode, cont: &str) -> String {
+    let comma = |t: &Tok| mode == Mode::Minify && t.kind == Kind::Comma;
+    let none = |_: &Tok| false;
+    match colon_of(toks) {
+        Some(k) => {
+            let prop = join(&toks[..k], mode, &none, cont);
+            let value = join(&toks[k + 1..], mode, &comma, cont);
+            if mode == Mode::Indent { format!("{prop}: {value}") } else { format!("{prop}:{value}") }
+        }
+        None => join(toks, mode, &comma, cont),
+    }
+}
+
+fn prelude_text(toks: &[Tok], mode: Mode, indent: &str, cont: &str) -> String {
+    let at = is_at(toks);
+    match mode {
+        Mode::Minify => {
+            let tight = |t: &Tok| t.kind == Kind::Comma || (!at && t.kind == Kind::Comb);
+            join(toks, mode, &tight, cont)
+        }
+        Mode::Indent if at => join(toks, mode, &|_| false, cont),
+        Mode::Indent => {
+            let parts: Vec<String> = toks
+                .split(|t| t.kind == Kind::Comma)
+                .map(|part| join(part, mode, &|_| false, cont))
+                .collect();
+            parts.join(&format!(",\n{indent}"))
+        }
+    }
+}
+
+fn render_indent(items: &[Item], level: usize, top: bool, out: &mut Vec<String>) {
+    let indent = "\t".repeat(level);
+    let cont = "\t".repeat(level + 1);
+    let mut prev_rule = false;
+    let mut first = true;
+    for item in items {
+        match item {
+            Item::Comment { tok, trailing: true } if !first => {
+                if let Some(last) = out.last_mut() {
+                    last.push(' ');
+                    last.push_str(tok.text);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let is_rule = matches!(item, Item::Rule { .. });
+        if top && !first && (prev_rule || (is_rule && !matches!(item, Item::Comment { .. }) && !last_was_comment(out))) {
+            out.push(String::new());
+        }
+        match item {
+            Item::Comment { tok, .. } => out.push(format!("{indent}{}", tok.text)),
+            Item::Stmt(toks) => out.push(format!("{indent}{};", stmt_text(toks, Mode::Indent, &cont))),
+            Item::Rule { prelude, body } => {
+                let head = prelude_text(prelude, Mode::Indent, &indent, &cont);
+                out.push(if head.is_empty() { format!("{indent}{{") } else { format!("{indent}{head} {{") });
+                render_indent(body, level + 1, false, out);
+                out.push(format!("{indent}}}"));
+            }
+        }
+        prev_rule = is_rule;
+        first = false;
+    }
+}
+
+/// ¿La última línea escrita es un comentario suelto (que va pegado a la regla que lo sigue)?
+fn last_was_comment(out: &[String]) -> bool {
+    out.last().is_some_and(|l| {
+        let l = l.trim_start();
+        (l.starts_with("/*") && l.ends_with("*/")) || l.starts_with("//")
+    })
+}
+
+fn render_minify(items: &[Item], top: bool, out: &mut String) {
+    let kept: Vec<&Item> = items
+        .iter()
+        .filter(|i| !matches!(i, Item::Comment { tok, .. } if !keeps(tok, Mode::Minify)))
+        .collect();
+    for (n, item) in kept.iter().enumerate() {
+        match item {
+            Item::Comment { tok, .. } => out.push_str(tok.text),
+            Item::Stmt(toks) => {
+                out.push_str(&stmt_text(toks, Mode::Minify, ""));
+                let last = !kept[n + 1..].iter().any(|i| !matches!(i, Item::Comment { .. }));
+                if top || !last {
+                    out.push(';');
+                }
+            }
+            Item::Rule { prelude, body } => {
+                out.push_str(&prelude_text(prelude, Mode::Minify, "", ""));
+                out.push('{');
+                render_minify(body, false, out);
+                out.push('}');
+            }
+        }
+    }
+}
+
+fn parse(src: &str, flavor: CssFlavor) -> Result<Vec<Item<'_>>, FormatError> {
+    let toks = tokenize(src, flavor)?;
+    let mut pos = 0;
+    parse_block(&toks, &mut pos, None)
+}
+
+/// Indenta la hoja con tabulaciones a partir del nivel `level`: cada declaración en su línea,
+/// cada selector de una lista en la suya, las reglas anidadas un nivel más y una línea en blanco
+/// entre las reglas de primer nivel. El resultado usa `\n` y acaba en salto de línea (vacío si no
+/// hay nada).
+pub fn indent_css(src: &str, flavor: CssFlavor, level: usize) -> Result<String, FormatError> {
+    let items = parse(src, flavor)?;
+    let mut lines = Vec::new();
+    render_indent(&items, level, true, &mut lines);
+    if lines.is_empty() {
+        return Ok(String::new());
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    Ok(out)
+}
+
+/// Reduce la hoja a una línea: sin comentarios (salvo los `/*! … */`) ni espacios que no hagan
+/// falta, y sin el último `;` de cada bloque.
+pub fn minify_css(src: &str, flavor: CssFlavor) -> Result<String, FormatError> {
+    let items = parse(src, flavor)?;
+    let mut out = String::new();
+    render_minify(&items, true, &mut out);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const C: CssFlavor = CssFlavor::Css;
+
+    fn ind(s: &str) -> String {
+        indent_css(s, C, 0).unwrap()
+    }
+    fn min(s: &str) -> String {
+        minify_css(s, C).unwrap()
+    }
+
+    #[test]
+    fn indents_one_declaration_per_line() {
+        assert_eq!(ind("a{color:red;margin:0}"), "a {\n\tcolor: red;\n\tmargin: 0;\n}\n");
+        assert_eq!(indent_css("a{b:c}", C, 2).unwrap(), "\t\ta {\n\t\t\tb: c;\n\t\t}\n");
+        assert_eq!(ind("a{}b{c:d}"), "a {\n}\n\nb {\n\tc: d;\n}\n");
+        assert_eq!(ind("  \n "), "");
+    }
+
+    #[test]
+    fn selector_lists_one_per_line_but_not_inside_parens() {
+        assert_eq!(ind("a,b:not(c, d){x:y}"), "a,\nb:not(c, d) {\n\tx: y;\n}\n");
+        assert_eq!(ind("@media screen , print{a{b:c}}"), "@media screen , print {\n\ta {\n\t\tb: c;\n\t}\n}\n");
+    }
+
+    #[test]
+    fn nested_rules_go_one_level_deeper() {
+        assert_eq!(ind("@media (min-width:100px){a{b:c}}"), "@media (min-width:100px) {\n\ta {\n\t\tb: c;\n\t}\n}\n");
+        assert_eq!(min("@media (min-width:100px){a{b:c}}"), "@media (min-width:100px){a{b:c}}");
+        assert_eq!(min("@import url(a.css);\n@charset \"x\""), "@import url(a.css);@charset \"x\";");
+    }
+
+    #[test]
+    fn comments_keep_their_place() {
+        assert_eq!(ind("/* cabecera */\n.h{a:b; /* nota */\nc:d}"), "/* cabecera */\n.h {\n\ta: b; /* nota */\n\tc: d;\n}\n");
+        assert_eq!(ind("a{b:c}\n/* pie */"), "a {\n\tb: c;\n}\n\n/* pie */\n");
+        assert_eq!(ind("a{/* x */b:c}"), "a {\n\t/* x */\n\tb: c;\n}\n");
+        assert_eq!(min("/* x */a{b:c /* y */ d}/*! lic */"), "a{b:c d}/*! lic */");
+        // Un comentario quitado separa como un espacio.
+        assert_eq!(min("a{b:1px/**/solid}"), "a{b:1px solid}");
+    }
+
+    const OLD: &str = ".x{*zoom:1;_height:1px;filter:progid:DXImageTransform.Microsoft.Alpha(opacity=50);color:red\\9;background:url(a.png) no-repeat 0 0}\na :hover , a:hover>b{x:y}";
+
+    #[test]
+    fn old_browser_hacks_survive() {
+        assert_eq!(
+            ind(OLD),
+            ".x {\n\t*zoom: 1;\n\t_height: 1px;\n\tfilter: progid:DXImageTransform.Microsoft.Alpha(opacity=50);\n\tcolor: red\\9;\n\tbackground: url(a.png) no-repeat 0 0;\n}\n\na :hover,\na:hover>b {\n\tx: y;\n}\n"
+        );
+        assert_eq!(
+            min(OLD),
+            ".x{*zoom:1;_height:1px;filter:progid:DXImageTransform.Microsoft.Alpha(opacity=50);color:red\\9;background:url(a.png) no-repeat 0 0}a :hover,a:hover>b{x:y}"
+        );
+    }
+
+    #[test]
+    fn minify_keeps_needed_spaces() {
+        assert_eq!(min("a :hover { b : calc(1px  +  2px) ; c: 1px  solid ; }"), "a :hover{b:calc(1px + 2px);c:1px solid}");
+        assert_eq!(min("a > b ~ c + d , e [a=\"b  c\"] { x : y , z }"), "a>b~c+d,e [a=\"b  c\"]{x:y,z}");
+        assert_eq!(min("a{b:c !important}"), "a{b:c !important}");
+        assert_eq!(min("@font-face{font-family:\"A  B\";src:url( 'x.woff' )}"), "@font-face{font-family:\"A  B\";src:url( 'x.woff' )}");
+        assert_eq!(min("@media screen and (max-width : 600px){a{b:c}}"), "@media screen and (max-width : 600px){a{b:c}}");
+        assert_eq!(min("a{unicode-range:U+0025-00FF}"), "a{unicode-range:U+0025-00FF}");
+    }
+
+    #[test]
+    fn less_and_scss() {
+        let less = ".a{ // nota\n  color:@c; .m(); &:hover{x:y} b{ c: @{v}d } background:url(//cdn.x/a.png) }";
+        assert_eq!(
+            indent_css(less, CssFlavor::Less, 0).unwrap(),
+            ".a {\n\t// nota\n\tcolor: @c;\n\t.m();\n\t&:hover {\n\t\tx: y;\n\t}\n\tb {\n\t\tc: @{v}d;\n\t}\n\tbackground: url(//cdn.x/a.png);\n}\n"
+        );
+        assert_eq!(minify_css(less, CssFlavor::Less).unwrap(), ".a{color:@c;.m();&:hover{x:y}b{c:@{v}d}background:url(//cdn.x/a.png)}");
+        let scss = "$x : 1px;\n.a{ #{$p}-top: $x; // fin\n }";
+        assert_eq!(indent_css(scss, CssFlavor::Scss, 0).unwrap(), "$x: 1px;\n\n.a {\n\t#{$p}-top: $x; // fin\n}\n");
+        assert_eq!(minify_css(scss, CssFlavor::Scss).unwrap(), "$x:1px;.a{#{$p}-top:$x}");
+        // En CSS, `//` no es un comentario.
+        assert_eq!(min("a{b:c//d}"), "a{b:c//d}");
+        assert_eq!(CssFlavor::of("x/Y.SCSS"), CssFlavor::Scss);
+        assert_eq!(CssFlavor::of("a.less"), CssFlavor::Less);
+        assert_eq!(CssFlavor::of("a.css"), CssFlavor::Css);
+    }
+
+    #[test]
+    fn broken_css_is_refused_with_its_line() {
+        let err = |s: &str| indent_css(s, C, 0).unwrap_err();
+        assert_eq!(err("a{b:c;\nd{e:f}"), FormatError { line: 1, problem: FormatProblem::UnclosedBrace });
+        assert_eq!(err("a{b:c}\n}"), FormatError { line: 2, problem: FormatProblem::ExtraBrace });
+        assert_eq!(err("a{b:\"c}"), FormatError { line: 1, problem: FormatProblem::UnclosedString });
+        assert_eq!(err("a{}\n\n/* x"), FormatError { line: 3, problem: FormatProblem::UnclosedComment });
+        assert_eq!(err("a{b:url(c}"), FormatError { line: 1, problem: FormatProblem::UnclosedParen });
+        assert_eq!(minify_css("a{b:c", C).unwrap_err().problem, FormatProblem::UnclosedBrace);
+    }
+
+    struct Random(u64);
+    impl Random {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn pick<'a>(&mut self, xs: &[&'a str]) -> &'a str {
+            xs[(self.next() % xs.len() as u64) as usize]
+        }
+    }
+
+    fn sheet(r: &mut Random, depth: usize) -> String {
+        const SEL: &[&str] = &["a", ".b", "#c", "a:hover", "a :hover", "ul>li", "a + b", "x ~ y", "[d=\"e f\"]", "p::before", "*", "div.x:not(.y, .z)"];
+        const PROP: &[&str] = &["color", "*zoom", "_height", "margin", "background", "font-family", "filter"];
+        const VAL: &[&str] = &["red", "0", "1px  solid #000", "url(a.png)", "calc(1px + 2px)", "\"A  B\", serif", "progid:DX.A(opacity=50)", "red\\9", "rgba( 0 , 0 , 0 , .5 )", "1e+3", "U+0-7F"];
+        const WS: &[&str] = &["", " ", "\n", "  \n\t", ""];
+        let mut s = String::new();
+        for _ in 0..(r.next() % 4 + 1) {
+            s.push_str(r.pick(WS));
+            match r.next() % 6 {
+                0 => s.push_str("/* c */"),
+                1 if depth < 2 => {
+                    s.push_str("@media (max-width:");
+                    s.push_str(r.pick(&["600px", " 10em "]));
+                    s.push_str("){");
+                    s.push_str(&sheet(r, depth + 1));
+                    s.push('}');
+                }
+                _ => {
+                    s.push_str(r.pick(SEL));
+                    if r.next().is_multiple_of(3) {
+                        s.push_str(r.pick(&[",", " , ", ",\n"]));
+                        s.push_str(r.pick(SEL));
+                    }
+                    s.push_str(r.pick(WS));
+                    s.push('{');
+                    for k in 0..(r.next() % 4) {
+                        if k > 0 {
+                            s.push(';');
+                        }
+                        s.push_str(r.pick(WS));
+                        s.push_str(r.pick(PROP));
+                        s.push_str(r.pick(&[":", " : ", ":\n"]));
+                        s.push_str(r.pick(VAL));
+                        if r.next().is_multiple_of(5) {
+                            s.push_str(" /* v */");
+                        }
+                    }
+                    if r.next().is_multiple_of(2) {
+                        s.push(';');
+                    }
+                    s.push_str(r.pick(WS));
+                    s.push('}');
+                }
+            }
+        }
+        s
+    }
+
+    /// Las piezas sin espacios ni comentarios, y sin los `;` que cierran un bloque o el texto.
+    fn pieces(s: &str) -> Vec<String> {
+        let toks: Vec<Tok> = tokenize(s, C).unwrap().into_iter().filter(|t| !matches!(t.kind, Kind::Comment | Kind::LineComment)).collect();
+        toks.iter()
+            .enumerate()
+            .filter(|(n, t)| !(t.kind == Kind::Semi && toks.get(n + 1).is_none_or(|u| u.kind == Kind::Close)))
+            .map(|(_, t)| piece(t))
+            .collect()
+    }
+
+    #[test]
+    fn formatting_changes_only_spaces() {
+        let mut r = Random(0x2026_1224);
+        for _ in 0..2000 {
+            let s = sheet(&mut r, 0);
+            let (i, m) = (ind(&s), min(&s));
+            assert_eq!(pieces(&i), pieces(&s), "indentar cambió piezas de {s:?}:\n{i}");
+            assert_eq!(pieces(&m), pieces(&s), "reducir cambió piezas de {s:?}:\n{m}");
+            assert_eq!(ind(&i), i, "indentar dos veces cambia {s:?}");
+            assert_eq!(min(&i), m, "reducir lo indentado no da lo mismo: {s:?}");
+            assert_eq!(min(&m), m, "reducir dos veces cambia {s:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "medida: cargo test --release -p temiktli-core --lib a_large_sheet -- --ignored --nocapture"]
+    fn a_large_sheet_is_formatted_quickly() {
+        let mut r = Random(7);
+        let mut s = String::new();
+        while s.len() < 1 << 20 {
+            s.push_str(&sheet(&mut r, 0));
+        }
+        let t = std::time::Instant::now();
+        let i = ind(&s);
+        let mid = t.elapsed();
+        min(&i);
+        println!("1 MB: indentar {:?}, reducir {:?}", mid, t.elapsed() - mid);
+        assert!(t.elapsed().as_secs_f64() < 1.0);
+    }
+}
