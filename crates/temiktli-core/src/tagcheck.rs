@@ -68,12 +68,20 @@ const OLD_VOID: &[&str] = &["frame", "basefont", "bgsound", "keygen"];
 const CELLS: &[&str] = &["td", "th", "caption"];
 const TABLE_PARTS: &[&str] = &["td", "th", "caption", "tr", "thead", "tbody", "tfoot", "colgroup"];
 
+/// Los cierres de `<body>` y `<html>`: si el navegador los repara, es por algo que sigue abierto.
+fn is_root(name: &str) -> bool {
+    name.eq_ignore_ascii_case("body") || name.eq_ignore_ascii_case("html")
+}
+
 fn is_heading(name: &str) -> bool {
     matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
 /// ¿Para el cierre `name` de buscar su apertura al llegar a un `open` que no es la suya?
 fn stops_at(name: &str, open: &str) -> bool {
+    if is_root(name) {
+        return false;
+    }
     match open {
         "table" => true,
         "td" | "th" | "caption" => !TABLE_PARTS.contains(&name) && name != "table",
@@ -97,6 +105,8 @@ struct Walk<'a> {
     notes: Vec<TagNote>,
     /// Etiquetas que ya tienen su aviso (el byte donde empiezan).
     noted: HashSet<usize>,
+    /// Elementos cuyo cierre llegó fuera de sitio: ya tienen su aviso y no se dicen sin cerrar.
+    excused: HashSet<usize>,
 }
 
 /// Un aviso por cada fallo, en el orden del texto.
@@ -114,6 +124,7 @@ pub(crate) fn tag_notes(spans: &Spans) -> Vec<TagNote> {
         ignored: Vec::new(),
         notes: Vec::new(),
         noted: HashSet::new(),
+        excused: HashSet::new(),
     };
     for (i, t) in spans.tags.iter().enumerate() {
         let Some(e) = t.element else { continue };
@@ -221,6 +232,7 @@ impl<'a> Walk<'a> {
     fn end_tag(&mut self, i: usize, repaired: bool) {
         let name = self.spans.tags[i].name.as_str();
         let mut found = None;
+        let mut at_table = false;
         for (p, &e) in self.stack.iter().enumerate().rev() {
             let open = self.elem(e).name.as_str();
             if open.eq_ignore_ascii_case(name) || (is_heading(name) && is_heading(open)) {
@@ -228,13 +240,20 @@ impl<'a> Walk<'a> {
                 break;
             }
             if stops_at(name, open) {
+                at_table = matches!(open, "table" | "td" | "th" | "caption");
                 break;
             }
         }
         let reopened = self.reopened.iter().rposition(|(tag, _)| *tag == name);
         let Some(p) = found else {
+            // Hay uno abierto, pero fuera de la tabla o de la celda: el cierre está fuera de sitio
+            // y no se vuelve a culpar a ese elemento de no cerrarse.
+            let beyond = self.stack.iter().rposition(|&e| self.elem(e).name.eq_ignore_ascii_case(name)).filter(|_| at_table);
             if let Some(r) = reopened {
                 self.reopened.remove(r);
+            } else if let Some(b) = beyond.filter(|_| repaired) {
+                self.excused.insert(self.stack[b]);
+                self.misplaced(i);
             } else if repaired {
                 self.stray(i);
             }
@@ -253,7 +272,9 @@ impl<'a> Walk<'a> {
             return;
         }
         let closed = self.stack.split_off(p);
-        if repaired {
+        if repaired && is_root(name) {
+            self.unclosed(&closed[1..], Some(i));
+        } else if repaired {
             // Un `<h1>` que cierra un `</h2>` es él mismo el que no se cierra.
             let known = self.elem(closed[0]).fostered;
             let own = usize::from(self.elem(closed[0]).name.eq_ignore_ascii_case(name));
@@ -272,6 +293,9 @@ impl<'a> Walk<'a> {
         for &e in closed {
             let el = self.elem(e);
             let Some(s) = self.start[e].filter(|_| !OPTIONAL_END.contains(&el.name.as_str())) else { continue };
+            if self.excused.contains(&e) {
+                continue;
+            }
             any = true;
             // Siguió recibiendo contenido: no es aquí donde se cerró.
             if let Some(i) = cause.filter(|&i| self.last_inside[e] > i) {
@@ -358,7 +382,7 @@ mod tests {
             ("<p>a<div>b</div></p>", &["Stray p ParagraphAlreadyClosed"]),
             ("a</br>b", &["Stray br BrEndTag"]),
             ("<table><tr><td>x</div></td></tr></table>", &["Stray div None"]),
-            ("<div><table><tr><td>x</div></td></tr></table></div>", &["Stray div None"]),
+            ("<div><table><tr><td>x</div></td></tr></table></div>", &["Misplaced div None"]),
             ("<table><tr><td>a</td></tr><div>x</div></table>", &["Misplaced div None"]),
             ("<table><tr><td>a</td></tr><div>x</div><tr><td>b</td></tr></table>", &["Misplaced div None"]),
             ("<div><b><i>x</div>", &["Unclosed b None", "Unclosed i None"]),
@@ -378,6 +402,15 @@ mod tests {
             // El formulario alrededor de las filas, típico de los sitios antiguos.
             ("<table><form action=x><tr><td>a</td></tr></form></table>", &["Misplaced form None"]),
             ("<form><div>x</form>y</div>", &["Misplaced form None"]),
+            // Falta `</table>`: los cierres de `<body>` y `<html>` no tienen la culpa.
+            ("<table><tr><td>a\n<p>b</p>", &["Unclosed table None"]),
+            ("<select><option>a", &["Unclosed select None"]),
+            // Un `</div>` dentro de la tabla que no se cerró: hay un `<div>` abierto, fuera de ella.
+            // (El `<p>` de después también queda en la tabla, y el navegador lo saca.)
+            ("<div class=wrap>\n<table><tr><td>a</td></tr>\n</div>\n<p>x</p>", &["Unclosed table None", "Misplaced div None", "Misplaced p None"]),
+            // El texto suelto en una tabla no es culpa de la etiqueta que lo sigue.
+            ("<table>&nbsp;<tr><td>1</td></tr></table>", &[]),
+            ("<table><tr><td>1</td></tr>\n.\n</table>", &[]),
         ] {
             let mut got = notes_of(&page(body));
             let mut want: Vec<String> = want.iter().map(|w| w.to_string()).collect();

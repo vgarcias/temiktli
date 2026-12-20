@@ -310,6 +310,8 @@ struct State {
 
 /// Lo que dice html5ever cuando ignora la barra de un `<div/>`.
 const SLASH_ERROR: &str = "Unacknowledged self-closing tag";
+/// El error de html5ever por texto que no es espacio dentro de una tabla, fuera de las celdas.
+const TABLE_TEXT_ERROR: &str = "Non-space table text";
 
 fn key(h: &Handle) -> usize {
     Rc::as_ptr(h) as usize
@@ -375,7 +377,10 @@ impl TreeSink for SpanDom {
         self.dom.finish()
     }
     fn parse_error(&self, msg: Cow<'static, str>) {
+        // El texto suelto en una tabla se avisa al llegar la etiqueta siguiente, que no tiene la
+        // culpa: no se le atribuye.
         let at = match self.st.current.get() {
+            _ if msg == TABLE_TEXT_ERROR => None,
             Some(i) => Some(RepairAt::Tag(i)),
             None => self.st.at_end.get().then_some(RepairAt::End),
         };
