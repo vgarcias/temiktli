@@ -960,7 +960,7 @@ async function scenarioTypes(root) {
   w('img/logo.svg', SVG);
   w('notas.txt', 'apuntes: <b>esto no es html</b> &amp; "tampoco"\n');
   w('datos.json', '{"a": [1, "}"]}\n');
-  w('latin.txt', Buffer.from([0x63, 0x61, 0x66, 0xe9]));   // «café» en Latin-1: no es UTF-8
+  w('binario.txt', Buffer.from([0x63, 0x00, 0x66, 0xe9]));   // ni UTF-8 ni texto
   w('grande.js', 'a'.repeat(1100000));
   // Dos archivos con los fines de línea de Windows: uno se abre y se guarda; el otro solo se busca.
   const WIN = '// uno\r\n// dos\r\nconst marca = "crlf-abierto";\r\n';
@@ -1045,11 +1045,11 @@ async function scenarioTypes(root) {
     await s.code.keyboard.press('Control+M');
     ok('Ctrl+M en un .json selecciona lo de dentro de los corchetes', (await codePicked(s)) === '1, "}"', await codePicked(s));
 
-    // Lo que no es de la tabla, lo que no está en UTF-8 y lo enorme no se abren: se avisa.
+    // Lo que no es de la tabla, lo que no es texto y lo enorme no se abren: se avisa.
     await post({ type: 'OpenCss', path: 'media/intro.mp4' });
     ok('un tipo de fuera de la tabla no se abre y se avisa', await until(async () => /tipo de archivo no compatible/.test(await status()), 3000) && !(await hasTab('intro.mp4')), await status());
-    await post({ type: 'OpenCss', path: 'latin.txt' });
-    ok('un .txt que no está en UTF-8 no se abre y se avisa', await until(async () => /no está en UTF-8/.test(await status()), 3000) && !(await hasTab('latin.txt')), await status());
+    await post({ type: 'OpenCss', path: 'binario.txt' });
+    ok('un .txt que no es texto no se abre y se avisa', await until(async () => /No se reconoce la codificación/.test(await status()), 3000) && !(await hasTab('binario.txt')), await status());
     await post({ type: 'OpenCss', path: 'grande.js' });
     ok('un .js de más de 1 MB no se abre y se avisa', await until(async () => /más de 1 MB/.test(await status()), 3000) && !(await hasTab('grande.js')), await status());
 
@@ -3789,11 +3789,114 @@ async function scenarioTabsSession(root) {
   } finally { await close(s); }
 }
 
+// Fase 22: los archivos que no son UTF-8 se abren y se guardan en su codificación.
+async function scenarioEncoding(root) {
+  console.log('\n● Archivos que no son UTF-8 (vieja.html)');
+  const file = (rel) => path.join(root, rel);
+  // Windows-1252: Latin-1 más «€» (0x80), que Node no escribe.
+  const w1252 = (text) => Buffer.from(text.replace(/€/g, '\x80'), 'latin1');
+  const utf16 = (text) => Buffer.from('\ufeff' + text, 'utf16le');
+  const page = (cs, body) => `<!DOCTYPE html>\r\n<html lang="es"><head><meta charset="${cs}"><title>Año</title><link rel="stylesheet" href="css/vieja.css"></head>\r\n<body><h1>Niño</h1><p id="x">${body}</p></body></html>\r\n`;
+  const HTML = page('iso-8859-1', 'café 5 €');
+  const ASPX = '<%@ Page Language="C#" %>\r\n<html><head><title>T</title></head><body><h1>Señal</h1><p id="x">mañana 5 €</p></body></html>\r\n';
+  const CSS = '/* año */\r\n#x::after { content: "»"; }\r\n';
+  const WIDE = page('utf-16', 'ancha ñ 😀');
+  fs.writeFileSync(file('vieja.html'), w1252(HTML));
+  fs.writeFileSync(file('Vieja.aspx'), w1252(ASPX));
+  fs.writeFileSync(file('css/vieja.css'), w1252(CSS));
+  fs.writeFileSync(file('ancha.html'), utf16(WIDE));
+  const s = await launch(APP, file('vieja.html'), root);
+  const lf = (text) => text.replace(/\r\n/g, '\n');
+  const status = () => s.toolbar.$eval('#status span', (e) => e.parentElement.title);
+  const tag = () => s.toolbar.$eval('#enctag', (e) => (e.hidden ? '' : e.textContent));
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const shows = (text) => until(async () => (await codeText(s)) === lf(text), 5000);
+  const type = async (before, text) => { await s.code.focus('#src'); await codeCaret(s, before); await s.code.evaluate((t) => document.execCommand('insertText', false, t), text); };
+  const dirty = (name) => until(async () => (await codeTabs(s)).some((t) => t.includes(name) && t.includes('●')), 4000);
+  const save = () => s.code.keyboard.press('Control+S');
+  const onDisk = (rel, bytes) => until(() => fs.readFileSync(file(rel)).equals(bytes), 5000);
+  const inCanvas = (text) => until(async () => (await s.canvas.textContent('#x')) === text, 5000);
+  const convert = async () => { await sleep(500); await openMenu(s, 'file'); await s.popup.waitForSelector('#m-file:not([hidden])'); await s.popup.click('#i-utf8', { timeout: 3000 }); };
+  try {
+    ok('una página en Windows-1252 se abre con sus tildes y su «€»', await shows(HTML), JSON.stringify((await codeText(s)).slice(0, 200)));
+    ok('…también en el lienzo', await inCanvas('café 5 €'));
+    ok('…y su hoja en Windows-1252 se pinta bien', await until(() => s.canvas.$eval('#x', (e) => getComputedStyle(e, '::after').content === '"»"'), 4000));
+    ok('…sin cambios por abrirla, y la barra dice su codificación', !(await codeTabs(s)).some((t) => t.includes('●')) && await until(async () => (await tag()) === 'windows-1252', 3000), await tag());
+
+    // Editar y guardar: los demás bytes, iguales.
+    await type('café', 'ñandú ');
+    await dirty('vieja.html');
+    await save();
+    let now = HTML.replace('café', 'ñandú café');
+    ok('al guardarla, solo cambia lo escrito y sigue en Windows-1252', await onDisk('vieja.html', w1252(now)), await status());
+
+    // Lo que no cabe no se guarda.
+    await type('café', '😀');
+    await dirty('vieja.html');
+    await save();
+    ok('un emoji no se guarda: el aviso dice cuál y en qué línea', await until(async () => /😀.*línea 3.*windows-1252/.test(await status()), 4000), await status());
+    ok('…el archivo queda intacto y la pestaña, con cambios', fs.readFileSync(file('vieja.html')).equals(w1252(now)) && await dirty('vieja.html'));
+
+    // Convertir: no escribe hasta guardar, y entonces el emoji cabe.
+    await convert();
+    now = now.replace('café', '😀café').replace('iso-8859-1', 'utf-8');
+    ok('Convertir a UTF-8 cambia la declaración y quita la etiqueta de la barra', await shows(now) && await until(async () => (await tag()) === '', 3000), await status());
+    ok('…sin escribir nada todavía', fs.readFileSync(file('vieja.html')).includes(Buffer.from('iso-8859-1')) && await dirty('vieja.html'));
+    ok('…y el lienzo sigue igual', await inCanvas('ñandú 😀café 5 €'));
+    await s.code.focus('#src');
+    await save();
+    ok('…y al guardar queda en UTF-8', await onDisk('vieja.html', Buffer.from(now)), await status());
+    await sleep(500);
+    await openMenu(s, 'file');
+    ok('en un archivo UTF-8 la orden está desactivada', await until(() => s.popup.$eval('#i-utf8', (b) => b.disabled), 3000));
+    await s.popup.keyboard.press('Escape');
+
+    // Una página de servidor.
+    await post({ type: 'OpenPath', path: 'Vieja.aspx' });
+    ok('un .aspx en Windows-1252 se abre', await shows(ASPX) && await inCanvas('mañana 5 €'), await status());
+    await type('mañana', 'qué ');
+    await dirty('Vieja.aspx');
+    await save();
+    ok('…y al guardarlo solo cambia lo escrito', await onDisk('Vieja.aspx', w1252(ASPX.replace('mañana', 'qué mañana'))), await status());
+
+    // Una hoja, en su pestaña.
+    await post({ type: 'OpenCss', path: 'css/vieja.css' });
+    ok('una hoja en Windows-1252 se abre', await shows(CSS), await status());
+    await type('año', 'otro ');
+    await dirty('vieja.css');
+    await save();
+    ok('…y al guardarla sigue en Windows-1252', await onDisk('css/vieja.css', w1252(CSS.replace('año', 'otro año'))), await status());
+    await convert();
+    ok('convertir una hoja sin declaración la deja con cambios', await dirty('vieja.css'), await status());
+    await s.code.focus('#src');
+    await save();
+    ok('…y al guardar queda en UTF-8', await onDisk('css/vieja.css', Buffer.from(CSS.replace('año', 'otro año'))), await status());
+
+    // UTF-16.
+    await post({ type: 'OpenPath', path: 'ancha.html' });
+    ok('una página en UTF-16 se abre', await shows(WIDE) && await inCanvas('ancha ñ 😀') && await until(async () => (await tag()) === 'UTF-16LE', 3000), await tag());
+    await type('ancha', 'más ');
+    await dirty('ancha.html');
+    await save();
+    ok('…y se guarda en UTF-16, con su BOM', await onDisk('ancha.html', utf16(WIDE.replace('ancha', 'más ancha'))), await status());
+
+    // Buscar en el sitio: también en archivos cerrados que no son UTF-8.
+    fs.writeFileSync(file('cerrada.html'), w1252(page('iso-8859-1', 'pingüino')));
+    await post({ type: 'RefreshFiles' });
+    await sleep(500);
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])');
+    await s.popup.fill('#sq', 'pingüino');
+    ok('Buscar en el sitio encuentra texto en un archivo cerrado en Windows-1252',
+      await until(async () => (await s.popup.$$eval('#sresults .rf', (x) => x.map((e) => e.textContent).join())).includes('cerrada.html'), 5000), await s.popup.textContent('#sresults'));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

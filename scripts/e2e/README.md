@@ -22,6 +22,8 @@
 - tablas y CSV, Propiedades de página, Externalizar JavaScript y la vista previa en el navegador
   (lo que no pasa por un diálogo nativo ni abre otro programa);
 - insertar piezas según dónde se esté: en el cursor de la vista de código o en el lienzo;
+- archivos que no son UTF-8 (Windows-1252 y UTF-16): abrirlos, guardarlos en su codificación, lo que no
+  cabe en ella, convertirlos a UTF-8 y buscar en ellos;
 - modo portable.
 
 Cada escenario empieza con un sitio de prueba nuevo, en una carpeta temporal fuera del repo. Todos
@@ -56,9 +58,9 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `externalizar`, `vista`, `insertar`,
-`arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `zoom`, `escala`, `pestañas`, `selección`, `contraste` y `buscar` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
+`arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar` y `codificación` (p. ej. `E2E_ONLY=subcarpeta`). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
-`.txt`, uno que no está en UTF-8, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
+`.txt`, uno binario, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.
 `copias` deja en el sitio varias `.bak` de antes y comprueba dónde quedan los originales (en
 `data\backups` de la copia portable, con la ruta completa de cada archivo), qué muda la orden de
