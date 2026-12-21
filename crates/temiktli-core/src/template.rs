@@ -139,7 +139,12 @@ fn scan_marks(text: &str, marks: Marks) -> Vec<(Range<usize>, Mark)> {
             None
         };
         if let Some(m) = mark {
-            out.push((start..stop, m));
+            // En una página, lo que va dentro de una editable es contenido suyo aunque tenga
+            // forma de marca: solo cuenta su cierre (y otra apertura, que es un error).
+            let in_editable = marks == Marks::Instance && matches!(out.last(), Some((_, Mark::Begin(_))));
+            if !in_editable || matches!(m, Mark::Begin(_) | Mark::End) {
+                out.push((start..stop, m));
+            }
         }
         from = stop;
     }
@@ -1137,6 +1142,21 @@ mod tests {
         let up = update_instance(&LTPL.replace("<table>", "<table class=\"t\">"), LREL, &page).unwrap();
         let want = page.replace("<table>", "<table class=\"t\">");
         assert_eq!(up.html, want);
+        assert!(up.dropped.is_empty());
+    }
+
+    #[test]
+    fn marks_written_inside_an_editable_are_its_content() {
+        // Comentarios con forma de marca dentro de una editable de la página: son texto suyo,
+        // no marcas (solo su cierre cuenta).
+        let inside = "<p>Mío</p><!-- InstanceParam name=\"lateral\" type=\"boolean\" value=\"true\" -->\
+            <!-- InstanceBeginRepeatEntry --><!-- InstanceEndRepeat --><!-- InstanceEnd -->";
+        let page = my_page().replace("<p>Mío</p>", inside);
+        let main = regions(&page, Marks::Instance).unwrap().into_iter().find(|r| r.name == "main").unwrap();
+        assert_eq!(&page[main.content], inside);
+        assert!(locked_text(&page).is_some());
+        let up = update_instance(LTPL, LREL, &page).unwrap();
+        assert_eq!(up.html, page);
         assert!(up.dropped.is_empty());
     }
 

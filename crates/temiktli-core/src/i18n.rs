@@ -565,9 +565,7 @@ mod tests {
 
     #[test]
     fn polish_plural_categories() {
-        for n in [1] {
-            assert_eq!(plural_category("pl", n), "one", "pl {n}");
-        }
+        assert_eq!(plural_category("pl", 1), "one");
         for n in [2, 3, 4, 22, 102, 1002] {
             assert_eq!(plural_category("pl", n), "few", "pl {n}");
         }
