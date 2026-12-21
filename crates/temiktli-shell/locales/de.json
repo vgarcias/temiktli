@@ -1073,6 +1073,7 @@
     "duplicate_repeat": "Es gibt zwei Wiederholungsbereiche namens „{name}“",
     "duplicate_param": "Der Vorlagenparameter „{name}“ ist zweimal deklariert",
     "param_in_region": "Der Vorlagenparameter „{name}“ steht in einem bearbeitbaren Bereich",
+    "param_in_logic": "Der Vorlagenparameter „{name}“ steht in einem optionalen oder Wiederholungsbereich: verschiebe ihn nach außen, etwa in den <head>",
     "instance_has_logic": "Diese Seite hat Wiederholungsbereiche oder Vorlagenparameter: öffne ihre Vorlage, um die Vorlage zu ändern",
     "nested_region": "Der bearbeitbare Bereich „{name}“ beginnt innerhalb eines anderen: Bereiche können nicht verschachtelt werden",
     "unclosed_region": "Der bearbeitbare Bereich „{name}“ wird nie geschlossen",

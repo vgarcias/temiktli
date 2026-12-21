@@ -1073,6 +1073,7 @@
     "duplicate_repeat": "Ci sono due regioni ripetute chiamate «{name}»",
     "duplicate_param": "Il parametro del modello «{name}» è dichiarato due volte",
     "param_in_region": "Il parametro del modello «{name}» è dentro una regione modificabile",
+    "param_in_logic": "Il parametro del modello «{name}» è dentro una regione opzionale o ripetuta: spostalo fuori, per esempio nel <head>",
     "instance_has_logic": "Questa pagina ha regioni ripetute o parametri del modello: apri il suo modello per cambiare il modello",
     "nested_region": "La regione modificabile «{name}» inizia dentro un'altra: le regioni non si possono annidare",
     "unclosed_region": "La regione modificabile «{name}» non viene mai chiusa",

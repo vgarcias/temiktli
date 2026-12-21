@@ -1088,6 +1088,7 @@
     "duplicate_repeat": "Są dwa regiony powtarzane o nazwie „{name}”",
     "duplicate_param": "Parametr szablonu „{name}” jest zadeklarowany dwa razy",
     "param_in_region": "Parametr szablonu „{name}” jest wewnątrz regionu edytowalnego",
+    "param_in_logic": "Parametr szablonu „{name}” jest wewnątrz regionu opcjonalnego lub powtarzanego: przenieś go na zewnątrz, na przykład do <head>",
     "instance_has_logic": "Ta strona ma regiony powtarzane lub parametry szablonu: otwórz jej szablon, aby go zmienić",
     "nested_region": "Region edytowalny „{name}” zaczyna się wewnątrz innego: regionów nie można zagnieżdżać",
     "unclosed_region": "Region edytowalny „{name}” nigdy nie jest zamknięty",

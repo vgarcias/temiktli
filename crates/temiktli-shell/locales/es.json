@@ -1073,6 +1073,7 @@
     "duplicate_repeat": "Hay dos regiones repetibles llamadas «{name}»",
     "duplicate_param": "El parámetro de plantilla «{name}» está declarado dos veces",
     "param_in_region": "El parámetro de plantilla «{name}» está dentro de una región editable",
+    "param_in_logic": "El parámetro de plantilla «{name}» está dentro de una región opcional o repetible: muévelo fuera, por ejemplo al <head>",
     "instance_has_logic": "Esta página tiene regiones repetibles o parámetros de plantilla: abre su plantilla para cambiar la plantilla",
     "nested_region": "La región editable «{name}» empieza dentro de otra: las regiones no se pueden anidar",
     "unclosed_region": "La región editable «{name}» no se cierra nunca",

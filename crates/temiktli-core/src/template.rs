@@ -117,7 +117,7 @@ fn scan_marks(text: &str, marks: Marks) -> Vec<(Range<usize>, Mark)> {
             Some(Mark::Param {
                 name: attr_value(rest, "name").unwrap_or_default(),
                 kind: attr_value(rest, "type").unwrap_or_default(),
-                value: attr_value(rest, "value").unwrap_or_default(),
+                value: attr_value(rest, "value").map(|v| v.replace("&quot;", "\"").replace("&amp;", "&")).unwrap_or_default(),
             })
         } else if word == repeat_begin {
             Some(Mark::RepeatBegin(attr_value(rest, "name")))
@@ -277,6 +277,11 @@ pub fn regions(text: &str, marks: Marks) -> Result<Vec<Region>, String> {
             Mark::Param { name, .. } => {
                 if in_editable(&stack) {
                     return Err(t!("template.param_in_region", name = name));
+                }
+                // Dentro de una opcional se perdería al ocultarla, y dentro de una repetible se
+                // escribiría una vez por entrada.
+                if !stack.is_empty() {
+                    return Err(t!("template.param_in_logic", name = name));
                 }
                 if params.contains(&name) {
                     return Err(t!("template.duplicate_param", name = name));
@@ -677,7 +682,7 @@ fn render(
         match n {
             Node::Text(r) => out.push_str(&substitute(&tpl[r.clone()], values, entry)?),
             Node::Param { name, kind, value } => {
-                let v = values.get(name).map_or(value.as_str(), |(_, v)| v.as_str());
+                let v = values.get(name).map_or(value.as_str(), |(_, v)| v.as_str()).replace('&', "&amp;").replace('"', "&quot;");
                 out.push_str(&format!("<!-- InstanceParam name=\"{name}\" type=\"{kind}\" value=\"{v}\" -->"));
             }
             Node::Editable { name, content } => {
@@ -748,16 +753,24 @@ pub fn update_instance(template: &str, template_rel: &str, page: &str) -> Result
     }
     let mut html = instance_from_template(template, template_rel)?;
     let fresh = regions(&html, Marks::Instance)?;
+    // Sin repetibles en la plantilla, lo de una entrada de la página no tiene dónde ir: se avisa
+    // con el nombre de su repetible (una vez).
+    let kept = |m: &&Region| m.entry.is_none();
     for r in fresh.iter().rev() {
-        if let Some(m) = mine.iter().find(|m| m.name == r.name) {
+        if let Some(m) = mine.iter().filter(kept).find(|m| m.name == r.name) {
             html.replace_range(r.content.clone(), &page[m.content.clone()]);
         }
     }
-    let dropped = mine
-        .iter()
-        .filter(|m| !fresh.iter().any(|r| r.name == m.name) && !page[m.content.clone()].trim().is_empty())
-        .map(|m| m.name.clone())
-        .collect();
+    let mut dropped: Vec<String> = Vec::new();
+    for m in &mine {
+        if page[m.content.clone()].trim().is_empty() || (m.entry.is_none() && fresh.iter().any(|r| r.name == m.name)) {
+            continue;
+        }
+        let what = m.entry.as_ref().map_or(m.name.clone(), |(r, _)| r.clone());
+        if !dropped.contains(&what) {
+            dropped.push(what);
+        }
+    }
     Ok(Updated { html, dropped })
 }
 
@@ -1174,6 +1187,35 @@ mod tests {
         // Un booleano que no es true ni false, usado en una condición.
         let one = LTPL.replace("type=\"boolean\" value=\"true\"", "type=\"boolean\" value=\"1\"");
         assert_eq!(instance_from_template(&one, LREL), Err(t!("template.unsupported_expr", expr = "lateral")));
+    }
+
+    #[test]
+    fn a_template_without_logic_does_not_keep_entry_content_silently() {
+        // La editable sale de la repetible: no se conserva y se avisa con el nombre de la repetible.
+        let tpl = "<body><!-- TemplateBeginEditable name=\"celda\" -->x<!-- TemplateEndEditable -->\
+            <!-- TemplateBeginEditable name=\"main\" -->m<!-- TemplateEndEditable --></body>";
+        let up = update_instance(tpl, "/Templates/l.dwt", DW_PAGE).unwrap();
+        assert_eq!(up.dropped, ["filas"]);
+        assert!(!up.html.contains("uno") && up.html.contains("<p>Hola</p>"), "{}", up.html);
+    }
+
+    #[test]
+    fn parameters_go_outside_conditions_and_repeats() {
+        let p = "<!-- TemplateParam name=\"q\" type=\"text\" value=\"v\" -->";
+        let in_repeat = LTPL.replace("<tr><td>@@(_index)", &format!("{p}<tr><td>@@(_index)"));
+        assert_eq!(regions(&in_repeat, Marks::Template), Err(t!("template.param_in_logic", name = "q")));
+        let in_if = LTPL.replace("<p>Sin lado</p>", &format!("{p}<p>Sin lado</p>"));
+        assert_eq!(regions(&in_if, Marks::Template), Err(t!("template.param_in_logic", name = "q")));
+    }
+
+    #[test]
+    fn a_value_with_quotes_survives_updates() {
+        let tpl = LTPL.replace("value=\"Inicio\"", "value='a \"b\" c'");
+        let page = instance_from_template(&tpl, LREL).unwrap();
+        assert!(page.contains("<title>a \"b\" c</title>"), "{page}");
+        let up = update_instance(&tpl, LREL, &page).unwrap();
+        assert_eq!(up.html, page);
+        assert!(regions(&page, Marks::Instance).is_ok());
     }
 
     #[test]

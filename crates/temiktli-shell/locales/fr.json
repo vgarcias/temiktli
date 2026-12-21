@@ -1073,6 +1073,7 @@
     "duplicate_repeat": "Il y a deux régions répétées nommées « {name} »",
     "duplicate_param": "Le paramètre de modèle « {name} » est déclaré deux fois",
     "param_in_region": "Le paramètre de modèle « {name} » est dans une région modifiable",
+    "param_in_logic": "Le paramètre de modèle « {name} » est dans une région facultative ou répétée : déplacez-le dehors, par exemple dans le <head>",
     "instance_has_logic": "Cette page a des régions répétées ou des paramètres de modèle : ouvrez son modèle pour modifier le modèle",
     "nested_region": "La région modifiable « {name} » commence à l'intérieur d'une autre : les régions ne peuvent pas être imbriquées",
     "unclosed_region": "La région modifiable « {name} » n'est jamais fermée",

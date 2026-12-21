@@ -1073,6 +1073,7 @@
     "duplicate_repeat": "There are two repeating regions named “{name}”",
     "duplicate_param": "The template parameter “{name}” is declared twice",
     "param_in_region": "The template parameter “{name}” is inside an editable region",
+    "param_in_logic": "The template parameter “{name}” is inside an optional or repeating region: move it outside, for example to the <head>",
     "instance_has_logic": "This page has repeating regions or template parameters: open its template to change the template itself",
     "nested_region": "The editable region “{name}” starts inside another one: regions cannot be nested",
     "unclosed_region": "The editable region “{name}” is never closed",

@@ -1073,6 +1073,7 @@
     "duplicate_repeat": "Há duas regiões repetidas chamadas «{name}»",
     "duplicate_param": "O parâmetro de modelo «{name}» está declarado duas vezes",
     "param_in_region": "O parâmetro de modelo «{name}» está dentro de uma região editável",
+    "param_in_logic": "O parâmetro de modelo «{name}» está dentro de uma região opcional ou repetida: mova-o para fora, por exemplo para o <head>",
     "instance_has_logic": "Esta página tem regiões repetidas ou parâmetros de modelo: abra o seu modelo para alterar o modelo",
     "nested_region": "A região editável «{name}» começa dentro de outra: as regiões não podem ser aninhadas",
     "unclosed_region": "A região editável «{name}» nunca é fechada",
