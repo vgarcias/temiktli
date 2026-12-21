@@ -149,7 +149,7 @@ reescriben.
 | Zoom del lienzo | Preferencias → Vista (de 50 a 150 %), Vista → Zoom, Ctrl con `+`, `=`, `-` y `0` desde cualquier vista y Ctrl+rueda sobre el lienzo; el porcentaje sale en la barra de estado si no es 100 | Sí (0,5–1,5) | ✅ Fase 17 (no cambia el HTML ni el CSS de la página) |
 | Orden de la vista dividida | «Código primero»: Preferencias → Vista y Vista → Código primero; el código va arriba o a la izquierda | Sí | ✅ Fase 17 |
 | Barra de título que sigue al tema | Sí, en la ventana principal y en Preferencias | No aplica | ✅ Fase 17 |
-| Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
+| Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Migrado (Fase 27): teclas F de Zahualli (F1, F4, F5, F8, Ctrl+F2, Ctrl+F3, Ctrl+F7, Mayús+F9, Mayús+F11, F12) con una sola regla, `fkeys.js`, en todas las vistas |
 | Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`; `undo_log` y `redo_log` de cada página en `pages.rs`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
 | CI y publicación | Sí (`.github/workflows/ci.yml`, `release.yml`) | Sí | ✅ Temiktli |
 
@@ -582,6 +582,7 @@ Detectados al leer el código; la migración los evita:
 | 25 | Una página de servidor abierta como pestaña no se formatea; los pasos se llaman «Indentar …» y «Reducir …» | Hecho (pruebas de `main.rs`) |
 | 25 | Páginas con miles de elementos anidados: hasta 2048 niveles se editan (la ventana principal tiene 16 MB de pila en Windows, como los 8 MB de Linux y macOS); más hondas no se abren, con un aviso, en vez de cerrar la aplicación | Hecho (`tests/deep_nesting.rs`; e2e `anidado`) |
 | 26 | Plural `_few` del polaco (números que acaban en 2-4, salvo 12-14) y modo portable por el nombre del ejecutable | Hecho (pruebas en `i18n.rs`, `tests/i18n_languages.rs`, `i18n.test.js` y `config.rs`) |
+| 27 | Teclas F: secciones del panel (las enciende y despliega, nunca las pliega), F4 panel, F5 actualizar, F1 Ayuda, Mayús+F9 Snippets; una sola regla `fkeys.js` en lugar de los F12 repetidos | Hecho (`fkeys.test.js`, pruebas de `main.rs`; e2e `teclas`) |
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;

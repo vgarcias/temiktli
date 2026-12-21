@@ -3340,6 +3340,93 @@ async function scenarioPreferences(root) {
 }
 
 // Zoom del lienzo (teclado desde cualquier vista, franja de la barra) y Vista → Código primero.
+async function scenarioFKeys(root) {
+  console.log('\n● Teclas F de los paneles y órdenes (normal.html)');
+  const config = path.join(APP_DIR, 'data', 'config.json');
+  const stored = () => { try { return JSON.parse(fs.readFileSync(config, 'utf8')).prefs || {}; } catch (_) { return {}; } };
+  // Empieza con el panel apagado y DOM oculta en Preferencias.
+  resetData();
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(config, JSON.stringify({ prefs: { show_panel: false, hidden_sections: ['dom'] } }));
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const section = (name) => s.panel.evaluate((n) => {
+    const sec = document.querySelector(`section[data-sec="${n}"]`);
+    return { shown: !sec.hidden, open: !sec.querySelector('.sec-body').hidden, focused: document.activeElement === sec.querySelector('.sec-toggle') };
+  }, name);
+  const whole = (x) => x && x.shown && x.open && x.focused;
+  try {
+    await until(() => s.canvas.$('p'));
+    const panelPrefs = () => JSON.stringify({ show_panel: stored().show_panel, hidden_sections: stored().hidden_sections });
+    ok('al empezar: panel apagado y DOM oculta', stored().show_panel === false && (stored().hidden_sections || []).includes('dom'), panelPrefs());
+    // 1. Ctrl+F7 desde el lienzo: enciende el panel, muestra DOM desplegada, con su árbol y el foco.
+    await s.canvas.click('h1');
+    await s.canvas.keyboard.press('Control+F7');
+    ok('Ctrl+F7: el panel se enciende y DOM deja de estar oculta (se guarda)',
+      !!(await until(() => stored().show_panel === true && !(stored().hidden_sections || []).includes('dom'), 4000)), panelPrefs());
+    let dom = null;
+    ok('…DOM visible, desplegada y con el foco', !!(await until(async () => whole(dom = await section('dom')), 4000)), JSON.stringify(dom));
+    ok('…y con el árbol del documento', !!(await until(() => s.panel.evaluate(() => !document.getElementById('dom').hidden && document.getElementById('dom').childElementCount > 0), 4000)));
+    // 2. F8 con el foco en un campo del panel (el de archivo nuevo): Archivos recibe el foco.
+    await s.panel.focus('#newfile');
+    await s.panel.keyboard.press('F8');
+    let files = null;
+    ok('F8 desde un campo del panel: Archivos con el foco', !!(await until(async () => whole(files = await section('files')), 4000)), JSON.stringify(files));
+    // 3. Estilos plegada; Mayús+F11 desde la vista de código la despliega; otra vez, sigue desplegada.
+    await s.panel.evaluate(() => { const b = document.querySelector('section[data-sec="styles"] .sec-toggle'); if (b.getAttribute('aria-expanded') === 'true') b.click(); });
+    ok('Estilos plegada', !(await section('styles')).open);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Shift+F11');
+    let styles = null;
+    ok('Mayús+F11 desde la vista de código: Estilos desplegada y con el foco', !!(await until(async () => whole(styles = await section('styles')), 4000)), JSON.stringify(styles));
+    await s.panel.keyboard.press('Shift+F11');
+    await sleep(400);
+    ok('…otra Mayús+F11 no la pliega', (await section('styles')).open);
+    // 4. F4 dos veces: apaga y vuelve a encender el panel, y lo guarda.
+    await s.canvas.click('h1');
+    await s.canvas.keyboard.press('F4');
+    ok('F4: el panel se apaga (se guarda)', !!(await until(() => stored().show_panel === false, 4000)), JSON.stringify(stored().show_panel));
+    await s.canvas.keyboard.press('F4');
+    ok('F4 otra vez: vuelve a encenderse', !!(await until(() => stored().show_panel === true, 4000)), JSON.stringify(stored().show_panel));
+    // 5. F7 sola en el lienzo no abre nada: la ventana sigue atendiendo (F4 responde).
+    await s.canvas.keyboard.press('F7');
+    await sleep(300);
+    await s.canvas.keyboard.press('F4');
+    ok('F7 no bloquea nada: el F4 siguiente apaga el panel', !!(await until(() => stored().show_panel === false, 4000)), JSON.stringify(stored().show_panel));
+    await s.canvas.keyboard.press('F4');
+    await until(() => stored().show_panel === true, 4000);
+    // 6. F1 abre Ayuda; Esc; Mayús+F9 abre Fragmentos.
+    await s.canvas.keyboard.press('F1');
+    ok('F1: menú Ayuda abierto', !!(await until(() => s.popup.$('#m-help:not([hidden])'), 4000)));
+    await s.popup.keyboard.press('Escape');
+    await sleep(300);
+    await s.canvas.click('h1');
+    await s.canvas.keyboard.press('Shift+F9');
+    ok('Mayús+F9: menú Fragmentos abierto', !!(await until(() => s.popup.$('#m-snippets:not([hidden])'), 4000)));
+    await s.popup.keyboard.press('Escape');
+    await sleep(300);
+    // 7. F5 con un cambio sin guardar: el lienzo se recarga, el cambio sigue y un archivo nuevo del
+    // disco aparece en Archivos.
+    await s.code.focus('#src');
+    await codeCaret(s, '<footer>');
+    await s.code.keyboard.type('<p>sin guardar</p>');
+    await until(() => s.canvas.evaluate(() => document.body.innerText.includes('sin guardar')), 4000);
+    fs.writeFileSync(path.join(root, 'nuevo-fuera.html'), '<!DOCTYPE html><title>n</title>\n');
+    const load = () => s.canvas.evaluate(() => Number((/[?&]v=(\d+)/.exec(location.search) || [])[1]));
+    const loadsBefore = await load();
+    await s.code.keyboard.press('F5');
+    ok('F5: el lienzo se recarga', !!(await until(async () => {
+      try { return (await load()) > loadsBefore; } catch (_) { return false; }
+    }, 6000)));
+    ok('…el cambio sin guardar sigue en el lienzo y en el código',
+      !!(await until(async () => (await s.canvas.evaluate(() => document.body.innerText.includes('sin guardar'))) && (await codeText(s)).includes('<p>sin guardar</p>'), 6000)));
+    ok('…Archivos muestra el archivo creado fuera', !!(await until(() => s.panel.$('#files .f[data-path="nuevo-fuera.html"]'), 6000)));
+    ok('…y la barra dice que se actualizó', !!(await until(async () => /Actualizado/.test(await s.toolbar.textContent('#status')), 4000)), await s.toolbar.textContent('#status'));
+  } finally {
+    await close(s);
+    fs.rmSync(path.join(root, 'nuevo-fuera.html'), { force: true });
+  }
+}
+
 async function scenarioZoom(root) {
   console.log('\n● Zoom del lienzo y Código primero (normal.html)');
   const config = path.join(APP_DIR, 'data', 'config.json');
@@ -4092,7 +4179,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
