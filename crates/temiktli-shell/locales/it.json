@@ -994,7 +994,7 @@
     "cannot_retag": "Impossibile trasformare «{tag}» in «{to}»: l'HTML risulterebbe annidato male",
     "retag_needs_end_tag": "Per cambiarne il formato, aggiungi </{tag}> dopo nel codice: senza non è chiaro dove finisce",
     "cannot_add_row": "Impossibile aggiungere una riga qui: seleziona una tabella, una riga o una cella di una tabella con righe",
-    "row_needs_end_tag": "Per aggiungere una riga, la riga dopo cui va deve avere il suo </tr> (o la sezione il suo </thead>) nel codice",
+    "row_needs_end_tag": "Per aggiungere una riga, scrivi </{tag}> nel codice: senza non è chiaro dove finisce",
     "invalid_attr_name": "Nome di attributo non valido: «{name}»",
     "text_only_elements": "Si può modificare solo il testo degli elementi che contengono unicamente testo",
     "element_gone": "L'elemento non esiste più",

@@ -994,7 +994,7 @@
     "cannot_retag": "Cannot change “{tag}” into “{to}”: the HTML would end up badly nested",
     "retag_needs_end_tag": "To change its format, add </{tag}> after it in the code: without it, it is not clear where it ends",
     "cannot_add_row": "Cannot add a row there: select a table, a row or a cell of a table with rows",
-    "row_needs_end_tag": "To add a row, the row it goes after needs its </tr> (or the section its </thead>) in the code",
+    "row_needs_end_tag": "To add a row, write </{tag}> in the code: without it, it is not clear where it ends",
     "invalid_attr_name": "Invalid attribute name: “{name}”",
     "text_only_elements": "Only the text of elements that contain nothing but text can be edited",
     "element_gone": "The element no longer exists",

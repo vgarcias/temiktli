@@ -32,9 +32,9 @@ test('los campos de cada tipo de elemento', () => {
   assert.deepStrictEqual(shape('script'), [...head, 'src:text']);
   assert.deepStrictEqual(shape('meta'), [...head, 'name:text', 'content:text']);
   assert.deepStrictEqual(shape('div'), [...head, 'title:text', 'style:text']);
-  // Sin id ni clase en html, head y body.
-  assert.deepStrictEqual(shape('html'), []);
-  assert.deepStrictEqual(shape('head'), []);
+  // Sin id ni clase en html, head y body; como cualquier otro, título y estilo.
+  assert.deepStrictEqual(shape('html'), ['title:text', 'style:text']);
+  assert.deepStrictEqual(shape('head'), ['title:text', 'style:text']);
   assert.deepStrictEqual(shape('body'), ['title:text', 'style:text']);
 });
 

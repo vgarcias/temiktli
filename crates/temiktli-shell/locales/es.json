@@ -994,7 +994,7 @@
     "cannot_retag": "No se puede convertir «{tag}» en «{to}»: el HTML quedaría mal anidado",
     "retag_needs_end_tag": "Para cambiar su formato, añade </{tag}> detrás en el código: sin él no queda claro dónde acaba",
     "cannot_add_row": "No se puede añadir una fila ahí: selecciona una tabla, una fila o una celda de una tabla con filas",
-    "row_needs_end_tag": "Para añadir una fila, la fila detrás de la que va necesita su </tr> (o la sección su </thead>) en el código",
+    "row_needs_end_tag": "Para añadir una fila, escribe </{tag}> en el código: sin él no queda claro dónde acaba",
     "invalid_attr_name": "Nombre de atributo no válido: «{name}»",
     "text_only_elements": "Solo se edita el texto de elementos que contienen únicamente texto",
     "element_gone": "El elemento ya no existe",

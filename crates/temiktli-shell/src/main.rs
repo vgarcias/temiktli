@@ -916,8 +916,38 @@ fn rel_within(root: &Path, file: &Path) -> Option<String> {
 /// compuestos o con pseudoclases (`.a.b:hover` da `a` y `b`); no cuenta lo que va entre
 /// corchetes ni entre comillas (`[href$=".pdf"]`).
 fn page_classes(doc: impl Iterator<Item = String>, selectors: impl Iterator<Item = String>) -> Vec<String> {
-    let mut out: std::collections::BTreeSet<String> = doc.flat_map(|c| c.split_whitespace().map(str::to_string).collect::<Vec<_>>()).collect();
+    // Un token con comillas, llaves, paréntesis o `< > % = ;` es un resto de plantilla o de código.
+    let plausible = |c: &str| !c.chars().any(|ch| "\"'{}()<>%=;".contains(ch));
+    let mut out: std::collections::BTreeSet<String> =
+        doc.flat_map(|c| c.split_whitespace().filter(|t| plausible(t)).map(str::to_string).collect::<Vec<_>>()).collect();
     let ident = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii();
+    // El nombre que empieza en `chars[from]`, con los escapes de CSS resueltos (`md\:flex` da
+    // `md:flex`, `\31 0` da `10`), y cuántos caracteres ocupa.
+    let read_name = |chars: &[char], from: usize| -> (String, usize) {
+        let (mut name, mut i) = (String::new(), from);
+        while i < chars.len() {
+            let c = chars[i];
+            if c == '\\' && i + 1 < chars.len() {
+                let hex: String = chars[i + 1..].iter().take(6).take_while(|c| c.is_ascii_hexdigit()).collect();
+                if hex.is_empty() {
+                    name.push(chars[i + 1]);
+                    i += 2;
+                } else {
+                    name.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+                    i += 1 + hex.len();
+                    if chars.get(i) == Some(&' ') {
+                        i += 1;
+                    }
+                }
+            } else if ident(c) {
+                name.push(c);
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        (name, i - from)
+    };
     for sel in selectors {
         let chars: Vec<char> = sel.chars().collect();
         let (mut i, mut depth, mut quote) = (0, 0usize, None::<char>);
@@ -929,10 +959,11 @@ fn page_classes(doc: impl Iterator<Item = String>, selectors: impl Iterator<Item
                 (None, '"' | '\'') => quote = Some(c),
                 (None, '[') => depth += 1,
                 (None, ']') => depth = depth.saturating_sub(1),
-                (None, '.') if depth == 0 => {
-                    let name: String = chars[i + 1..].iter().take_while(|&&c| ident(c)).collect();
-                    if name.chars().next().is_some_and(|c| !c.is_ascii_digit()) {
-                        i += name.chars().count();
+                // `.5em` no es una clase; `.\31 0` sí (empieza por un escape).
+                (None, '.') if depth == 0 && chars.get(i + 1).is_some_and(|c| !c.is_ascii_digit()) => {
+                    let (name, used) = read_name(&chars, i + 1);
+                    if !name.is_empty() {
+                        i += used;
                         out.insert(name);
                     }
                 }
@@ -4618,8 +4649,6 @@ impl App {
         }
     }
 
-    /// Sustituye el documento por `html` (calculado desde el árbol) como un paso `name` y
-    /// selecciona lo que quede en la posición `key`. Un error se dice en la barra de estado.
     /// Formato en Propiedades: `id` pasa a ser `tag` (`with_retagged`), un paso de deshacer;
     /// sigue seleccionado.
     fn retag(&mut self, id: NodeId, tag: &str) {
@@ -4652,6 +4681,8 @@ impl App {
         }
     }
 
+    /// Sustituye el documento por `html` (calculado desde el árbol) como un paso `name` y
+    /// selecciona lo que quede en la posición `key`. Un error se dice en la barra de estado.
     fn replace_from_tree(&mut self, html: Result<String, String>, name: StepName, key: Option<Vec<usize>>) {
         match html {
             Ok(html) => {
@@ -7343,6 +7374,13 @@ pub(crate) mod tests {
         let doc = ["titulo  caja", "", "caja nota"].map(String::from);
         let selectors = [".a.b:hover", "a.c > .d", "#id, p", "[href$=\".pdf\"]", ":not(.e)", ".f-1_x::before"].map(String::from);
         assert_eq!(page_classes(doc.into_iter(), selectors.into_iter()), ["a", "b", "c", "caja", "d", "e", "f-1_x", "nota", "titulo"]);
+        // Los escapes de CSS (las clases de Tailwind) dan la clase tal como va en el atributo.
+        let tw = [r".md\:flex", r".w-1\/2:hover", r".\31 0", r".hover\:bg-\[\#fff\]"].map(String::from);
+        assert_eq!(page_classes(std::iter::empty(), tw.into_iter()), ["10", "hover:bg-[#fff]", "md:flex", "w-1/2"]);
+        // De los atributos, solo lo que puede ser una clase (no restos de plantillas o código; los
+        // bloques `<% %>` ya los quita `class_attrs`).
+        let doc = ["item caja", "a\"b ok {{c}} <x>"].map(String::from);
+        assert_eq!(page_classes(doc.into_iter(), std::iter::empty()), ["caja", "item", "ok"]);
     }
 
     #[test]

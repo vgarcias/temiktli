@@ -820,8 +820,19 @@ fn text_edit(src: &str, el: &ElemSrc, new: &str) -> Option<Edit> {
 impl Document {
     /// El atributo `class` de cada elemento que lo tiene, en orden del documento (las
     /// sugerencias de clases de Propiedades).
+    /// Los bloques `<% … %>` (código de servidor) se quitan: no son clases.
     pub fn class_attrs(&self) -> Vec<String> {
-        self.element_tree().iter().filter_map(|&(id, _)| self.attr(id, "class")).collect()
+        let without_code = |v: String| {
+            let mut out = String::with_capacity(v.len());
+            let mut rest = v.as_str();
+            while let Some(start) = rest.find("<%") {
+                out.push_str(&rest[..start]);
+                rest = rest[start..].find("%>").map_or("", |end| &rest[start + end + 2..]);
+            }
+            out.push_str(rest);
+            out
+        };
+        self.element_tree().iter().filter_map(|&(id, _)| self.attr(id, "class")).map(without_code).collect()
     }
 
     /// Elementos conectados al documento, en preorden, con su elemento padre.
@@ -1152,12 +1163,17 @@ impl Document {
         enum At {
             After(NodeId),
             Before(NodeId),
+            /// Al principio de un `tbody` escrito sin filas.
+            Inside(NodeId),
         }
         let mut new_tbody = false;
         let at = if tagged(section, &["thead", "tfoot"]) {
             let sections = elements(table);
             match sections.iter().copied().find(|&s| tagged(s, &["tbody"])) {
-                Some(body) => At::Before(rows(body).first().copied().ok_or_else(refuse)?),
+                Some(body) => match rows(body).first() {
+                    Some(&first) => At::Before(first),
+                    None => At::Inside(body),
+                },
                 None => {
                     new_tbody = true;
                     if tagged(section, &["thead"]) { At::After(section) } else { At::Before(section) }
@@ -1167,21 +1183,27 @@ impl Document {
             At::After(row)
         };
         let anchor = match at {
-            At::After(id) | At::Before(id) => id,
+            At::After(id) | At::Before(id) | At::Inside(id) => id,
         };
-        let open = index.tag_range(anchor).ok_or_else(refuse)?;
-        if let At::After(id) = at {
+        if let At::After(id) | At::Inside(id) = at {
             let outer = index.outer_range(id).ok_or_else(refuse)?;
             let inner = index.inner_range(id).ok_or_else(refuse)?;
             if !html[inner.end..outer.end].starts_with("</") {
-                return Err(t("command.row_needs_end_tag"));
+                let tag = self.tag(id).unwrap_or_default();
+                return Err(t!("command.row_needs_end_tag", tag = tag.as_str()));
             }
         }
         // La sangría: lo que hay entre el principio de la línea y el elemento, si solo son
-        // espacios o tabuladores; si no (tabla en una línea), la fila va en la misma línea.
-        let line_start = html[..open.start].rfind('\n').map_or(0, |i| i + 1);
-        let lead = &html[line_start..open.start];
-        let own_line = line_start > 0 && lead.chars().all(|c| c == ' ' || c == '\t');
+        // espacios o tabuladores; si no (tabla en una línea), la fila va en la misma línea. Dentro
+        // de un cuerpo vacío, la fila lleva la sangría de la fila de referencia.
+        let lead_of = |id: NodeId| -> Result<(&str, bool), String> {
+            let open = index.tag_range(id).ok_or_else(refuse)?;
+            let line_start = html[..open.start].rfind('\n').map_or(0, |i| i + 1);
+            let lead = &html[line_start..open.start];
+            Ok((lead, line_start > 0 && lead.chars().all(|c| c == ' ' || c == '\t')))
+        };
+        let open = index.tag_range(anchor).ok_or_else(refuse)?;
+        let (lead, own_line) = lead_of(anchor)?;
         let nl = if html.contains("\r\n") { "\r\n" } else { "\n" };
         let row_text = format!("<tr>{}</tr>", "<td></td>".repeat(columns));
         let (pos, text, row_offset) = match at {
@@ -1191,6 +1213,18 @@ impl Document {
             }
             At::Before(_) => {
                 if own_line { (open.start, format!("{row_text}{nl}{lead}"), 0) } else { (open.start, row_text.clone(), 0) }
+            }
+            At::Inside(body) => {
+                let inner = index.inner_range(body).ok_or_else(refuse)?;
+                let (row_lead, row_own) = lead_of(row)?;
+                if own_line && row_own {
+                    // Un `<tbody></tbody>` se abre en líneas; con espacios dentro, el cierre ya
+                    // está en la suya.
+                    let close = if inner.is_empty() { format!("{nl}{lead}") } else { String::new() };
+                    (inner.start, format!("{nl}{row_lead}{row_text}{close}"), nl.len() + row_lead.len())
+                } else {
+                    (inner.start, row_text.clone(), 0)
+                }
             }
         };
 
@@ -2274,6 +2308,13 @@ mod tests {
         assert_eq!(RETAG_TAGS, ["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre"]);
     }
 
+    #[test]
+    fn class_attrs_leave_out_server_code() {
+        let src = "<%@ Page %>\n<html><body><div class=\"item <%= on ? \"a\" : \"\" %> caja\">x</div><p class=\"nota\">y</p></body></html>";
+        let doc = Document::parse_in(src, Dialect::Server);
+        assert_eq!(doc.class_attrs(), ["item  caja", "nota"]);
+    }
+
     // ---------- «+ Fila» en una tabla ----------
 
     fn page(body: &str) -> String {
@@ -2345,9 +2386,27 @@ mod tests {
     }
 
     #[test]
+    fn a_header_row_fills_an_empty_body() {
+        let table = "<table>\n  <thead>\n    <tr><th>h</th><th>i</th></tr>\n  </thead>\n  <tbody></tbody>\n</table>";
+        let want = "<table>\n  <thead>\n    <tr><th>h</th><th>i</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td><td></td></tr>\n  </tbody>\n</table>";
+        assert_eq!(add_row(&page(table), "th", 0).unwrap(), page(want));
+        // Con solo espacios dentro, la fila va en su línea y el cierre se queda donde estaba.
+        let table = "<table>\n  <thead>\n    <tr><th>h</th></tr>\n  </thead>\n  <tbody>\n  </tbody>\n</table>";
+        let want = "<table>\n  <thead>\n    <tr><th>h</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td></tr>\n  </tbody>\n</table>";
+        assert_eq!(add_row(&page(table), "th", 0).unwrap(), page(want));
+        // En una línea, en esa línea.
+        let table = "<table><thead><tr><th>h</th></tr></thead><tbody></tbody></table>";
+        let want = "<table><thead><tr><th>h</th></tr></thead><tbody><tr><td></td></tr></tbody></table>";
+        assert_eq!(add_row(&page(table), "th", 0).unwrap(), page(want));
+    }
+
+    #[test]
     fn row_added_is_refused_without_end_tag_rows_or_a_table() {
         let open = "<table>\n  <tr><td>a</td>\n  <tr><td>b</td></tr>\n</table>";
-        assert_eq!(add_row(&page(open), "td", 0), Err(t("command.row_needs_end_tag")));
+        assert_eq!(add_row(&page(open), "td", 0), Err(t!("command.row_needs_end_tag", tag = "tr")));
+        // Sin cuerpo y sin `</thead>`, lo que falta es el cierre de la cabecera.
+        let open_head = "<table>\n  <thead>\n    <tr><th>h</th></tr>\n</table>";
+        assert_eq!(add_row(&page(open_head), "th", 0), Err(t!("command.row_needs_end_tag", tag = "thead")));
         assert_eq!(add_row(&page("<table></table>"), "table", 0), Err(t("command.cannot_add_row")));
         assert_eq!(add_row(&page("<p>x</p>"), "p", 0), Err(t("command.cannot_add_row")));
     }

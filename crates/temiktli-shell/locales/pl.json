@@ -1009,7 +1009,7 @@
     "cannot_retag": "Nie można zmienić „{tag}” na „{to}”: HTML byłby źle zagnieżdżony",
     "retag_needs_end_tag": "Aby zmienić format, dodaj w kodzie </{tag}> za nim: bez tego nie wiadomo, gdzie się kończy",
     "cannot_add_row": "Nie można tu dodać wiersza: zaznacz tabelę, wiersz lub komórkę tabeli z wierszami",
-    "row_needs_end_tag": "Aby dodać wiersz, wiersz, po którym ma się pojawić, musi mieć w kodzie swoje </tr> (a sekcja swoje </thead>)",
+    "row_needs_end_tag": "Aby dodać wiersz, wpisz w kodzie </{tag}>: bez tego nie wiadomo, gdzie się kończy",
     "invalid_attr_name": "Nieprawidłowa nazwa atrybutu: „{name}”",
     "text_only_elements": "Można edytować tylko tekst elementów zawierających wyłącznie tekst",
     "element_gone": "Element już nie istnieje",

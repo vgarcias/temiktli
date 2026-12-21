@@ -36,8 +36,6 @@
     link: () => [text('href', 'all')],
     script: () => [text('src', 'all')],
     meta: () => [text('name'), text('content')],
-    html: () => [],
-    head: () => [],
   };
 
   /** Los campos de `tag`: `id` y `class` (salvo en html, head y body) y los de su tipo. */
