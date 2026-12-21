@@ -657,6 +657,7 @@
     "language_missing": "⚠ Die gespeicherte Sprache „{code}“ wurde nicht gefunden; verwendet wird {language}.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "Der Abschnitt „{section}“ war ausgeblendet: er wird wieder angezeigt",
+    "refreshed": "Aktualisiert: Dateien der Website und Arbeitsfläche",
     "prefs_window_failed": "⚠ Das Fenster „Einstellungen“ konnte nicht geöffnet werden: {error}",
     "prefs_no_storage": "⚠ Kein Speicherort für die Einstellungen: gelten nur für diese Sitzung",
     "prefs_save_failed": "⚠ Die Einstellungen konnten nicht gespeichert werden: {error}",

@@ -95,6 +95,16 @@ pub enum FromWebview {
     /// Archivo → Vista previa en el navegador (F12): guarda como Ctrl+S y, si se guardó, abre el
     /// documento con el navegador predeterminado.
     PreviewInBrowser,
+    /// Una tecla de sección (F8, Ctrl+F2, Ctrl+F3, Ctrl+F7, Mayús+F11; regla en `fkeys.js`):
+    /// enciende el panel, vuelve a mostrar la sección si Preferencias la ocultó, la despliega y
+    /// le da el foco. Nunca la pliega.
+    ShowSection { section: String },
+    /// F4: muestra u oculta el panel lateral (`prefs.show_panel`).
+    TogglePanel,
+    /// F5: vuelve a leer los archivos del sitio y recarga el lienzo desde el documento en memoria.
+    RefreshView,
+    /// F1 (`help`) o Mayús+F9 (`snippets`): abre ese menú de la barra.
+    OpenMenuByKey { name: String },
     /// Edición → Externalizar JavaScript: pasa el texto del `<script>` seleccionado a un `.js`
     /// del sitio (pestaña sin guardar) y deja el `<script>` con `src` y vacío.
     ExternalizeScript,

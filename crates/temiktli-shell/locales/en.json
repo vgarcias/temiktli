@@ -657,6 +657,7 @@
     "language_missing": "⚠ The saved language “{code}” was not found; using {language}.",
     "zoom": "Zoom: {percent}%",
     "section_shown": "The \"{section}\" section was hidden: it is shown again",
+    "refreshed": "Refreshed: site files and canvas",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",
     "prefs_no_storage": "⚠ Nowhere to save the preferences: they only apply to this session",
     "prefs_save_failed": "⚠ Could not save the preferences: {error}",

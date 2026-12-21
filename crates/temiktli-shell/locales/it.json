@@ -657,6 +657,7 @@
     "language_missing": "⚠ La lingua salvata «{code}» non è stata trovata; viene usata {language}.",
     "zoom": "Zoom: {percent} %",
     "section_shown": "La sezione «{section}» era nascosta: viene mostrata di nuovo",
+    "refreshed": "Aggiornato: file del sito e area di lavoro",
     "prefs_window_failed": "⚠ Impossibile aprire la finestra Preferenze: {error}",
     "prefs_no_storage": "⚠ Nessun posto dove salvare le preferenze: valgono solo per questa sessione",
     "prefs_save_failed": "⚠ Impossibile salvare le preferenze: {error}",

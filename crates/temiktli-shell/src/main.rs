@@ -69,6 +69,8 @@ const INJECT_JS: &str = include_str!("../assets/editor-inject.js");
 /// La regla de teclas del zoom (Ctrl + `+`, `-`, `0`), una sola expresión de función: cada vista la
 /// recibe en `window.__zoomKey` y el lienzo en su `const zoomKey`.
 const ZOOM_KEY_JS: &str = include_str!("../assets/zoom-key.js");
+/// La regla de las teclas F (paneles y órdenes), común a todas las vistas.
+const FKEYS_JS: &str = include_str!("../assets/fkeys.js");
 const I18N_JS: &str = include_str!("../assets/i18n.js");
 const THEME_CSS: &str = include_str!("../assets/theme.css");
 const PANEL_HTML_SRC: &str = include_str!("../assets/panel.html");
@@ -268,15 +270,23 @@ fn i18n_js() -> String {
 /// compartidos (`theme.css`) en el marcador `/*THEME_CSS*/`. Delante del diccionario, en el mismo
 /// `<script>` del `<head>`, lleva el tema y el acento de las preferencias (`accent::theme_js`): la
 /// página nace ya con ellos y no parpadea. Detrás del diccionario va la regla de teclas del zoom
-/// (`window.__zoomKey`).
+/// (`window.__zoomKey`) y la de las teclas F (`window.__fKey`).
 fn with_i18n(page: &str, prefs: &Prefs) -> String {
-    let head = format!("{}\n{}\nwindow.__zoomKey = {ZOOM_KEY_JS};", accent::theme_js(prefs), i18n_js());
+    let head = format!(
+        "{}\n{}\nwindow.__zoomKey = {ZOOM_KEY_JS};\nwindow.__fKey = {FKEYS_JS};",
+        accent::theme_js(prefs),
+        i18n_js()
+    );
     page.replacen("/*THEME_CSS*/", THEME_CSS, 1).replacen("/*I18N_JS*/", &head, 1)
 }
 
-/// El script del lienzo con sus (pocos) textos en el idioma activo y la regla de teclas del zoom.
+/// El script del lienzo con sus (pocos) textos en el idioma activo y las reglas de teclas del
+/// zoom y de las teclas F.
 fn inject_js() -> String {
-    INJECT_JS.replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1).replacen("/*ZOOM_KEY*/null", ZOOM_KEY_JS, 1)
+    INJECT_JS
+        .replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1)
+        .replacen("/*ZOOM_KEY*/null", ZOOM_KEY_JS, 1)
+        .replacen("/*FKEY*/null", FKEYS_JS, 1)
 }
 
 
@@ -4713,7 +4723,7 @@ impl App {
             FromWebview::Save | FromWebview::SaveAs | FromWebview::SaveAll | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert | FromWebview::ConvertToUtf8 | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
-                | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser
+                | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser | FromWebview::RefreshView
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. } | FromWebview::SaveUserSnippet { .. }
                 | FromWebview::TreeAction { .. }
@@ -4900,6 +4910,35 @@ impl App {
             FromWebview::Copy => self.copy_selection(),
             FromWebview::Paste => self.paste_clipboard(),
             FromWebview::OpenMenu { name, x } => self.open_menu(name, x),
+            FromWebview::ShowSection { section } => {
+                if temiktli_core::prefs::SECTIONS.contains(&section.as_str()) {
+                    self.close_menu();
+                    let mut next = self.prefs.clone();
+                    if show_section_prefs(&mut next, &section) {
+                        self.set_prefs(next);
+                    }
+                    // El panel muestra la sección él mismo, sin esperar al estado: puede llegar después.
+                    let _ = self.panel.focus();
+                    let arg = serde_json::to_string(&section).expect("json");
+                    eval(&self.panel, &format!("window.__panel && window.__panel.showSection({arg})"));
+                }
+            }
+            FromWebview::TogglePanel => {
+                let next = Prefs { show_panel: !self.prefs.show_panel, ..self.prefs.clone() };
+                self.set_prefs(next);
+            }
+            FromWebview::RefreshView => {
+                self.refresh_files();
+                self.reload_canvas();
+                self.status = t("status.refreshed");
+            }
+            FromWebview::OpenMenuByKey { name } => {
+                if is_key_menu(&name) {
+                    let _ = self.toolbar.focus();
+                    let arg = serde_json::to_string(&name).expect("json");
+                    eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.openMenuNamed({arg})"));
+                }
+            }
             FromWebview::CloseMenu { refocus } => {
                 let was_open = self.open_menu.is_some();
                 self.close_menu();
@@ -7181,6 +7220,45 @@ pub(crate) mod tests {
         assert!(unhide_section(&mut p, "insert"));
         assert_eq!(p.hidden_sections, ["dom"]);
         assert!(!unhide_section(&mut p, "insert"));
+    }
+
+    #[test]
+    fn an_f_key_section_turns_the_panel_on_and_unhides_it() {
+        // Panel apagado y DOM oculta: Ctrl+F7 cambia las dos cosas.
+        let mut p = Prefs { show_panel: false, hidden_sections: vec!["dom".into(), "files".into()], ..Prefs::default() };
+        assert!(show_section_prefs(&mut p, "dom"));
+        assert!(p.show_panel);
+        assert_eq!(p.hidden_sections, ["files"]);
+        // Ya visible: nada que cambiar.
+        assert!(!show_section_prefs(&mut p, "dom"));
+        // Una sección desconocida no toca nada, ni enciende el panel.
+        let mut off = Prefs { show_panel: false, ..Prefs::default() };
+        assert!(!show_section_prefs(&mut off, "nope"));
+        assert!(!off.show_panel);
+        // Solo el panel apagado también cuenta como cambio.
+        assert!(show_section_prefs(&mut off, "files") && off.show_panel);
+    }
+
+    #[test]
+    fn the_f_key_messages_are_understood() {
+        for json in [
+            r#"{"type":"ShowSection","section":"dom"}"#,
+            r#"{"type":"TogglePanel"}"#,
+            r#"{"type":"RefreshView"}"#,
+            r#"{"type":"OpenMenuByKey","name":"help"}"#,
+        ] {
+            assert!(serde_json::from_str::<FromWebview>(json).is_ok(), "{json}");
+        }
+        // Cada sección y menú que manda la regla existe.
+        for s in ["files", "insert", "props", "dom", "styles"] {
+            assert!(FKEYS_JS.contains(&format!("'{s}'")) && temiktli_core::prefs::SECTIONS.contains(&s), "{s}");
+        }
+        for m in ["help", "snippets"] {
+            assert!(FKEYS_JS.contains(&format!("'{m}'")) && is_key_menu(m), "{m}");
+        }
+        assert!(!is_key_menu("file"));
+        // Las vistas reciben la regla en `window.__fKey`.
+        assert!(with_i18n(TOOLBAR_HTML, &Prefs::default()).contains("window.__fKey = (e) =>"));
     }
 
     #[test]
@@ -9507,6 +9585,22 @@ fn boxes(size: (u32, u32), scale: f64, shape: &Shape) -> Zones {
         panel: (area_w as i32, top, panel_w, height),
         divider: divider.map(shift),
     }
+}
+
+/// Una tecla de sección (`ShowSection`): enciende el panel y quita `section` de las ocultas.
+/// Devuelve si cambió algo; una sección desconocida no cambia nada.
+fn show_section_prefs(prefs: &mut Prefs, section: &str) -> bool {
+    if !temiktli_core::prefs::SECTIONS.contains(&section) {
+        return false;
+    }
+    let was_off = !prefs.show_panel;
+    prefs.show_panel = true;
+    unhide_section(prefs, section) | was_off
+}
+
+/// Los menús que abre una tecla F (`OpenMenuByKey`): F1 Ayuda y Mayús+F9 Fragmentos.
+fn is_key_menu(name: &str) -> bool {
+    matches!(name, "help" | "snippets")
 }
 
 /// Quita `section` de las secciones ocultas. Devuelve si estaba oculta.

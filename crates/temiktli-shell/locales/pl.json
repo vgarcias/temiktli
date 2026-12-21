@@ -671,6 +671,7 @@
     "language_missing": "⚠ Nie znaleziono zapisanego języka „{code}”; używany jest język: {language}.",
     "zoom": "Powiększenie: {percent} %",
     "section_shown": "Sekcja „{section}” była ukryta: pokazuję ją ponownie",
+    "refreshed": "Odświeżono: pliki witryny i obszar roboczy",
     "prefs_window_failed": "⚠ Nie udało się otworzyć okna Preferencje: {error}",
     "prefs_no_storage": "⚠ Brak miejsca na zapis ustawień: obowiązują tylko w tej sesji",
     "prefs_save_failed": "⚠ Nie udało się zapisać ustawień: {error}",

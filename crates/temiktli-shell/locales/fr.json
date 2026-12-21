@@ -657,6 +657,7 @@
     "language_missing": "⚠ La langue enregistrée « {code} » est introuvable ; langue utilisée : {language}.",
     "zoom": "Zoom : {percent} %",
     "section_shown": "La section « {section} » était masquée : elle est de nouveau affichée",
+    "refreshed": "Actualisé : fichiers du site et canevas",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",
     "prefs_no_storage": "⚠ Aucun endroit où enregistrer les préférences : elles ne s’appliquent qu’à cette session",
     "prefs_save_failed": "⚠ Impossible d'enregistrer les préférences : {error}",
