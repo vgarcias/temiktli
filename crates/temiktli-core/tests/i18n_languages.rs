@@ -42,6 +42,12 @@ fn tn_uses_few_in_polish_and_falls_back_to_other() {
     assert_eq!(tn("units.file", 0), "0 plików");
     // Sin `_few`, la forma `_other`: ni `[clave_few]` ni el inglés.
     assert_eq!(tn("units.unchecked", 3), "Nie udało się sprawdzić 3 plików");
+    // Tras «nie udało się sprawdzić» el polaco pide genitivo («3 plików»), que `_few` no da: la
+    // frase del diálogo de borrar pone el número tras dos puntos, válido para toda forma.
+    for (n, files) in [(1, "1 plik"), (3, "3 pliki"), (5, "5 plików")] {
+        let s = temiktli_core::i18n::tr("dialog.delete_unchecked", &[("files", &tn("units.file", n))]);
+        assert!(s.contains(&format!("Nie sprawdzono: {files} ")), "{s}");
+    }
     // Un idioma sin esa forma no usa una `_few` aunque la traiga.
     register_external(&[(
         "es.json",

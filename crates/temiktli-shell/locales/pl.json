@@ -532,7 +532,7 @@
     "delete_file": "Przenieść „{path}” do Kosza?",
     "delete_recoverable": "\nMożna to odzyskać z Kosza.",
     "delete_breaks": "\n\nZepsuje się {links} w {files}:",
-    "delete_unchecked": "\n\nNie udało się sprawdzić {files} (nie da się odczytać jako tekst): mogą zawierać łącza tutaj.",
+    "delete_unchecked": "\n\nNie sprawdzono: {files} (nie da się odczytać jako tekst). Mogą zawierać łącza tutaj.",
     "delete_dirty_one": "\n\nZamknięty zostanie także {sheets} z niezapisanymi zmianami.",
     "delete_dirty_few": "\n\nZamknięte zostaną także {sheets} z niezapisanymi zmianami.",
     "delete_dirty_other": "\n\nZamkniętych zostanie także {sheets} z niezapisanymi zmianami.",
