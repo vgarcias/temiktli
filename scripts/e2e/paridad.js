@@ -2028,13 +2028,13 @@ async function scenarioPropsTypes(root) {
   fs.writeFileSync(path.join(root, 'campos-destino.html'), '<!DOCTYPE html>\n<title>Destino</title>\n');
   fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Campos</title>\n'
     + '<style>.titulo { color: #333; }</style>\n</head>\n<body>\n<p>Intro</p>\n<a href="#">Ir</a>\n<img src="x.png">\n'
-    + '<form method="POST"><input name="q"></form>\n<table>\n  <tr><td>a</td><td>b</td></tr>\n</table>\n</body>\n</html>\n');
+    + '<form method="POST"><input name="q"></form>\n<table>\n  <tr><td>a</td><td>b</td></tr>\n</table>\n<p class="abierto">Sin cierre\n</body>\n</html>\n');
   const s = await launch(APP, file, root);
   const field = (attr) => s.panel.locator(`#props [data-field="${attr}"]`);
   const pick = async (label) => {
     await until(() => domRow(s, label).count(), 5000);
     await domRow(s, label).locator('.lbl').click();
-    return until(async () => (await currentCrumb(s)).split(/[.#]/)[0] === label && (await s.panel.$('#props [data-field="id"]')), 3000);
+    return until(async () => (await currentCrumb(s)) === label && (await s.panel.$('#props [data-field="id"]')), 3000);
   };
   const code = () => codeText(s);
   try {
@@ -2084,10 +2084,13 @@ async function scenarioPropsTypes(root) {
     await pick('p');
     const offered = await until(async () => { const o = await s.panel.$$eval('#props select.classes option', (os) => os.map((x) => x.value)); return o.includes('titulo') && o; }, 3000);
     ok('…«Clases…» ofrece las clases de la hoja de la página', !!offered, JSON.stringify(offered));
+    // Como un clic de verdad: la lista conserva el foco tras elegir.
+    await s.panel.locator('#props select.classes').focus();
     await s.panel.locator('#props select.classes').selectOption('titulo');
     const added = await until(async () => (await code()).includes('<p class="titulo">Intro</p>'), 3000);
     ok('…elegir «titulo» la añade', !!added, JSON.stringify(await code()));
-    await until(async () => (await s.panel.$$eval('#props select.classes option', (os) => os.map((x) => x.textContent))).some((t) => t.startsWith('✓')), 3000);
+    const ticked = await until(async () => (await s.panel.$$eval('#props select.classes option', (os) => os.map((x) => x.textContent))).includes('✓ titulo'), 3000);
+    ok('…y «Clases…» la marca con ✓ enseguida', !!ticked, JSON.stringify(await s.panel.$$eval('#props select.classes option', (os) => os.map((x) => x.textContent))));
     await s.panel.locator('#props select.classes').selectOption('titulo');
     const removed = await until(async () => (await code()).includes('<p>Intro</p>'), 3000);
     ok('…y elegirla otra vez la quita', !!removed, JSON.stringify(await code()));
@@ -2101,6 +2104,16 @@ async function scenarioPropsTypes(root) {
     await s.canvas.keyboard.press('Control+Z');
     const back = await until(async () => (await code()).includes('<p>Intro</p>') && !(await s.canvas.$('h2')), 3000);
     ok('…Ctrl+Z lo deshace', !!back, JSON.stringify(await code()));
+
+    // Formato rechazado (un p sin </p>): el código no cambia y la lista vuelve a Párrafo.
+    await pick('p.abierto');
+    const before = await code();
+    await s.panel.locator('#props select[data-format]').selectOption('h2');
+    const refused = await until(async () => /<\/p>/.test(await s.toolbar.textContent('#status')), 3000);
+    await sleep(300);
+    const shown = await s.panel.$eval('#props select[data-format]', (f) => f.value);
+    ok('Formato sobre un p sin </p>: avisa, no cambia el código y la lista vuelve a «Párrafo»', !!refused && (await code()) === before && shown === 'p',
+      JSON.stringify([await s.toolbar.textContent('#status'), shown]));
 
     // «+ Fila» con una celda seleccionada: una fila vacía con las mismas columnas y su sangría.
     // La celda está plegada en el árbol: se elige en el lienzo.

@@ -1175,7 +1175,7 @@
     for (const kind of ['all', 'image', 'media']) {
       const dl = $('dl-' + kind);
       if (!dl) continue;
-      const list = PF.suggest(site, kind);
+      const list = PF.suggest(site, kind, propsState && propsState.doc_path);
       if (dl.dataset.key === list.join('\n')) continue;
       dl.dataset.key = list.join('\n');
       dl.replaceChildren(...list.map((p) => el('option', { value: p })));
@@ -1222,6 +1222,8 @@
         const c = pick.value;
         pick.value = '';
         if (c) send({ type: 'SetAttr', id: sel.id, name: 'class', value: PF.toggleClass(propsSel ? attrOf(propsSel, 'class') : ctl.value, c) });
+        // Sin el foco, el estado que llega vuelve a pintar las marcas ✓ (con él no se tocaría).
+        pick.blur();
       });
       row.append(pick);
     }
@@ -1242,7 +1244,13 @@
       fmt.replaceChildren(...PF.RETAG.map((r) => el('option', { value: r.tag, textContent: t(r.label) })));
       fmt.value = sel.tag;
       fmt.dataset.format = '1';
-      fmt.addEventListener('change', () => { if (fmt.value !== sel.tag) send({ type: 'Retag', id: sel.id, tag: fmt.value }); });
+      fmt.addEventListener('change', () => {
+        const tag = fmt.value;
+        // Suelta el foco: así el estado siguiente la deja en la etiqueta real (la nueva o, si se
+        // rechazó, la de antes).
+        fmt.blur();
+        if (tag !== sel.tag) send({ type: 'Retag', id: sel.id, tag });
+      });
       fields.append(el('div', { className: 'row view' }, el('label', { textContent: t('panel.props.format_row') }), fmt));
     }
     PF.fieldsFor(sel.tag).forEach((f) => fields.append(fieldRow(sel, f)));
@@ -1343,6 +1351,9 @@
       else c.value = v == null ? '' : v;
     });
     fillLists(sel);
+    // Formato muestra siempre la etiqueta de verdad: si el cambio se rechazó, vuelve a ella.
+    const fmt = document.querySelector('#props select[data-format]');
+    if (fmt && document.activeElement !== fmt) fmt.value = sel.tag;
     const ta = $('text');
     if (ta && document.activeElement !== ta) ta.value = sel.text;
     // Un HTML rechazado no se pisa con el original: así se puede corregir.

@@ -98,3 +98,19 @@ test('las sugerencias de archivos', () => {
   const many = Array.from({ length: 2500 }, (_, i) => ({ path: `p${i}.html`, is_dir: false }));
   assert.strictEqual(P.suggest(many, 'all').length, 2000);
 });
+
+test('las sugerencias van relativas a la página, como href_from', () => {
+  assert.strictEqual(P.hrefFrom('index.html', 'img/a.png'), 'img/a.png');
+  assert.strictEqual(P.hrefFrom('blog/post.html', 'img/logo.png'), '../img/logo.png');
+  assert.strictEqual(P.hrefFrom('blog/post.html', 'blog/otra.html'), 'otra.html');
+  assert.strictEqual(P.hrefFrom('Templates/base.dwt', 'css/a b.css'), '../css/a%20b.css');
+  assert.strictEqual(P.hrefFrom('a/b/c.html', 'a/x(1)#.png'), '../x%281%29%23.png');
+  const files = [{ path: 'img/logo.png', is_dir: false }, { path: 'blog/otra.html', is_dir: false }];
+  assert.deepStrictEqual(P.suggest(files, 'all', 'blog/post.html'), ['../img/logo.png', 'otra.html']);
+});
+
+test('una etiqueta con nombre de propiedad de objeto no rompe nada', () => {
+  for (const tag of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.deepStrictEqual(shape(tag), ['id:text', 'class:text', 'title:text', 'style:text'], tag);
+  }
+});

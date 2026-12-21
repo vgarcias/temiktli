@@ -42,7 +42,7 @@
 
   /** Los campos de `tag`: `id` y `class` (salvo en html, head y body) y los de su tipo. */
   function fieldsFor(tag) {
-    const own = BY_TAG[tag] ? BY_TAG[tag]() : [text('title'), text('style')];
+    const own = Object.hasOwn(BY_TAG, tag) ? BY_TAG[tag]() : [text('title'), text('style')];
     const head = ['html', 'head', 'body'].includes(tag) ? [] : [text('id'), text('class')];
     return [...head, ...own];
   }
@@ -77,11 +77,24 @@
   const MEDIA = ['mp4', 'webm', 'ogg', 'ogv', 'mov', 'm4v', 'mp3', 'wav', 'oga', 'm4a', 'aac', 'flac', 'opus'];
   const MAX_SUGGESTIONS = 2000;
 
-  /** Las rutas de los archivos (no carpetas) de `files` que encajan con `kind`, como mucho 2000. */
-  function suggest(files, kind) {
+  /** El `href` que enlaza desde el archivo del sitio `from` al archivo del sitio `target`:
+   *  relativo, con `../` si hace falta y `%XX` en lo que rompería la URL. Es `relink::href_from`
+   *  de Rust; las dos tienen que dar lo mismo. */
+  function hrefFrom(from, target) {
+    const dirs = from.split('/').slice(0, -1);
+    const parts = target.split('/');
+    let common = 0;
+    while (common < dirs.length && common < parts.length - 1 && dirs[common].toLowerCase() === parts[common].toLowerCase()) common++;
+    const rel = [...Array(dirs.length - common).fill('..'), ...parts.slice(common)].join('/');
+    return rel.replace(/[ #?%"<>()']/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+  }
+
+  /** Las rutas de los archivos (no carpetas) de `files` que encajan con `kind`, como mucho 2000,
+   *  escritas desde la página `docPath` (ruta del sitio) si se da. */
+  function suggest(files, kind, docPath) {
     const ext = (p) => (p.includes('.') ? p.slice(p.lastIndexOf('.') + 1).toLowerCase() : '');
     const fits = kind === 'image' ? (p) => IMAGE.includes(ext(p)) : kind === 'media' ? (p) => MEDIA.includes(ext(p)) : () => true;
-    return (files || []).filter((f) => !f.is_dir && fits(f.path)).map((f) => f.path).slice(0, MAX_SUGGESTIONS);
+    return (files || []).filter((f) => !f.is_dir && fits(f.path)).map((f) => (docPath ? hrefFrom(docPath, f.path) : f.path)).slice(0, MAX_SUGGESTIONS);
   }
 
   /** Formato: las etiquetas entre las que cambia un bloque, con su nombre. */
@@ -89,6 +102,6 @@
   /** Dónde se ofrece «+ Fila». */
   const ROW_TAGS = ['table', 'tr', 'td', 'th'];
 
-  root.propFields = { fieldsFor, selectState, selectWrite, toggleClass, suggest, RETAG, ROW_TAGS };
+  root.propFields = { fieldsFor, selectState, selectWrite, toggleClass, suggest, hrefFrom, RETAG, ROW_TAGS };
   if (typeof module !== 'undefined') module.exports = root.propFields;
 })(typeof window !== 'undefined' ? window : globalThis);
