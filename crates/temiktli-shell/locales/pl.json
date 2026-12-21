@@ -636,11 +636,11 @@
     "too_deep": "wiersz {line} ma zbyt wiele poziomów zagnieżdżenia"
   },
   "status": {
-  "indent_failed": "Nie udało się wciąć: {what}",
-  "minify_failed": "Nie udało się zmniejszyć: {what}",
-  "style_skipped": "<style> w wierszu {line} zostawiono bez zmian: {why}{more}",
-  "style_skipped_more": " (i jeszcze {n})",
-  "style_why_server": "zawiera kod serwera",
+    "indent_failed": "Nie udało się wciąć: {what}",
+    "minify_failed": "Nie udało się zmniejszyć: {what}",
+    "style_skipped": "<style> w wierszu {line} zostawiono bez zmian: {why}{more}",
+    "style_skipped_more": " (i jeszcze {n})",
+    "style_why_server": "zawiera kod serwera",
     "nothing_to_save": "Nic do zapisania",
     "session_missing_one": "⚠ Nie znaleziono {n} pliku z ostatniej sesji",
     "session_missing_other": "⚠ Nie znaleziono plików z ostatniej sesji: {n}",

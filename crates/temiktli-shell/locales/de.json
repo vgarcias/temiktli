@@ -636,11 +636,11 @@
     "too_deep": "Zeile {line} ist zu tief verschachtelt"
   },
   "status": {
-  "indent_failed": "Einrücken nicht möglich: {what}",
-  "minify_failed": "Verkleinern nicht möglich: {what}",
-  "style_skipped": "Das <style> in Zeile {line} blieb unverändert: {why}{more}",
-  "style_skipped_more": " (und {n} weitere)",
-  "style_why_server": "es enthält Servercode",
+    "indent_failed": "Einrücken nicht möglich: {what}",
+    "minify_failed": "Verkleinern nicht möglich: {what}",
+    "style_skipped": "Das <style> in Zeile {line} blieb unverändert: {why}{more}",
+    "style_skipped_more": " (und {n} weitere)",
+    "style_why_server": "es enthält Servercode",
     "nothing_to_save": "Nichts zu speichern",
     "session_missing_one": "⚠ {n} Datei der letzten Sitzung nicht gefunden",
     "session_missing_other": "⚠ {n} Dateien der letzten Sitzung nicht gefunden",

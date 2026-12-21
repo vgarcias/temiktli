@@ -636,11 +636,11 @@
     "too_deep": "la ligne {line} imbrique trop de niveaux"
   },
   "status": {
-  "indent_failed": "Impossible d’indenter : {what}",
-  "minify_failed": "Impossible de réduire : {what}",
-  "style_skipped": "Le <style> de la ligne {line} a été laissé tel quel : {why}{more}",
-  "style_skipped_more": " (et {n} de plus)",
-  "style_why_server": "il contient du code serveur",
+    "indent_failed": "Impossible d’indenter : {what}",
+    "minify_failed": "Impossible de réduire : {what}",
+    "style_skipped": "Le <style> de la ligne {line} a été laissé tel quel : {why}{more}",
+    "style_skipped_more": " (et {n} de plus)",
+    "style_why_server": "il contient du code serveur",
     "nothing_to_save": "Rien à enregistrer",
     "session_missing_one": "⚠ {n} fichier de la dernière session introuvable",
     "session_missing_other": "⚠ {n} fichiers de la dernière session introuvables",

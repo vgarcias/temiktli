@@ -636,11 +636,11 @@
     "too_deep": "la riga {line} annida troppi livelli"
   },
   "status": {
-  "indent_failed": "Impossibile indentare: {what}",
-  "minify_failed": "Impossibile ridurre: {what}",
-  "style_skipped": "Lo <style> della riga {line} è stato lasciato com’era: {why}{more}",
-  "style_skipped_more": " (e altri {n})",
-  "style_why_server": "contiene codice server",
+    "indent_failed": "Impossibile indentare: {what}",
+    "minify_failed": "Impossibile ridurre: {what}",
+    "style_skipped": "Lo <style> della riga {line} è stato lasciato com’era: {why}{more}",
+    "style_skipped_more": " (e altri {n})",
+    "style_why_server": "contiene codice server",
     "nothing_to_save": "Niente da salvare",
     "session_missing_one": "⚠ Non è stato trovato {n} file dell'ultima sessione",
     "session_missing_other": "⚠ Non sono stati trovati {n} file dell'ultima sessione",

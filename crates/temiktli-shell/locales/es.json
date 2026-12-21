@@ -636,11 +636,11 @@
     "too_deep": "la línea {line} anida demasiados niveles"
   },
   "status": {
-  "indent_failed": "No se pudo indentar: {what}",
-  "minify_failed": "No se pudo reducir: {what}",
-  "style_skipped": "El <style> de la línea {line} se dejó como estaba: {why}{more}",
-  "style_skipped_more": " (y {n} más)",
-  "style_why_server": "lleva código de servidor",
+    "indent_failed": "No se pudo indentar: {what}",
+    "minify_failed": "No se pudo reducir: {what}",
+    "style_skipped": "El <style> de la línea {line} se dejó como estaba: {why}{more}",
+    "style_skipped_more": " (y {n} más)",
+    "style_why_server": "lleva código de servidor",
     "nothing_to_save": "Nada que guardar",
     "session_missing_one": "⚠ No se encontró {n} archivo de la última sesión",
     "session_missing_other": "⚠ No se encontraron {n} archivos de la última sesión",

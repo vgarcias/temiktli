@@ -100,6 +100,8 @@ fn string_end(b: &[u8], i: usize) -> Option<usize> {
     let mut j = i + 1;
     while j < b.len() {
         match b[j] {
+            // `\` y un salto de línea, también `\r\n`, siguen la cadena en la línea siguiente.
+            b'\\' if b.get(j + 1) == Some(&b'\r') && b.get(j + 2) == Some(&b'\n') => j += 3,
             b'\\' => j += 2,
             c if c == q => return Some(j + 1),
             b'\n' => return None,
@@ -352,6 +354,16 @@ fn collapse_group(text: &str) -> String {
                 out.push('\\');
                 out.push(ch);
                 i += 1 + ch.len_utf8();
+                // Tras `\` y un salto de línea, la sangría de la línea siguiente no es un espacio.
+                if ch == '\r' && b.get(i) == Some(&b'\n') {
+                    out.push('\n');
+                    i += 1;
+                }
+                if matches!(ch, '\r' | '\n') {
+                    while i < b.len() && matches!(b[i], b' ' | b'\t') {
+                        i += 1;
+                    }
+                }
             }
             c if c.is_ascii_whitespace() => {
                 while i < b.len() && b[i].is_ascii_whitespace() {
@@ -657,6 +669,12 @@ fn parse(src: &str, flavor: CssFlavor) -> Result<Vec<Item<'_>>, FormatError> {
     parse_block(&toks, &mut pos, None, 0)
 }
 
+/// Los `\r\n` que quedan dentro de comentarios, cadenas y grupos, como `\n`: todo el resultado
+/// usa `\n`.
+fn lf_only(text: String) -> String {
+    if text.contains('\r') { text.replace("\r\n", "\n") } else { text }
+}
+
 /// Indenta la hoja con tabulaciones a partir del nivel `level`: cada declaración en su línea,
 /// cada selector de una lista en la suya, las reglas anidadas un nivel más y una línea en blanco
 /// entre las reglas de primer nivel. El resultado usa `\n` y acaba en salto de línea (vacío si no
@@ -670,7 +688,7 @@ pub fn indent_css(src: &str, flavor: CssFlavor, level: usize) -> Result<String, 
     }
     let mut out = lines.join("\n");
     out.push('\n');
-    Ok(out)
+    Ok(lf_only(out))
 }
 
 /// Reduce la hoja a una línea: sin comentarios (salvo los `/*! … */`) ni espacios que no hagan
@@ -679,7 +697,7 @@ pub fn minify_css(src: &str, flavor: CssFlavor) -> Result<String, FormatError> {
     let items = parse(src, flavor)?;
     let mut out = String::new();
     render_minify(&items, true, &mut out);
-    Ok(out)
+    Ok(lf_only(out))
 }
 
 #[cfg(test)]
@@ -944,6 +962,27 @@ mod tests {
         let s = "a{b:f(1, /* café */\n2, \"ñ\",\n/* año\n más */ 3)}";
         let i = ind(s);
         assert_eq!(i, "a {\n\tb: f(1, /* café */\n\t\t2, \"ñ\",\n\t\t/* año\n más */ 3);\n}\n");
+        assert_eq!(ind(&i), i);
+    }
+
+    #[test]
+    fn escaped_line_break_in_a_group_minifies_the_same_after_indenting() {
+        let s = "a{b:f(1\\\n2)}";
+        assert_eq!(min(&ind(s)), min(s));
+        assert_eq!(min("a{b:f(1\\\r\n   2)}"), "a{b:f(1\\\n2)}");
+    }
+
+    #[test]
+    fn escaped_crlf_in_a_string_is_not_an_open_string() {
+        assert_eq!(min("a{b:\"p\\\r\nq\"}"), "a{b:\"p\\\nq\"}");
+        assert_eq!(min("a{b:f(\"p\\\r\nq\")}"), "a{b:f(\"p\\\nq\")}");
+    }
+
+    #[test]
+    fn indented_text_uses_only_lf() {
+        let s = "a{\r\nb: f(1, /* x\r\n y */ 2,\r\n 3);\r\n/* c\r\n d */\r\n}";
+        let i = ind(s);
+        assert!(!i.contains('\r'), "{i:?}");
         assert_eq!(ind(&i), i);
     }
 

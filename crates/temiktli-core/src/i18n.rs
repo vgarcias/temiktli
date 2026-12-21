@@ -485,6 +485,25 @@ mod tests {
     }
 
     #[test]
+    fn every_language_file_indents_two_spaces_per_level() {
+        for (code, json) in LANGUAGES {
+            let mut depth = 0usize;
+            for (n, line) in json.lines().enumerate() {
+                let body = line.trim_start();
+                if body.starts_with('}') {
+                    depth = depth.saturating_sub(1);
+                }
+                if !body.is_empty() && depth > 0 {
+                    assert_eq!(line.len() - body.len(), 2 * depth, "{code}, línea {}: {line:?}", n + 1);
+                }
+                if body.ends_with('{') {
+                    depth += 1;
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_language_has_the_same_keys_placeholders_and_plurals_as_english() {
         let en = Dict::parse(LANGUAGES[0].1).unwrap();
         let en_keys: BTreeSet<&str> = en.keys().collect();

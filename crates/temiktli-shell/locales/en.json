@@ -636,11 +636,11 @@
     "too_deep": "line {line} nests too many levels"
   },
   "status": {
-  "indent_failed": "Could not indent: {what}",
-  "minify_failed": "Could not minify: {what}",
-  "style_skipped": "The <style> on line {line} was left as it was: {why}{more}",
-  "style_skipped_more": " (and {n} more)",
-  "style_why_server": "it has server code",
+    "indent_failed": "Could not indent: {what}",
+    "minify_failed": "Could not minify: {what}",
+    "style_skipped": "The <style> on line {line} was left as it was: {why}{more}",
+    "style_skipped_more": " (and {n} more)",
+    "style_why_server": "it has server code",
     "nothing_to_save": "Nothing to save",
     "session_missing_one": "⚠ Could not find {n} file from the last session",
     "session_missing_other": "⚠ Could not find {n} files from the last session",
