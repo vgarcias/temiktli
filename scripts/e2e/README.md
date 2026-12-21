@@ -60,7 +60,7 @@ no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan t
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
-`plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
+`plantilla`, `subcarpeta`, `bloqueo`, `plantilla-logica`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `propiedades-tipo`, `externalizar`, `vista`, `insertar`,
 `arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `teclas`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar`, `codificación`, `etiquetas`, `formatear` y `anidado` (p. ej. `E2E_ONLY=subcarpeta`). Para ejecutar varias tandas a la vez, cada una con su carpeta de trabajo (el segundo argumento) y su puerto en `E2E_PORT` (de serie, 9333). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
@@ -81,6 +81,9 @@ rellena y aplica el formulario y guarda con Guardar todo (Ctrl+Alt+S: Ctrl+S sol
 `propiedades-tipo` usa los campos por tipo de Propiedades (destino, texto alternativo, método, la casilla
 Obligatorio, «Clases…», Formato y «+ Fila») y comprueba el código tras cada uno; para ver que lo escrito
 en un campo no se pierde con un estado nuevo, manda `Save` por mensaje (no mueve el foco, al revés que F5).
+`plantilla-logica` abre una página de una plantilla con un parámetro, una región opcional y una repetible
+(dos entradas): cambiar el número de una entrada o el parámetro en el código se rechaza, editar una entrada
+se acepta, y al guardar la plantilla la página conserva sus entradas, su parámetro y su contenido.
 `insertar` pide las piezas por mensaje (`InsertPiece`, con una fecha fija), como lo hace el panel
 Insertar: un fragmento de CSS al final de una hoja abierta (y Ctrl+Z en el código), un enlace que
 envuelve el texto seleccionado en el código del documento, una sección que envuelve el párrafo

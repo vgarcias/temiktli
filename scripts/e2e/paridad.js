@@ -369,6 +369,87 @@ async function scenarioTemplateSaveAll(root) {
   } finally { await close(n); }
 }
 
+// Una plantilla con un parámetro, una región opcional y una repetible, y una página suya con
+// dos entradas, como las que hace Dreamweaver.
+async function scenarioTemplateLogic(root) {
+  console.log('\n● Plantilla con regiones opcionales y repetibles (lista.html)');
+  const w = (rel, text) => fs.writeFileSync(path.join(root, rel), text);
+  w('Templates/lista.dwt', `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- TemplateParam name="aviso" type="boolean" value="true" -->
+<title>Lista</title>
+</head>
+<body>
+<h1>Precios</h1>
+<!-- TemplateBeginIf cond="aviso" --><p class="aviso">Precios con IVA</p><!-- TemplateEndIf -->
+<table>
+<!-- TemplateBeginRepeat name="filas" --><tr><td>@@(_index)@@</td><td><!-- TemplateBeginEditable name="producto" -->Producto<!-- TemplateEndEditable --></td></tr><!-- TemplateEndRepeat -->
+</table>
+</body>
+</html>
+`);
+  const entry = (i, p) => `<!-- InstanceBeginRepeatEntry --><tr><td>${i}</td><td><!-- InstanceBeginEditable name="producto" -->${p}<!-- InstanceEndEditable --></td></tr><!-- InstanceEndRepeatEntry -->`;
+  w('lista.html', `<!DOCTYPE html>
+<html lang="es"><!-- InstanceBegin template="/Templates/lista.dwt" codeOutsideHTMLIsLocked="false" -->
+<head>
+<meta charset="utf-8">
+<!-- InstanceParam name="aviso" type="boolean" value="false" -->
+<title>Lista</title>
+</head>
+<body>
+<h1>Precios</h1>
+
+<table>
+<!-- InstanceBeginRepeat name="filas" -->${entry(0, 'Café')}${entry(1, 'Té')}<!-- InstanceEndRepeat -->
+</table>
+</body>
+<!-- InstanceEnd --></html>
+`);
+  resetData();
+  const s = await launch(APP, path.join(root, 'lista.html'), root);
+  const status = () => s.toolbar.textContent('#status');
+  const select = (needle, len) => s.code.evaluate(([n, l]) => {
+    const ta = document.getElementById('src');
+    const at = ta.value.indexOf(n);
+    ta.setSelectionRange(at, at + l);
+  }, [needle, len]);
+  try {
+    ok('el lienzo muestra las dos entradas', await until(async () => (await s.canvas.$$('tr')).length === 2));
+    await until(async () => (await codeText(s)).includes('Café'));
+    await s.code.focus('#src');
+    // Fuera de las regiones (el número de una entrada, fijado por la plantilla): se rechaza.
+    await select('<td>1</td>', '<td>1</td>'.length);
+    await s.code.keyboard.type('<td>9</td>');
+    ok('código: cambiar el número de una entrada se rechaza y se repone',
+      await until(async () => /fija la plantilla/.test(await status()) && (await codeText(s)).includes('<td>1</td>')), await status());
+    // El parámetro también lo fija la plantilla.
+    await select('value="false"', 'value="false"'.length);
+    await s.code.keyboard.type('value="true"');
+    ok('código: cambiar el parámetro a mano se rechaza',
+      await until(async () => /fija la plantilla/.test(await status()) && (await codeText(s)).includes('value="false"')), await status());
+    // Dentro de la región de la segunda entrada, sí.
+    await select('Té', 'Té'.length);
+    await s.code.keyboard.type('Mate');
+    ok('código: editar la región de una entrada se acepta', await until(() => s.canvas.$('td >> text="Mate"')));
+
+    // Guardar la plantilla con un cambio fijo: la página conserva sus entradas, su parámetro y lo suyo.
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenPath', path: 'Templates/lista.dwt' })));
+    await until(async () => (await codeText(s)).includes('TemplateBeginRepeat'));
+    await s.code.focus('#src');
+    await codeCaret(s, 'Precios</h1>');
+    await s.code.keyboard.type('Nuevos ');
+    await s.code.keyboard.press('Control+S');
+    ok('la plantilla se guarda', await until(() => fs.readFileSync(path.join(root, 'Templates/lista.dwt'), 'utf8').includes('Nuevos Precios'), 5000));
+    await showFileTab(s, 'lista.html');
+    const page = await until(async () => { const t = await codeText(s); return t.includes('Nuevos Precios') && t; }, 5000);
+    ok('la página recibe el cambio de la plantilla', page, (await codeText(s)).slice(0, 300));
+    ok('…y conserva sus dos entradas con su contenido', page && page.includes(entry(0, 'Café')) && page.includes(entry(1, 'Mate')), page);
+    ok('…y su parámetro, con la región opcional oculta', page && page.includes('name="aviso" type="boolean" value="false"') && !page.includes('Precios con IVA'));
+  } finally { await close(s); }
+}
+
 async function scenarioLocked(root) {
   console.log('\n● Página de plantilla: lo que fija la plantilla no se edita (index.html)');
   const s = await launch(APP, path.join(root, 'index.html'), root);
@@ -4296,7 +4377,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

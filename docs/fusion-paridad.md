@@ -69,11 +69,11 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | Guardar como plantilla (`Templates/*.dwt`) | No (verificado: sin `TemplateBegin`/`InstanceBegin`) | Sí (`app.rs:1200-1232`) | ✅ Migrado: Archivo → Guardar como plantilla (cuerpo, título y hueco en `<head>` editables; enlaces reescritos) |
-| Insertar región editable / opcional / repetible | No | Inserta el marcado (`data.rs:117-121`) | ✅ Editable: Edición → Región editable…; opcional/repetible no (ver fila de abajo) |
+| Insertar región editable / opcional / repetible | No | Inserta el marcado (`data.rs:117-121`) | ✅ Editable: Edición → Región editable…; las opcionales y repetibles se insertan como piezas de Insertar → Plantillas y se entienden (fila de abajo) |
 | Nueva página desde plantilla | No | Sí (`tools.rs:276`) | ✅ Migrado: Archivo → Nueva página desde plantilla (enlaces reescritos con `relink::rebase`) |
 | Actualizar páginas al guardar la plantilla | No | Sí, escribe en disco sin deshacer (`tools.rs:311`, `app.rs:586`) | ✅ Migrado: al guardar la plantilla, las páginas quedan como pestañas sin guardar y deshacibles; avisa del contenido que se perdería |
 | Bloqueo de lo no editable en las instancias | No | **No** (no hay código que lo imponga) | ✅ Hecho en la Fase 5: las órdenes que cambian algo fuera de las regiones se deshacen y se explica por qué (también lo escrito en la vista de código); el lienzo no ofrece editar ni arrastrar lo bloqueado. Guardar como plantilla sí puede cambiar las marcas |
-| Regiones opcionales / repetibles con lógica | No | **No**: solo editables (`tools.rs:276-308`) | ⏸ Pendiente de decidir: no hay lógica (igual que Zahualli) |
+| Regiones opcionales / repetibles con lógica | No | **No**: solo editables (`tools.rs:276-308`) | ✅ Compatibilidad (Fase 29): parámetros, `TemplateBeginIf cond="p"`/`"!p"`, repetibles con sus entradas, `@@(p)@@` y `@@(_index)@@` al crear y actualizar; las páginas de Dreamweaver se leen y se bloquean. Sin editor de parámetros ni de entradas; otras expresiones se rechazan nombrándolas |
 
 ### 1.4 Edición visual (lienzo)
 
@@ -584,6 +584,7 @@ Detectados al leer el código; la migración los evita:
 | 26 | Plural `_few` del polaco (números que acaban en 2-4, salvo 12-14) y modo portable por el nombre del ejecutable | Hecho (pruebas en `i18n.rs`, `tests/i18n_languages.rs`, `i18n.test.js` y `config.rs`) |
 | 27 | Teclas F: secciones del panel (las enciende y despliega, nunca las pliega), F4 panel, F5 actualizar, F1 Ayuda, Mayús+F9 Snippets; una sola regla `fkeys.js` en lugar de los F12 repetidos | Hecho (`fkeys.test.js`, pruebas de `main.rs`; e2e `teclas`) |
 | 28 | Propiedades por tipo de elemento: campos con listas y casillas (enlace, imagen, formulario, tabla, celda, medios…), sugerencias de archivos del sitio, «Clases…» con las clases de la página, Formato (`p` ↔ `h1`…`h6` ↔ `pre`, `with_retagged`) y «+ Fila» (`with_row_added`), sin tocar el resto del código | Hecho (`propfields.test.js`, pruebas de `source.rs` y `main.rs`; e2e `propiedades-tipo`) |
+| 29 | Regiones opcionales y repetibles (compatibilidad): leer y bloquear páginas con `InstanceParam` y entradas repetidas; crear y actualizar evaluando parámetros, condiciones `p`/`!p`, repetibles y `@@(p)@@`/`@@(_index)@@`, avisando del contenido que se perdería; lo no admitido se rechaza con la expresión | Hecho (pruebas de `template.rs`; e2e `plantilla-logica`) |
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;
@@ -634,5 +635,5 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 - **Corregido durante la verificación:** las plantillas `.dwt` aparecían como «páginas huérfanas» al comprobar enlaces.
 - **Corregido en la Fase 5 (era anterior a la fusión):** una página de una subcarpeta (p. ej. `blog/nueva.html`) era su propio sitio, así que el lienzo no servía recursos de fuera (`../css/main.css`). Ahora la raíz del sitio se conserva mientras el documento abierto esté dentro de ella (`site_layout` con la raíz actual) y el lienzo se sirve en la carpeta del documento (`/blog/__canvas.html`). Límite: abrir `blog/x.html` directamente con el diálogo, sin pasar antes por el sitio, sigue tomando `blog/` como raíz.
 - **Fase 6, sobre ese límite:** cada archivo reciente guarda la raíz de su sitio. Al reabrirlo —desde Archivo → Recientes, desde la pantalla de inicio, al arrancar, con Abrir o por argumento— la raíz se restaura si el archivo sigue dentro, así que una página de subcarpeta abierta una vez desde su sitio vuelve a ver sus recursos de arriba. Solo toma su carpeta como raíz la página que nunca se abrió desde su sitio, o que ya salió de los 12 recientes. Renombrar o borrar desde Archivos mantiene la lista al día: los recientes siguen al archivo (o a lo que hay en la carpeta) renombrado y lo enviado a la Papelera deja de ofrecerse.
-- **Pendiente de decidir:** la lógica de regiones opcionales y repetibles (el bloqueo de lo no editable se
-  hizo en la Fase 5).
+- **Decidido en la Fase 29:** las regiones opcionales y repetibles se entienden por compatibilidad (crear,
+  actualizar y bloquear como Dreamweaver), sin editor propio de parámetros ni de entradas.
