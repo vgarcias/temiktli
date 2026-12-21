@@ -83,6 +83,8 @@ const COMPLETE_JS: &str = include_str!("../assets/complete.js");
 const FIND_JS: &str = include_str!("../assets/find.js");
 const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
 const DOMTREE_JS: &str = include_str!("../assets/domtree.js");
+/// Los campos por tipo de elemento de Propiedades (`window.propFields`).
+const PROPFIELDS_JS: &str = include_str!("../assets/propfields.js");
 
 /// La vista de código con coloreador y autocompletado incluidos (un solo documento, sin
 /// cargas externas).
@@ -129,7 +131,7 @@ fn active_lang(active_file: Option<&str>) -> &'static str {
 
 /// El panel con la lógica del árbol DOM incluida (un solo documento, sin cargas externas).
 fn panel_page(prefs: &Prefs) -> String {
-    with_i18n(PANEL_HTML_SRC, prefs).replacen("/*DOMTREE_JS*/", DOMTREE_JS, 1)
+    with_i18n(PANEL_HTML_SRC, prefs).replacen("/*DOMTREE_JS*/", DOMTREE_JS, 1).replacen("/*PROPFIELDS_JS*/", PROPFIELDS_JS, 1)
 }
 
 /// La barra de menús.
@@ -6962,6 +6964,8 @@ pub(crate) mod tests {
     fn panel_page_embeds_the_dom_tree_without_breaking_out_of_its_script() {
         let page = panel_page(&Prefs::default());
         assert!(!page.contains("/*DOMTREE_JS*/"), "marcador sin sustituir");
+        assert!(!page.contains("/*PROPFIELDS_JS*/"), "marcador sin sustituir");
+        assert!(page.contains("root.propFields = {"));
         assert!(page.contains("root.domTree") && PANEL_HTML_SRC.contains("window.domTree"));
         // Tres bloques <script> (textos, árbol y panel): otro cierre dentro del JS insertado
         // rompería la página.
