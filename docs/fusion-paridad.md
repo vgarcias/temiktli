@@ -32,8 +32,8 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Abrir / Guardar / Guardar como (HTML) | Sí (`main.rs:2244-2380`) | Sí | ✅ Temiktli |
-| Guardado que conserva el formato | Sí: parchea el texto original y verifica (`source.rs:1-8, 590`). Desde la Fase 9, una página con `\r\n` los conserva también editada desde la vista de código o reemplazada desde Buscar (`eol.rs`) | Guarda el búfer tal cual, pero normaliza fin de línea a CRLF y decodifica con pérdida (`doc.rs:70`, `settings.rs:95`) | ✅ Temiktli |
+| Abrir / Guardar / Guardar como (HTML) | Sí (`pages.rs::open_page`, `saving.rs::save_tab`) | Sí | ✅ Temiktli |
+| Guardado que conserva el formato | Sí: parchea el texto original y verifica (`source.rs`, `Document::to_saved_html`). Desde la Fase 9, una página con `\r\n` los conserva también editada desde la vista de código o reemplazada desde Buscar (`eol.rs`) | Guarda el búfer tal cual, pero normaliza fin de línea a CRLF y decodifica con pérdida (`doc.rs:70`, `settings.rs:95`) | ✅ Temiktli |
 | Copia del original antes de la primera sobrescritura | Sí, fuera del sitio: en `backups`, dentro de la carpeta de datos, con la ruta completa del archivo (`backups.rs`). **Archivo** abre esa carpeta y muda allí las `.bak` que quedaron junto a los archivos | No | ✅ Temiktli (fuera del sitio desde la Fase 9; antes, una `.bak` junto al archivo) |
 | Aviso de cambios sin guardar | Sí, incluido documento sin nombre | Sí, pero omite documentos sin nombre al salir | ✅ Temiktli (desde la Fase 19, por pestaña: al cerrar una con cambios pregunta Guardar / No guardar / Cancelar, y al salir hace una sola pregunta por todo lo pendiente) |
 | Varios documentos abiertos en pestañas | Sí: una sola fila de pestañas en la franja superior con las páginas y los archivos de código, en orden de apertura, con punto de cambios y botón de cerrar (el clic central también cierra). Cada página conserva su documento, selección, desplazamiento, deshacer, bloqueo de plantilla y revisión; el lienzo muestra la página activa. **Archivo → Guardar todo** (Ctrl+Alt+S) guarda todas las pestañas con cambios; Ctrl+S guarda la activa; Ctrl+Tab, Ctrl+Mayús+Tab y Ctrl+W recorren y cierran pestañas; el botón `+` abre el diálogo Nuevo. «Reemplazar en el sitio» abre como páginas las que cambia. Las páginas sin guardar son «Sin título N» | Sí (`ui_main.rs:776-834`) | ✅ Hecho en la Fase 19 (`tabs.rs`; e2e `pestañas`) |
@@ -45,7 +45,7 @@ reescriben.
 | Revertir al disco | No | Sí (`app.rs:653`) | ✅ Hecho en la Fase 6: **Archivo → Revertir al disco** vuelve a leer el documento (solo él: las hojas abiertas no se tocan), vacía su historial y pregunta antes si hay cambios sin guardar |
 | Barra de archivos relacionados (CSS/JS enlazados) | Sí: bajo las pestañas, una fila con las hojas `<link rel="stylesheet">` y los `<script src>` locales de la página activa (resueltos contra su carpeta, sin duplicados: el mismo archivo escrito de dos maneras sale una vez, en orden); un clic abre o activa su pestaña; los que no existen, o están fuera de la carpeta del sitio, salen en rojo y sin acción. Sin enlazados, la fila no ocupa sitio | Sí (`app.rs:1070`) | ✅ Hecho en la Fase 19 (e2e `pestañas`) |
 | Sesión: reabrir las pestañas al arrancar | Sí: `config.json` guarda las pestañas con archivo (no las páginas sin guardar), cada pestaña con la raíz de su sitio (un archivo de código, la de una página abierta que lo contiene o su carpeta: se reabre aunque no quede ninguna página delante), y cuál estaba activa; se actualiza al abrir, cerrar o activar una pestaña. Al arrancar se reabren en su orden con la misma activa, se omiten (con aviso) los archivos que ya no existen y un archivo pasado como argumento se añade como pestaña activa, sin duplicarla | No | ✅ Hecho en la Fase 19, fuera de la paridad (e2e `pestañas`) |
-| Vincular hoja de estilo | Sí (`site.rs:264`, botón Link en Archivos) | Sí | ✅ Temiktli |
+| Vincular hoja de estilo | Sí (`main.rs::link_css`, botón Link en Archivos) | Sí | ✅ Temiktli |
 | Importar CSV/TSV como tabla; exportar tabla a CSV | Sí: **Etiquetas → Tabla desde CSV…** (UTF-8, separador `,` `;` o tabulador, primera fila como cabecera) y **Edición → Exportar tabla a CSV…** (UTF-8 con BOM, con copia del original si el archivo existe) (`csv.rs`) | Sí (`ui_main.rs:572, 591`) | ✅ Hecho en la Fase 12 |
 | Propiedades de página (título, fuente, colores) | Sí: **Archivo → Propiedades de página…**, un formulario en el menú; la fuente y los colores van a las reglas `body` y `a` de la primera hoja `.css` del sitio enlazada (si no hay, a un `<style>`), y solo se escribe lo que se cambió | Sí (`app.rs:1169-1198`) | ✅ Hecho en la Fase 12 |
 | Externalizar JavaScript | Sí: **Edición → Externalizar JavaScript…** pasa el código de un `<script>` a un `.js` del sitio (pestaña sin guardar) y deja el `<script>` con `src`, con sus demás atributos | Sí (`ui_main.rs:519`) | ✅ Hecho en la Fase 12 |
@@ -55,13 +55,13 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Concepto de sitio | Implícito: carpeta del documento abierto (`main.rs:594-596`) | Explícito: nombre + carpeta raíz guardados (`settings.rs:9`) | ✅ Temiktli (decidido: sitio implícito, §3.7) |
+| Concepto de sitio | Implícito: carpeta del documento abierto (`main.rs::site_layout`) | Explícito: nombre + carpeta raíz guardados (`settings.rs:9`) | ✅ Temiktli (decidido: sitio implícito, §3.7) |
 | Gestor de sitios (nuevo, editar, quitar, cambiar) | No | Sí (`ui_dialogs.rs:425, 464`) | ⛔ No migrar (decidido: sitio implícito) |
-| Árbol de archivos del sitio | Sí, prof. ≤4, ≤800 entradas (`site.rs:8-51`) | Sí, perezoso, ≤20 000 | ✅ Temiktli |
+| Árbol de archivos del sitio | Sí, prof. ≤4, ≤800 entradas (`site.rs::list_site`) | Sí, perezoso, ≤20 000 | ✅ Temiktli |
 | Nuevo archivo / carpeta | Sí: los tipos de la tabla de `filekind.rs` menos `.dwt` (`site::new_file_target`); nacen vacíos, salvo las páginas, las hojas y los `.svg` | Sí, cualquier tipo | ✅ Temiktli (tipos ampliados en la Fase 8) |
-| Renombrar con reescritura de enlaces | Sí, en disco y búferes (`relink.rs`, `fileops.rs:153-232`) | Renombra sin tocar enlaces | ✅ Temiktli |
-| Borrar a la papelera con análisis de impacto | Sí (`fileops.rs:60-94, 246`) | Borra con confirmación simple | ✅ Temiktli |
-| Insertar imagen / enlace desde Archivos | Imagen sí (`site.rs:94-110`) | Enlace a cualquier archivo, según tipo | ✅ Completado (Fase 3): el panel Recursos inserta imágenes, vídeo/audio y scripts y vincula hojas |
+| Renombrar con reescritura de enlaces | Sí, en disco y búferes (`relink.rs`, `fileops.rs::plan_rename` y `apply_rename`) | Renombra sin tocar enlaces | ✅ Temiktli |
+| Borrar a la papelera con análisis de impacto | Sí (`fileops.rs::impact` y `delete_to_trash`) | Borra con confirmación simple | ✅ Temiktli |
+| Insertar imagen / enlace desde Archivos | Imagen sí (`main.rs::insert_image`) | Enlace a cualquier archivo, según tipo | ✅ Completado (Fase 3): el panel Recursos inserta imágenes, vídeo/audio y scripts y vincula hojas |
 | Localizar archivo actual en el árbol | No | Sí (`ui_main.rs:364`) | ✅ Hecho en la Fase 6: botón en la cabecera de Archivos; despliega las carpetas del documento y destaca su fila |
 
 ### 1.3 Plantillas con regiones editables
@@ -80,11 +80,11 @@ reescriben.
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
 | Renderizado | WebView real (wry) | Renderizador propio en egui, subconjunto de CSS (`preview.rs`) | ✅ Temiktli |
-| Seleccionar elemento con clic | Sí (`editor-inject.js:79-187`) | Sí | ✅ Temiktli. Su etiqueta se marca en la vista de código, también con Buscar abierto; si hay un archivo activo (una hoja, un `.js`), se pasa a la pestaña de la página (e2e `selección`) |
-| Editar texto en el lienzo | Sí, doble clic (`editor-inject.js:492-535`) | No | ✅ Temiktli |
-| Arrastrar para mover, con validación de anidado | Sí (`tags.rs:212`) | No | ✅ Temiktli |
+| Seleccionar elemento con clic | Sí (`editor-inject.js`, `pick`) | Sí | ✅ Temiktli. Su etiqueta se marca en la vista de código, también con Buscar abierto; si hay un archivo activo (una hoja, un `.js`), se pasa a la pestaña de la página (e2e `selección`) |
+| Editar texto en el lienzo | Sí, doble clic (`editor-inject.js`, `startEdit`) | No | ✅ Temiktli |
+| Arrastrar para mover, con validación de anidado | Sí (`tags.rs`, `resolve_drop` y `accepts_child`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
-| Copiar / pegar elementos | Sí, texto original (`source.rs:685-719`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
+| Copiar / pegar elementos | Sí, texto original (`Document::outer_source`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
 | Anchos de vista (375/414/768/1024/1280/completo) | Sí | Sí (+414, 1280) | ✅ Hecho en la Fase 23: 414 y 1280 en Vista → Ancho de prueba; la barra sigue con cuatro botones (414 marca el de móvil y 1280 el de escritorio, y su ayuda dice el ancho real). El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × escala × zoom y la página sigue viendo el ancho anunciado; si el marco no cabe en el lienzo, la franja de la barra lo avisa («1024 px → 341 px») |
 | Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (se guarda desde la Fase 16) | Código / dividida / en vivo, orientación y tamaño guardados | ✅ Temiktli (la disposición y el divisor se guardan desde la Fase 16) |
 
@@ -94,7 +94,7 @@ reescriben.
 |---|---|---|---|
 | Resaltado de sintaxis | HTML, CSS, JS (embebido y en archivos `.js`), JSON, XML/SVG; LESS/SCSS con el lector de CSS; C# y VB (archivos `.cs` y `.vb`); los bloques `<% … %>` de una página de servidor, en un color propio; PHP con el HTML de alrededor; TXT y MD sin color (`highlight.js`) | + PHP, JSON, XML, LESS/SCSS | ✅ Temiktli (ampliado en la Fase 8; lector propio de PHP en la Fase 23: bloques también entre atributos, en valores, `<style>` y `<script>`, heredoc y nowdoc; los de LESS y SCSS, aplazados; C#, VB y los bloques de servidor, en la Fase 15) |
 | Autocompletado | Sí (`complete.js`) | Sí (`app.rs:1488-1584`) | ✅ Temiktli |
-| Cierre automático de etiquetas, comillas, llaves | Sí (`code.html:396-461`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
+| Cierre automático de etiquetas, comillas, llaves | Sí (`code.html`, `autoClose`) | Sí, configurable (modos 0/1/2) | ✅ Temiktli |
 | **Expandir abreviatura con Tab** | **No** (verificado) | Sí (`emmet.rs`) | ✅ Migrado: core en Fase 1, Tab en la vista de código HTML en Fase 2 |
 | Comentar / descomentar | No | Sí, según lenguaje (`app.rs:904`) | ✅ Hecho en la Fase 7: **Ctrl+/** y **Edición → Código**. En HTML y CSS, un solo comentario para las líneas elegidas; dentro de un `<script>`, `//` por línea. Lo que ya contiene un comentario, o mezcla HTML con parte de un `<style>` o un `<script>`, no se comenta: se avisa en la barra de estado (`codeops.js`) |
 | Seleccionar padre / hijo, equilibrar llaves | Padre/hijo en lienzo (Alt+flechas) | En código (`app.rs:840-867`) | ✅ Hecho en la Fase 7: en el código, **Alt+↑** y **Alt+↓** seleccionan la etiqueta que rodea a la selección y la primera de dentro (solo en HTML), y **Ctrl+M** crece hasta el par de `()`, `[]` o `{}` que la rodea (en CSS y en JS, sin contar los de dentro de cadenas y comentarios; con el cursor en el HTML cuentan todos los del documento). En el lienzo, Alt+flechas siguen como estaban |
@@ -107,17 +107,17 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| En el documento (mayúsculas, palabra, regex) | Sí (`find.js`, `code.html:463-610`) | Sí | ✅ Temiktli |
+| En el documento (mayúsculas, palabra, regex) | Sí (`find.js`, `code.html` `runFind`) | Sí | ✅ Temiktli |
 | **Buscar en los archivos del sitio** | **Sí** (`search_site` y `search_order` en `main.rs`): los tipos de la tabla de `filekind.rs`, 1 MB/archivo, 8 MB total; las páginas y las hojas se leen primero | Sí, más extensiones, también en carpeta elegida | ✅ Temiktli (extensiones ampliadas en la Fase 8; buscar y reemplazar) |
-| **Reemplazar en los archivos del sitio** | **Parcial**: CSS y el HTML abierto; los demás .html se omiten (`main.rs:712-765`) | Escribe en disco sin deshacer e ignora cambios sin guardar | ✅ Completado (Fase 2): los `.html` no abiertos quedan como pestañas sin guardar, deshacibles |
+| **Reemplazar en los archivos del sitio** | **Parcial** antes de la Fase 2: CSS y el HTML abierto; los demás .html se omitían | Escribe en disco sin deshacer e ignora cambios sin guardar | ✅ Completado (Fase 2): los `.html` no abiertos quedan como pestañas sin guardar, deshacibles |
 | Ámbito "documentos abiertos" | Sí: «Pestañas abiertas» en el menú Buscar, también las de otro sitio y las que no tienen archivo (`open_texts` en `main.rs`) | Sí | ✅ Hecho en la Fase 21 (e2e `buscar`) |
 
 ### 1.7 Paneles
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Propiedades / atributos | Sí, con HTML interior editable (`panel.html:464-618`) | Sí, campos por tipo de elemento (a, img, form, table, media…) | ✅ Temiktli; ➕ campos por tipo (opcional) |
-| Estilos que aplican al elemento | Sí: reglas que casan, edición de declaraciones (`panel.html:620-685`) | — | ✅ Temiktli |
+| Propiedades / atributos | Sí, con HTML interior editable (`panel.html`, sección `props`) | Sí, campos por tipo de elemento (a, img, form, table, media…) | ✅ Temiktli; ➕ campos por tipo (opcional) |
+| Estilos que aplican al elemento | Sí: reglas que casan, edición de declaraciones (`panel.html`, sección `styles`) | — | ✅ Temiktli |
 | **CSS Designer** (fuentes, @media, selectores, propiedades por grupos) | Parcial: no crea reglas ni selectores, ni lista @media | Sí (`ui_panels.rs:564-833`) | ✅ Migrado: panel Estilos → «Todas las reglas» (hoja, @media, filtro, añadir/renombrar/quitar reglas, grupos, color); API `add_rule`/`remove_rule`/`set_selector` en el core |
 | **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | ✅ Migrado: panel Recursos (+ fuentes y hojas; colores solo de valores CSS) |
 | Insertar | 8 + 16 etiquetas; menú de 17 categorías con anidado válido (`tags.rs`) | ~120 elementos en 7 categorías, favoritos | ✅ Hecho en la Fase 13: el panel Insertar tiene Comunes (las etiquetas de siempre), los 7 grupos del catálogo (127 piezas: HTML, Formulario, Plantillas, Rejilla, Widgets móviles, Widgets de interfaz y PHP) y Favoritos, con estrella por pieza; recuerda la categoría y los favoritos en `config.json`. Una pieza va al cursor de la vista de código o al árbol del lienzo según la última vista con el foco (o la única visible): si envuelve, rodea la selección; las de `<head>` van al `<head>`; las de PHP solo se insertan en el código (en el lienzo avisan) |
@@ -130,7 +130,7 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs:187-454`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto). La Fase 23 añade las etiquetas que no se cierran, que sobran o que están fuera de sitio, con su línea, solo donde html5ever reparó la página (`tagcheck.rs`) |
+| Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs`, `Document::lint` y `review`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto). La Fase 23 añade las etiquetas que no se cierran, que sobran o que están fuera de sitio, con su línea, solo donde html5ever reparó la página (`tagcheck.rs`) |
 | Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; `clean_up_html` no aporta reglas nuevas (§3.8) |
 | **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Enlaces del sitio, con páginas huérfanas, sobre `relink::scan/resolve` |
 | Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
@@ -140,7 +140,7 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Idioma de la interfaz | 7 idiomas, unas 1300 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
+| Idioma de la interfaz | 7 idiomas, 1371 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
 | Paquetes de idioma externos del usuario | Sí: archivos `<datos>/languages/*.json` con el formato de `locales`; añaden un idioma o corrigen uno incluido | Sí (`i18n.rs:136`) | ✅ Fase 17 (formato propio, con claves; ver §3.4) |
 | **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
 | Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Idioma y ~25 preferencias (`Prefs`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: ✅ Fase 17 |
@@ -150,7 +150,7 @@ reescriben.
 | Orden de la vista dividida | «Código primero»: Preferencias → Vista y Vista → Código primero; el código va arriba o a la izquierda | Sí | ✅ Fase 17 |
 | Barra de título que sigue al tema | Sí, en la ventana principal y en Preferencias | No aplica | ✅ Fase 17 |
 | Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Temiktli; ➕ según lo que se migre |
-| Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`, `main.rs:483-494`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
+| Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`; `undo_log` y `redo_log` de cada página en `pages.rs`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
 | CI y publicación | Sí (`.github/workflows/ci.yml`, `release.yml`) | Sí | ✅ Temiktli |
 
 ---
@@ -228,7 +228,7 @@ estático:
 | Guardar como plantilla (envolver body/head en regiones) | `app.rs:1200-1232` (`save_as_template`, mezclado con UI) |
 
 Frente a Temiktli: Temiktli ya inserta etiquetas sobre el DOM con anidado válido
-(`tags.rs::insertion_point`) y contenido por defecto (`dom.rs:296-440`), y sus fragmentos
+(`tags.rs::insertion_point`) y contenido por defecto (`Document::create_element`), y sus fragmentos
 pasan por el guardado fiel. El catálogo de `data.rs` está pensado como texto con marcadores,
 así que encaja como **fragmentos** de Temiktli, no como etiquetas.
 
@@ -264,8 +264,8 @@ como en Zahualli, o se mantiene el modelo implícito y las plantillas viven en
 
 ### 3.2 Fase 2, "Buscar y reemplazar en archivos del sitio (hoy solo dentro de un documento)"
 Ya existe en Temiktli (§1.6). Lo que falta de verdad:
-- Reemplazar en `.html` del sitio que no son el documento abierto (hoy se omiten y se cuentan
-  como "sin abrir", `main.rs:752-754`).
+- Reemplazar en `.html` del sitio que no son el documento abierto (entonces se omitían y se
+  contaban como "sin abrir"; resuelto en la Fase 2: quedan como pestañas sin guardar).
 - Más extensiones (JS, etc.) si se aprueba editar otros tipos.
 - Opcional: buscar en una carpeta elegida.
 
