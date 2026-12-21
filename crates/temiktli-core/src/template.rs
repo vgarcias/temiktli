@@ -464,6 +464,12 @@ pub fn instance_from_template(template: &str, template_rel: &str) -> Result<Stri
     if found.is_empty() {
         return Err(t("template.no_regions"));
     }
+    let tree = template_tree(template)?;
+    if has_logic(&tree) {
+        let values = template_params(&tree).into_iter().map(|(n, k, v)| (n, (k, v))).collect();
+        let html = render_page(template, &tree, &values, &|_| None, &|_, _| None)?.0;
+        return Ok(wrap_page(html, template_rel));
+    }
     let mut out = String::with_capacity(template.len() + 160);
     let mut last = 0;
     for r in &found {
@@ -474,7 +480,11 @@ pub fn instance_from_template(template: &str, template_rel: &str) -> Result<Stri
         last = r.outer.end;
     }
     out.push_str(&template[last..]);
+    Ok(wrap_page(out, template_rel))
+}
 
+/// `out` con las marcas de página creada desde la plantilla `template_rel`.
+fn wrap_page(mut out: String, template_rel: &str) -> String {
     let begin = format!("<!-- InstanceBegin template=\"{template_rel}\" codeOutsideHTMLIsLocked=\"false\" -->");
     let end = "<!-- InstanceEnd -->";
     match find_tag(&out, "/html", true) {
@@ -485,7 +495,243 @@ pub fn instance_from_template(template: &str, template_rel: &str) -> Result<Stri
         Some(p) => out.insert_str(p, &begin),
         None => out.insert_str(0, &begin),
     }
+    out
+}
+
+/// Un trozo de una plantilla con sus marcas entendidas.
+enum Node {
+    Text(Range<usize>),
+    Param { name: String, kind: String, value: String },
+    Editable { name: String, content: Range<usize> },
+    If { cond: String, children: Vec<Node> },
+    Repeat { name: String, children: Vec<Node> },
+    Unsupported(String),
+}
+
+/// La plantilla como árbol (tras validar sus marcas con `regions`).
+fn template_tree(tpl: &str) -> Result<Vec<Node>, String> {
+    regions(tpl, Marks::Template)?;
+    let mut stack: Vec<(Option<Mark>, Vec<Node>)> = vec![(None, Vec::new())];
+    let mut last = 0;
+    let mut editable: Option<(String, usize)> = None;
+    for (range, mark) in scan_marks(tpl, Marks::Template) {
+        if let Some((name, start)) = &editable {
+            // Dentro de una editable solo cuenta su cierre (lo demás es su contenido).
+            if mark == Mark::End {
+                let node = Node::Editable { name: name.clone(), content: *start..range.start };
+                stack.last_mut().expect("raíz").1.push(node);
+                editable = None;
+                last = range.end;
+            }
+            continue;
+        }
+        let top = &mut stack.last_mut().expect("raíz").1;
+        if last < range.start {
+            top.push(Node::Text(last..range.start));
+        }
+        match mark {
+            Mark::Begin(name) => editable = Some((name.unwrap_or_default(), range.end)),
+            Mark::IfBegin(_) | Mark::RepeatBegin(_) => stack.push((Some(mark), Vec::new())),
+            Mark::IfEnd | Mark::RepeatEnd => {
+                let (open, children) = stack.pop().expect("validado");
+                let node = match open {
+                    Some(Mark::IfBegin(cond)) => Node::If { cond, children },
+                    Some(Mark::RepeatBegin(name)) => Node::Repeat { name: name.unwrap_or_default(), children },
+                    _ => unreachable!("regions valida el anidamiento"),
+                };
+                stack.last_mut().expect("raíz").1.push(node);
+            }
+            Mark::Param { name, kind, value } => top.push(Node::Param { name, kind, value }),
+            Mark::Unsupported(text) => top.push(Node::Unsupported(text)),
+            _ => {}
+        }
+        last = range.end;
+    }
+    let top = &mut stack.last_mut().expect("raíz").1;
+    if last < tpl.len() {
+        top.push(Node::Text(last..tpl.len()));
+    }
+    Ok(stack.pop().expect("raíz").1)
+}
+
+/// ¿Usa la plantilla parámetros, opcionales, repetibles u otra lógica? Si no, se copia como
+/// siempre (un `@@(x)@@` literal se queda tal cual).
+fn has_logic(nodes: &[Node]) -> bool {
+    nodes.iter().any(|n| !matches!(n, Node::Text(_) | Node::Editable { .. }))
+}
+
+/// Los parámetros de la plantilla, en orden: (nombre, tipo, valor).
+fn template_params(nodes: &[Node]) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for n in nodes {
+        match n {
+            Node::Param { name, kind, value } => out.push((name.clone(), kind.clone(), value.clone())),
+            Node::If { children, .. } | Node::Repeat { children, .. } => out.extend(template_params(children)),
+            _ => {}
+        }
+    }
+    out
+}
+
+type Values = std::collections::HashMap<String, (String, String)>;
+/// La entrada de una repetible en la que se está pintando: su nombre y su índice.
+type Entry<'a> = Option<(&'a str, usize)>;
+
+/// Valor de la condición `cond` (`p` o `!p`, con `p` un parámetro booleano).
+fn condition(cond: &str, values: &Values) -> Result<bool, String> {
+    let c = cond.trim();
+    let (negate, name) = match c.strip_prefix('!') {
+        Some(rest) => (true, rest.trim()),
+        None => (false, c),
+    };
+    if name.is_empty() || !name.chars().all(|ch| ch.is_alphanumeric() || ch == '_') {
+        return Err(t!("template.unsupported_expr", expr = c));
+    }
+    let unsupported = || t!("template.unsupported_expr", expr = name);
+    let (kind, value) = values.get(name).ok_or_else(unsupported)?;
+    if !kind.eq_ignore_ascii_case("boolean") {
+        return Err(unsupported());
+    }
+    let on = match value.to_ascii_lowercase().as_str() {
+        "true" => true,
+        "false" => false,
+        _ => return Err(unsupported()),
+    };
+    Ok(on != negate)
+}
+
+/// `text` con cada `@@(p)@@` sustituido por el valor de `p` (y `@@(_index)@@` por el índice de
+/// la entrada). Un `@@(` sin `)@@` se deja tal cual.
+fn substitute(text: &str, values: &Values, entry: Entry) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("@@(") {
+        let Some(len) = rest[start + 3..].find(")@@") else { break };
+        let whole = &rest[start..start + 3 + len + 3];
+        let inner = rest[start + 3..start + 3 + len].trim();
+        out.push_str(&rest[..start]);
+        match (inner, entry) {
+            ("_index", Some((_, i))) => out.push_str(&i.to_string()),
+            _ => match values.get(inner) {
+                Some((_, v)) => out.push_str(v),
+                None => return Err(t!("template.unsupported_expr", expr = whole)),
+            },
+        }
+        rest = &rest[start + whole.len()..];
+    }
+    out.push_str(rest);
     Ok(out)
+}
+
+/// Comprueba toda la plantilla (también lo que no se va a pintar): así una expresión no
+/// admitida se rechaza siempre, sea cual sea el valor de los parámetros.
+fn check(tpl: &str, nodes: &[Node], values: &Values, entry: Entry) -> Result<(), String> {
+    for n in nodes {
+        match n {
+            Node::Text(r) | Node::Editable { content: r, .. } => {
+                substitute(&tpl[r.clone()], values, entry)?;
+            }
+            Node::If { cond, children } => {
+                condition(cond, values)?;
+                check(tpl, children, values, entry)?;
+            }
+            Node::Repeat { name, children } => check(tpl, children, values, Some((name, 0)))?,
+            Node::Unsupported(text) => return Err(t!("template.unsupported_expr", expr = text.as_str())),
+            Node::Param { .. } => {}
+        }
+    }
+    Ok(())
+}
+
+/// Pinta la página de la plantilla `tpl` (sin las marcas `InstanceBegin`/`InstanceEnd`):
+/// parámetros con `values`, `entries(nombre)` entradas por repetible (`None` = 1) y el
+/// contenido de cada editable de `fill(entrada, nombre)` (`None` = el de la plantilla).
+/// Devuelve también qué editables se llenaron con `fill`.
+#[allow(clippy::type_complexity)]
+fn render_page(
+    tpl: &str,
+    nodes: &[Node],
+    values: &Values,
+    entries: &dyn Fn(&str) -> Option<usize>,
+    fill: &dyn Fn(Entry, &str) -> Option<String>,
+) -> Result<(String, Vec<(Option<(String, usize)>, String)>), String> {
+    check(tpl, nodes, values, None)?;
+    let mut out = String::with_capacity(tpl.len() + 200);
+    let mut used = Vec::new();
+    render(tpl, nodes, values, entries, fill, None, &mut out, &mut used)?;
+    Ok((out, used))
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn render(
+    tpl: &str,
+    nodes: &[Node],
+    values: &Values,
+    entries: &dyn Fn(&str) -> Option<usize>,
+    fill: &dyn Fn(Entry, &str) -> Option<String>,
+    entry: Entry,
+    out: &mut String,
+    used: &mut Vec<(Option<(String, usize)>, String)>,
+) -> Result<(), String> {
+    for n in nodes {
+        match n {
+            Node::Text(r) => out.push_str(&substitute(&tpl[r.clone()], values, entry)?),
+            Node::Param { name, kind, value } => {
+                let v = values.get(name).map_or(value.as_str(), |(_, v)| v.as_str());
+                out.push_str(&format!("<!-- InstanceParam name=\"{name}\" type=\"{kind}\" value=\"{v}\" -->"));
+            }
+            Node::Editable { name, content } => {
+                out.push_str(&begin_mark(Marks::Instance, name));
+                match fill(entry, name) {
+                    Some(mine) => {
+                        used.push((entry.map(|(r, i)| (r.to_string(), i)), name.clone()));
+                        out.push_str(&mine);
+                    }
+                    None => out.push_str(&substitute(&tpl[content.clone()], values, entry)?),
+                }
+                out.push_str(&end_mark(Marks::Instance));
+            }
+            Node::If { cond, children } => {
+                if condition(cond, values)? {
+                    render(tpl, children, values, entries, fill, entry, out, used)?;
+                }
+            }
+            Node::Repeat { name, children } => {
+                out.push_str(&format!("<!-- InstanceBeginRepeat name=\"{name}\" -->"));
+                for i in 0..entries(name).unwrap_or(1) {
+                    out.push_str("<!-- InstanceBeginRepeatEntry -->");
+                    render(tpl, children, values, entries, fill, Some((name, i)), out, used)?;
+                    out.push_str("<!-- InstanceEndRepeatEntry -->");
+                }
+                out.push_str("<!-- InstanceEndRepeat -->");
+            }
+            Node::Unsupported(text) => return Err(t!("template.unsupported_expr", expr = text.as_str())),
+        }
+    }
+    Ok(())
+}
+
+/// Cuántas entradas tiene cada repetible de la página.
+fn page_entries(page: &str) -> std::collections::HashMap<String, usize> {
+    let mut out = std::collections::HashMap::new();
+    let mut current: Option<String> = None;
+    for (_, mark) in scan_marks(page, Marks::Instance) {
+        match mark {
+            Mark::RepeatBegin(name) => {
+                let name = name.unwrap_or_default();
+                out.insert(name.clone(), 0);
+                current = Some(name);
+            }
+            Mark::RepeatEnd => current = None,
+            Mark::EntryBegin => {
+                if let Some(n) = current.as_ref().and_then(|c| out.get_mut(c)) {
+                    *n += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Reconstruye `page` desde la versión actual de su plantilla, conservando lo que la página
@@ -496,6 +742,10 @@ pub fn update_instance(template: &str, template_rel: &str, page: &str) -> Result
         return Err(t("template.not_instance"));
     }
     let mine = regions(page, Marks::Instance)?;
+    let tree = template_tree(template)?;
+    if has_logic(&tree) {
+        return update_with_logic(template, template_rel, page, &tree, &mine);
+    }
     let mut html = instance_from_template(template, template_rel)?;
     let fresh = regions(&html, Marks::Instance)?;
     for r in fresh.iter().rev() {
@@ -509,6 +759,48 @@ pub fn update_instance(template: &str, template_rel: &str, page: &str) -> Result
         .map(|m| m.name.clone())
         .collect();
     Ok(Updated { html, dropped })
+}
+
+/// `update_instance` para una plantilla con parámetros, opcionales o repetibles: la página
+/// conserva el valor de sus parámetros (si siguen con el mismo tipo), el número de entradas de
+/// cada repetible y el contenido de cada editable de cada entrada.
+fn update_with_logic(template: &str, template_rel: &str, page: &str, tree: &[Node], mine: &[Region]) -> Result<Updated, String> {
+    let page_params: Vec<(String, String, String)> = scan_marks(page, Marks::Instance)
+        .into_iter()
+        .filter_map(|(_, m)| match m {
+            Mark::Param { name, kind, value } => Some((name, kind, value)),
+            _ => None,
+        })
+        .collect();
+    let values: Values = template_params(tree)
+        .into_iter()
+        .map(|(name, kind, value)| {
+            let value = page_params
+                .iter()
+                .find(|(n, k, _)| *n == name && k.eq_ignore_ascii_case(&kind))
+                .map_or(value, |(_, _, v)| v.clone());
+            (name, (kind, value))
+        })
+        .collect();
+    let counts = page_entries(page);
+    let entries = |name: &str| counts.get(name).copied();
+    let fill = |entry: Entry, name: &str| {
+        mine.iter()
+            .find(|m| m.name == name && m.entry.as_ref().map(|(r, i)| (r.as_str(), *i)) == entry)
+            .map(|m| page[m.content.clone()].to_string())
+    };
+    let (html, used) = render_page(template, tree, &values, &entries, &fill)?;
+    let mut dropped: Vec<String> = Vec::new();
+    for m in mine {
+        if page[m.content.clone()].trim().is_empty() || used.iter().any(|(e, n)| *n == m.name && *e == m.entry) {
+            continue;
+        }
+        let what = m.entry.as_ref().map_or(m.name.clone(), |(r, _)| r.clone());
+        if !dropped.contains(&what) {
+            dropped.push(what);
+        }
+    }
+    Ok(Updated { html: wrap_page(html, template_rel), dropped })
 }
 
 #[cfg(test)]
@@ -777,6 +1069,111 @@ mod tests {
         assert_eq!(make_template(DW_PAGE), Err(t("template.instance_has_logic")));
         let only_param = "<html><head><!-- InstanceParam name=\"p\" type=\"boolean\" value=\"true\" --></head><body></body></html>";
         assert_eq!(make_template(only_param), Err(t("template.instance_has_logic")));
+    }
+
+    const LTPL: &str = "<!DOCTYPE html>\n<html>\n<head>\n\
+        <!-- TemplateParam name=\"lateral\" type=\"boolean\" value=\"true\" -->\n\
+        <!-- TemplateParam name=\"titulo\" type=\"text\" value=\"Inicio\" -->\n<title>@@(titulo)@@</title>\n</head>\n<body>\n\
+        <!-- TemplateBeginIf cond=\"lateral\" --><aside><!-- TemplateBeginEditable name=\"side\" -->Lado<!-- TemplateEndEditable --></aside><!-- TemplateEndIf -->\n\
+        <!-- TemplateBeginIf cond=\" ! lateral\" --><p>Sin lado</p><!-- TemplateEndIf -->\n\
+        <table>\n<!-- TemplateBeginRepeat name=\"filas\" --><tr><td>@@(_index)@@</td><td><!-- TemplateBeginEditable name=\"celda\" -->x<!-- TemplateEndEditable --></td></tr><!-- TemplateEndRepeat -->\n</table>\n\
+        <!-- TemplateBeginEditable name=\"main\" --><p>Hola</p><!-- TemplateEndEditable -->\n</body>\n</html>\n";
+    const LREL: &str = "/Templates/l.dwt";
+
+    fn entry_of(i: usize, cell: &str) -> String {
+        format!("<!-- InstanceBeginRepeatEntry --><tr><td>{i}</td><td><!-- InstanceBeginEditable name=\"celda\" -->{cell}<!-- InstanceEndEditable --></td></tr><!-- InstanceEndRepeatEntry -->")
+    }
+
+    #[test]
+    fn a_page_takes_the_parameters_conditions_and_one_entry() {
+        let page = instance_from_template(LTPL, LREL).unwrap();
+        let want = format!("<!DOCTYPE html>\n<html><!-- InstanceBegin template=\"/Templates/l.dwt\" codeOutsideHTMLIsLocked=\"false\" -->\n<head>\n\
+            <!-- InstanceParam name=\"lateral\" type=\"boolean\" value=\"true\" -->\n\
+            <!-- InstanceParam name=\"titulo\" type=\"text\" value=\"Inicio\" -->\n<title>Inicio</title>\n</head>\n<body>\n\
+            <aside><!-- InstanceBeginEditable name=\"side\" -->Lado<!-- InstanceEndEditable --></aside>\n\n\
+            <table>\n<!-- InstanceBeginRepeat name=\"filas\" -->{}<!-- InstanceEndRepeat -->\n</table>\n\
+            <!-- InstanceBeginEditable name=\"main\" --><p>Hola</p><!-- InstanceEndEditable -->\n</body>\n<!-- InstanceEnd --></html>\n", entry_of(0, "x"));
+        assert_eq!(page, want);
+        // Y se lee y se bloquea como una página de Dreamweaver.
+        assert!(locked_text(&page).is_some());
+    }
+
+    #[test]
+    fn a_template_without_logic_is_copied_as_today() {
+        let tpl = TPL.replace("Cabecera", "@@(x)@@");
+        let page = instance_from_template(&tpl, REL).unwrap();
+        assert!(page.contains("<h1>@@(x)@@</h1>"), "{page}");
+        assert_eq!(page, instance_from_template(TPL, REL).unwrap().replace("Cabecera", "@@(x)@@"));
+    }
+
+    /// Una página de `LTPL` sin lateral, con su título y dos entradas.
+    fn my_page() -> String {
+        let page = instance_from_template(LTPL, LREL).unwrap();
+        page.replace("name=\"lateral\" type=\"boolean\" value=\"true\"", "name=\"lateral\" type=\"boolean\" value=\"false\"")
+            .replace("value=\"Inicio\"", "value=\"Mía\"")
+            .replace("<title>Inicio</title>", "<title>Mía</title>")
+            .replace("<aside><!-- InstanceBeginEditable name=\"side\" -->Lado<!-- InstanceEndEditable --></aside>\n\n", "\n<p>Sin lado</p>\n")
+            .replace(&entry_of(0, "x"), &format!("{}{}", entry_of(0, "x"), entry_of(1, "y")))
+            .replace("<p>Hola</p>", "<p>Mío</p>")
+    }
+
+    #[test]
+    fn updating_keeps_the_values_the_entries_and_their_content() {
+        let page = my_page();
+        assert!(regions(&page, Marks::Instance).is_ok() && locked_text(&page).is_some());
+        let up = update_instance(&LTPL.replace("<table>", "<table class=\"t\">"), LREL, &page).unwrap();
+        let want = page.replace("<table>", "<table class=\"t\">");
+        assert_eq!(up.html, want);
+        assert!(up.dropped.is_empty());
+    }
+
+    #[test]
+    fn new_and_retyped_parameters_take_the_template_value() {
+        let tpl = LTPL.replace("<!-- TemplateParam name=\"titulo\" type=\"text\" value=\"Inicio\" -->",
+            "<!-- TemplateParam name=\"titulo\" type=\"number\" value=\"5\" -->\n<!-- TemplateParam name=\"nuevo\" type=\"text\" value=\"N\" -->")
+            .replace("</body>", "@@(nuevo)@@</body>");
+        let up = update_instance(&tpl, LREL, &my_page()).unwrap();
+        assert!(up.html.contains("<!-- InstanceParam name=\"titulo\" type=\"number\" value=\"5\" -->\n<!-- InstanceParam name=\"nuevo\" type=\"text\" value=\"N\" -->"), "{}", up.html);
+        assert!(up.html.contains("<title>5</title>") && up.html.contains("N</body>"), "{}", up.html);
+        // El booleano de la página se conserva.
+        assert!(up.html.contains("name=\"lateral\" type=\"boolean\" value=\"false\"") && up.html.contains("<p>Sin lado</p>"));
+    }
+
+    #[test]
+    fn updating_reports_what_the_new_template_would_lose() {
+        let page = my_page();
+        // La repetible desaparece: un aviso con su nombre.
+        let start = LTPL.find("<!-- TemplateBeginRepeat").unwrap();
+        let end = LTPL.find("<!-- TemplateEndRepeat -->").unwrap() + "<!-- TemplateEndRepeat -->".len();
+        let no_repeat = format!("{}{}", &LTPL[..start], &LTPL[end..]);
+        assert_eq!(update_instance(&no_repeat, LREL, &page).unwrap().dropped, ["filas"]);
+        // Una editable de la repetible cambia de nombre: también.
+        assert_eq!(update_instance(&LTPL.replace("name=\"celda\"", "name=\"cel\""), LREL, &page).unwrap().dropped, ["filas"]);
+        // Una opcional visible con contenido que pasa a ocultarse: su editable.
+        let with_side = instance_from_template(LTPL, LREL).unwrap().replace(">Lado<", ">Mi lado<");
+        let swapped = LTPL.replace("cond=\"lateral\"", "cond=\"!lateral\"");
+        assert_eq!(update_instance(&swapped, LREL, &with_side).unwrap().dropped, ["side"]);
+        // Una editable que entra en una repetible no se conserva.
+        let moved = LTPL.replace("<!-- TemplateBeginEditable name=\"main\" --><p>Hola</p><!-- TemplateEndEditable -->", "")
+            .replace("name=\"celda\" -->x", "name=\"celda\" -->x<!-- TemplateEndEditable --><!-- TemplateBeginEditable name=\"main\" -->m");
+        assert_eq!(update_instance(&moved, LREL, &page).unwrap().dropped, ["main"]);
+    }
+
+    #[test]
+    fn expressions_it_does_not_understand_are_refused() {
+        let bad = |tpl: String, expr: &str| {
+            assert_eq!(instance_from_template(&tpl, LREL), Err(t!("template.unsupported_expr", expr = expr)), "{tpl}");
+            assert_eq!(update_instance(&tpl, LREL, &my_page()).map(|u| u.html), Err(t!("template.unsupported_expr", expr = expr)));
+        };
+        bad(LTPL.replace("cond=\"lateral\"", "cond=\"lateral == true\""), "lateral == true");
+        bad(LTPL.replace("<title>@@(titulo)@@", "<title>@@(_document['x'])@@"), "@@(_document['x'])@@");
+        bad(LTPL.replace("<title>@@(titulo)@@", "<title>@@(_index)@@"), "@@(_index)@@");
+        bad(LTPL.replace("<title>@@(titulo)@@", "<title>@@(otro)@@"), "@@(otro)@@");
+        let multi = "<!-- TemplateBeginMultipleIf --><!-- TemplateEndMultipleIf -->";
+        bad(LTPL.replace("</body>", &format!("{multi}</body>")), "<!-- TemplateBeginMultipleIf -->");
+        // Un booleano que no es true ni false, usado en una condición.
+        let one = LTPL.replace("type=\"boolean\" value=\"true\"", "type=\"boolean\" value=\"1\"");
+        assert_eq!(instance_from_template(&one, LREL), Err(t!("template.unsupported_expr", expr = "lateral")));
     }
 
     #[test]
