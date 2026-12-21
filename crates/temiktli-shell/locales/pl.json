@@ -957,6 +957,8 @@
     "cannot_unwrap_root": "Nie można usunąć znacznika html, head ani body",
     "cannot_unwrap_void": "„{tag}” nie ma zawartości do zachowania",
     "cannot_wrap": "Nie można otoczyć „{tag}” tutaj: HTML byłby źle zagnieżdżony",
+    "cannot_retag": "Nie można zmienić „{tag}” na „{to}”: HTML byłby źle zagnieżdżony",
+    "retag_needs_end_tag": "Aby zmienić format, dodaj w kodzie </{tag}> za nim: bez tego nie wiadomo, gdzie się kończy",
     "invalid_attr_name": "Nieprawidłowa nazwa atrybutu: „{name}”",
     "text_only_elements": "Można edytować tylko tekst elementów zawierających wyłącznie tekst",
     "element_gone": "Element już nie istnieje",

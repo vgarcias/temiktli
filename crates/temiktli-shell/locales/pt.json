@@ -942,6 +942,8 @@
     "cannot_unwrap_root": "Não é possível remover a etiqueta de html, head nem body",
     "cannot_unwrap_void": "«{tag}» não tem conteúdo para manter",
     "cannot_wrap": "Não é possível envolver «{tag}» aí: o HTML ficaria mal aninhado",
+    "cannot_retag": "Não é possível converter «{tag}» em «{to}»: o HTML ficaria mal aninhado",
+    "retag_needs_end_tag": "Para mudar o formato, acrescente </{tag}> depois no código: sem ele não fica claro onde acaba",
     "invalid_attr_name": "Nome de atributo inválido: «{name}»",
     "text_only_elements": "Só se edita o texto de elementos que contêm unicamente texto",
     "element_gone": "O elemento já não existe",

@@ -122,6 +122,9 @@ fn check_fragment(inner: &str, dialect: Dialect) -> Result<(), String> {
     Ok(())
 }
 
+/// Las etiquetas entre las que cambia Formato (Propiedades): párrafo, encabezados y preformateado.
+pub const RETAG_TAGS: [&str; 8] = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre"];
+
 /// Dónde está un elemento con etiqueta propia en un texto HTML.
 pub(crate) struct Span {
     id: NodeId,
@@ -1054,6 +1057,55 @@ impl Document {
             return Err(t!("command.cannot_wrap", tag = tag.as_str()));
         }
         self.with_wrapped(html, target, "<div>", "</div>")
+    }
+
+    /// `html` con `target` convertido en `tag` (Formato en Propiedades): solo cambian los dos
+    /// nombres de etiqueta, en mayúsculas si el original estaba todo en mayúsculas; atributos,
+    /// contenido y el resto del texto quedan igual. Origen y destino tienen que ser de
+    /// `RETAG_TAGS`, el elemento tiene que tener su etiqueta de cierre escrita (cambiar un `<p>`
+    /// sin `</p>` podría mover dónde acaba) y el resultado tiene que reparsear con los mismos
+    /// elementos (un `<pre>` con un `<div>` dentro no puede ser `<p>`).
+    pub fn with_retagged(&self, html: &str, target: NodeId, tag: &str) -> Result<String, String> {
+        let from = self.tag(target).ok_or_else(|| t("source.element_detached"))?;
+        let refuse = || t!("command.cannot_retag", tag = from.as_str(), to = tag);
+        if !RETAG_TAGS.contains(&from.as_str()) || !RETAG_TAGS.contains(&tag) {
+            return Err(refuse());
+        }
+        if from == tag {
+            return Ok(html.to_string());
+        }
+        let index = self.source_index(html).ok_or_else(refuse)?;
+        let open = index.tag_range(target).ok_or_else(refuse)?;
+        let outer = index.outer_range(target).ok_or_else(refuse)?;
+        let inner = index.inner_range(target).ok_or_else(refuse)?;
+        let close = &html[inner.end..outer.end];
+        if !close.starts_with("</") {
+            return Err(t!("command.retag_needs_end_tag", tag = from.as_str()));
+        }
+        // El nombre va justo detrás de `<` y de `</`.
+        let open_name = open.start + 1..open.start + 1 + from.len();
+        let close_name = inner.end + 2..inner.end + 2 + from.len();
+        let written = &html[open_name.clone()];
+        if !written.eq_ignore_ascii_case(&from) || !html[close_name.clone()].eq_ignore_ascii_case(&from) {
+            return Err(refuse());
+        }
+        let upper = written.chars().any(|c| c.is_ascii_uppercase()) && !written.chars().any(|c| c.is_ascii_lowercase());
+        let name = if upper { tag.to_ascii_uppercase() } else { tag.to_string() };
+
+        let mut new = String::with_capacity(html.len() + 2 * name.len());
+        new.push_str(&html[..open_name.start]);
+        new.push_str(&name);
+        new.push_str(&html[open_name.end..close_name.start]);
+        new.push_str(&name);
+        new.push_str(&html[close_name.end..]);
+
+        let key = self.structural_key(target).ok_or_else(|| t("source.element_detached"))?;
+        let after = self.reparsed(&new).ok_or_else(refuse)?;
+        let same = after.node_at_key(&key).is_some_and(|n| after.tag(n).as_deref() == Some(tag));
+        if !same || !reparses_unchanged(&new, self.element_tree().len(), self.dialect()) {
+            return Err(refuse());
+        }
+        Ok(new)
     }
 
     /// `html` sin la etiqueta de inicio ni la de cierre de `target`: su interior queda en su
@@ -2077,5 +2129,43 @@ mod tests {
                 assert!(!again.fingerprint().is_empty(), "{src:?}");
             }
         }
+    }
+
+    // ---------- Formato: cambiar la etiqueta de un bloque ----------
+
+    fn retag(src: &str, tag_of: &str, to: &str) -> Result<String, String> {
+        let doc = Document::parse(src);
+        let html = doc.to_saved_html().html;
+        doc.with_retagged(&html, id(&doc, tag_of), to)
+    }
+
+    #[test]
+    fn retag_changes_only_the_two_tag_names() {
+        let src = "<!DOCTYPE html>\n<html><head><title>t</title></head>\n<body>\n  <div>antes</div>\n  <p class=\"x\"  data-a='1'>Hola <b>a</b></p>\n  <p>otro</p>\n</body></html>\n";
+        let want = src.replacen("<p class=\"x\"  data-a='1'>Hola <b>a</b></p>", "<h2 class=\"x\"  data-a='1'>Hola <b>a</b></h2>", 1);
+        assert_eq!(retag(src, "p", "h2").unwrap(), want);
+        // A la misma etiqueta: nada cambia.
+        assert_eq!(retag(src, "p", "p").unwrap(), src);
+    }
+
+    #[test]
+    fn retag_keeps_upper_case_when_the_original_is_upper_case() {
+        let src = "<html><body><P>t</P></body></html>";
+        assert_eq!(retag(src, "p", "h3").unwrap(), "<html><body><H3>t</H3></body></html>");
+        let src = "<html><body><p>t</p></body></html>";
+        assert_eq!(retag(src, "p", "h3").unwrap(), "<html><body><h3>t</h3></body></html>");
+    }
+
+    #[test]
+    fn retag_needs_both_tags_and_a_block_from_the_list() {
+        let open_p = "<html><body><p>uno<p>dos</body></html>";
+        assert_eq!(retag(open_p, "p", "h2"), Err(t!("command.retag_needs_end_tag", tag = "p")));
+        let src = "<html><body><div>d</div><p>p</p></body></html>";
+        assert_eq!(retag(src, "div", "p"), Err(t!("command.cannot_retag", tag = "div", to = "p")));
+        assert_eq!(retag(src, "p", "div"), Err(t!("command.cannot_retag", tag = "p", to = "div")));
+        // Un `<pre>` con un `<div>` dentro no puede ser `<p>`: el navegador lo partiría.
+        let pre = "<html><body><pre>a<div>b</div></pre></body></html>";
+        assert_eq!(retag(pre, "pre", "p"), Err(t!("command.cannot_retag", tag = "pre", to = "p")));
+        assert_eq!(RETAG_TAGS, ["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre"]);
     }
 }

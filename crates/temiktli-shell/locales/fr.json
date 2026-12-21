@@ -942,6 +942,8 @@
     "cannot_unwrap_root": "Impossible de retirer la balise de html, head ou body",
     "cannot_unwrap_void": "« {tag} » n'a pas de contenu à conserver",
     "cannot_wrap": "Impossible d'envelopper « {tag} » ici : le HTML serait mal imbriqué",
+    "cannot_retag": "Impossible de transformer « {tag} » en « {to} » : le HTML serait mal imbriqué",
+    "retag_needs_end_tag": "Pour changer son format, ajoutez </{tag}> après lui dans le code : sans cela, on ne sait pas où il se termine",
     "invalid_attr_name": "Nom d'attribut non valide : « {name} »",
     "text_only_elements": "Seul le texte des éléments ne contenant que du texte peut être modifié",
     "element_gone": "L'élément n'existe plus",
