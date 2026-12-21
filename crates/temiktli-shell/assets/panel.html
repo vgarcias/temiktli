@@ -693,7 +693,8 @@
       focusRow();
     };
     input.addEventListener('keydown', (e) => {
-      e.stopPropagation();
+      // Las teclas F siguen hasta la regla común: F5 no debe recargar el panel a medio renombrar.
+      if (!/^F\d+$/.test(e.key)) e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); finish(true); }
       else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
     });
@@ -1706,7 +1707,8 @@
     if (mod && k === 'w') { e.preventDefault(); commitField(); send({ type: 'CloseActiveTab' }); return; }
     // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`).
     const fk = window.__fKey(e);
-    if (fk !== null) { e.preventDefault(); if (fk) send(fk); return; }
+    // Un campo a medio escribir se confirma antes (F12 guarda y abre la vista previa con él).
+    if (fk !== null) { e.preventDefault(); if (fk) { commitField(); send(fk); } return; }
     let msg = null;
     if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
     else if (mod && k === 'o') msg = 'Open';

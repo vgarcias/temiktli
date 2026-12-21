@@ -7,7 +7,7 @@
   const shift = e.shiftKey;
   const section = (name) => ({ type: 'ShowSection', section: name });
   // F5 nunca llega al navegador interno: recargaría la vista. Con Ctrl o Mayús también actualiza.
-  if (e.key === 'F5' && !(ctrl && shift)) return { type: 'RefreshView' };
+  if (e.key === 'F5') return { type: 'RefreshView' };
   if (!ctrl && !shift) {
     switch (e.key) {
       case 'F1': return { type: 'OpenMenuByKey', name: 'help' };

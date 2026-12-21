@@ -1385,6 +1385,8 @@ struct App {
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
     /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
     prefs_save_warned: bool,
+    /// A quién dar el foco del sistema en cuanto las vistas se recoloquen (ver `PendingFocus`).
+    pending_focus: Option<PendingFocus>,
     /// Cuándo guardar el zoom que cambió (Ctrl + rueda manda decenas de pasos): `config.json` se
     /// escribe una vez, al pararse. `None` = nada pendiente.
     zoom_save_due: Option<Instant>,
@@ -2099,6 +2101,22 @@ impl App {
         self.show_in_code(id);
         // Viene del panel, de un aviso de la revisión o del lienzo: si no se ve, se trae.
         eval(&self.canvas, &format!("window.__tk && window.__tk.reveal({id})"));
+    }
+
+    /// Da el foco que dejó una tecla F (`pending_focus`), ya con las vistas en su sitio.
+    fn apply_pending_focus(&mut self) {
+        match self.pending_focus.take() {
+            Some(PendingFocus::Section(section)) => {
+                let _ = self.panel.focus();
+                // El panel muestra la sección él mismo, sin esperar al estado.
+                let arg = serde_json::to_string(&section).expect("json");
+                eval(&self.panel, &format!("window.__panel && window.__panel.showSection({arg})"));
+            }
+            Some(PendingFocus::MainView) => {
+                let _ = if self.arrangement.canvas_visible() { self.canvas.focus() } else { self.code.focus() };
+            }
+            None => {}
+        }
     }
 
     /// Una orden que lleva a una sección del panel la vuelve a mostrar si Preferencias la ocultó, y
@@ -4917,14 +4935,16 @@ impl App {
                     if show_section_prefs(&mut next, &section) {
                         self.set_prefs(next);
                     }
-                    // El panel muestra la sección él mismo, sin esperar al estado: puede llegar después.
-                    let _ = self.panel.focus();
-                    let arg = serde_json::to_string(&section).expect("json");
-                    eval(&self.panel, &format!("window.__panel && window.__panel.showSection({arg})"));
+                    // El foco y la sección, tras recolocar las vistas (`apply_pending_focus`).
+                    self.pending_focus = Some(PendingFocus::Section(section));
                 }
             }
             FromWebview::TogglePanel => {
                 let next = Prefs { show_panel: !self.prefs.show_panel, ..self.prefs.clone() };
+                // Apagado, el panel no debe quedarse con el foco: vuelve a la vista principal.
+                if !next.show_panel {
+                    self.pending_focus = Some(PendingFocus::MainView);
+                }
                 self.set_prefs(next);
             }
             FromWebview::RefreshView => {
@@ -8385,6 +8405,22 @@ pub(crate) mod tests {
         }
         assert!(INJECT_JS.contains("/*FKEY*/null") && !INJECT_JS.contains("e.key === 'F12'"));
         assert!(inject_js().contains("'RefreshView'") && !inject_js().contains("/*FKEY*/"));
+        // En el panel, lo escrito en un campo llega antes que la orden (F12 guarda con ello), y el
+        // campo de renombrar deja pasar las teclas F a la regla (si no, F5 recargaría el panel).
+        assert!(PANEL_HTML_SRC.contains("if (fk) { commitField(); send(fk); }"), "el panel no confirma el campo antes de una tecla F");
+        assert!(PANEL_HTML_SRC.contains("if (!/^F\\d+$/.test(e.key)) e.stopPropagation();"), "el campo de renombrar se traga las teclas F");
+        // El foco del sistema: la sección recibe el foco después de recolocar las vistas (con el
+        // panel recién encendido aún no se ve), y al apagar el panel el foco vuelve a la vista principal.
+        let src = include_str!("main.rs");
+        let handler = |name: &str| {
+            let start = format!("            FromWebview::{name} =>");
+            src.split(start.as_str()).nth(1).unwrap().split("\n            FromWebview::").next().unwrap().to_string()
+        };
+        assert!(!handler("ShowSection { section }").contains("self.panel.focus()"), "ShowSection enfoca el panel antes de recolocarlo");
+        assert!(handler("ShowSection { section }").contains("PendingFocus::Section"));
+        assert!(handler("TogglePanel").contains("PendingFocus::MainView"));
+        let after_message = src.rsplit("app.handle(msg);").next().unwrap().split("\n            }").next().unwrap();
+        assert!(after_message.contains("app.relayout(&window);\n                app.apply_pending_focus();"), "el foco pendiente no se da tras recolocar");
         // Lo que Rust llama en el panel y en la barra existe.
         assert!(PANEL_HTML_SRC.contains("showSection(name)"));
         assert!(TOOLBAR_HTML.contains("openMenuNamed(name)"));
@@ -9611,6 +9647,16 @@ fn boxes(size: (u32, u32), scale: f64, shape: &Shape) -> Zones {
     }
 }
 
+/// El foco que una tecla F deja para después de recolocar las vistas: dárselo antes a un panel que
+/// acaba de encenderse (aún de ancho 0) o dejarlo en uno que se apaga lo perdería.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PendingFocus {
+    /// La sección del panel (`ShowSection`): el panel recibe el foco y la muestra.
+    Section(String),
+    /// El panel se apagó (F4): el foco vuelve al lienzo o, si no se ve, a la vista de código.
+    MainView,
+}
+
 /// Una tecla de sección (`ShowSection`): enciende el panel y quita `section` de las ocultas.
 /// Devuelve si cambió algo; una sección desconocida no cambia nada.
 fn show_section_prefs(prefs: &mut Prefs, section: &str) -> bool {
@@ -10047,6 +10093,7 @@ fn run() -> wry::Result<()> {
         prefs_view: None,
         want_prefs_window: false,
         prefs_save_warned: false,
+        pending_focus: None,
         zoom_save_due: None,
         canvas,
         panel,
@@ -10084,6 +10131,7 @@ fn run() -> wry::Result<()> {
                 window.set_title(&app.title());
                 app.sync_windows(&window, prefs_window.as_ref());
                 app.relayout(&window);
+                app.apply_pending_focus();
             }
             // La ✕ de la ventana Preferencias la cierra; nada más de ella toca la principal.
             Event::WindowEvent { window_id, event, .. } if window_id != main_id => {

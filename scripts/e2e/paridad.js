@@ -3381,6 +3381,12 @@ async function scenarioFKeys(root) {
     await s.panel.keyboard.press('Shift+F11');
     await sleep(400);
     ok('…otra Mayús+F11 no la pliega', (await section('styles')).open);
+    // 3b. F4 con el foco en el panel: se apaga y el foco vuelve al lienzo, que atiende el F4 siguiente.
+    await s.panel.keyboard.press('F4');
+    ok('F4 desde el panel: se apaga', !!(await until(() => stored().show_panel === false, 4000)), JSON.stringify(stored().show_panel));
+    ok('…y el foco vuelve al lienzo', !!(await until(() => s.canvas.evaluate(() => document.hasFocus()), 4000)));
+    await s.canvas.keyboard.press('F4');
+    ok('…donde F4 lo vuelve a encender', !!(await until(() => stored().show_panel === true, 4000)), JSON.stringify(stored().show_panel));
     // 4. F4 dos veces: apaga y vuelve a encender el panel, y lo guarda.
     await s.canvas.click('h1');
     await s.canvas.keyboard.press('F4');

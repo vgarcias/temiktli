@@ -28,6 +28,8 @@ test('las órdenes', () => {
     ['F9', shift, { type: 'OpenMenuByKey', name: 'snippets' }],
     ['F5', ctrl, { type: 'RefreshView' }],
     ['F5', shift, { type: 'RefreshView' }],
+    // F5 con cualquier modificador salvo Alt nunca llega al navegador interno.
+    ['F5', { ctrlKey: true, shiftKey: true }, { type: 'RefreshView' }],
   ];
   for (const [key, mods, want] of rows) assert.deepStrictEqual(press(key, mods), want, `${key} ${JSON.stringify(mods)}`);
 });
