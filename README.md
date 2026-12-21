@@ -75,7 +75,7 @@ Temiktli stores your snippets (`snippets.json`), your settings (`config.json`: l
 
 ### Portable mode
 
-To carry Temiktli and your data together (for example, on a USB drive), create an empty file named `portable.txt` next to the executable. As long as it exists, Temiktli stores `snippets.json`, `config.json` and the `backups` folder in a `data` folder next to the program, instead of in the system folder.
+To carry Temiktli and your data together (for example, on a USB drive), create an empty file named `portable.txt` next to the executable, or rename the executable so its name contains "portable" (for example, `Temiktli-portable.exe`). As long as either is true, Temiktli stores `snippets.json`, `config.json` and the `backups` folder in a `data` folder next to the program, instead of in the system folder.
 
 ### Copies of the originals
 

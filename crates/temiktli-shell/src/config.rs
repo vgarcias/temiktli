@@ -40,18 +40,22 @@ pub struct Config {
 pub const PORTABLE_MARKER: &str = "portable.txt";
 
 /// Carpeta de los datos del usuario (`config.json`, `snippets.json`). En modo portable (un
-/// `portable.txt` junto al ejecutable) es la carpeta `data` de al lado, para llevar el
-/// programa y sus datos juntos, p. ej. en una memoria USB; si no, `Temiktli` dentro de la
-/// carpeta de configuración del sistema (`%APPDATA%`, `~/Library/Application Support`,
-/// `~/.config`).
+/// `portable.txt` junto al ejecutable, o un ejecutable cuyo nombre contiene «portable», como
+/// `Temiktli-portable.exe`) es la carpeta `data` de al lado, para llevar el programa y sus
+/// datos juntos, p. ej. en una memoria USB; si no, `Temiktli` dentro de la carpeta de
+/// configuración del sistema (`%APPDATA%`, `~/Library/Application Support`, `~/.config`).
 pub fn data_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok();
-    data_dir_in(exe.as_deref().and_then(Path::parent), dirs::config_dir())
+    data_dir_in(exe.as_deref(), dirs::config_dir())
 }
 
-fn data_dir_in(exe_dir: Option<&Path>, config_dir: Option<PathBuf>) -> Option<PathBuf> {
-    if let Some(dir) = exe_dir.filter(|d| d.join(PORTABLE_MARKER).is_file()) {
-        return Some(dir.join("data"));
+fn data_dir_in(exe: Option<&Path>, config_dir: Option<PathBuf>) -> Option<PathBuf> {
+    if let Some(exe) = exe {
+        // Solo el nombre del ejecutable, no el de su carpeta.
+        let named = exe.file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase().contains("portable"));
+        if let Some(dir) = exe.parent().filter(|d| named || d.join(PORTABLE_MARKER).is_file()) {
+            return Some(dir.join("data"));
+        }
     }
     Some(config_dir?.join("Temiktli"))
 }
@@ -202,23 +206,40 @@ mod tests {
     fn portable_txt_next_to_the_program_keeps_the_data_beside_it() {
         let exe_dir = temp("portable").parent().unwrap().to_path_buf();
         std::fs::create_dir_all(&exe_dir).unwrap();
+        let exe = exe_dir.join("temiktli.exe");
         let system = Some(PathBuf::from("José Pérez").join("AppData"));
         // Sin la marca: la carpeta del sistema.
-        assert_eq!(data_dir_in(Some(&exe_dir), system.clone()), Some(system.clone().unwrap().join("Temiktli")));
+        assert_eq!(data_dir_in(Some(&exe), system.clone()), Some(system.clone().unwrap().join("Temiktli")));
         // Una carpeta llamada portable.txt no cuenta: tiene que ser un archivo.
         std::fs::create_dir_all(exe_dir.join(PORTABLE_MARKER)).unwrap();
-        assert_eq!(data_dir_in(Some(&exe_dir), system.clone()), Some(system.clone().unwrap().join("Temiktli")));
+        assert_eq!(data_dir_in(Some(&exe), system.clone()), Some(system.clone().unwrap().join("Temiktli")));
         std::fs::remove_dir(exe_dir.join(PORTABLE_MARKER)).unwrap();
         // Con la marca (aunque esté vacía): `data` junto al programa, haya o no carpeta del sistema.
         std::fs::write(exe_dir.join(PORTABLE_MARKER), "").unwrap();
-        assert_eq!(data_dir_in(Some(&exe_dir), system), Some(exe_dir.join("data")));
-        assert_eq!(data_dir_in(Some(&exe_dir), None), Some(exe_dir.join("data")));
+        assert_eq!(data_dir_in(Some(&exe), system), Some(exe_dir.join("data")));
+        assert_eq!(data_dir_in(Some(&exe), None), Some(exe_dir.join("data")));
+    }
+
+    #[test]
+    fn a_program_named_portable_keeps_the_data_beside_it() {
+        // Sin `portable.txt`: solo cuenta el nombre del ejecutable, sin distinguir mayúsculas.
+        let dir = std::env::temp_dir().join(format!("temiktli-portable-name-{}", std::process::id()));
+        let system = Some(PathBuf::from("José Pérez").join("AppData"));
+        let in_system = Some(system.clone().unwrap().join("Temiktli"));
+        for name in ["temiktli-portable.exe", "Temiktli_PORTABLE.exe", "portable"] {
+            assert_eq!(data_dir_in(Some(&dir.join(name)), system.clone()), Some(dir.join("data")), "{name}");
+        }
+        assert_eq!(data_dir_in(Some(&dir.join("temiktli-portable.exe")), None), Some(dir.join("data")));
+        assert_eq!(data_dir_in(Some(&dir.join("temiktli.exe")), system.clone()), in_system);
+        // La palabra en la carpeta no cuenta.
+        let folder = dir.join("portable");
+        assert_eq!(data_dir_in(Some(&folder.join("temiktli.exe")), system), in_system);
     }
 
     #[test]
     fn without_a_system_folder_or_marker_there_is_nowhere_to_save() {
         assert_eq!(data_dir_in(None, None), None);
-        assert_eq!(data_dir_in(Some(Path::new("no-existe")), None), None);
+        assert_eq!(data_dir_in(Some(&Path::new("no-existe").join("temiktli.exe")), None), None);
     }
 
     #[test]

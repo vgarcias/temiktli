@@ -142,7 +142,7 @@ reescriben.
 |---|---|---|---|
 | Idioma de la interfaz | 7 idiomas, 1371 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
 | Paquetes de idioma externos del usuario | Sí: archivos `<datos>/languages/*.json` con el formato de `locales`; añaden un idioma o corrigen uno incluido | Sí (`i18n.rs:136`) | ✅ Fase 17 (formato propio, con claves; ver §3.4) |
-| **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, solo con `portable.txt` |
+| **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, con `portable.txt`; desde la Fase 26, también si el nombre del exe contiene «portable» |
 | Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Idioma y ~25 preferencias (`Prefs`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: ✅ Fase 17 |
 | Tema oscuro de la interfaz / color de acento | Tema del lienzo; interfaz con tema compartido | Oscuro/claro y acento | ✅ Fase 16 |
 | Escala de la interfaz | Preferencias → General, de 80 a 160 % en pasos de 10; agranda barra, panel, vista de código, menús y Preferencias, y el tamaño mínimo de la ventana crece con ella (sin pasar de la pantalla) | Sí | ✅ Fase 17 |
@@ -245,7 +245,7 @@ así que encaja como **fragmentos** de Temiktli, no como etiquetas.
 **Conclusión para Fase 2 (modo portable):** se implementa en Temiktli centralizando la
 carpeta de datos en `config.rs` (hoy vive en `snippets.rs`) y haciendo que `snippets.json` y
 `config.json` la usen. Detección: `portable.txt` junto al ejecutable. La variante "el nombre
-del exe contiene *portable*" queda pendiente de decisión (§3.3).
+del exe contiene *portable*" se añadió en la Fase 26 (§3.3).
 
 ---
 
@@ -276,6 +276,9 @@ Temiktli con los CSS. Necesita tu decisión.
 ### 3.3 Modo portable: ¿también por nombre del ejecutable?
 Zahualli también activa el modo portable si el nombre del exe contiene "portable". Tu
 especificación solo menciona `portable.txt`.
+
+**Resuelto en la Fase 26:** sí. Basta con que el nombre del ejecutable (sin extensión y sin
+distinguir mayúsculas) contenga «portable»; el nombre de su carpeta no cuenta.
 
 ### 3.4 Funciones de Zahualli sin fase en el plan
 El objetivo dice "conservar todas las funcionalidades de ambos", pero las fases 1–3 no
@@ -490,7 +493,8 @@ Detectados al leer el código; la migración los evita:
   de sitios. Las plantillas viven en `<carpeta>/Templates/`.
 - **Plantillas**: módulo puro `temiktli-core/src/template.rs` portado desde `tools.rs`.
 - **Reemplazar en `.html` no abiertos**: se mantienen como búferes sin guardar (como los CSS).
-- **Modo portable**: solo con `portable.txt` junto al ejecutable.
+- **Modo portable**: con `portable.txt` junto al ejecutable (y, desde la Fase 26, también si el
+  nombre del ejecutable contiene «portable»).
 - **`regex`**: no se añade (nada de la Fase 1 lo necesitó).
 - **Funciones ❓ (§3.4)**: se traen por grupos, en el orden acordado en §3.4; la Fase 12 hizo el
   primero, la Fase 13 el segundo (Insertar) y la Fase 14 el tercero (Paneles); la Fase 16 hizo
@@ -577,6 +581,7 @@ Detectados al leer el código; la migración los evita:
 | 25 | Formatear: más de 256 niveles anidados se rechazan con su línea en vez de cerrar la aplicación; `\ ` en un paréntesis; paréntesis de varias líneas (mapas de SCSS) reindentados; `--e: ` vacío | Hecho (pruebas de `fmtcss.rs` y `fmtjson.rs`, las de anidamiento con 1 MB de pila) |
 | 25 | Una página de servidor abierta como pestaña no se formatea; los pasos se llaman «Indentar …» y «Reducir …» | Hecho (pruebas de `main.rs`) |
 | 25 | Páginas con miles de elementos anidados: hasta 2048 niveles se editan (la ventana principal tiene 16 MB de pila en Windows, como los 8 MB de Linux y macOS); más hondas no se abren, con un aviso, en vez de cerrar la aplicación | Hecho (`tests/deep_nesting.rs`; e2e `anidado`) |
+| 26 | Plural `_few` del polaco (números que acaban en 2-4, salvo 12-14) y modo portable por el nombre del ejecutable | Hecho (pruebas en `i18n.rs`, `tests/i18n_languages.rs`, `i18n.test.js` y `config.rs`) |
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;
