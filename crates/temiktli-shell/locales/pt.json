@@ -72,6 +72,8 @@
       "find": "Localizar",
       "replace": "Substituir",
       "next_match": "Ocorrência seguinte",
+      "refresh": "Atualizar",
+      "panels": "Painéis",
       "complete": "Autocompletar",
       "outdent": "Remover recuo",
       "expand": "Expandir abreviatura (ul>li*3)",

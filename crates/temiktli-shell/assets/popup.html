@@ -262,7 +262,7 @@
     <button class="item sub" data-sub="theme"><span class="grow" data-i18n="menu.view.theme"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="zoom"><span class="grow" data-i18n="menu.view.zoom"></span><span class="arrow"></span></button>
     <div class="rule"></div>
-    <button class="item" id="panel-toggle" role="menuitemcheckbox" aria-checked="true"><span class="grow" data-i18n="menu.view.panel"></span></button>
+    <button class="item" id="panel-toggle" role="menuitemcheckbox" aria-checked="true"><span class="grow" data-i18n="menu.view.panel"></span><kbd>F4</kbd></button>
     <button class="item" id="codefirst-toggle" role="menuitemcheckbox" aria-checked="false" data-i18n-title="menu.view.code_first_title"><span class="grow" data-i18n="menu.view.code_first"></span></button>
   </div>
   <div class="sublist" id="sub-viewport" hidden data-i18n-title="menu.view.viewport_title">
@@ -1290,6 +1290,12 @@
       [t('menu.code.parent'), 'Alt+↑'], [t('menu.code.child'), 'Alt+↓'], [t('menu.code.balance'), 'Ctrl+M'],
     ]);
     group(t('panel.files.title'), [[t('panel.files.rename'), 'F2'], [t('panel.files.delete'), t('keys.delete')]]);
+    // Las teclas F de los paneles (la regla, `fkeys.js`).
+    group(t('menu.help.panels'), [
+      [t('toolbar.help'), 'F1'], [t('menu.view.panel'), 'F4'], [t('menu.help.refresh'), 'F5'],
+      [t('panel.files.title'), 'F8'], [t('panel.insert.title'), 'Ctrl+F2'], [t('panel.props.title'), 'Ctrl+F3'],
+      [t('panel.dom.title'), 'Ctrl+F7'], [t('panel.styles.title'), SHIFT + '+F11'], [t('toolbar.snippets'), SHIFT + '+F9'],
+    ]);
   })();
 
   // ---------- Abrir, medir y cerrar ----------
@@ -1492,9 +1498,16 @@
       send({ type: 'ZoomCanvas', step: zoom });
       return;
     }
+    // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`): el menú se cierra antes. Con el
+    // editor de fragmentos abierto no hacen nada: cerrarlo perdería lo escrito.
+    const fk = window.__fKey(e);
+    if (fk !== null) {
+      e.preventDefault();
+      if (fk && !(current === 'snippets' && formOpen())) { close(); send(fk); }
+      return;
+    }
     let msg = null;
     if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
-    else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (!typing && mod && k === 'y') msg = 'Redo';
     if (msg) { e.preventDefault(); close(); send({ type: msg }); }

@@ -72,6 +72,8 @@
       "find": "Suchen",
       "replace": "Ersetzen",
       "next_match": "Nächster Treffer",
+      "refresh": "Aktualisieren",
+      "panels": "Bedienfelder",
       "complete": "Automatisch vervollständigen",
       "outdent": "Einzug entfernen",
       "expand": "Abkürzung erweitern (ul>li*3)",

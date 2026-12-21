@@ -72,6 +72,8 @@
       "find": "Rechercher",
       "replace": "Remplacer",
       "next_match": "Occurrence suivante",
+      "refresh": "Actualiser",
+      "panels": "Panneaux",
       "complete": "Saisie semi-automatique",
       "outdent": "Retirer l'indentation",
       "expand": "Développer une abréviation (ul>li*3)",

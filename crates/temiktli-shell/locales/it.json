@@ -72,6 +72,8 @@
       "find": "Trova",
       "replace": "Sostituisci",
       "next_match": "Occorrenza successiva",
+      "refresh": "Aggiorna",
+      "panels": "Pannelli",
       "complete": "Completamento automatico",
       "outdent": "Rimuovi rientro",
       "expand": "Espandi abbreviazione (ul>li*3)",

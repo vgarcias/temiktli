@@ -8371,6 +8371,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn every_view_uses_the_f_key_rule() {
+        // Una sola regla (`fkeys.js`): las vistas la reciben en `window.__fKey` y el lienzo en el
+        // marcador `/*FKEY*/null`. Ninguna atiende F12 por su cuenta.
+        for (name, src) in [
+            ("panel.html", PANEL_HTML_SRC),
+            ("toolbar.html", TOOLBAR_HTML),
+            ("popup.html", POPUP_HTML_SRC),
+            ("code.html", CODE_HTML),
+        ] {
+            assert!(src.contains("window.__fKey(e)"), "{name}: sin la regla de las teclas F");
+            assert!(!src.contains("e.key === 'F12'"), "{name}: atiende F12 por su cuenta");
+        }
+        assert!(INJECT_JS.contains("/*FKEY*/null") && !INJECT_JS.contains("e.key === 'F12'"));
+        assert!(inject_js().contains("'RefreshView'") && !inject_js().contains("/*FKEY*/"));
+        // Lo que Rust llama en el panel y en la barra existe.
+        assert!(PANEL_HTML_SRC.contains("showSection(name)"));
+        assert!(TOOLBAR_HTML.contains("openMenuNamed(name)"));
+        // Ayuda lista las teclas F de los paneles.
+        for combo in ["'F1'", "'F4'", "'F5'", "'F8'", "'Ctrl+F2'", "'Ctrl+F3'", "'Ctrl+F7'", "SHIFT + '+F11'", "SHIFT + '+F9'"] {
+            assert!(POPUP_HTML_SRC.contains(combo), "Ayuda no lista {combo}");
+        }
+    }
+
+    #[test]
     fn every_view_zooms_the_canvas_with_ctrl_plus() {
         // Una sola regla de teclas (`zoom-key.js`): las vistas la reciben en `window.__zoomKey` y el
         // lienzo en su `const zoomKey`. Ninguna lleva su propia copia.

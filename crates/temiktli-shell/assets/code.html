@@ -953,7 +953,11 @@
     // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas de la fila y Ctrl+W cierra la activa
     // (la fila vive en la franja superior); primero llega lo escrito.
     if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'CloseActiveTab' }); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'CloseActiveTab' }); return; }
+    // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`); primero llega lo escrito (F12
+    // guarda con lo último). F3 y Mayús+F3 no son de la regla: siguen siendo de buscar.
+    const fk = window.__fKey(e);
+    if (fk !== null) { e.preventDefault(); e.stopPropagation(); leaveNext = false; if (fk) { flush(); send(fk); } }
   }, true);
 
   ta.addEventListener('keydown', (e) => {
@@ -979,8 +983,6 @@
     if (mod && e.code === 'Space') { e.preventDefault(); updatePopup(true); return; }
     // Abrir funciona igual que en el resto de la ventana (antes, aquí Ctrl+O no hacía nada).
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); flush(); send({ type: 'Open' }); return; }
-    // Vista previa: primero llega lo escrito, para que se guarde con lo último.
-    if (e.key === 'F12') { e.preventDefault(); flush(); send({ type: 'PreviewInBrowser' }); return; }
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       flush();

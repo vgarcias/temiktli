@@ -72,6 +72,8 @@
       "find": "Buscar",
       "replace": "Reemplazar",
       "next_match": "Coincidencia siguiente",
+      "refresh": "Actualizar",
+      "panels": "Paneles",
       "complete": "Autocompletar",
       "outdent": "Quitar sangría",
       "expand": "Expandir abreviatura (ul>li*3)",

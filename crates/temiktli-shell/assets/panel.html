@@ -812,7 +812,8 @@
       if (isDir) toggleDir(path);
       else { const open = row.querySelector('.name'); if (open && !open.disabled) open.click(); }
     }
-    else if (e.key === 'F2') startRename(path);
+    // F2 sola: Ctrl+F2 es la tecla de la sección Insertar.
+    else if (e.key === 'F2' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) startRename(path);
     else if (e.key === 'Delete') deletePath(path);
     else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       const r = row.getBoundingClientRect();
@@ -1654,6 +1655,18 @@
     dropState(reply) {
       dropState(reply);
     },
+    // Una tecla de sección (F8, Ctrl+F2, Ctrl+F3, Ctrl+F7, Mayús+F11): la muestra sin esperar al
+    // estado de Rust (que la quita de las ocultas), la despliega si estaba plegada (con un clic en su
+    // botón, para que se guarde y avise como siempre), la lleva a la vista y le da el foco. Nunca la pliega.
+    showSection(name) {
+      const sec = document.querySelector(`section[data-sec="${name}"]`);
+      if (!sec) return;
+      sec.hidden = false;
+      const btn = sec.querySelector('.sec-toggle');
+      if (sec.querySelector('.sec-body').hidden) btn.click();
+      sec.scrollIntoView({ block: 'nearest' });
+      btn.focus({ preventScroll: true });
+    },
     update(s) {
       // Los avisos (también los errores) van en la franja de la barra de menús, a todo el ancho.
       lastState = s;
@@ -1691,9 +1704,11 @@
     // Un campo a medio escribir se confirma antes (el `blur` dispara su `change`, que envía el valor).
     if (mod && e.key === 'Tab') { e.preventDefault(); commitField(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
     if (mod && k === 'w') { e.preventDefault(); commitField(); send({ type: 'CloseActiveTab' }); return; }
+    // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`).
+    const fk = window.__fKey(e);
+    if (fk !== null) { e.preventDefault(); if (fk) send(fk); return; }
     let msg = null;
     if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
-    else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (mod && k === 'o') msg = 'Open';
     else if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (!typing && mod && k === 'y') msg = 'Redo';

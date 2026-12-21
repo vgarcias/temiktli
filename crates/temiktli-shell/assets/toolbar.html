@@ -421,6 +421,12 @@
       if (name) lastMenu = name;
       menus.forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.menu === name)));
     },
+    // F1 (Ayuda) o Mayús+F9 (Fragmentos): abre ese menú bajo su botón. Un menú que Preferencias
+    // oculta no se abre.
+    openMenuNamed(name) {
+      const b = menus.find((m) => m.dataset.menu === name && !m.hidden);
+      if (b) { park(b); openMenu(b); }
+    },
     // El menú se cerró con Esc: el foco vuelve al botón que lo abrió.
     refocus() {
       const shown = menus.filter((m) => !m.hidden);
@@ -441,9 +447,11 @@
     // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas; Ctrl+W cierra la activa.
     if (mod && e.key === 'Tab') { e.preventDefault(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
     if (mod && k === 'w') { e.preventDefault(); send({ type: 'CloseActiveTab' }); return; }
+    // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`).
+    const fk = window.__fKey(e);
+    if (fk !== null) { e.preventDefault(); if (fk) send(fk); return; }
     let msg = null;
     if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
-    else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (mod && k === 'o') msg = 'Open';
     else if (mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (mod && k === 'y') msg = 'Redo';

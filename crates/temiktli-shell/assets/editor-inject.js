@@ -623,6 +623,10 @@
   // la de todas las vistas (`zoom-key.js`): Rust la pone en el marcador.
   const zoomKey = /*ZOOM_KEY*/null;
 
+  // Las teclas F de los paneles y órdenes (F1, F4, F5, F8, Ctrl+F2…, F12): la regla de todas las
+  // vistas (`fkeys.js`), puesta por Rust en el marcador.
+  const fKey = /*FKEY*/null;
+
   // Ctrl + rueda: el zoom, solo sobre el lienzo. Un paso cada 80 ms: una rueda de alta resolución
   // o un gesto de pellizco mandan decenas de eventos por segundo.
   let lastWheelZoom = 0;
@@ -646,6 +650,9 @@
     // Antes llega lo que se estaba escribiendo en la página (si no, se perdería o iría a la otra página).
     if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); if (editing) commitEdit(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') { e.preventDefault(); if (editing) commitEdit(); send({ type: 'CloseActiveTab' }); return; }
+    // Las teclas F valen también mientras se edita un texto: antes llega lo escrito (F5 recarga el lienzo).
+    const fk = fKey(e);
+    if (fk !== null) { e.preventDefault(); if (fk) { if (editing) commitEdit(); send(fk); } return; }
     if (editing) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); editing.el.blur(); }
       else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
@@ -694,7 +701,6 @@
     else if (mod && k === 'c' && getSelection().toString() === '') msg = 'Copy';
     else if (mod && k === 'v') msg = 'Paste';
     else if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
-    else if (e.key === 'F12') msg = 'PreviewInBrowser';
     else if (mod && k === 'o') msg = 'Open';
     else if (e.key === 'Delete' || e.key === 'Backspace') msg = 'Delete';
     if (msg) { e.preventDefault(); send({ type: msg }); }

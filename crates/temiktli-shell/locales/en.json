@@ -72,6 +72,8 @@
       "find": "Find",
       "replace": "Replace",
       "next_match": "Next match",
+      "refresh": "Refresh",
+      "panels": "Panels",
       "complete": "Autocomplete",
       "outdent": "Remove indent",
       "expand": "Expand abbreviation (ul>li*3)",
