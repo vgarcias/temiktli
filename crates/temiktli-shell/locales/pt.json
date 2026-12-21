@@ -904,6 +904,8 @@
     "duplicate": "Duplicar: {tag}",
     "wrap": "Envolver com div: {tag}",
     "unwrap": "Remover etiqueta: {tag}",
+    "retag": "Formato: {from} → {to}",
+    "add_row": "Adicionar linha",
     "type_code": "Escrever no código",
     "clean_html": "Limpar HTML",
     "indent_html": "Indentar HTML",

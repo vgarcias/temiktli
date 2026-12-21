@@ -919,6 +919,8 @@
     "duplicate": "Duplikuj: {tag}",
     "wrap": "Otocz elementem div: {tag}",
     "unwrap": "Usuń znacznik: {tag}",
+    "retag": "Format: {from} → {to}",
+    "add_row": "Dodaj wiersz",
     "type_code": "Pisanie w kodzie",
     "clean_html": "Wyczyść HTML",
     "indent_html": "Wcięcia w HTML",

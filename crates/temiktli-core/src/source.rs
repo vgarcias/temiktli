@@ -818,6 +818,12 @@ fn text_edit(src: &str, el: &ElemSrc, new: &str) -> Option<Edit> {
 // ---------- Consultas del documento que solo necesita este módulo ----------
 
 impl Document {
+    /// El atributo `class` de cada elemento que lo tiene, en orden del documento (las
+    /// sugerencias de clases de Propiedades).
+    pub fn class_attrs(&self) -> Vec<String> {
+        self.element_tree().iter().filter_map(|&(id, _)| self.attr(id, "class")).collect()
+    }
+
     /// Elementos conectados al documento, en preorden, con su elemento padre.
     pub(crate) fn element_tree(&self) -> Vec<(NodeId, Option<NodeId>)> {
         let ptrs = self.pointer_ids();

@@ -909,6 +909,39 @@ fn rel_within(root: &Path, file: &Path) -> Option<String> {
     Some(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
 }
 
+/// Las clases de una página, ordenadas y sin repetir: las de los atributos `class` de sus
+/// elementos (`doc`) y cada `.nombre` de los selectores de sus hojas (`selectors`), también
+/// compuestos o con pseudoclases (`.a.b:hover` da `a` y `b`); no cuenta lo que va entre
+/// corchetes ni entre comillas (`[href$=".pdf"]`).
+fn page_classes(doc: impl Iterator<Item = String>, selectors: impl Iterator<Item = String>) -> Vec<String> {
+    let mut out: std::collections::BTreeSet<String> = doc.flat_map(|c| c.split_whitespace().map(str::to_string).collect::<Vec<_>>()).collect();
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii();
+    for sel in selectors {
+        let chars: Vec<char> = sel.chars().collect();
+        let (mut i, mut depth, mut quote) = (0, 0usize, None::<char>);
+        while i < chars.len() {
+            let c = chars[i];
+            match (quote, c) {
+                (Some(q), _) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'') => quote = Some(c),
+                (None, '[') => depth += 1,
+                (None, ']') => depth = depth.saturating_sub(1),
+                (None, '.') if depth == 0 => {
+                    let name: String = chars[i + 1..].iter().take_while(|&&c| ident(c)).collect();
+                    if name.chars().next().is_some_and(|c| !c.is_ascii_digit()) {
+                        i += name.chars().count();
+                        out.insert(name);
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// Si `after` cambia algo de lo que la plantilla fija en la página `before`, el aviso que lo
 /// explica.
 fn guard_locked(before: &str, after: &str) -> Result<(), String> {
@@ -1400,6 +1433,8 @@ struct App {
     /// Contenido de la carpeta del sitio y si el panel necesita recibirlo de nuevo.
     site_files: Vec<FileEntry>,
     files_dirty: bool,
+    /// Las clases que el panel ya tiene (`PanelState::classes`); `None` = mandarlas.
+    classes_sent: Option<Vec<String>>,
     /// La sección DOM del panel está abierta: el estado lleva el árbol del documento.
     dom_open: bool,
     canvas: WebView,
@@ -1944,6 +1979,10 @@ impl App {
             code_open: self.code_open,
             layout: self.arrangement.name().to_string(),
             files,
+            classes: (self.classes_sent.as_ref() != Some(&self.page.classes)).then(|| {
+                self.classes_sent = Some(self.page.classes.clone());
+                self.page.classes.clone()
+            }),
             has_folder: self.page.path.is_some(),
             css_open: open_list(&self.text_files, self.site_root().as_deref()),
             active_file: self.active_rel(),
@@ -4579,6 +4618,38 @@ impl App {
 
     /// Sustituye el documento por `html` (calculado desde el árbol) como un paso `name` y
     /// selecciona lo que quede en la posición `key`. Un error se dice en la barra de estado.
+    /// Formato en Propiedades: `id` pasa a ser `tag` (`with_retagged`), un paso de deshacer;
+    /// sigue seleccionado.
+    fn retag(&mut self, id: NodeId, tag: &str) {
+        let Some(old) = self.page.doc.tag(id).filter(|_| self.page.doc.is_attached(id)) else {
+            self.status = format!("⚠ {}", t("command.element_gone"));
+            return;
+        };
+        if old == tag || self.server_refuses(None) {
+            return;
+        }
+        let html = self.page.doc.to_saved_html().html;
+        let key = self.page.doc.structural_key(id);
+        let retagged = self.page.doc.with_retagged(&html, id, tag);
+        self.replace_from_tree(retagged, StepName::new("step.retag").arg("from", &old).arg("to", tag), key);
+    }
+
+    /// «+ Fila» en Propiedades (`with_row_added`): queda seleccionada la fila nueva.
+    fn add_row(&mut self, id: NodeId) {
+        if !self.page.doc.is_attached(id) {
+            self.status = format!("⚠ {}", t("command.element_gone"));
+            return;
+        }
+        if self.server_refuses(None) {
+            return;
+        }
+        let html = self.page.doc.to_saved_html().html;
+        match self.page.doc.with_row_added(&html, id) {
+            Ok((new, key)) => self.replace_from_tree(Ok(new), StepName::new("step.add_row"), Some(key)),
+            Err(e) => self.status = format!("⚠ {e}"),
+        }
+    }
+
     fn replace_from_tree(&mut self, html: Result<String, String>, name: StepName, key: Option<Vec<usize>>) {
         match html {
             Ok(html) => {
@@ -4744,7 +4815,7 @@ impl App {
                 | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser | FromWebview::RefreshView
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. } | FromWebview::SaveUserSnippet { .. }
-                | FromWebview::TreeAction { .. }
+                | FromWebview::TreeAction { .. } | FromWebview::Retag { .. } | FromWebview::AddRow { .. }
         );
         let status_before = self.status.clone();
         match msg {
@@ -4755,6 +4826,7 @@ impl App {
                 self.page.code_dirty = true;
                 self.page.code_force = true;
                 self.files_dirty = true;
+                self.classes_sent = None;
                 // El árbol no se vuelve a mandar aquí: `Ready` no dice qué vista lo envía y el
                 // lienzo lo manda tras cada recarga. Un panel recargado manda `SetDomOpen` justo
                 // después, y eso basta para que reciba el árbol.
@@ -5091,6 +5163,8 @@ impl App {
                 }
             }
             FromWebview::TreeAction { id, action } => self.tree_action(id, &action),
+            FromWebview::Retag { id, tag } => self.retag(id, &tag),
+            FromWebview::AddRow { id } => self.add_row(id),
             FromWebview::TreeDragOver { id, target, place } => self.tree_drag_over(id, target, &place),
             FromWebview::HistoryGoTo { done } => self.history_go_to(done),
             FromWebview::Undo => self.undo(),
@@ -5225,6 +5299,7 @@ impl App {
             return;
         };
         self.page.probed_rules = self.all_rule_views();
+        self.page.classes = page_classes(self.page.doc.class_attrs().into_iter(), self.page.probed_rules.iter().map(|r| r.selector.clone()));
         let probe: Vec<_> = self
             .page.probed_rules
             .iter()
@@ -7257,6 +7332,36 @@ pub(crate) mod tests {
         assert!(!off.show_panel);
         // Solo el panel apagado también cuenta como cambio.
         assert!(show_section_prefs(&mut off, "files") && off.show_panel);
+    }
+
+    #[test]
+    fn the_page_classes_come_from_its_elements_and_its_sheets() {
+        let doc = ["titulo  caja", "", "caja nota"].map(String::from);
+        let selectors = [".a.b:hover", "a.c > .d", "#id, p", "[href$=\".pdf\"]", ":not(.e)", ".f-1_x::before"].map(String::from);
+        assert_eq!(page_classes(doc.into_iter(), selectors.into_iter()), ["a", "b", "c", "caja", "d", "e", "f-1_x", "nota", "titulo"]);
+    }
+
+    #[test]
+    fn the_properties_messages_are_understood() {
+        for json in [r#"{"type":"Retag","id":1,"tag":"h2"}"#, r#"{"type":"AddRow","id":1}"#] {
+            assert!(serde_json::from_str::<FromWebview>(json).is_ok(), "{json}");
+        }
+    }
+
+    #[test]
+    fn format_and_add_row_keep_to_the_template_regions() {
+        let page = "<!-- InstanceBegin template=\"/Templates/b.dwt\" --><html><head><title>t</title></head><body>\
+            <h2 id=\"fijo\">Fijo</h2><!-- InstanceBeginEditable name=\"body\" --><h2 id=\"mio\" class=\"x\">Mío</h2>\
+            <table><tr><td>a</td></tr></table><!-- InstanceEndEditable --></body></html><!-- InstanceEnd -->";
+        let doc = Document::parse(page);
+        let html = doc.to_saved_html().html;
+        assert_eq!(doc.class_attrs(), ["x"]);
+        let inside = doc.with_retagged(&html, by_id(&doc, "mio"), "h3").unwrap();
+        assert_eq!(super::guard_locked(&html, &inside), Ok(()));
+        let outside = doc.with_retagged(&html, by_id(&doc, "fijo"), "h3").unwrap();
+        assert_eq!(super::guard_locked(&html, &outside), Err(t("status.template_locked")));
+        let (row, _) = doc.with_row_added(&html, doc.find_tag("td").unwrap()).unwrap();
+        assert_eq!(super::guard_locked(&html, &row), Ok(()));
     }
 
     #[test]
@@ -10059,6 +10164,7 @@ fn run() -> wry::Result<()> {
         active_file: None,
         site_files: Vec::new(),
         files_dirty: true,
+        classes_sent: None,
         dom_open: false,
         code,
         code_open: arrangement.code_visible(),

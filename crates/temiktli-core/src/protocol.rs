@@ -60,6 +60,10 @@ pub enum FromWebview {
     SetDomOpen { open: bool },
     /// Desde el árbol DOM: `action` (`"duplicate"`, `"wrap"`, `"unwrap"` o `"delete"`) sobre `id`.
     TreeAction { id: NodeId, action: String },
+    /// Formato en Propiedades: `id` (un `p`, `h1`…`h6` o `pre`) pasa a ser `tag`.
+    Retag { id: NodeId, tag: String },
+    /// «+ Fila» en Propiedades: una fila vacía más en la tabla de `id` (tabla, fila o celda).
+    AddRow { id: NodeId },
     /// Arrastrando en el árbol DOM: como `DragOver`, pero responde al panel
     /// (`__panel.dropState({ok, why})`) y no toca el lienzo. Soltar es `MoveElement`.
     TreeDragOver { id: NodeId, target: NodeId, place: String },
@@ -497,6 +501,10 @@ pub struct PanelState {
     pub layout: String,
     /// Contenido de la carpeta del sitio; `None` si no cambió desde el último envío.
     pub files: Option<Vec<FileEntry>>,
+    /// Las clases de la página (de sus elementos y de sus hojas), ordenadas y sin repetir, para
+    /// Propiedades; `None` si no cambiaron desde el último envío.
+    #[serde(default)]
+    pub classes: Option<Vec<String>>,
     /// El documento tiene ruta en disco, así que hay carpeta que mostrar.
     pub has_folder: bool,
     pub css_open: Vec<OpenCss>,

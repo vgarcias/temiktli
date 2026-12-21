@@ -72,6 +72,8 @@ pub(crate) struct Page {
     pub(crate) probed_rules: Vec<RuleView>,
     /// De ellas, las que afectan al elemento seleccionado (respuesta del lienzo).
     pub(crate) matched_rules: Vec<RuleView>,
+    /// Las clases de la página para Propiedades (`page_classes`), al día con la última selección.
+    pub(crate) classes: Vec<String>,
     /// Sube con cada cambio del documento; invalida `span_index`.
     pub(crate) doc_version: u32,
     /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
@@ -146,6 +148,7 @@ impl Page {
             dirty: false,
             probed_rules: Vec::new(),
             matched_rules: Vec::new(),
+            classes: Vec::new(),
             doc_version: 0,
             inner_cache: std::cell::RefCell::new(None),
             locks: None,

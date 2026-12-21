@@ -904,6 +904,8 @@
     "duplicate": "Duplicate: {tag}",
     "wrap": "Wrap in div: {tag}",
     "unwrap": "Remove tag: {tag}",
+    "retag": "Format: {from} → {to}",
+    "add_row": "Add row",
     "type_code": "Type in the code view",
     "clean_html": "Clean HTML",
     "indent_html": "Indent HTML",
