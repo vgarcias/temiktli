@@ -56,7 +56,7 @@ pub enum FormatProblem {
     TooDeep,
 }
 
-/// Los niveles de llaves (o de `[` y `{` en JSON) que se formatean. Más hondo desbordaría la pila;
+/// Los niveles de llaves y de paréntesis (o de `[` y `{` en JSON) que se formatean. Más hondo desbordaría la pila;
 /// ninguna hoja ni JSON real se acerca (`serde_json` para en 128).
 pub const MAX_DEPTH: usize = 256;
 
@@ -138,6 +138,9 @@ fn group_end(src: &str, i: usize, line: usize, flavor: CssFlavor) -> Result<(usi
             }
             b'\\' => j += 2,
             c @ (b'(' | b'[') => {
+                if stack.len() == MAX_DEPTH {
+                    return fail(line + src[i..j].matches('\n').count(), FormatProblem::TooDeep);
+                }
                 stack.push((c, c == b'(' && opens_url(b, j)));
                 j += 1;
             }
@@ -414,7 +417,7 @@ fn reindent_group(text: &str, base: &str, step: &str, raw: bool) -> String {
                 in_str = None;
             }
         } else if in_block {
-            if text[j..].starts_with("*/") {
+            if b[j..].starts_with(b"*/") {
                 in_block = false;
                 j += 2;
                 continue;
@@ -934,6 +937,26 @@ mod tests {
         // Una línea que empieza dentro de un comentario o de una cadena no se toca.
         let inside = "a{b: f(1, /* x\n     y */ 2, \"p\\\n   q\")}";
         assert_eq!(ind(inside), "a {\n\tb: f(1, /* x\n     y */ 2, \"p\\\n   q\");\n}\n");
+    }
+
+    #[test]
+    fn accents_in_a_multi_line_group_do_not_break_it() {
+        let s = "a{b:f(1, /* café */\n2, \"ñ\",\n/* año\n más */ 3)}";
+        let i = ind(s);
+        assert_eq!(i, "a {\n\tb: f(1, /* café */\n\t\t2, \"ñ\",\n\t\t/* año\n más */ 3);\n}\n");
+        assert_eq!(ind(&i), i);
+    }
+
+    #[test]
+    fn deep_parentheses_are_too_deep() {
+        on_small_stack(|| {
+            let nest = |n: usize| format!("a{{b:{}1{}}}", "(\n".repeat(n), ")".repeat(n));
+            assert!(ind(&nest(MAX_DEPTH)).len() < 200_000);
+            let want = FormatError { line: MAX_DEPTH + 1, problem: FormatProblem::TooDeep };
+            assert_eq!(indent_css(&nest(MAX_DEPTH + 1), C, 0), Err(want.clone()));
+            assert_eq!(minify_css(&nest(MAX_DEPTH + 1), C), Err(want));
+            assert_eq!(minify_css(&nest(100_000), C).unwrap_err().problem, FormatProblem::TooDeep);
+        });
     }
 
     #[test]
