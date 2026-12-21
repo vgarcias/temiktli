@@ -2,7 +2,7 @@
 //! cual (`2.50` sigue siendo `2.50`, y las claves repetidas siguen ahí). Un JSON no válido no se
 //! formatea: se dice qué falla y en qué línea.
 
-use crate::fmtcss::{FormatError, FormatProblem};
+use crate::fmtcss::{FormatError, FormatProblem, MAX_DEPTH};
 
 enum Value<'a> {
     /// Una cadena, un número, `true`, `false` o `null`, escrito como está.
@@ -78,8 +78,12 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn value(&mut self) -> Result<Value<'a>, FormatError> {
+    /// `depth` es cuántos `[` y `{` rodean el valor.
+    fn value(&mut self, depth: usize) -> Result<Value<'a>, FormatError> {
         self.skip_ws();
+        if matches!(self.peek(), Some('[' | '{')) && depth == MAX_DEPTH {
+            return self.fail(self.at, FormatProblem::TooDeep);
+        }
         match self.peek() {
             Some('"') => Ok(Value::Atom(self.string()?)),
             Some('[') => {
@@ -92,7 +96,7 @@ impl<'a> Reader<'a> {
                     return Ok(Value::Array(items));
                 }
                 loop {
-                    items.push(self.value()?);
+                    items.push(self.value(depth + 1)?);
                     if self.after_item(']', open)? {
                         return Ok(Value::Array(items));
                     }
@@ -118,7 +122,7 @@ impl<'a> Reader<'a> {
                         return self.unexpected(Some(open));
                     }
                     self.at += 1;
-                    items.push((key, self.value()?));
+                    items.push((key, self.value(depth + 1)?));
                     if self.after_item('}', open)? {
                         return Ok(Value::Object(items));
                     }
@@ -186,7 +190,7 @@ fn is_number(s: &str) -> bool {
 
 fn read(src: &str) -> Result<Value<'_>, FormatError> {
     let mut r = Reader { src, at: 0 };
-    let v = r.value()?;
+    let v = r.value(0)?;
     r.skip_ws();
     if r.at < src.len() {
         return r.unexpected(None);
@@ -286,6 +290,21 @@ mod tests {
         assert_eq!(err("  ").problem, FormatProblem::Empty);
         assert_eq!(err("{1:2}").problem, FormatProblem::Unexpected('1'));
         assert_eq!(err("[1 2]").problem, FormatProblem::Unexpected('2'));
+    }
+
+    #[test]
+    fn too_deep_is_an_error_not_a_crash() {
+        let run = std::thread::Builder::new().stack_size(1 << 20).spawn(|| {
+            let nest = |n: usize| format!("{}1{}", "[\n".repeat(n), "]".repeat(n));
+            let ok = nest(MAX_DEPTH);
+            assert!(indent_json(&ok).is_ok() && minify_json(&ok).is_ok());
+            let want = FormatError { line: MAX_DEPTH + 1, problem: FormatProblem::TooDeep };
+            assert_eq!(indent_json(&nest(MAX_DEPTH + 1)), Err(want));
+            let objects = format!("{}1{}", "{\"a\":".repeat(MAX_DEPTH + 1), "}".repeat(MAX_DEPTH + 1));
+            assert_eq!(minify_json(&objects).unwrap_err().problem, FormatProblem::TooDeep);
+            assert_eq!(minify_json(&"[".repeat(100_000)).unwrap_err().problem, FormatProblem::TooDeep);
+        });
+        run.unwrap().join().unwrap();
     }
 
     struct Random(u64);

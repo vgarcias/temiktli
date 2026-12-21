@@ -52,7 +52,13 @@ pub enum FormatProblem {
     Unexpected(char),
     TrailingComma,
     Empty,
+    /// Más de `MAX_DEPTH` niveles anidados.
+    TooDeep,
 }
+
+/// Los niveles de llaves (o de `[` y `{` en JSON) que se formatean. Más hondo desbordaría la pila;
+/// ninguna hoja ni JSON real se acerca (`serde_json` para en 128).
+pub const MAX_DEPTH: usize = 256;
 
 fn fail<T>(line: usize, problem: FormatProblem) -> Result<T, FormatError> {
     Err(FormatError { line, problem })
@@ -259,7 +265,8 @@ enum Item<'a> {
     Rule { prelude: Vec<Tok<'a>>, body: Vec<Item<'a>> },
 }
 
-fn parse_block<'a>(toks: &[Tok<'a>], pos: &mut usize, open: Option<usize>) -> Result<Vec<Item<'a>>, FormatError> {
+/// `depth` es cuántas llaves rodean el bloque.
+fn parse_block<'a>(toks: &[Tok<'a>], pos: &mut usize, open: Option<usize>, depth: usize) -> Result<Vec<Item<'a>>, FormatError> {
     let mut items = Vec::new();
     loop {
         let Some(t) = toks.get(*pos) else {
@@ -302,8 +309,11 @@ fn parse_block<'a>(toks: &[Tok<'a>], pos: &mut usize, open: Option<usize>) -> Re
                     break;
                 }
                 Some(t) if t.kind == Kind::Open => {
+                    if depth == MAX_DEPTH {
+                        return fail(t.line, FormatProblem::TooDeep);
+                    }
                     *pos += 1;
-                    let body = parse_block(toks, pos, Some(t.line))?;
+                    let body = parse_block(toks, pos, Some(t.line), depth + 1)?;
                     items.push(Item::Rule { prelude: cur, body });
                     break;
                 }
@@ -333,6 +343,13 @@ fn collapse_group(text: &str) -> String {
                 out.push_str(&text[i..end]);
                 i = end;
             }
+            // `\ ` es un carácter del nombre, no un espacio que se pueda juntar con el siguiente.
+            b'\\' if i + 1 < b.len() => {
+                let ch = text[i + 1..].chars().next().unwrap_or(' ');
+                out.push('\\');
+                out.push(ch);
+                i += 1 + ch.len_utf8();
+            }
             c if c.is_ascii_whitespace() => {
                 while i < b.len() && b[i].is_ascii_whitespace() {
                     i += 1;
@@ -351,6 +368,99 @@ fn collapse_group(text: &str) -> String {
 
 fn piece(t: &Tok) -> String {
     if t.kind == Kind::Group && !t.raw { collapse_group(t.text) } else { t.text.to_string() }
+}
+
+/// La pieza tal como se escribe. Al indentar, un grupo de varias líneas conserva sus saltos de
+/// línea (`cont` es la sangría que sigue a la sentencia).
+fn piece_in(t: &Tok, mode: Mode, cont: &str) -> String {
+    if t.kind == Kind::Group && t.text.contains('\n') {
+        match mode {
+            Mode::Indent => return reindent_group(t.text, &cont[..cont.len().saturating_sub(1)], "\t", t.raw),
+            // Uno con `//` no cabe en una línea: sus líneas quedan sin sangría.
+            Mode::Minify if t.raw => return reindent_group(t.text, "", "", true),
+            Mode::Minify => {}
+        }
+    }
+    piece(t)
+}
+
+/// Un grupo de varias líneas, indentado: cada línea lleva `base` y un `step` por paréntesis
+/// abierto (uno menos si empieza cerrando uno). Una línea que empieza dentro de una cadena o de un
+/// comentario `/* */` se deja como está. En los grupos sin comentarios `//` (`raw`), los espacios
+/// de cada línea además se reducen a uno.
+fn reindent_group(text: &str, base: &str, step: &str, raw: bool) -> String {
+    let b = text.as_bytes();
+    // Dónde empieza cada línea, cuántos niveles hay abiertos ahí y si empieza dentro de algo.
+    let mut starts = vec![(0, 0, false)];
+    let mut stack: Vec<bool> = Vec::new();
+    let (mut in_str, mut in_block, mut in_line) = (None, false, false);
+    let mut j = 0;
+    while j < b.len() {
+        let c = b[j];
+        if c == b'\n' {
+            in_line = false;
+            starts.push((j + 1, stack.len(), in_str.is_some() || in_block));
+            j += 1;
+            continue;
+        }
+        // Un `\` seguido de un salto de línea deja que el salto se cuente arriba.
+        let escape = if b.get(j + 1) == Some(&b'\n') { 1 } else { 2 };
+        if let Some(q) = in_str {
+            if c == b'\\' {
+                j += escape;
+                continue;
+            }
+            if c == q {
+                in_str = None;
+            }
+        } else if in_block {
+            if text[j..].starts_with("*/") {
+                in_block = false;
+                j += 2;
+                continue;
+            }
+        } else if !in_line {
+            match c {
+                b'"' | b'\'' => in_str = Some(c),
+                b'/' if b.get(j + 1) == Some(&b'*') => {
+                    in_block = true;
+                    j += 2;
+                    continue;
+                }
+                b'/' if raw && b.get(j + 1) == Some(&b'/') && !stack.last().is_some_and(|&url| url) => in_line = true,
+                b'\\' => {
+                    j += escape;
+                    continue;
+                }
+                b'(' | b'[' => stack.push(c == b'(' && opens_url(b, j)),
+                b')' | b']' => {
+                    stack.pop();
+                }
+                _ => {}
+            }
+        }
+        j += 1;
+    }
+    let tidy = |s: &str| if raw { s.to_string() } else { collapse_group(s) };
+    let mut lines = Vec::with_capacity(starts.len());
+    for (k, &(start, depth, inside)) in starts.iter().enumerate() {
+        let end = starts.get(k + 1).map_or(text.len(), |n| n.0 - 1);
+        let line = &text[start..end];
+        if k == 0 {
+            lines.push(tidy(line.trim_end()));
+        } else if inside {
+            lines.push(line.to_string());
+        } else {
+            let line = line.trim();
+            if line.is_empty() {
+                lines.push(String::new());
+            } else {
+                let d = depth - usize::from(line.starts_with([')', ']']) && depth > 0);
+                lines.push(format!("{base}{}{}", step.repeat(d), tidy(line)));
+            }
+        }
+    }
+    lines.join("\n")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -387,7 +497,7 @@ fn join(toks: &[Tok], mode: Mode, tight: &dyn Fn(&Tok) -> bool, cont: &str) -> S
                 out.push(' ');
             }
         }
-        out.push_str(&piece(t));
+        out.push_str(&piece_in(t, mode, cont));
         pending = false;
         prev = Some(t);
     }
@@ -425,7 +535,9 @@ fn stmt_text(toks: &[Tok], mode: Mode, cont: &str) -> String {
         Some(k) => {
             let prop = join(&toks[..k], mode, &none, cont);
             let value = join(&toks[k + 1..], mode, &comma, cont);
-            if mode == Mode::Indent { format!("{prop}: {value}") } else { format!("{prop}:{value}") }
+            // `--e:` vacío lo rechazan algunos motores antiguos: `--e: ` vale en todos.
+            let empty_custom = value.is_empty() && prop.starts_with("--");
+            if mode == Mode::Indent || empty_custom { format!("{prop}: {value}") } else { format!("{prop}:{value}") }
         }
         None => join(toks, mode, &comma, cont),
     }
@@ -539,7 +651,7 @@ fn render_minify(items: &[Item], top: bool, out: &mut String) {
 fn parse(src: &str, flavor: CssFlavor) -> Result<Vec<Item<'_>>, FormatError> {
     let toks = tokenize(src, flavor)?;
     let mut pos = 0;
-    parse_block(&toks, &mut pos, None)
+    parse_block(&toks, &mut pos, None, 0)
 }
 
 /// Indenta la hoja con tabulaciones a partir del nivel `level`: cada declaración en su línea,
@@ -744,7 +856,8 @@ mod tests {
         toks.iter()
             .enumerate()
             .filter(|(n, t)| !(t.kind == Kind::Semi && toks.get(n + 1).is_none_or(|u| u.kind == Kind::Close)))
-            .map(|(_, t)| piece(t))
+            // La sangría de las líneas de un grupo con `//` es espacio, no pieza.
+            .map(|(_, t)| if t.raw { t.text.lines().map(str::trim_start).collect::<Vec<_>>().join("\n") } else { piece(t) })
             .collect()
     }
 
@@ -797,6 +910,56 @@ mod tests {
         assert_eq!(indent_css(".a{&:extend(.b all);}", CssFlavor::Less, 0).unwrap(), ".a {\n\t&:extend(.b all);\n}\n");
         assert_eq!(indent_css(".a{@extend .b:hover;}", CssFlavor::Scss, 0).unwrap(), ".a {\n\t@extend .b:hover;\n}\n");
         assert_eq!(indent_css(".a{#{$p}-x :1}", CssFlavor::Scss, 0).unwrap(), ".a {\n\t#{$p}-x: 1;\n}\n");
+    }
+
+    #[test]
+    fn escaped_space_in_a_group_keeps_the_next_space() {
+        // `\ ` es un espacio del nombre; el espacio siguiente separa dos selectores.
+        assert_eq!(min(":not(.a\\  .b){x:y}"), ":not(.a\\  .b){x:y}");
+        assert_eq!(ind(":not(.a\\   .b){x:y}"), ":not(.a\\  .b) {\n\tx: y;\n}\n");
+    }
+
+    #[test]
+    fn multi_line_groups_keep_their_lines() {
+        let f = CssFlavor::Scss;
+        let map = "$m: (\n  a: 1,\n      b: (\n c: 2\n )\n);";
+        let i = indent_css(map, f, 0).unwrap();
+        assert_eq!(i, "$m: (\n\ta: 1,\n\tb: (\n\t\tc: 2\n\t)\n);\n");
+        assert_eq!(indent_css(&i, f, 0).unwrap(), i);
+        assert_eq!(indent_css(map, f, 2).unwrap(), "\t\t$m: (\n\t\t\ta: 1,\n\t\t\tb: (\n\t\t\t\tc: 2\n\t\t\t)\n\t\t);\n");
+        assert_eq!(minify_css(map, f).unwrap(), "$m:( a: 1, b: ( c: 2 ) );");
+        // Con comentarios `//` dentro, también; un `(` del comentario no cuenta.
+        let noted = ".a{\n$m: (\n  s: 1, // uno (\n        m: 2\n    );\n}";
+        assert_eq!(indent_css(noted, f, 0).unwrap(), ".a {\n\t$m: (\n\t\ts: 1, // uno (\n\t\tm: 2\n\t);\n}\n");
+        // Una línea que empieza dentro de un comentario o de una cadena no se toca.
+        let inside = "a{b: f(1, /* x\n     y */ 2, \"p\\\n   q\")}";
+        assert_eq!(ind(inside), "a {\n\tb: f(1, /* x\n     y */ 2, \"p\\\n   q\");\n}\n");
+    }
+
+    #[test]
+    fn empty_custom_property_keeps_a_space() {
+        assert_eq!(min("a{--e: ;b:c}"), "a{--e: ;b:c}");
+        assert_eq!(min("a{b:c;--e:}"), "a{b:c;--e: }");
+        assert_eq!(ind("a{--e: ;}"), "a {\n\t--e: ;\n}\n");
+    }
+
+    /// Corre `f` en un hilo con 1 MB de pila, la de la ventana principal en Windows.
+    fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new().stack_size(1 << 20).spawn(f).unwrap().join().unwrap()
+    }
+
+    #[test]
+    fn too_deep_is_an_error_not_a_crash() {
+        on_small_stack(|| {
+            let nest = |n: usize| format!("{}x:y;{}", "a{\n".repeat(n), "}".repeat(n));
+            let ok = nest(MAX_DEPTH);
+            assert!(indent_css(&ok, C, 0).is_ok() && minify_css(&ok, C).is_ok());
+            let deep = nest(MAX_DEPTH + 1);
+            let want = FormatError { line: MAX_DEPTH + 1, problem: FormatProblem::TooDeep };
+            assert_eq!(indent_css(&deep, C, 0), Err(want.clone()));
+            assert_eq!(minify_css(&deep, C), Err(want));
+            assert_eq!(minify_css(&nest(100_000), C).unwrap_err().problem, FormatProblem::TooDeep);
+        });
     }
 
     #[test]
