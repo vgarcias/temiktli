@@ -137,6 +137,10 @@ impl Command for ReplaceDocument {
     }
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
+        // Recorrer un árbol tan hondo desbordaría la pila (`Document::too_deep`).
+        if self.other.too_deep() {
+            return Err(t!("command.page_too_deep", max = crate::MAX_PAGE_DEPTH));
+        }
         std::mem::swap(doc, &mut self.other);
         Ok(vec![Patch::Reload])
     }
@@ -433,6 +437,18 @@ mod tests {
         let mut h = History::default();
         h.execute(&mut d, Box::new(ReplaceDocument::new("<p>b</p>", Dialect::Html))).unwrap();
         assert_eq!(h.undo_names()[0].key, "step.edit_code");
+    }
+
+    #[test]
+    fn a_document_too_deep_is_not_applied() {
+        let mut d = Document::parse(PAGE);
+        let before = d.to_saved_html().html;
+        let deep = format!("{}x{}", "<div>".repeat(crate::MAX_PAGE_DEPTH + 10), "</div>".repeat(crate::MAX_PAGE_DEPTH + 10));
+        let mut h = History::default();
+        let err = h.execute(&mut d, Box::new(ReplaceDocument::new(&deep, Dialect::Html))).unwrap_err();
+        assert_eq!(err, t!("command.page_too_deep", max = crate::MAX_PAGE_DEPTH));
+        assert!(!err.starts_with('['), "falta el texto: {err}");
+        assert_eq!(d.to_saved_html().html, before);
     }
 
     #[test]

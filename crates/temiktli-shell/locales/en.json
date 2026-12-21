@@ -934,6 +934,7 @@
   },
 
   "command": {
+    "page_too_deep": "The page nests more than {max} elements: Temiktli cannot edit it",
     "cannot_unwrap": "Cannot remove “{tag}”: its content would end up badly nested",
     "cannot_unwrap_root": "Cannot remove the tag of html, head or body",
     "cannot_unwrap_void": "“{tag}” has no content to keep",

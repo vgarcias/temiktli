@@ -32,6 +32,10 @@ const INLINE_TAGS: &[&str] = &[
 /// cambio); más allá, se edita en la vista de código.
 pub const MAX_INNER_HTML: usize = 20_000;
 
+/// Los niveles de elementos anidados (contando `html` y `body`) de una página que se puede editar.
+/// Más hondo, recorrerla desbordaría la pila; Chrome deja de anidar a los 512.
+pub const MAX_PAGE_DEPTH: usize = 2048;
+
 /// SVG gris de 200x100 para que una imagen nueva sea visible y seleccionable.
 const PLACEHOLDER_IMG: &str = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' \
 width='200' height='100'><rect width='200' height='100' fill='%23ccd'/></svg>";
@@ -63,6 +67,8 @@ pub struct Document {
     /// ¿Se puede editar en diseño? (en `Server`, si el guardado por parches reproduce el
     /// texto recibido; en `Html`, siempre).
     editable: bool,
+    /// Los niveles de elementos anidados más hondos.
+    depth: usize,
 }
 
 impl Document {
@@ -75,6 +81,11 @@ impl Document {
     /// servidor tapado (`server::cover`), pero el documento conserva siempre el original.
     pub fn parse_in(html: &str, dialect: Dialect) -> Self {
         let mut doc = Self::parse_plain_in(html, dialect);
+        // Una página que anida de más no se edita (`too_deep`): localizar sus etiquetas, que
+        // recorre el árbol, sobra.
+        if doc.too_deep() {
+            return doc;
+        }
         doc.source = SourceMap::build(html, &doc);
         if dialect == Dialect::Server {
             doc.baseline = html.to_string();
@@ -110,10 +121,16 @@ impl Document {
             baseline: String::new(),
             born: String::new(),
             editable: true,
+            depth: 0,
         };
         let root = doc.dom.document.clone();
         doc.annotate(&root);
         doc
+    }
+
+    /// ¿Anida más de `MAX_PAGE_DEPTH` elementos? Una página así no se abre.
+    pub fn too_deep(&self) -> bool {
+        self.depth > MAX_PAGE_DEPTH
     }
 
     pub fn dialect(&self) -> Dialect {
@@ -147,14 +164,20 @@ impl Document {
         if self.is_server() && server::has_fill(s) { Cow::Owned(server::strip_fill(s)) } else { Cow::Borrowed(s) }
     }
 
+    /// Marca los elementos de `node` hacia abajo, en orden de documento, y anota la profundidad.
+    /// Sin recursión: una página puede anidar miles de elementos.
     fn annotate(&mut self, node: &Handle) {
-        if matches!(node.data, NodeData::Element { .. }) {
-            self.register(node);
-        }
-        // Copia: `register` no toca `children`, pero evita mantener el préstamo.
-        let children: Vec<Handle> = node.children.borrow().iter().cloned().collect();
-        for child in &children {
-            self.annotate(child);
+        let mut stack = vec![(node.clone(), 0)];
+        while let Some((node, depth)) = stack.pop() {
+            let depth = if matches!(node.data, NodeData::Element { .. }) {
+                self.register(&node);
+                depth + 1
+            } else {
+                depth
+            };
+            self.depth = self.depth.max(depth);
+            // Al revés, para que el primer hijo salga antes de la pila.
+            stack.extend(node.children.borrow().iter().rev().map(|c| (c.clone(), depth)));
         }
     }
 

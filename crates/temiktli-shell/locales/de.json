@@ -934,6 +934,7 @@
   },
 
   "command": {
+    "page_too_deep": "Die Seite verschachtelt mehr als {max} Elemente: Temiktli kann sie nicht bearbeiten",
     "cannot_unwrap": "„{tag}“ kann nicht entfernt werden: sein Inhalt wäre falsch verschachtelt",
     "cannot_unwrap_root": "Das Tag von html, head oder body kann nicht entfernt werden",
     "cannot_unwrap_void": "„{tag}“ hat keinen Inhalt, der erhalten bleiben könnte",

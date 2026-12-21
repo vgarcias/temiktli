@@ -934,6 +934,7 @@
   },
 
   "command": {
+    "page_too_deep": "Strona zagnieżdża ponad {max} elementów: Temiktli nie może jej edytować",
     "cannot_unwrap": "Nie można usunąć „{tag}”: jego zawartość byłaby źle zagnieżdżona",
     "cannot_unwrap_root": "Nie można usunąć znacznika html, head ani body",
     "cannot_unwrap_void": "„{tag}” nie ma zawartości do zachowania",

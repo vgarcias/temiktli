@@ -934,6 +934,7 @@
   },
 
   "command": {
+    "page_too_deep": "A página aninha mais de {max} elementos: o Temiktli não pode editá-la",
     "cannot_unwrap": "Não é possível remover «{tag}»: o conteúdo ficaria mal aninhado",
     "cannot_unwrap_root": "Não é possível remover a etiqueta de html, head nem body",
     "cannot_unwrap_void": "«{tag}» não tem conteúdo para manter",

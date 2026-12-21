@@ -934,6 +934,7 @@
   },
 
   "command": {
+    "page_too_deep": "La pagina annida più di {max} elementi: Temiktli non può modificarla",
     "cannot_unwrap": "Impossibile rimuovere «{tag}»: il suo contenuto risulterebbe annidato male",
     "cannot_unwrap_root": "Impossibile rimuovere il tag di html, head o body",
     "cannot_unwrap_void": "«{tag}» non ha contenuto da conservare",

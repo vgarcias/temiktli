@@ -633,7 +633,7 @@ impl App {
         let key = site::file_key(path);
         let buf = self.find_buf(&key);
         let (text, encoding, dirty) = opened_page_text(buf.map(|i| &self.text_files[i]), || read_page(path))?;
-        let doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
+        let doc = page_doc(&text, Dialect::of_path(&path.to_string_lossy()))?;
         let root = pick_root(Some(path), root.as_deref(), &self.recent);
         // Su fin de línea es el suyo: `push_code` lo toma de su texto.
         let mut page = Page::new(self.take_page_id(), doc, Some(path.to_path_buf()), root, encoding, Eol::Lf);

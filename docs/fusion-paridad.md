@@ -576,6 +576,7 @@ Detectados al leer el código; la migración los evita:
 | 24 | Codificación: un `<meta>` dentro de código no es una declaración; convertir avisa si reescribe la página | Hecho (pruebas de `encoding.rs` y `main.rs`) |
 | 25 | Formatear: más de 256 niveles anidados se rechazan con su línea en vez de cerrar la aplicación; `\ ` en un paréntesis; paréntesis de varias líneas (mapas de SCSS) reindentados; `--e: ` vacío | Hecho (pruebas de `fmtcss.rs` y `fmtjson.rs`, las de anidamiento con 1 MB de pila) |
 | 25 | Una página de servidor abierta como pestaña no se formatea; los pasos se llaman «Indentar …» y «Reducir …» | Hecho (pruebas de `main.rs`) |
+| 25 | Páginas con miles de elementos anidados: hasta 2048 niveles se editan (la ventana principal tiene 16 MB de pila en Windows, como los 8 MB de Linux y macOS); más hondas no se abren, con un aviso, en vez de cerrar la aplicación | Hecho (`tests/deep_nesting.rs`; e2e `anidado`) |
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;

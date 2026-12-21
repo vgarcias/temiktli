@@ -934,6 +934,7 @@
   },
 
   "command": {
+    "page_too_deep": "La page imbrique plus de {max} éléments : Temiktli ne peut pas la modifier",
     "cannot_unwrap": "Impossible de retirer « {tag} » : son contenu serait mal imbriqué",
     "cannot_unwrap_root": "Impossible de retirer la balise de html, head ou body",
     "cannot_unwrap_void": "« {tag} » n'a pas de contenu à conserver",

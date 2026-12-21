@@ -1535,10 +1535,25 @@ fn convert_buf(buf: &mut TextBuf) {
     (buf.text, buf.encoding) = encoding::to_utf8(&buf.rel, &buf.text);
 }
 
+/// El documento de una página que se abre desde `text`: un error si anida tanto que no se puede
+/// editar (`Document::too_deep`).
+fn page_doc(text: &str, dialect: Dialect) -> Result<Document, String> {
+    let doc = Document::parse_in(text, dialect);
+    if doc.too_deep() {
+        return Err(t!("command.page_too_deep", max = temiktli_core::MAX_PAGE_DEPTH));
+    }
+    Ok(doc)
+}
+
 /// Rehace `page` desde `text` con el `dialect` dado, ya como lo tiene el disco: sin cambios, sin
 /// historial ni selección.
 fn reparse(page: &mut Page, text: &str, dialect: Dialect) {
-    page.doc = Document::parse_in(text, dialect);
+    install_doc(page, Document::parse_in(text, dialect), text);
+}
+
+/// Como `reparse`, con el documento ya leído de `text`.
+fn install_doc(page: &mut Page, doc: Document, text: &str) {
+    page.doc = doc;
     page.doc_version += 1;
     page.history = History::default();
     page.lock_told = false;
@@ -5837,8 +5852,17 @@ impl App {
                 return;
             }
         };
+        let doc = match page_doc(&text, Dialect::of_path(&path.to_string_lossy())) {
+            Ok(doc) => doc,
+            Err(e) => {
+                self.status = format!("⚠ {e}");
+                return;
+            }
+        };
         self.page.encoding = encoding;
-        self.reparse_document(&text, Dialect::of_path(&path.to_string_lossy()));
+        install_doc(&mut self.page, doc, &text);
+        self.sync_shared();
+        self.reload_canvas_fresh();
         self.status = t!("status.reverted", path = path.display());
     }
 
@@ -5884,16 +5908,9 @@ impl App {
         }
     }
 
-    /// Rehace el documento desde `text` con el `dialect` dado, ya como lo tiene el disco: sin
-    /// cambios, sin historial ni selección. Lo hacen Revertir y «Guardar como» con otra extensión
-    /// (que cambia cómo se lee el archivo). Las pestañas y sus pasos de deshacer siguen valiendo.
-    fn reparse_document(&mut self, text: &str, dialect: Dialect) {
-        self.reparse_page(text, dialect);
-        self.sync_shared();
-        self.reload_canvas_fresh();
-    }
-
-    /// `reparse_document` sin las vistas: solo la página de `self.page`.
+    /// Rehace el documento de `self.page` desde `text` con el `dialect` dado, ya como lo tiene el
+    /// disco: sin cambios, sin historial ni selección (lo hace «Guardar como» con otra extensión,
+    /// que cambia cómo se lee el archivo). Las pestañas y sus pasos de deshacer siguen valiendo.
     fn reparse_page(&mut self, text: &str, dialect: Dialect) {
         reparse(&mut self.page, text, dialect);
     }
@@ -6364,6 +6381,14 @@ pub(crate) mod tests {
         let Formatted::Failed(e) = format_tab("a.json", &deep, true) else { panic!("se formateó") };
         assert_eq!(problem_text(&e), t!("format.too_deep", line = 1));
         assert!(!problem_text(&e).contains("format.too_deep"), "falta el texto: {}", problem_text(&e));
+    }
+
+    #[test]
+    fn a_page_too_deep_is_not_opened() {
+        let deep = format!("{}x{}", "<div>".repeat(3000), "</div>".repeat(3000));
+        let Err(e) = page_doc(&deep, Dialect::Html) else { panic!("se abrió") };
+        assert_eq!(e, t!("command.page_too_deep", max = temiktli_core::MAX_PAGE_DEPTH));
+        assert!(page_doc("<p>a</p>", Dialect::Html).is_ok());
     }
 
     #[test]
