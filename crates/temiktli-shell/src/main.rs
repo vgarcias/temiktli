@@ -6965,7 +6965,7 @@ pub(crate) mod tests {
         let page = panel_page(&Prefs::default());
         assert!(!page.contains("/*DOMTREE_JS*/"), "marcador sin sustituir");
         assert!(!page.contains("/*PROPFIELDS_JS*/"), "marcador sin sustituir");
-        assert!(page.contains("root.propFields = {"));
+        assert!(page.contains("root.propFields = {") && PANEL_HTML_SRC.contains("window.propFields"));
         assert!(page.contains("root.domTree") && PANEL_HTML_SRC.contains("window.domTree"));
         // Tres bloques <script> (textos, árbol y panel): otro cierre dentro del JS insertado
         // rompería la página.
@@ -7349,6 +7349,9 @@ pub(crate) mod tests {
     fn the_properties_messages_are_understood() {
         for json in [r#"{"type":"Retag","id":1,"tag":"h2"}"#, r#"{"type":"AddRow","id":1}"#] {
             assert!(serde_json::from_str::<FromWebview>(json).is_ok(), "{json}");
+        }
+        for msg in ["Retag", "AddRow"] {
+            assert!(PANEL_HTML_SRC.contains(&format!("type: '{msg}'")), "{msg}");
         }
     }
 

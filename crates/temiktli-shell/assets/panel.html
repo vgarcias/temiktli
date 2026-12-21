@@ -91,6 +91,12 @@
   .row label { color: var(--muted); overflow-wrap: anywhere; line-height: 1.2; }
   .row button { padding: 0; height: 24px; }
   .row.view { grid-template-columns: 84px 1fr; }
+  /* Campos por tipo: casillas a la izquierda, «Clases…» junto al campo class. */
+  .row.field input[type="checkbox"] { justify-self: start; margin: 0; }
+  .row.cls { grid-template-columns: 84px 1fr 78px; }
+  .row.cls select { min-width: 0; }
+  #props .fields { border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 6px; }
+  #props .add-row { margin: 2px 0 6px; }
   .newrow { display: grid; grid-template-columns: 84px 1fr 24px; gap: 4px; margin-top: 6px; }
   .field-title { color: var(--muted); margin: 8px 0 3px; }
   .rule { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
@@ -1101,6 +1107,11 @@
 
   // ---------- Propiedades ----------
   let lastSig = null;
+  const PF = window.propFields;
+  // Las clases de la página (llegan solo cuando cambian) y lo último que se pintó.
+  let pageClasses = [];
+  let propsState = null;
+  let propsSel = null;
 
   // Esc en un campo devuelve el valor que tenía al entrar y lo suelta, sin aplicar nada.
   function revertOnEscape(box) {
@@ -1153,6 +1164,70 @@
     });
   }
 
+  const attrOf = (sel, name) => { const a = sel.attrs.find(([n]) => n === name); return a ? a[1] : null; };
+  const isServer = () => !!(propsState && propsState.server_page);
+  const fieldNames = (sel) => new Set(PF.fieldsFor(sel.tag).map((f) => f.attr));
+
+  // Las listas de sugerencias de archivos (una por tipo) y «Clases…», que se rellenan sin
+  // reconstruir Propiedades cuando llegan archivos o clases nuevos.
+  function fillLists(sel) {
+    const site = propsState && propsState.has_folder ? files : [];
+    for (const kind of ['all', 'image', 'media']) {
+      const dl = $('dl-' + kind);
+      if (!dl) continue;
+      const list = PF.suggest(site, kind);
+      if (dl.dataset.key === list.join('\n')) continue;
+      dl.dataset.key = list.join('\n');
+      dl.replaceChildren(...list.map((p) => el('option', { value: p })));
+    }
+    const cls = document.querySelector('#props select.classes');
+    if (cls && document.activeElement !== cls) {
+      const have = ((attrOf(sel, 'class') || '').split(/\s+/)).filter(Boolean);
+      cls.replaceChildren(el('option', { value: '', textContent: t('panel.props.classes') }),
+        ...pageClasses.map((c) => el('option', { value: c, textContent: (have.includes(c) ? '✓ ' : '\u2003') + c })));
+      cls.value = '';
+    }
+  }
+
+  function fillFieldSelect(ctl, f, attrs) {
+    const st = PF.selectState(f, attrs);
+    const values = st.extra != null ? [...f.options, st.extra] : f.options;
+    ctl.replaceChildren(...values.map((v) => el('option', { value: v, textContent: v === '' ? t('panel.props.none') : v })));
+    ctl.value = st.value;
+  }
+
+  // Un campo por tipo: escribe con el mismo `SetAttr` que la lista de atributos.
+  function fieldRow(sel, f) {
+    const name = t(f.label);
+    const v = attrOf(sel, f.attr);
+    let ctl;
+    if (f.kind === 'check') {
+      ctl = el('input', { type: 'checkbox', checked: v !== null, ariaLabel: name });
+      ctl.addEventListener('change', () => send({ type: 'SetAttr', id: sel.id, name: f.attr, value: ctl.checked ? '' : null }));
+    } else if (f.kind === 'select') {
+      ctl = el('select', { ariaLabel: name });
+      fillFieldSelect(ctl, f, sel.attrs);
+      ctl.addEventListener('change', () => send({ type: 'SetAttr', id: sel.id, name: f.attr, value: PF.selectWrite(f, ctl.value) }));
+    } else {
+      ctl = el('input', { value: v == null ? '' : v, spellcheck: false, ariaLabel: name });
+      if (f.files) ctl.setAttribute('list', 'dl-' + f.files);
+      ctl.addEventListener('change', () => commitAttr(sel.id, f.attr, ctl.value));
+    }
+    ctl.dataset.field = f.attr;
+    const row = el('div', { className: 'row view field' }, el('label', { textContent: name, title: f.attr }), ctl);
+    if (f.attr === 'class') {
+      row.className = 'row field cls';
+      const pick = el('select', { className: 'classes', title: t('panel.props.classes_title'), ariaLabel: t('panel.props.classes') });
+      pick.addEventListener('change', () => {
+        const c = pick.value;
+        pick.value = '';
+        if (c) send({ type: 'SetAttr', id: sel.id, name: 'class', value: PF.toggleClass(propsSel ? attrOf(propsSel, 'class') : ctl.value, c) });
+      });
+      row.append(pick);
+    }
+    return row;
+  }
+
   function buildProps(sel) {
     const box = $('props');
     box.replaceChildren();
@@ -1160,7 +1235,28 @@
     fillPath(path, sel);
     box.append(path);
 
-    sel.attrs.forEach(([name, value]) => {
+    const fields = el('div', { className: 'fields' });
+    // Formato: cambia la etiqueta de un párrafo, encabezado o preformateado (no en páginas de servidor).
+    if (!isServer() && PF.RETAG.some((r) => r.tag === sel.tag)) {
+      const fmt = el('select', { ariaLabel: t('panel.props.format_row') });
+      fmt.replaceChildren(...PF.RETAG.map((r) => el('option', { value: r.tag, textContent: t(r.label) })));
+      fmt.value = sel.tag;
+      fmt.dataset.format = '1';
+      fmt.addEventListener('change', () => { if (fmt.value !== sel.tag) send({ type: 'Retag', id: sel.id, tag: fmt.value }); });
+      fields.append(el('div', { className: 'row view' }, el('label', { textContent: t('panel.props.format_row') }), fmt));
+    }
+    PF.fieldsFor(sel.tag).forEach((f) => fields.append(fieldRow(sel, f)));
+    if (!isServer() && PF.ROW_TAGS.includes(sel.tag)) {
+      const add = el('button', { className: 'add-row', textContent: t('panel.props.add_row'), title: t('panel.props.add_row_title') });
+      add.addEventListener('click', () => send({ type: 'AddRow', id: sel.id }));
+      fields.append(add);
+    }
+    for (const kind of ['all', 'image', 'media']) fields.append(el('datalist', { id: 'dl-' + kind }));
+    if (fields.childElementCount) box.append(fields);
+    fillLists(sel);
+
+    const own = fieldNames(sel);
+    sel.attrs.filter(([name]) => !own.has(name)).forEach(([name, value]) => {
       const input = el('input', { value, spellcheck: false, ariaLabel: name });
       input.dataset.attr = name;
       input.addEventListener('change', () => commitAttr(sel.id, name, input.value));
@@ -1231,9 +1327,22 @@
   // Actualiza los valores sin reconstruir (conserva foco y cursor mientras se escribe).
   function syncProps(sel) {
     fillPath($('path'), sel);
-    document.querySelectorAll('input[data-attr]').forEach((i, idx) => {
-      if (document.activeElement !== i) i.value = sel.attrs[idx][1];
+    document.querySelectorAll('#props input[data-attr]').forEach((i) => {
+      if (document.activeElement !== i) i.value = attrOf(sel, i.dataset.attr) ?? '';
     });
+    // Los campos por tipo, por nombre de atributo; el que tiene el foco no se pisa (salvo una
+    // casilla, donde no se escribe nada).
+    const byName = new Map(PF.fieldsFor(sel.tag).map((f) => [f.attr, f]));
+    document.querySelectorAll('#props [data-field]').forEach((c) => {
+      const f = byName.get(c.dataset.field);
+      if (!f) return;
+      const v = attrOf(sel, f.attr);
+      if (f.kind === 'check') c.checked = v !== null;
+      else if (document.activeElement === c) return;
+      else if (f.kind === 'select') fillFieldSelect(c, f, sel.attrs);
+      else c.value = v == null ? '' : v;
+    });
+    fillLists(sel);
     const ta = $('text');
     if (ta && document.activeElement !== ta) ta.value = sel.text;
     // Un HTML rechazado no se pisa con el original: así se puede corregir.
@@ -1241,7 +1350,10 @@
     if (inner && document.activeElement !== inner && !inner.dataset.edited) inner.value = sel.inner_html;
   }
 
-  function renderProps(sel) {
+  function renderProps(sel, s) {
+    propsState = s || propsState;
+    if (s && s.classes) pageClasses = s.classes;
+    propsSel = sel;
     if (!sel) {
       lastSig = null;
       // Los dos gestos del lienzo que no se ven: se dicen aquí, donde se mira al empezar.
@@ -1249,8 +1361,11 @@
         el('p', { className: 'hint tip', textContent: t('panel.props.hint') }));
       return;
     }
-    const sig = [sel.id, sel.can_delete, sel.text === null, sel.inner_html === null, sel.inner_large,
-      ...sel.attrs.map((a) => a[0])].join('|');
+    // Los atributos con campo propio no cuentan: escribir uno nuevo (target, required…) no
+    // reconstruye Propiedades ni quita el foco.
+    const own = fieldNames(sel);
+    const sig = [sel.id, sel.tag, sel.can_delete, sel.text === null, sel.inner_html === null, sel.inner_large, isServer(),
+      ...sel.attrs.map((a) => a[0]).filter((n) => !own.has(n))].join('|');
     if (sig === lastSig) syncProps(sel);
     else { buildProps(sel); lastSig = sig; }
   }
@@ -1680,7 +1795,7 @@
       // La lista de archivos solo llega cuando cambió: entonces también pueden haber cambiado los recursos.
       if (s.files) askAssets();
       renderFiles(s);
-      renderProps(s.selection);
+      renderProps(s.selection, s);
       updateDom(s);
       renderRules(s.selection, s.rules);
       renderDesigner(s);

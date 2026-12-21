@@ -116,7 +116,7 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Propiedades / atributos | Sí, con HTML interior editable (`panel.html`, sección `props`) | Sí, campos por tipo de elemento (a, img, form, table, media…) | ✅ Temiktli; ➕ campos por tipo (opcional) |
+| Propiedades / atributos | Sí, con HTML interior editable (`panel.html`, sección `props`) | Sí, campos por tipo de elemento (a, img, form, table, media…) | ✅ Temiktli, con campos por tipo, «Clases…», Formato y «+ Fila» (Fase 28) |
 | Estilos que aplican al elemento | Sí: reglas que casan, edición de declaraciones (`panel.html`, sección `styles`) | — | ✅ Temiktli |
 | **CSS Designer** (fuentes, @media, selectores, propiedades por grupos) | Parcial: no crea reglas ni selectores, ni lista @media | Sí (`ui_panels.rs:564-833`) | ✅ Migrado: panel Estilos → «Todas las reglas» (hoja, @media, filtro, añadir/renombrar/quitar reglas, grupos, color); API `add_rule`/`remove_rule`/`set_selector` en el core |
 | **Assets** (imágenes, colores, URL, multimedia, scripts) | **No** | Sí (`tools.rs:334-362`, `ui_panels.rs:272-347`) | ✅ Migrado: panel Recursos (+ fuentes y hojas; colores solo de valores CSS) |
@@ -583,6 +583,7 @@ Detectados al leer el código; la migración los evita:
 | 25 | Páginas con miles de elementos anidados: hasta 2048 niveles se editan (la ventana principal tiene 16 MB de pila en Windows, como los 8 MB de Linux y macOS); más hondas no se abren, con un aviso, en vez de cerrar la aplicación | Hecho (`tests/deep_nesting.rs`; e2e `anidado`) |
 | 26 | Plural `_few` del polaco (números que acaban en 2-4, salvo 12-14) y modo portable por el nombre del ejecutable | Hecho (pruebas en `i18n.rs`, `tests/i18n_languages.rs`, `i18n.test.js` y `config.rs`) |
 | 27 | Teclas F: secciones del panel (las enciende y despliega, nunca las pliega), F4 panel, F5 actualizar, F1 Ayuda, Mayús+F9 Snippets; una sola regla `fkeys.js` en lugar de los F12 repetidos | Hecho (`fkeys.test.js`, pruebas de `main.rs`; e2e `teclas`) |
+| 28 | Propiedades por tipo de elemento: campos con listas y casillas (enlace, imagen, formulario, tabla, celda, medios…), sugerencias de archivos del sitio, «Clases…» con las clases de la página, Formato (`p` ↔ `h1`…`h6` ↔ `pre`, `with_retagged`) y «+ Fila» (`with_row_added`), sin tocar el resto del código | Hecho (`propfields.test.js`, pruebas de `source.rs` y `main.rs`; e2e `propiedades-tipo`) |
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;

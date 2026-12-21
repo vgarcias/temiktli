@@ -61,7 +61,7 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
-`tipos`, `copias`, `fines`, `tablas`, `propiedades`, `externalizar`, `vista`, `insertar`,
+`tipos`, `copias`, `fines`, `tablas`, `propiedades`, `propiedades-tipo`, `externalizar`, `vista`, `insertar`,
 `arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `teclas`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar`, `codificación`, `etiquetas`, `formatear` y `anidado` (p. ej. `E2E_ONLY=subcarpeta`). Para ejecutar varias tandas a la vez, cada una con su carpeta de trabajo (el segundo argumento) y su puerto en `E2E_PORT` (de serie, 9333). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
 `.txt`, uno binario, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
@@ -78,6 +78,9 @@ CSV y externalizar pasan por un diálogo nativo, y la vista previa abriría el n
 mira además que la franja avise («1024 px → …») con ancho 1024, zoom 150 % y la disposición al lado, y
 que no avise con ancho 375 y zoom 100 %. `propiedades`
 rellena y aplica el formulario y guarda con Guardar todo (Ctrl+Alt+S: Ctrl+S solo guarda la pestaña activa).
+`propiedades-tipo` usa los campos por tipo de Propiedades (destino, texto alternativo, método, la casilla
+Obligatorio, «Clases…», Formato y «+ Fila») y comprueba el código tras cada uno; para ver que lo escrito
+en un campo no se pierde con un estado nuevo, manda `Save` por mensaje (no mueve el foco, al revés que F5).
 `insertar` pide las piezas por mensaje (`InsertPiece`, con una fecha fija), como lo hace el panel
 Insertar: un fragmento de CSS al final de una hoja abierta (y Ctrl+Z en el código), un enlace que
 envuelve el texto seleccionado en el código del documento, una sección que envuelve el párrafo

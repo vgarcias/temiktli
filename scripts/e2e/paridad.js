@@ -2019,6 +2019,104 @@ async function scenarioProps(root) {
   } finally { await close(m); }
 }
 
+// Propiedades con campos por tipo de elemento (Fase 28): listas, casillas, sugerencias de
+// archivos, «Clases…», Formato y «+ Fila». Cada campo escribe en el código lo que se eligió y
+// nada más.
+async function scenarioPropsTypes(root) {
+  console.log('\n● Propiedades por tipo (campos.html)');
+  const file = path.join(root, 'campos.html');
+  fs.writeFileSync(path.join(root, 'campos-destino.html'), '<!DOCTYPE html>\n<title>Destino</title>\n');
+  fs.writeFileSync(file, '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Campos</title>\n'
+    + '<style>.titulo { color: #333; }</style>\n</head>\n<body>\n<p>Intro</p>\n<a href="#">Ir</a>\n<img src="x.png">\n'
+    + '<form method="POST"><input name="q"></form>\n<table>\n  <tr><td>a</td><td>b</td></tr>\n</table>\n</body>\n</html>\n');
+  const s = await launch(APP, file, root);
+  const field = (attr) => s.panel.locator(`#props [data-field="${attr}"]`);
+  const pick = async (label) => {
+    await until(() => domRow(s, label).count(), 5000);
+    await domRow(s, label).locator('.lbl').click();
+    return until(async () => (await currentCrumb(s)).split(/[.#]/)[0] === label && (await s.panel.$('#props [data-field="id"]')), 3000);
+  };
+  const code = () => codeText(s);
+  try {
+    await until(() => s.canvas.$('table'));
+    // Enlace: Destino escribe target y «(ninguno)» lo quita; Enlace sugiere los archivos del sitio.
+    await pick('a');
+    await field('target').selectOption('_blank');
+    const blank = await until(async () => (await code()).includes('<a href="#" target="_blank">Ir</a>'), 3000);
+    ok('Campos por tipo: Destino de un enlace escribe target="_blank"', !!blank, JSON.stringify(await code()));
+    await field('target').selectOption('');
+    const none = await until(async () => (await code()).includes('<a href="#">Ir</a>'), 3000);
+    ok('…«(ninguno)» lo quita', !!none, JSON.stringify(await code()));
+    const listed = await s.panel.$$eval('#dl-all option', (os) => os.map((o) => o.value));
+    ok('…Enlace sugiere los archivos del sitio', (await field('href').getAttribute('list')) === 'dl-all' && listed.includes('campos-destino.html'), JSON.stringify(listed.slice(0, 20)));
+
+    // Imagen: lo escrito en un campo no se pierde si llega un estado nuevo; Intro lo aplica.
+    await pick('img');
+    await field('alt').click();
+    await s.panel.keyboard.type('Logo');
+    // Guardar manda un estado nuevo al panel sin tocar el foco.
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'Save' })));
+    await until(async () => !(await codeTabs(s)).some((x) => x.includes('●')) && /guard/i.test(await s.toolbar.textContent('#status')), 3000);
+    await sleep(300);
+    const kept = await field('alt').evaluate((i) => [i.value, document.activeElement === i]);
+    ok('…lo que se escribe en Texto alternativo sigue ahí cuando llega un estado nuevo', kept[0] === 'Logo' && kept[1], JSON.stringify(kept));
+    await s.panel.keyboard.press('Enter');
+    const alt = await until(async () => (await code()).includes('<img src="x.png" alt="Logo">'), 3000);
+    ok('…e Intro lo escribe en el código', !!alt, JSON.stringify(await code()));
+
+    // Formulario: un método en mayúsculas se muestra tal cual y pintarlo no lo reescribe.
+    await pick('form');
+    const method = await field('method').evaluate((c) => [c.value, [...c.options].map((o) => o.value)]);
+    await sleep(300);
+    ok('…method="POST" se muestra como POST y el código no cambia', method[0] === 'POST' && method[1].join() === 'get,post,POST'
+      && (await code()).includes('<form method="POST">'), JSON.stringify(method));
+
+    // Campo: la casilla Obligatorio pone y quita required.
+    await pick('input');
+    await field('required').check();
+    const req = await until(async () => /<input name="q" required(="")?>/.test(await code()), 3000);
+    ok('…la casilla Obligatorio escribe required', !!req, JSON.stringify(await code()));
+    await field('required').uncheck();
+    const unreq = await until(async () => (await code()).includes('<input name="q">'), 3000);
+    ok('…y desmarcada lo quita', !!unreq, JSON.stringify(await code()));
+
+    // Clases…: elegir una clase de las hojas de la página la añade; otra vez, la quita.
+    await pick('p');
+    const offered = await until(async () => { const o = await s.panel.$$eval('#props select.classes option', (os) => os.map((x) => x.value)); return o.includes('titulo') && o; }, 3000);
+    ok('…«Clases…» ofrece las clases de la hoja de la página', !!offered, JSON.stringify(offered));
+    await s.panel.locator('#props select.classes').selectOption('titulo');
+    const added = await until(async () => (await code()).includes('<p class="titulo">Intro</p>'), 3000);
+    ok('…elegir «titulo» la añade', !!added, JSON.stringify(await code()));
+    await until(async () => (await s.panel.$$eval('#props select.classes option', (os) => os.map((x) => x.textContent))).some((t) => t.startsWith('✓')), 3000);
+    await s.panel.locator('#props select.classes').selectOption('titulo');
+    const removed = await until(async () => (await code()).includes('<p>Intro</p>'), 3000);
+    ok('…y elegirla otra vez la quita', !!removed, JSON.stringify(await code()));
+
+    // Formato: p → h2 cambia la etiqueta en el lienzo y en el código; Ctrl+Z lo deshace.
+    await s.panel.locator('#props select[data-format]').selectOption('h2');
+    const h2 = await until(async () => (await code()).includes('<h2>Intro</h2>') && (await s.canvas.$('h2')), 3000);
+    ok('Formato: Párrafo → Encabezado 2 cambia la etiqueta en el código y en el lienzo', !!h2, JSON.stringify(await code()));
+    ok('…y el encabezado sigue seleccionado', await until(async () => (await currentCrumb(s)) === 'h2', 3000), await currentCrumb(s));
+    await s.canvas.click('h2');
+    await s.canvas.keyboard.press('Control+Z');
+    const back = await until(async () => (await code()).includes('<p>Intro</p>') && !(await s.canvas.$('h2')), 3000);
+    ok('…Ctrl+Z lo deshace', !!back, JSON.stringify(await code()));
+
+    // «+ Fila» con una celda seleccionada: una fila vacía con las mismas columnas y su sangría.
+    // La celda está plegada en el árbol: se elige en el lienzo.
+    await s.canvas.click('td');
+    await until(async () => (await currentCrumb(s)) === 'td' && (await s.panel.$('#props .add-row')), 3000);
+    await s.panel.locator('#props .add-row').click();
+    const row = await until(async () => (await code()).includes('  <tr><td>a</td><td>b</td></tr>\n  <tr><td></td><td></td></tr>\n</table>'), 3000);
+    ok('«+ Fila»: añade tras la fila una vacía con sus dos columnas y su sangría', !!row, JSON.stringify(await code()));
+    ok('…y la fila nueva queda seleccionada', await until(async () => (await currentCrumb(s)) === 'tr', 3000), await currentCrumb(s));
+    await s.canvas.click('p');
+    await s.canvas.keyboard.press('Control+Z');
+    const one = await until(async () => !(await code()).includes('<tr><td></td>'), 3000);
+    ok('…Ctrl+Z la quita', !!one, JSON.stringify(await code()));
+  } finally { await close(s); }
+}
+
 // Insertar una pieza según dónde se esté: en el cursor de la vista de código (la pestaña activa)
 // o en el lienzo (bloque, envolviendo la selección o en el <head>). Las piezas se piden por
 // mensaje, como lo hará el panel Insertar.
@@ -4185,7 +4283,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
