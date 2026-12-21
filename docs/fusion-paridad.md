@@ -637,3 +637,48 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 - **Fase 6, sobre ese límite:** cada archivo reciente guarda la raíz de su sitio. Al reabrirlo —desde Archivo → Recientes, desde la pantalla de inicio, al arrancar, con Abrir o por argumento— la raíz se restaura si el archivo sigue dentro, así que una página de subcarpeta abierta una vez desde su sitio vuelve a ver sus recursos de arriba. Solo toma su carpeta como raíz la página que nunca se abrió desde su sitio, o que ya salió de los 12 recientes. Renombrar o borrar desde Archivos mantiene la lista al día: los recientes siguen al archivo (o a lo que hay en la carpeta) renombrado y lo enviado a la Papelera deja de ofrecerse.
 - **Decidido en la Fase 29:** las regiones opcionales y repetibles se entienden por compatibilidad (crear,
   actualizar y bloquear como Dreamweaver), sin editor propio de parámetros ni de entradas.
+
+## 6. Inventario frente a Dreamweaver
+
+El objetivo de fondo es tener las funciones de Zahualli y/o Dreamweaver, sin nombrar productos de
+terceros en los textos de la aplicación. Las secciones 1 a 5 solo miden la paridad con Zahualli; esta
+reúne lo que tiene Dreamweaver (versiones CC, de memoria: no hay especificación escrita) frente a lo
+que tiene Temiktli, comprobado en el código el 2026-12-21. La columna «Propuesta» queda por decidir.
+
+### 6.1 Ya cubierto
+
+Plantillas con regiones editables, opcionales y repetibles (§1.3); panel Insertar y Snippets;
+CSS Designer (Estilos → «Todas las reglas»); árbol DOM; Historial; Propiedades por tipo de elemento;
+vista de código, lienzo y dividida, con anchos de prueba y zoom; abreviaturas, sugerencias y cierre
+automático; comentar, seleccionar padre o hija, equilibrar llaves, ir a línea; buscar y reemplazar en
+el documento, en las pestañas y en el sitio; comprobar enlaces y páginas huérfanas; limpiar HTML de
+Word; indentar y reducir; archivos relacionados; teclas F; vista previa en el navegador (F12);
+pestañas, recientes y sesión; propiedades de página; revisión de HTML y accesibilidad; números de
+línea y ajuste de líneas.
+
+### 6.2 Falta en Temiktli
+
+| Función de Dreamweaver | Temiktli hoy | Propuesta |
+|---|---|---|
+| Avisar si un archivo abierto cambió en disco fuera del editor, y ofrecer recargarlo | No: al guardar se escribe encima sin comprobar si el archivo cambió | Migrar: evita perder trabajo |
+| Elementos de biblioteca (`Library/*.lbi`, `<!-- #BeginLibraryItem -->`): insertar, bloquear y actualizar las páginas que los usan | No | Migrar: los sitios hechos con Dreamweaver los usan, como las repetibles (Fase 29), y reutiliza el bloqueo y la actualización de `template.rs` |
+| Plantillas: separar una página de su plantilla, aplicar una plantilla a una página existente | No: solo crear desde plantilla y actualizar | Migrar |
+| Plantillas anidadas (una plantilla hecha desde otra) y exportar el sitio sin marcas de plantilla | No | Opcional |
+| Tablas: combinar y dividir celdas, insertar y quitar columnas | Solo «+ Fila» y el campo `colspan` de Propiedades (Fase 28) | Migrar |
+| Plegar bloques en la vista de código | No | Migrar |
+| Revisar todo el sitio (atributos `alt` que faltan, títulos vacíos, etiquetas vacías…) | Por página (Revisión) y enlaces del sitio | Migrar: la revisión de página sobre todas las del sitio, en el formato de «Enlaces del sitio» |
+| Pegado especial: solo texto, o con estructura | Pegar copia elementos del propio lienzo | Opcional |
+| Ver en el lienzo el contenido de las inclusiones de servidor (`<!--#include -->`, `include` de PHP) | No: el lienzo no las resuelve | Opcional |
+| Mapas de imagen con zonas dibujadas sobre la imagen | `<map>` y `<area>` se insertan como piezas, sin dibujar | Opcional |
+| Barra visual de @media sobre el lienzo | Estilos lista las @media; anchos de prueba fijos | Opcional |
+| Panel de transiciones CSS | Las propiedades se editan a mano en Estilos | Opcional |
+| Editor de atajos de teclado | Atajos fijos, listados en Ayuda | Opcional |
+| Mostrar caracteres invisibles en el código | No | Opcional |
+| Buscar una etiqueta con un atributo y actuar sobre ella (cambiar, quitar atributo, quitar etiqueta) | Buscar con expresión regular | Opcional |
+| Editar imágenes (recortar, cambiar tamaño, nitidez) | No | No migrar: necesita una biblioteca de imágenes y hay herramientas mejores |
+| Comportamientos de JavaScript (abrir ventana, mostrar u ocultar, validar formulario) | La pieza «Imagen con cambio al pasar» | No migrar: JavaScript anticuado; las piezas y los snippets lo cubren |
+| Grabar órdenes y repetirlas | No | No migrar |
+| Compilar Sass o LESS | Se editan con color, sin compilar | No migrar: necesita un compilador externo |
+| Validar con el validador del W3C (en línea) | Revisión local | No migrar: envía las páginas a un servicio externo |
+| Sitio remoto: FTP, sincronizar, protección de archivos, Git, notas de diseño, encubrimiento | No | ⛔ No migrar (decidido, §1.8) |
+| Marcos de trabajo CSS y JavaScript de terceros, importar diseños de otras aplicaciones | No | ⛔ No migrar (regla de no nombrar productos de terceros) |
