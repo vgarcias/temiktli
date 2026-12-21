@@ -44,6 +44,22 @@ assert.equal(tn('units.file', 25), '25 archivos');
 assert.equal(tn('units.nada', 1), '[units.nada_one]');
 assert.equal(tn('units.nada', 3), '[units.nada_other]');
 
+// --- tn en polaco: _few para 2-4 (salvo 12-14); sin _few, _other ---
+const pl = createI18n({
+  '$meta.language': 'pl',
+  'units.file_one': '{n} plik', 'units.file_few': '{n} pliki', 'units.file_other': '{n} plików',
+  'units.x_one': 'a', 'units.x_other': 'b',
+});
+assert.equal(pl.tn('units.file', 1), '1 plik');
+assert.equal(pl.tn('units.file', 3), '3 pliki');
+assert.equal(pl.tn('units.file', 22), '22 pliki');
+assert.equal(pl.tn('units.file', 12), '12 plików');
+assert.equal(pl.tn('units.file', 0), '0 plików');
+assert.equal(pl.tn('units.file', 5), '5 plików');
+assert.equal(pl.tn('units.x', 3), 'b', 'sin _few, _other');
+const esFew = createI18n({ '$meta.language': 'es', 'units.file_few': 'MAL', 'units.file_other': '{n} archivos' });
+assert.equal(esFew.tn('units.file', 3), '3 archivos', 'solo el polaco usa _few');
+
 // --- metadatos ---
 assert.equal(i18n.language, 'es');
 assert.equal(createI18n({}).language, 'en', 'sin diccionario, inglés');

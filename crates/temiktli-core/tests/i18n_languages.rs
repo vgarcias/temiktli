@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard};
 use temiktli_core::i18n::{
-    Dict, LANGUAGES, flat_json, is_available, language, language_names, register_external, resolve_language, set_language, t,
+    Dict, LANGUAGES, flat_json, is_available, language, language_names, register_external, resolve_language, set_language, t, tn,
     template,
 };
 
@@ -29,6 +29,27 @@ impl Drop for Exclusive {
 }
 
 const EO: &str = r#"{"$meta":{"language":"eo","name":"Esperanto"},"menu":{"file":{"open":"Malfermi"}}}"#;
+
+#[test]
+fn tn_uses_few_in_polish_and_falls_back_to_other() {
+    let _g = exclusive();
+    set_language("pl").unwrap();
+    assert_eq!(tn("units.file", 1), "1 plik");
+    assert_eq!(tn("units.file", 3), "3 pliki");
+    assert_eq!(tn("units.file", 22), "22 pliki");
+    assert_eq!(tn("units.file", 5), "5 plików");
+    assert_eq!(tn("units.file", 12), "12 plików");
+    assert_eq!(tn("units.file", 0), "0 plików");
+    // Sin `_few`, la forma `_other`: ni `[clave_few]` ni el inglés.
+    assert_eq!(tn("units.unchecked", 3), "Nie udało się sprawdzić 3 plików");
+    // Un idioma sin esa forma no usa una `_few` aunque la traiga.
+    register_external(&[(
+        "es.json",
+        r#"{"$meta":{"language":"es","name":"Español"},"units":{"file_few":"MAL"}}"#,
+    )]);
+    set_language("es").unwrap();
+    assert_eq!(tn("units.file", 3), "3 archivos");
+}
 
 #[test]
 fn flat_json_cannot_close_or_open_things_inside_a_script() {

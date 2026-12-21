@@ -16,6 +16,13 @@
       Object.prototype.hasOwnProperty.call(args, name) && args[name] !== undefined ? String(args[name]) : m);
   }
 
+  // Forma de plural de `n`: 'one', 'few' (solo el polaco: acaba en 2-4, salvo 12-14) u 'other'.
+  function pluralCategory(lang, n) {
+    if (n === 1) return 'one';
+    if (lang === 'pl' && n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14)) return 'few';
+    return 'other';
+  }
+
   function createI18n(dict) {
     dict = dict || {};
 
@@ -25,8 +32,14 @@
       return typeof v === 'string' ? fill(v, args) : '[' + key + ']';
     };
 
-    // Plural: `clave_one` si n === 1, `clave_other` si no; `{n}` lleva el número.
-    const tn = (key, n, args) => t(key + (n === 1 ? '_one' : '_other'), Object.assign({ n }, args || {}));
+    // Plural: `clave_one` si n === 1, `clave_other` si no; `{n}` lleva el número. El polaco usa
+    // además `clave_few` (como `plural_category` de Rust), y `clave_other` si esa falta.
+    const lang = dict['$meta.language'] || 'en';
+    const tn = (key, n, args) => {
+      let form = pluralCategory(lang, n);
+      if (form === 'few' && typeof dict[key + '_few'] !== 'string') form = 'other';
+      return t(key + '_' + form, Object.assign({ n }, args || {}));
+    };
 
     // Rellena el marcado estático: [data-i18n] (texto), [data-i18n-title] y [data-i18n-placeholder].
     // Se llama una vez al cargar; los textos que cambian usan `t` / `tn`.
@@ -40,7 +53,7 @@
       if (lang && typeof document !== 'undefined') document.documentElement.lang = lang;
     };
 
-    return { dict, language: dict['$meta.language'] || 'en', t, tn, apply };
+    return { dict, language: lang, t, tn, apply };
   }
 
   const EMBEDDED = /*I18N_JSON*/{};

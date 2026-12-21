@@ -5,7 +5,8 @@
 //! para que un test lo detecte antes que el usuario.
 //!
 //! Claves con puntos (`menu.file.open`), marcadores con nombre (`{path}`) y plurales con dos
-//! claves (`units.file_one` / `units.file_other`). Las listas (`lint.vague_link_words`) se
+//! claves (`units.file_one` / `units.file_other`; el polaco añade `units.file_few`, ver
+//! `plural_category`). Las listas (`lint.vague_link_words`) se
 //! unen entre todos los idiomas: miran el contenido de la página, no la interfaz.
 
 use std::collections::BTreeMap;
@@ -267,9 +268,29 @@ pub fn tr(key: &str, args: &[(&str, &dyn Display)]) -> String {
     fill(&t(key), args)
 }
 
-/// Singular o plural: `key_one` si `n == 1`, `key_other` si no, con `{n}` sustituido.
+/// Forma de plural de `n` en el idioma `code`: `one` (n = 1), `few` o `other`. Solo el polaco
+/// tiene `few`: los números que acaban en 2, 3 o 4, salvo 12, 13 y 14 («3 pliki», «5 plików»).
+/// Su `many` de CLDR es la forma de las claves `_other`.
+pub fn plural_category(code: &str, n: usize) -> &'static str {
+    if n == 1 {
+        "one"
+    } else if code == "pl" && (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
+        "few"
+    } else {
+        "other"
+    }
+}
+
+/// Singular o plural: `key_one` si `n == 1`, `key_few` si el idioma activo tiene esa forma para
+/// `n` y la clave (si no, `key_other`), y `key_other` en lo demás, con `{n}` sustituido. `_few` se
+/// busca solo en el idioma activo: el inglés de respaldo no la tiene.
 pub fn tn(key: &str, n: usize) -> String {
-    let full = format!("{key}_{}", if n == 1 { "one" } else { "other" });
+    let few = format!("{key}_few");
+    let full = with_active(|d| match plural_category(d.code(), n) {
+        "one" => format!("{key}_one"),
+        "few" if d.get(&few).is_some() => few,
+        _ => format!("{key}_other"),
+    });
     fill(&t(&full), &[("n", &n)])
 }
 
@@ -510,7 +531,9 @@ mod tests {
         for (code, json) in LANGUAGES {
             let d = Dict::parse(json).unwrap_or_else(|e| panic!("{code}: {e}"));
             assert_eq!(d.code(), *code);
-            let keys: BTreeSet<&str> = d.keys().collect();
+            // Las `_few` solo existen en los idiomas que tienen esa forma (el polaco): no cuentan
+            // como sobrantes; `every_few_key_has_its_other` mira que tengan su `_other`.
+            let keys: BTreeSet<&str> = d.keys().filter(|k| !k.ends_with("_few")).collect();
             let missing: Vec<_> = en_keys.difference(&keys).collect();
             let extra: Vec<_> = keys.difference(&en_keys).collect();
             assert!(missing.is_empty() && extra.is_empty(), "{code}: faltan {missing:?}, sobran {extra:?}");
@@ -525,6 +548,36 @@ mod tests {
                     assert!(d.get(&format!("{base}_other")).is_some(), "{code}: {key} sin _other");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn every_few_key_has_its_other() {
+        for (code, json) in LANGUAGES {
+            let d = Dict::parse(json).unwrap();
+            for key in d.keys() {
+                if let Some(base) = key.strip_suffix("_few") {
+                    assert!(d.get(&format!("{base}_other")).is_some(), "{code}: {key} sin _other");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn polish_plural_categories() {
+        for n in [1] {
+            assert_eq!(plural_category("pl", n), "one", "pl {n}");
+        }
+        for n in [2, 3, 4, 22, 102, 1002] {
+            assert_eq!(plural_category("pl", n), "few", "pl {n}");
+        }
+        for n in [0, 5, 11, 12, 13, 14, 21, 25, 112] {
+            assert_eq!(plural_category("pl", n), "other", "pl {n}");
+        }
+        for code in ["es", "en"] {
+            assert_eq!(plural_category(code, 1), "one");
+            assert_eq!(plural_category(code, 2), "other");
+            assert_eq!(plural_category(code, 0), "other");
         }
     }
 
