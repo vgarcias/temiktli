@@ -1108,6 +1108,105 @@ impl Document {
         Ok(new)
     }
 
+    /// `html` con una fila vacía más en la tabla de `target` («+ Fila» en Propiedades), y la
+    /// clave estructural de esa fila en el resultado. `target` es una `table` (la fila va tras
+    /// la última de su último cuerpo), una `tr` o una celda (tras su fila). Si la fila de
+    /// referencia es de `thead` o `tfoot`, la nueva va al principio del cuerpo (o, sin cuerpo,
+    /// tras el `</thead>` o antes del `<tfoot>`). Lleva tantas `<td></td>` como columnas ocupa
+    /// la fila de referencia (con su `colspan`), la sangría del elemento junto al que va y el
+    /// salto de línea de la página; en una tabla escrita en una línea, va en esa línea. El
+    /// elemento junto al que se escribe tiene que tener su etiqueta de cierre escrita.
+    pub fn with_row_added(&self, html: &str, target: NodeId) -> Result<(String, Vec<usize>), String> {
+        let refuse = || t("command.cannot_add_row");
+        let tag = self.tag(target).ok_or_else(|| t("source.element_detached"))?;
+        let elements = |id: NodeId| -> Vec<NodeId> { (0..self.child_count(id)).filter_map(|i| self.child_at(id, i)).collect() };
+        let tagged = |id: NodeId, want: &[&str]| self.tag(id).is_some_and(|t| want.contains(&t.as_str()));
+        let rows = |section: NodeId| -> Vec<NodeId> { elements(section).into_iter().filter(|&r| tagged(r, &["tr"])).collect() };
+        let row = match tag.as_str() {
+            "tr" => target,
+            "td" | "th" => self.parent_and_index(target).map(|(p, _)| p).filter(|&p| tagged(p, &["tr"])).ok_or_else(refuse)?,
+            "table" => {
+                let sections = elements(target);
+                let last_of = |want: &str| sections.iter().rev().filter(|&&s| tagged(s, &[want])).find_map(|&s| rows(s).last().copied());
+                last_of("tbody").or_else(|| last_of("thead")).or_else(|| last_of("tfoot")).ok_or_else(refuse)?
+            }
+            _ => return Err(refuse()),
+        };
+        let section = self.parent_and_index(row).map(|(p, _)| p).ok_or_else(refuse)?;
+        let table = self.parent_and_index(section).map(|(p, _)| p).filter(|&t| tagged(t, &["table"])).ok_or_else(refuse)?;
+        let columns: usize = elements(row)
+            .into_iter()
+            .filter(|&c| tagged(c, &["td", "th"]))
+            .map(|c| self.attr(c, "colspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 1000))
+            .sum::<usize>()
+            .max(1);
+
+        let index = self.source_index(html).ok_or_else(refuse)?;
+        // Dónde se escribe: tras un elemento (`after`) o antes de uno (`before`).
+        enum At {
+            After(NodeId),
+            Before(NodeId),
+        }
+        let mut new_tbody = false;
+        let at = if tagged(section, &["thead", "tfoot"]) {
+            let sections = elements(table);
+            match sections.iter().copied().find(|&s| tagged(s, &["tbody"])) {
+                Some(body) => At::Before(rows(body).first().copied().ok_or_else(refuse)?),
+                None => {
+                    new_tbody = true;
+                    if tagged(section, &["thead"]) { At::After(section) } else { At::Before(section) }
+                }
+            }
+        } else {
+            At::After(row)
+        };
+        let anchor = match at {
+            At::After(id) | At::Before(id) => id,
+        };
+        let open = index.tag_range(anchor).ok_or_else(refuse)?;
+        if let At::After(id) = at {
+            let outer = index.outer_range(id).ok_or_else(refuse)?;
+            let inner = index.inner_range(id).ok_or_else(refuse)?;
+            if !html[inner.end..outer.end].starts_with("</") {
+                return Err(t("command.row_needs_end_tag"));
+            }
+        }
+        // La sangría: lo que hay entre el principio de la línea y el elemento, si solo son
+        // espacios o tabuladores; si no (tabla en una línea), la fila va en la misma línea.
+        let line_start = html[..open.start].rfind('\n').map_or(0, |i| i + 1);
+        let lead = &html[line_start..open.start];
+        let own_line = line_start > 0 && lead.chars().all(|c| c == ' ' || c == '\t');
+        let nl = if html.contains("\r\n") { "\r\n" } else { "\n" };
+        let row_text = format!("<tr>{}</tr>", "<td></td>".repeat(columns));
+        let (pos, text, row_offset) = match at {
+            At::After(id) => {
+                let end = index.outer_range(id).ok_or_else(refuse)?.end;
+                if own_line { (end, format!("{nl}{lead}{row_text}"), nl.len() + lead.len()) } else { (end, row_text.clone(), 0) }
+            }
+            At::Before(_) => {
+                if own_line { (open.start, format!("{row_text}{nl}{lead}"), 0) } else { (open.start, row_text.clone(), 0) }
+            }
+        };
+
+        let mut new = String::with_capacity(html.len() + text.len());
+        new.push_str(&html[..pos]);
+        new.push_str(&text);
+        new.push_str(&html[pos..]);
+
+        let expected = self.element_tree().len() + 1 + columns + usize::from(new_tbody);
+        if !reparses_unchanged(&new, expected, self.dialect()) {
+            return Err(refuse());
+        }
+        let after = self.reparsed(&new).ok_or_else(refuse)?;
+        let new_index = after.source_index(&new).ok_or_else(refuse)?;
+        let id = new_index.spans.iter().find(|s| s.tag.start == pos + row_offset).map(|s| s.id).ok_or_else(refuse)?;
+        if after.tag(id).as_deref() != Some("tr") {
+            return Err(refuse());
+        }
+        let key = after.structural_key(id).ok_or_else(refuse)?;
+        Ok((new, key))
+    }
+
     /// `html` sin la etiqueta de inicio ni la de cierre de `target`: su interior queda en su
     /// lugar, tal cual. Se rechaza `html`/`head`/`body`, un elemento vacío por definición o sin
     /// interior localizable, un hijo elemento que no puede ir en el padre (`unwrap_allowed`,
@@ -2167,5 +2266,83 @@ mod tests {
         let pre = "<html><body><pre>a<div>b</div></pre></body></html>";
         assert_eq!(retag(pre, "pre", "p"), Err(t!("command.cannot_retag", tag = "pre", to = "p")));
         assert_eq!(RETAG_TAGS, ["p", "h1", "h2", "h3", "h4", "h5", "h6", "pre"]);
+    }
+
+    // ---------- «+ Fila» en una tabla ----------
+
+    fn page(body: &str) -> String {
+        format!("<!DOCTYPE html>\n<html><head><title>t</title></head>\n<body>\n{body}\n</body></html>\n")
+    }
+
+    /// Añade una fila desde el `n`-ésimo elemento `tag_of` y comprueba que la clave devuelta
+    /// es una `<tr>` del resultado.
+    fn add_row(src: &str, tag_of: &str, n: usize) -> Result<String, String> {
+        let doc = Document::parse(src);
+        let html = doc.to_saved_html().html;
+        let mut ids: Vec<NodeId> = doc.element_tree().iter().map(|&(id, _)| id).filter(|&i| doc.tag(i).as_deref() == Some(tag_of)).collect();
+        let target = ids.remove(n);
+        let (new, key) = doc.with_row_added(&html, target)?;
+        let after = Document::parse(&new);
+        let row = after.node_at_key(&key).expect("la clave apunta a un elemento");
+        assert_eq!(after.tag(row).as_deref(), Some("tr"), "{new}");
+        assert!(after.text_content(row).is_empty(), "la fila nueva está vacía: {new}");
+        Ok(new)
+    }
+
+    #[test]
+    fn row_added_after_the_row_of_the_cell_with_its_columns_and_indent() {
+        let table = "<table>\n  <tr><td>a</td><td colspan=\"2\">b</td></tr>\n  <tr><td>c</td><td>d</td><td>e</td></tr>\n</table>";
+        let want = "<table>\n  <tr><td>a</td><td colspan=\"2\">b</td></tr>\n  <tr><td></td><td></td><td></td></tr>\n  <tr><td>c</td><td>d</td><td>e</td></tr>\n</table>";
+        assert_eq!(add_row(&page(table), "td", 1).unwrap(), page(want));
+        // Con la fila seleccionada, lo mismo.
+        assert_eq!(add_row(&page(table), "tr", 0).unwrap(), page(want));
+    }
+
+    #[test]
+    fn row_added_at_the_end_with_the_table_selected() {
+        let table = "<table>\n  <tr><td>a</td></tr>\n  <tr><td>b</td></tr>\n</table>";
+        let want = "<table>\n  <tr><td>a</td></tr>\n  <tr><td>b</td></tr>\n  <tr><td></td></tr>\n</table>";
+        assert_eq!(add_row(&page(table), "table", 0).unwrap(), page(want));
+        // Con `tbody` y `tfoot` escritos: tras la última fila del cuerpo, no del pie.
+        let table = "<table>\n  <tbody>\n    <tr><td>a</td></tr>\n  </tbody>\n  <tfoot>\n    <tr><td>f</td></tr>\n  </tfoot>\n</table>";
+        let want = "<table>\n  <tbody>\n    <tr><td>a</td></tr>\n    <tr><td></td></tr>\n  </tbody>\n  <tfoot>\n    <tr><td>f</td></tr>\n  </tfoot>\n</table>";
+        assert_eq!(add_row(&page(table), "table", 0).unwrap(), page(want));
+    }
+
+    #[test]
+    fn a_header_or_footer_row_adds_a_body_row_with_td() {
+        let table = "<table>\n  <thead>\n    <tr><th>h</th><th>i</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>a</td><td>b</td></tr>\n  </tbody>\n</table>";
+        let want = "<table>\n  <thead>\n    <tr><th>h</th><th>i</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td><td></td></tr>\n    <tr><td>a</td><td>b</td></tr>\n  </tbody>\n</table>";
+        assert_eq!(add_row(&page(table), "th", 0).unwrap(), page(want));
+        // Sin cuerpo: justo tras el `</thead>`…
+        let table = "<table>\n  <thead>\n    <tr><th>h</th></tr>\n  </thead>\n</table>";
+        let want = "<table>\n  <thead>\n    <tr><th>h</th></tr>\n  </thead>\n  <tr><td></td></tr>\n</table>";
+        assert_eq!(add_row(&page(table), "th", 0).unwrap(), page(want));
+        // …o justo antes del `<tfoot>`.
+        let table = "<table>\n  <tfoot>\n    <tr><td>f</td></tr>\n  </tfoot>\n</table>";
+        let want = "<table>\n  <tr><td></td></tr>\n  <tfoot>\n    <tr><td>f</td></tr>\n  </tfoot>\n</table>";
+        assert_eq!(add_row(&page(table), "td", 0).unwrap(), page(want));
+    }
+
+    #[test]
+    fn a_row_of_th_in_the_body_adds_td_on_the_same_line() {
+        let table = "<table><tr><th>a</th><th>b</th></tr></table>";
+        let want = "<table><tr><th>a</th><th>b</th></tr><tr><td></td><td></td></tr></table>";
+        assert_eq!(add_row(&page(table), "th", 1).unwrap(), page(want));
+    }
+
+    #[test]
+    fn row_added_with_crlf_and_tabs() {
+        let src = "<html><body>\r\n<table>\r\n\t<tr><td>a</td></tr>\r\n</table>\r\n</body></html>";
+        let want = "<html><body>\r\n<table>\r\n\t<tr><td>a</td></tr>\r\n\t<tr><td></td></tr>\r\n</table>\r\n</body></html>";
+        assert_eq!(add_row(src, "td", 0).unwrap(), want);
+    }
+
+    #[test]
+    fn row_added_is_refused_without_end_tag_rows_or_a_table() {
+        let open = "<table>\n  <tr><td>a</td>\n  <tr><td>b</td></tr>\n</table>";
+        assert_eq!(add_row(&page(open), "td", 0), Err(t("command.row_needs_end_tag")));
+        assert_eq!(add_row(&page("<table></table>"), "table", 0), Err(t("command.cannot_add_row")));
+        assert_eq!(add_row(&page("<p>x</p>"), "p", 0), Err(t("command.cannot_add_row")));
     }
 }
