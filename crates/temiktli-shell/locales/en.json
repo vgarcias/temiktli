@@ -632,7 +632,8 @@
     "unclosed_paren": "the parenthesis on line {line} is never closed",
     "unexpected": "“{ch}” on line {line} does not belong there",
     "trailing_comma": "there is an extra comma on line {line}",
-    "empty": "there is nothing to format"
+    "empty": "there is nothing to format",
+    "too_deep": "line {line} nests too many levels"
   },
   "status": {
   "indent_failed": "Could not indent: {what}",
@@ -892,10 +893,10 @@
   },
 
   "step": {
-  "indent_css": "Indent CSS",
-  "minify_css": "Minify CSS",
-  "indent_json": "Indent JSON",
-  "minify_json": "Minify JSON",
+    "indent_css": "Indent CSS",
+    "minify_css": "Minify CSS",
+    "indent_json": "Indent JSON",
+    "minify_json": "Minify JSON",
     "replace_in_tabs": "Replace in open tabs",
     "duplicate": "Duplicate: {tag}",
     "wrap": "Wrap in div: {tag}",

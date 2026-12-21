@@ -632,7 +632,8 @@
     "unclosed_paren": "nawias w wierszu {line} nie jest zamknięty",
     "unexpected": "„{ch}” w wierszu {line} nie pasuje w tym miejscu",
     "trailing_comma": "w wierszu {line} jest zbędny przecinek",
-    "empty": "nie ma czego formatować"
+    "empty": "nie ma czego formatować",
+    "too_deep": "wiersz {line} ma zbyt wiele poziomów zagnieżdżenia"
   },
   "status": {
   "indent_failed": "Nie udało się wciąć: {what}",
@@ -892,10 +893,10 @@
   },
 
   "step": {
-  "indent_css": "Wcięcia CSS",
-  "minify_css": "Minimalizacja CSS",
-  "indent_json": "Wcięcia JSON",
-  "minify_json": "Minimalizacja JSON",
+    "indent_css": "Wcięcia CSS",
+    "minify_css": "Minimalizacja CSS",
+    "indent_json": "Wcięcia JSON",
+    "minify_json": "Minimalizacja JSON",
     "replace_in_tabs": "Zamień w otwartych kartach",
     "duplicate": "Duplikuj: {tag}",
     "wrap": "Otocz elementem div: {tag}",

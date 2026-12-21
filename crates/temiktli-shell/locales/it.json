@@ -632,7 +632,8 @@
     "unclosed_paren": "la parentesi della riga {line} non viene chiusa",
     "unexpected": "«{ch}» alla riga {line} non va lì",
     "trailing_comma": "c’è una virgola di troppo alla riga {line}",
-    "empty": "non c’è nulla da formattare"
+    "empty": "non c’è nulla da formattare",
+    "too_deep": "la riga {line} annida troppi livelli"
   },
   "status": {
   "indent_failed": "Impossibile indentare: {what}",
@@ -892,10 +893,10 @@
   },
 
   "step": {
-  "indent_css": "Indenta CSS",
-  "minify_css": "Minimizza CSS",
-  "indent_json": "Indenta JSON",
-  "minify_json": "Minimizza JSON",
+    "indent_css": "Indenta CSS",
+    "minify_css": "Minimizza CSS",
+    "indent_json": "Indenta JSON",
+    "minify_json": "Minimizza JSON",
     "replace_in_tabs": "Sostituisci nelle schede aperte",
     "duplicate": "Duplica: {tag}",
     "wrap": "Racchiudi in un div: {tag}",

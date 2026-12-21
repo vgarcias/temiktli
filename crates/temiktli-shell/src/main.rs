@@ -1694,6 +1694,8 @@ type InnerShown = (Option<String>, bool);
 enum Formatted {
     /// No sabe formatear su lenguaje.
     Unsupported,
+    /// Una página de servidor: como en el lienzo, no se reformatea.
+    ServerPage,
     /// Ya estaba así.
     Same,
     /// No se entiende: no se toca.
@@ -1710,6 +1712,7 @@ fn format_tab(rel: &str, text: &str, minify: bool) -> Formatted {
             if minify { temiktli_core::minify_css(text, flavor) } else { temiktli_core::indent_css(text, flavor, 0) }.map(|t| (t, Vec::new()))
         }
         filekind::Lang::Json => if minify { temiktli_core::minify_json(text) } else { temiktli_core::indent_json(text) }.map(|t| (t, Vec::new())),
+        filekind::Lang::Html if site::is_server_page(rel) => return Formatted::ServerPage,
         filekind::Lang::Html => {
             let out = if minify { temiktli_core::minify_html(text) } else { temiktli_core::indent_html(text) };
             Ok((out.text, out.skipped))
@@ -1750,6 +1753,7 @@ fn problem_text(e: &FormatError) -> String {
         FormatProblem::Unexpected(c) => t!("format.unexpected", ch = c, line = line),
         FormatProblem::TrailingComma => t!("format.trailing_comma", line = line),
         FormatProblem::Empty => t("format.empty"),
+        FormatProblem::TooDeep => t!("format.too_deep", line = line),
     }
 }
 
@@ -3963,6 +3967,7 @@ impl App {
         let before = self.text_files[i].text.len();
         self.status = match format_tab(&rel, &self.text_files[i].text, minify) {
             Formatted::Unsupported => t("menu.review.format_unavailable"),
+            Formatted::ServerPage => t("status.server_not_available"),
             Formatted::Same => t!("status.reformat_nothing", done = done),
             Formatted::Failed(e) => format_failed(minify, &e),
             Formatted::Changed(new, skipped) => {
@@ -6355,6 +6360,17 @@ pub(crate) mod tests {
         assert_eq!(problem_text(&e), t!("format.trailing_comma", line = 2));
         let Formatted::Failed(e) = format_tab("a.css", "a{b:'c}", false) else { panic!("se formateó") };
         assert_eq!(problem_text(&e), t!("format.unclosed_string", line = 1));
+        let deep = format!("{}1{}", "[".repeat(300), "]".repeat(300));
+        let Formatted::Failed(e) = format_tab("a.json", &deep, true) else { panic!("se formateó") };
+        assert_eq!(problem_text(&e), t!("format.too_deep", line = 1));
+        assert!(!problem_text(&e).contains("format.too_deep"), "falta el texto: {}", problem_text(&e));
+    }
+
+    #[test]
+    fn a_server_page_tab_is_not_formatted() {
+        assert!(matches!(format_tab("a.aspx", "<p>a</p>\n<p>b</p>", true), Formatted::ServerPage));
+        assert!(matches!(format_tab("x/b.Master", "<p>a</p>", false), Formatted::ServerPage));
+        assert!(matches!(format_tab("a.html", "<p>a</p>\n<p>b</p>", true), Formatted::Changed(..)));
     }
 
     #[test]

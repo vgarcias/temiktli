@@ -632,7 +632,8 @@
     "unclosed_paren": "el paréntesis de la línea {line} no se cierra",
     "unexpected": "«{ch}» en la línea {line} no cabe ahí",
     "trailing_comma": "sobra una coma en la línea {line}",
-    "empty": "no hay nada que formatear"
+    "empty": "no hay nada que formatear",
+    "too_deep": "la línea {line} anida demasiados niveles"
   },
   "status": {
   "indent_failed": "No se pudo indentar: {what}",
@@ -892,18 +893,18 @@
   },
 
   "step": {
-  "indent_css": "Sangrar CSS",
-  "minify_css": "Minimizar CSS",
-  "indent_json": "Sangrar JSON",
-  "minify_json": "Minimizar JSON",
+    "indent_css": "Indentar CSS",
+    "minify_css": "Reducir CSS",
+    "indent_json": "Indentar JSON",
+    "minify_json": "Reducir JSON",
     "replace_in_tabs": "Reemplazar en las pestañas abiertas",
     "duplicate": "Duplicar: {tag}",
     "wrap": "Envolver con div: {tag}",
     "unwrap": "Quitar etiqueta: {tag}",
     "type_code": "Escribir en el código",
     "clean_html": "Limpiar HTML",
-    "indent_html": "Sangrar HTML",
-    "minify_html": "Minimizar HTML",
+    "indent_html": "Indentar HTML",
+    "minify_html": "Reducir HTML",
     "fix_issue": "Corregir: {issue}",
     "page_props": "Propiedades de la página",
     "add_style_block": "Añadir bloque de estilo",

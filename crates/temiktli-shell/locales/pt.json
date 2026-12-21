@@ -632,7 +632,8 @@
     "unclosed_paren": "o parêntese da linha {line} não é fechado",
     "unexpected": "«{ch}» na linha {line} não cabe ali",
     "trailing_comma": "sobra uma vírgula na linha {line}",
-    "empty": "não há nada para formatar"
+    "empty": "não há nada para formatar",
+    "too_deep": "a linha {line} aninha níveis demais"
   },
   "status": {
   "indent_failed": "Não foi possível indentar: {what}",
@@ -892,10 +893,10 @@
   },
 
   "step": {
-  "indent_css": "Indentar CSS",
-  "minify_css": "Minimizar CSS",
-  "indent_json": "Indentar JSON",
-  "minify_json": "Minimizar JSON",
+    "indent_css": "Indentar CSS",
+    "minify_css": "Minimizar CSS",
+    "indent_json": "Indentar JSON",
+    "minify_json": "Minimizar JSON",
     "replace_in_tabs": "Substituir nas abas abertas",
     "duplicate": "Duplicar: {tag}",
     "wrap": "Envolver com div: {tag}",

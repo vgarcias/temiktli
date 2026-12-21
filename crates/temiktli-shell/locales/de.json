@@ -632,7 +632,8 @@
     "unclosed_paren": "die runde Klammer in Zeile {line} wird nicht geschlossen",
     "unexpected": "„{ch}“ in Zeile {line} gehört dort nicht hin",
     "trailing_comma": "in Zeile {line} ist ein Komma zu viel",
-    "empty": "es gibt nichts zu formatieren"
+    "empty": "es gibt nichts zu formatieren",
+    "too_deep": "Zeile {line} ist zu tief verschachtelt"
   },
   "status": {
   "indent_failed": "Einrücken nicht möglich: {what}",
@@ -892,10 +893,10 @@
   },
 
   "step": {
-  "indent_css": "CSS einrücken",
-  "minify_css": "CSS minimieren",
-  "indent_json": "JSON einrücken",
-  "minify_json": "JSON minimieren",
+    "indent_css": "CSS einrücken",
+    "minify_css": "CSS minimieren",
+    "indent_json": "JSON einrücken",
+    "minify_json": "JSON minimieren",
     "replace_in_tabs": "In geöffneten Tabs ersetzen",
     "duplicate": "Duplizieren: {tag}",
     "wrap": "Mit div umschließen: {tag}",
