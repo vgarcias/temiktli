@@ -829,6 +829,7 @@
     "template_pages_failed": " ⚠ not updated: {list}",
     "library_pages_updated": " · pages updated (unsaved): {n}",
     "library_nested": " ⚠ A library item can't contain another one: the pages were not updated",
+    "library_full_page": " ⚠ A library item is a piece of a page, without <html>, <head> or <body>: the pages were not updated",
     "warning_prefix": "⚠ ",
     "startup_open_failed": "⚠ Could not open {path}: {error}",
     "opened": "Opened: {path}",

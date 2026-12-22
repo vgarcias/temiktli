@@ -30,7 +30,7 @@ pub struct LinkRef {
 /// etiquetas (no `data-href`, ni texto suelto); en CSS, `url(...)` y `@import "…"`.
 pub fn scan(text: &str, kind: Kind) -> Vec<LinkRef> {
     match kind {
-        Kind::Html => scan_html(text),
+        Kind::Html => scan_html(text, false),
         Kind::Css => scan_css(text),
     }
 }
@@ -60,7 +60,9 @@ fn step(text: &str, i: usize) -> usize {
     block_end(text, i).unwrap_or(i + 1)
 }
 
-fn scan_html(text: &str) -> Vec<LinkRef> {
+/// Los `href` y `src` y, si `all`, lo demás que lleva una ruta: `poster`, `background`, `action`,
+/// `data`, cada imagen de `srcset` y los `url()` de `style`.
+fn scan_html(text: &str, all: bool) -> Vec<LinkRef> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -126,8 +128,26 @@ fn scan_html(text: &str) -> Vec<LinkRef> {
                 }
             };
             // Un valor con código de servidor no se sabe a dónde apunta: ni se lee ni se reescribe.
-            if (name == "href" || name == "src") && !text[start..end].contains("<%") {
-                push_ref(&mut out, text, start, end);
+            if text[start..end].contains("<%") {
+                continue;
+            }
+            match name.as_str() {
+                "href" | "src" => push_ref(&mut out, text, start, end),
+                "poster" | "background" | "action" | "data" if all => push_ref(&mut out, text, start, end),
+                "style" if all => {
+                    out.extend(scan_css(&text[start..end]).into_iter().map(|r| LinkRef { start: start + r.start, end: start + r.end, ..r }));
+                }
+                "srcset" if all => {
+                    // «ruta tamaño, ruta tamaño»: una coma dentro de una ruta no lleva espacio detrás.
+                    let mut at = start;
+                    for part in text[start..end].split_inclusive(", ") {
+                        let lead = part.len() - part.trim_start().len();
+                        let url = part.trim_start().split(|c: char| c.is_ascii_whitespace()).next().unwrap_or("").trim_end_matches(',');
+                        push_ref(&mut out, text, at + lead, at + lead + url.len());
+                        at += part.len();
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -185,6 +205,11 @@ fn scan_css(text: &str) -> Vec<LinkRef> {
 /// decodificado. `None` si no es un archivo del sitio: URL con esquema, `//host`, solo un
 /// ancla, vacío o una ruta que sube por encima de la raíz.
 pub fn resolve(from_rel: &str, value: &str) -> Option<String> {
+    resolve_parts(from_rel, value).filter(|parts| !parts.is_empty()).map(|parts| parts.join("/"))
+}
+
+/// `resolve` por carpetas; vacío si apunta a la raíz del sitio.
+fn resolve_parts(from_rel: &str, value: &str) -> Option<Vec<String>> {
     let v = value.trim().split(['?', '#']).next().unwrap_or("");
     if v.is_empty() || v.starts_with("//") || v.contains('\\') {
         return None;
@@ -212,7 +237,7 @@ pub fn resolve(from_rel: &str, value: &str) -> Option<String> {
             s => parts.push(s),
         }
     }
-    (!parts.is_empty()).then(|| parts.join("/"))
+    Some(parts.into_iter().map(str::to_string).collect())
 }
 
 fn percent_decode(s: &str) -> Option<String> {
@@ -265,7 +290,11 @@ pub fn retarget(
 /// a lo mismo cuando el texto pase a estar en `from_new` (p. ej. una plantilla de
 /// `Templates/base.dwt` copiada como `index.html`). Los que empiezan por `/` no cambian.
 pub fn rebase(text: &str, kind: Kind, from_old: &str, from_new: &str) -> (String, usize) {
-    rewrite(text, kind, from_old, from_new, |resolved| Some(resolved.to_string()))
+    let refs = match kind {
+        Kind::Html => scan_html(text, true),
+        Kind::Css => scan_css(text),
+    };
+    rewrite_refs(text, refs, from_old, from_new, |resolved| Some(resolved.to_string()))
 }
 
 /// Reescribe cada enlace que, visto desde `from_old`, apunta a una ruta para la que `target`
@@ -278,11 +307,23 @@ fn rewrite(
     from_new: &str,
     target: impl Fn(&str) -> Option<String>,
 ) -> (String, usize) {
+    rewrite_refs(text, scan(text, kind), from_old, from_new, target)
+}
+
+/// `rewrite` sobre los enlaces `refs` de `text`, en orden.
+fn rewrite_refs(
+    text: &str,
+    refs: Vec<LinkRef>,
+    from_old: &str,
+    from_new: &str,
+    target: impl Fn(&str) -> Option<String>,
+) -> (String, usize) {
     let mut out = text.to_string();
     let mut changed = 0;
     // De atrás hacia delante: reescribir un valor no mueve los rangos de los anteriores.
-    for r in scan(text, kind).into_iter().rev() {
-        let Some(resolved) = resolve(from_old, &r.value) else { continue };
+    for r in refs.into_iter().rev() {
+        // La raíz del sitio (`../` desde una subcarpeta) es la ruta vacía.
+        let Some(resolved) = resolve_parts(from_old, &r.value).map(|parts| parts.join("/")) else { continue };
         let Some(target) = target(&resolved) else { continue };
         let suffix = &r.value[r.value.find(['?', '#']).unwrap_or(r.value.len())..];
         let lead = r.value.trim_start();
@@ -292,8 +333,16 @@ fn rewrite(
             format!("/{}", encode_path(&target))
         } else {
             let rel = relative_from(from_new, &target);
-            let dot = if lead.starts_with("./") && !rel.starts_with("../") { "./" } else { "" };
+            let dot = if lead.starts_with("./") && !rel.starts_with("..") && !rel.is_empty() { "./" } else { "" };
             format!("{dot}{}", encode_path(&rel))
+        };
+        // Una carpeta escrita con su barra la conserva; la del propio archivo es `./`.
+        let written = lead[..lead.find(['?', '#']).unwrap_or(lead.len())].trim_end();
+        let folder = target.is_empty() || written.ends_with('/');
+        let path = match path.as_str() {
+            "" => "./".to_string(),
+            p if folder && !p.ends_with('/') => format!("{p}/"),
+            _ => path,
         };
         let value = format!("{path}{suffix}");
         if value != r.value {
@@ -315,6 +364,11 @@ pub fn href_from(from: &str, target: &str) -> String {
 fn relative_from(from: &str, target: &str) -> String {
     let mut dirs: Vec<&str> = from.split('/').collect();
     dirs.pop();
+    // Hacia una carpeta que contiene a `from` (o la suya): solo hay que subir.
+    let up: Vec<&str> = target.split('/').filter(|p| !p.is_empty()).collect();
+    if up.len() <= dirs.len() && up.iter().zip(&dirs).all(|(a, b)| a.eq_ignore_ascii_case(b)) {
+        return vec![".."; dirs.len() - up.len()].join("/");
+    }
     let parts: Vec<&str> = target.split('/').collect();
     let common = dirs
         .iter()
@@ -380,13 +434,13 @@ mod tests {
         assert_eq!(n, 1);
         assert_eq!(out, PLAIN_HTML.replace("src=\"img/a b.png\"", "src=\"blog/img/n.png\""));
         let (out, n) = rebase(PLAIN_HTML, Kind::Html, "blog/p.html", "x/y/p.html");
-        assert_eq!(n, 8);
+        assert_eq!(n, 10);
         let expected = concat!(
             "<!DOCTYPE html><html><head><link href=\"../../blog/css/a.css?v=1\" rel=stylesheet>",
             "<style>@import 'x.css'; body { background: url(img/bg.png) } p::after { content: \"<b>\" }</style>",
             "<script src='../../blog/js/app.js'></script><script>var s = \"<a href='../../blog/no.html'>\"; if (a < b) { x = '>'; }</script>",
             "</head><body><!-- <a href=\"viejo.html\"> -->\n",
-            "<a href = '../../blog/b.html#x'>b</a> <a data-href=\"no.html\" href=../../blog/c.html>c</a> <img src=\"../../blog/img/a%20b.png\" srcset=\"img/a.png 1x, img/b.png 2x\">",
+            "<a href = '../../blog/b.html#x'>b</a> <a data-href=\"no.html\" href=../../blog/c.html>c</a> <img src=\"../../blog/img/a%20b.png\" srcset=\"../../blog/img/a.png 1x, ../../blog/img/b.png 2x\">",
             "<a href=\"\">v</a><a href>w</a><p title=\"1 > 0\"><img SRC=\"../../blog/IMG/Z.png\" alt=ñandú></p><br/><a href=\"https://x.example/\">e</a>",
             "<a href=\"../../blog/unterminated.html"
         );
@@ -597,6 +651,22 @@ mod tests {
         }
         // `data-href` no es `href`; el texto fuera de etiquetas no cuenta.
         assert!(values(r#"<div data-href="x">href="y"</div>"#, Kind::Html).is_empty());
+    }
+
+    #[test]
+    fn rebase_moves_every_kind_of_link() {
+        let item = "<a href=\"../\">i</a><a href=\"../blog/\">b</a><a href=\"#top\">t</a><video poster=\"../img/p.png\"></video>\
+            <table background=\"../img/f.gif\"></table><form action=\"../envia.php?a=1\"></form>\
+            <div style=\"color:red;background:url('../img/a.png')\" title=\"url(../img/no.png)\"></div>\
+            <img srcset=\"../img/a.png 1x, ../img/b.png 2x\" src=\"https://x.example/a.png\">";
+        let to = |from: &str, to: &str, text: &str| rebase(text, Kind::Html, from, to).0;
+        let root = to("Library/pie.lbi", "index.html", item);
+        assert_eq!(root, item.replace("\"../\"", "\"./\"").replace("../blog", "blog").replace("../img/no", "NO").replace("../img", "img").replace("NO", "../img/no").replace("../envia", "envia"));
+        assert_eq!(to("index.html", "Library/pie.lbi", &root), item, "y de vuelta");
+        assert_eq!(to("Library/pie.lbi", "blog/x.html", item), item.replace("../blog/", "./"), "misma profundidad");
+        assert!(to("Library/pie.lbi", "a/b/x.html", item).contains("url('../../img/a.png')"));
+        // Los que se comprueban y los que sigue un renombrado son los de siempre.
+        assert_eq!(scan(item, Kind::Html).len(), 4);
     }
 
     #[test]

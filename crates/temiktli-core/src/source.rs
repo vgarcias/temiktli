@@ -483,33 +483,74 @@ impl SourceMap {
     ) -> Option<()> {
         let pe = &self.elems[&parent];
         let kinds = doc.children_kinds(parent);
-        let content_start = pe.start.as_ref().filter(|_| !is_void(&pe.tag)).map(|s| s.end);
-        let content_end = pe.start.as_ref().map(|_| pe.end_tag.as_ref().map_or(pe.extent_end, |r| r.start));
+        // Un `<body>` sin escribir (un fragmento, o una página que lo omite) empieza tras lo último
+        // de la cabecera y llega hasta el final.
+        let implicit_body = pe.start.is_none() && pe.tag == "body" && !doc.is_server();
+        let content_start = if implicit_body {
+            let head = doc.find_tag("head").map(|h| doc.children_kinds(h)).unwrap_or_default();
+            let last = head.iter().rev().find_map(|k| if let ChildKind::Elem(c) = k { self.elems.get(c) } else { None });
+            Some(last.map_or(0, |e| e.extent_end))
+        } else {
+            pe.start.as_ref().filter(|_| !is_void(&pe.tag)).map(|s| s.end)
+        };
+        let content_end = if implicit_body {
+            Some(pe.end_tag.as_ref().map_or(self.text.len(), |r| r.start))
+        } else {
+            pe.start.as_ref().map(|_| pe.end_tag.as_ref().map_or(pe.extent_end, |r| r.start))
+        };
 
         // `anchor`: dónde va un hermano nuevo que sigue justo tras lo anterior.
         // Si ya pasó texto, va al final de ese hueco: antes del siguiente elemento
         // original, o al final del contenido.
         let mut anchor = content_start;
         let mut after_text = false;
+        // Los comentarios que hay en el árbol desde `anchor`: su sitio en el texto se busca
+        // contándolos (`after_comments`).
+        let mut comments = 0;
+        let mut first = true;
         for (i, kind) in kinds.iter().enumerate() {
             match kind {
-                ChildKind::Other => return None,
+                ChildKind::Other if doc.is_server() => return None,
+                ChildKind::Other => {
+                    comments += 1;
+                    after_text = false;
+                }
                 ChildKind::Text => after_text = true,
                 ChildKind::Elem(c) => {
                     if let Some(ce) = self.elems.get(c).filter(|_| !moved.contains(c)) {
                         ce.start.as_ref()?;
                         anchor = Some(ce.extent_end);
                         after_text = false;
+                        comments = 0;
+                        first = false;
                         continue;
                     }
-                    let at = if after_text {
-                        let next = kinds[i + 1..].iter().find_map(|k| match k {
-                            ChildKind::Elem(c2) => self.elems.get(c2).filter(|_| !moved.contains(c2)),
-                            _ => None,
-                        });
-                        match next {
-                            Some(ne) => ne.start.as_ref()?.start,
-                            None => content_end?,
+                    let next = kinds[i + 1..].iter().find_map(|k| match k {
+                        ChildKind::Elem(c2) => self.elems.get(c2).filter(|_| !moved.contains(c2)),
+                        _ => None,
+                    });
+                    let limit = match next {
+                        Some(ne) => ne.start.as_ref().map(|s| s.start),
+                        None => content_end,
+                    };
+                    // Sin `<body>` escrito, el espacio que sigue a la cabecera no es suyo: lo que va
+                    // justo delante de su primer elemento se pega a él.
+                    let beside_next = implicit_body && first && comments == 0 && {
+                        let old = |k: &ChildKind| matches!(k, ChildKind::Elem(c) if self.elems.contains_key(c) && !moved.contains(c));
+                        kinds[i + 1..].iter().find(|k| !matches!(k, ChildKind::Elem(_)) || old(k)).is_some_and(old)
+                    };
+                    let at = if comments > 0 {
+                        let (after, before_next) = after_comments(self.text.get(anchor?..limit?)?, comments)?;
+                        anchor? + if after_text { before_next } else { after }
+                    } else if beside_next {
+                        limit?
+                    } else if after_text {
+                        // Antes del siguiente comentario, si lo hay en este hueco del árbol.
+                        let gap = kinds[i + 1..].iter().take_while(|k| !matches!(k, ChildKind::Elem(c) if self.elems.contains_key(c) && !moved.contains(c)));
+                        if gap.into_iter().any(|k| matches!(k, ChildKind::Other)) && !doc.is_server() {
+                            anchor? + after_comments(self.text.get(anchor?..limit?)?, 0)?.1
+                        } else {
+                            limit?
                         }
                     } else {
                         anchor?
@@ -527,6 +568,17 @@ impl SourceMap {
         }
         Some(())
     }
+}
+
+/// En `gap` (el texto entre dos elementos), dónde acaba el comentario número `n` (0: el principio)
+/// y dónde empieza el siguiente (o el final). `None` si no hay tantos.
+fn after_comments(gap: &str, n: usize) -> Option<(usize, usize)> {
+    let mut at = 0;
+    for _ in 0..n {
+        let start = at + gap[at..].find("<!--")?;
+        at = start + 4 + gap[start + 4..].find("-->")? + 3;
+    }
+    Some((at, gap[at..].find("<!--").map_or(gap.len(), |p| at + p)))
 }
 
 /// Cómo se escribe en `src` un elemento `child_tag` (su texto, `html`) que cae en `at` dentro
@@ -2214,13 +2266,65 @@ mod tests {
 
     #[test]
     fn unlocatable_target_falls_back_to_normalized() {
-        // Documento vacío: <body> es implícito y no hay dónde anclar la inserción.
-        let out = save("", |d, h| {
+        // `<tbody>` implícito: no hay dónde anclar una fila que va la primera.
+        let out = save("<table><tr><td>a</td></tr></table>", |d, h| {
+            let tbody = id(d, "tbody");
+            h.execute(d, Box::new(InsertElement::new(tbody, 0, "tr".into()))).unwrap();
+        });
+        assert!(matches!(out.mode, SaveMode::Normalized(_)));
+        assert_eq!(out.html.matches("<tr>").count(), 2);
+    }
+
+    /// `src` tras insertar un `<hr>` donde lo pondría el panel con `selected` seleccionado.
+    fn with_rule(src: &str, selected: Option<&str>) -> SavedHtml {
+        save(src, |d, h| {
+            let (parent, at) = d.insertion_point("hr", selected.map(|tag| id(d, tag))).unwrap();
+            h.execute(d, Box::new(InsertElement::new(parent, at, "hr".into()))).unwrap();
+        })
+    }
+
+    #[test]
+    fn a_fragment_without_body_stays_a_fragment() {
+        for (src, selected, wanted) in [
+            ("", None, "<hr>"),
+            ("<footer>a</footer>", None, "<footer>a</footer><hr>"),
+            ("<meta charset=\"utf-8\">\n<footer>a<br /></footer>\n", None, "<meta charset=\"utf-8\">\n<footer>a<br /></footer>\n<hr>\n"),
+            ("<meta charset=\"utf-8\">\n<h2>a</h2>\n<p>b<br /></p>\n", Some("h2"), "<meta charset=\"utf-8\">\n<h2>a</h2>\n<hr>\n<p>b<br /></p>\n"),
+            ("hola", None, "hola<hr>"),
+        ] {
+            let out = with_rule(src, selected);
+            assert_eq!(out.mode, SaveMode::Preserved, "{src:?} → {:?}", out.html);
+            assert_eq!(out.html, wanted);
+        }
+        // Lo primero de todo.
+        let out = save("<meta charset=\"utf-8\">\n<p>b<br /></p>\n", |d, h| {
             let body = id(d, "body");
             h.execute(d, Box::new(InsertElement::new(body, 0, "hr".into()))).unwrap();
         });
-        assert!(matches!(out.mode, SaveMode::Normalized(_)));
-        assert!(out.html.contains("<hr>"));
+        assert_eq!(out.mode, SaveMode::Preserved, "{:?}", out.html);
+        assert!(!out.html.contains("<html") && out.html.find("<hr>") < out.html.find("<p>"), "{:?}", out.html);
+    }
+
+    #[test]
+    fn inserting_beside_comments_keeps_the_rest_as_written() {
+        let src = "<!DOCTYPE html>\n<html><head><title>x</title></head><body>\n<h1>Uno</h1>\n<!-- uno --><footer>a<br />&copy;</footer><!-- dos -->\n<!-- tres --><p>b</p><!-- cuatro -->\n</body></html>\n";
+        for (selected, before, after) in [(Some("h1"), "</h1>", "<!-- uno -->"), (Some("p"), "<p>b</p>", "<!-- cuatro -->"), (None, "<!-- cuatro -->", "</body>")] {
+            let out = with_rule(src, selected);
+            assert_eq!(out.mode, SaveMode::Preserved, "{selected:?}: {}", out.html);
+            let at = out.html.find("<hr>").unwrap();
+            assert!(out.html[..at].trim_end().ends_with(before) && out.html[at + 4..].trim_start().starts_with(after), "{}", out.html);
+            assert!(out.html.contains("<br />&copy;"));
+        }
+        // Entre dos comentarios, en medio del mismo hueco.
+        let out = save(src, |d, h| {
+            let body = id(d, "body");
+            let kinds = d.children_kinds(body);
+            let third = kinds.iter().enumerate().filter(|(_, k)| matches!(k, ChildKind::Other)).nth(2).unwrap().0;
+            h.execute(d, Box::new(InsertElement::new(body, third, "hr".into()))).unwrap();
+        });
+        assert_eq!(out.mode, SaveMode::Preserved, "{}", out.html);
+        let at = |s: &str| out.html.find(s).unwrap();
+        assert!(at("<!-- dos -->") < at("<hr>") && at("<hr>") < at("<!-- tres -->"), "{}", out.html);
     }
 
     #[test]

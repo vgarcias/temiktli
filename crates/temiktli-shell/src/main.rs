@@ -995,6 +995,13 @@ fn guard_locked(before: &str, after: &str) -> Result<(), String> {
     }
 }
 
+/// Por qué no puede pasar de `before` a `after` el texto de la pestaña `rel`: el de una página (una
+/// puesta al día que no estaba abierta queda así) respeta lo mismo que abierta en el lienzo.
+fn tab_refuses(rel: &str, before: &str, after: &str) -> Option<String> {
+    let page = filekind::tab_lang(rel) == filekind::Lang::Html && !site::is_server_page(rel);
+    page.then(|| guard_locked(before, after).err()).flatten()
+}
+
 /// Por qué no vale el resultado de una orden del diseño sobre un documento de servidor.
 /// `editable` es el `design_editable()` del documento tras la orden.
 fn server_refusal(before: &str, after: &SavedHtml, editable: bool) -> Option<String> {
@@ -1366,8 +1373,12 @@ fn library_update(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Opti
 }
 
 /// Una copia del elemento de biblioteca `item_rel` (`lbi`, el texto de su archivo) lista para
-/// insertar en `page`, con sus marcas. `None` si contiene otro o su ruta no cabe en una marca.
+/// insertar en `page`, con sus marcas. `None` si es una página entera, si contiene otro (o marcas
+/// sueltas) o si su ruta no cabe en una marca.
 fn library_copy(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Option<String> {
+    if !library::is_fragment(lbi) {
+        return None;
+    }
     let copy = library::wrap(&library_content(page, page_rel, lbi, item_rel), &format!("/{item_rel}"));
     let found = library::items(&copy);
     (found.len() == 1 && found[0].outer == (0..copy.len())).then_some(copy)
@@ -1524,6 +1535,9 @@ struct App {
     styles_all: bool,
     /// Pestaña de código activa (clave `site::file_key` del archivo); `None` = el documento HTML.
     active_file: Option<PathBuf>,
+    /// El texto de la pestaña activa cambió sin que lo escribiera la vista de código: hay que
+    /// mandárselo aunque el usuario esté escribiendo en ella.
+    stale_tab: bool,
     /// Contenido de la carpeta del sitio y si el panel necesita recibirlo de nuevo.
     site_files: Vec<FileEntry>,
     files_dirty: bool,
@@ -2820,6 +2834,9 @@ impl App {
         if self.text_files[i].text.encode_utf16().count() != f.from_len {
             return SiteReplace::Stale;
         }
+        if let Some(why) = tab_refuses(&self.text_files[i].rel, &self.text_files[i].text, &f.text) {
+            return SiteReplace::Locked(why);
+        }
         let step = replace_step(&f);
         self.commit_text(i, f.text, StepName::new(step));
         SiteReplace::Done
@@ -3047,6 +3064,12 @@ impl App {
     fn set_file_text(&mut self, key: &Path, text: String) {
         let Some(i) = self.find_buf(key) else { return };
         if self.text_files[i].text == text {
+            return;
+        }
+        if let Some(why) = tab_refuses(&self.text_files[i].rel, &self.text_files[i].text, &text) {
+            // La vista de código, que ya enseña lo tecleado, vuelve al texto que vale.
+            self.status = why;
+            self.stale_tab = true;
             return;
         }
         self.text_files[i].text = text;
@@ -3546,6 +3569,7 @@ impl App {
             Some(i) => replace_page_unlocked(&mut self.pages[i], &html, name),
             None => match self.load_buffer(rel) {
                 Some(i) => {
+                    self.stale_tab |= self.active_file.as_ref() == Some(&self.text_files[i].key);
                     self.commit_text(i, html, name);
                     true
                 }
@@ -3563,8 +3587,12 @@ impl App {
         let item = self.page.doc.to_saved_html().html;
         let (page_rels, open) = self.open_elsewhere(&root);
         let pages = fileops::library_pages(&root, &item_rel, &open);
-        if !pages.is_empty() && !library::items(&item).is_empty() {
-            self.status.push_str(&t("status.library_nested"));
+        if pages.is_empty() {
+            return;
+        }
+        if library_copy("", &item_rel, &item, &item_rel).is_none() {
+            let why = if library::is_fragment(&item) { "status.library_nested" } else { "status.library_full_page" };
+            self.status.push_str(&t(why));
             return;
         }
         let (mut updated, mut failed) = (0, Vec::new());
@@ -4351,6 +4379,9 @@ impl App {
             Formatted::ServerPage => t("status.server_not_available"),
             Formatted::Same => t!("status.reformat_nothing", done = done),
             Formatted::Failed(e) => format_failed(minify, &e),
+            Formatted::Changed(new, _) if tab_refuses(&rel, &self.text_files[i].text, &new).is_some() => {
+                tab_refuses(&rel, &self.text_files[i].text, &new).unwrap_or_default()
+            }
             Formatted::Changed(new, skipped) => {
                 let after = new.len();
                 self.commit_text(i, new, StepName::new(format_step(&rel, minify)).arg("file", &rel));
@@ -4671,6 +4702,10 @@ impl App {
 
     /// Envía el HTML actual a la vista de código si cambió desde el último envío.
     fn push_code(&mut self) {
+        if std::mem::take(&mut self.stale_tab) {
+            self.page.code_dirty = true;
+            self.page.code_force = true;
+        }
         if !self.code_open || !self.page.code_dirty {
             return;
         }
@@ -6954,10 +6989,10 @@ pub(crate) mod tests {
         let encoding = crate::encoding::decode("a.html", b"\xe9").unwrap().1;
         let mut page = Page::new(1, Document::parse("<p>a</p>"), None, None, encoding, Eol::Lf);
         assert_eq!(convert_status(&convert_page(&mut page)), t("status.converted"));
-        // Documento vacío: lo insertado no tiene dónde anclarse y la página se reescribe entera.
-        let mut page = Page::new(2, Document::parse(""), None, None, encoding, Eol::Lf);
-        let body = page.doc.find_tag("body").unwrap();
-        page.history.execute(&mut page.doc, Box::new(InsertElement::new(body, 0, "hr".into()))).unwrap();
+        // Un `<tbody>` sin escribir: lo insertado no tiene dónde anclarse y la página se reescribe entera.
+        let mut page = Page::new(2, Document::parse("<table><tr><td>a</td></tr></table>"), None, None, encoding, Eol::Lf);
+        let tbody = page.doc.find_tag("tbody").unwrap();
+        page.history.execute(&mut page.doc, Box::new(InsertElement::new(tbody, 0, "tr".into()))).unwrap();
         let msg = convert_status(&convert_page(&mut page));
         assert!(msg.starts_with(&t("status.converted")) && msg.contains('⚠'), "{msg}");
         assert_eq!(status_kind(&msg), "warning");
@@ -9514,6 +9549,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_text_tab_of_a_page_keeps_its_items() {
+        let html = "<body><h1>a</h1><!-- #BeginLibraryItem \"/Library/pie.lbi\" --><p>x</p><!-- #EndLibraryItem --></body>";
+        assert_eq!(tab_refuses("a.html", html, &html.replace("<p>x", "<p>y")), Some(t!("status.library_locked", file = "/Library/pie.lbi")));
+        assert_eq!(tab_refuses("a.html", html, &html.replace("<h1>a", "<h1>b")), None);
+        for free in ["a.aspx", "a.css", "a.txt"] {
+            assert_eq!(tab_refuses(free, html, ""), None);
+            assert_eq!(tab_refuses(free, html, &html.replace("<p>x", "<p>y")), None);
+        }
+        assert_eq!(tab_refuses("a.html", INSTANCE, &INSTANCE.replace("Pie común</footer>", "Otro</footer>")), Some(t("status.template_locked")));
+    }
+
+    #[test]
     fn an_item_is_inserted_with_its_marks_and_its_links() {
         let lbi = "<meta charset=\"utf-8\">\n<footer><img src=\"../img/a.png\"></footer>";
         let html = "<!DOCTYPE html>\n<html><head><title>x</title></head><body>\n<h1>Uno</h1>\n</body></html>\n";
@@ -9524,6 +9571,8 @@ pub(crate) mod tests {
         // Las marcas sobreviven al documento.
         assert_eq!(library::items(&Document::parse(&new).to_saved_html().html).len(), 1);
         assert_eq!(library_copy(html, "p.html", &fragment, "Library/otro.lbi"), None, "no se anidan");
+        assert_eq!(library_copy(html, "p.html", html, "Library/otro.lbi"), None, "ni una página entera");
+        assert_eq!(library_copy(html, "p.html", "<p>x</p><!-- #EndLibraryItem -->", "Library/otro.lbi"), None, "ni marcas sueltas");
     }
 
     #[test]
@@ -10628,6 +10677,7 @@ fn run() -> wry::Result<()> {
         text_files: Vec::new(),
         styles_all: false,
         active_file: None,
+        stale_tab: false,
         site_files: Vec::new(),
         files_dirty: true,
         classes_sent: None,

@@ -552,10 +552,19 @@ fn is_conditional(comment: &str) -> bool {
     comment.starts_with("<!--[") || comment.contains("<![endif]")
 }
 
+/// Las marcas de las plantillas y de los elementos de biblioteca son comentarios con significado: sin
+/// ellas la página dejaría de ponerse al día.
+fn is_mark(comment: &str) -> bool {
+    let word = comment.trim_start_matches("<!--").trim_start();
+    ["Template", "Instance", "#BeginLibraryItem", "#EndLibraryItem"].iter().any(|w| word.starts_with(w))
+}
+
 /// ¿Los espacios pegados a esta ficha no se ven (límite de bloque)?
 fn boundary(tok: &Tok) -> bool {
     match tok {
-        Tok::Doctype(_) | Tok::Comment(_) => true,
+        // Una marca puede ir dentro de una línea de texto: su espacio se ve.
+        Tok::Comment(c) => !is_mark(c),
+        Tok::Doctype(_) => true,
         Tok::Verbatim { name, .. } => name != "textarea",
         Tok::Open { name, .. } | Tok::Close { name, .. } => is_block(name),
         Tok::Text(_) => false,
@@ -593,12 +602,12 @@ fn compact_tag(raw: &str) -> String {
     out
 }
 
-/// Quita comentarios y espacios y saltos de línea sobrantes, sin cambiar cómo se ve la página; el
+/// Quita comentarios (menos las marcas de plantilla y de biblioteca) y espacios y saltos de línea sobrantes, sin cambiar cómo se ve la página; el
 /// CSS de los `<style>` queda en una línea.
 pub fn minify_html(html: &str) -> Reformatted {
     let mut ctx = Ctx { html, skipped: Vec::new() };
     let toks = tokenize(html);
-    let kept: Vec<&Tok> = toks.iter().filter(|t| !matches!(t, Tok::Comment(c) if !is_conditional(c))).collect();
+    let kept: Vec<&Tok> = toks.iter().filter(|t| !matches!(t, Tok::Comment(c) if !is_conditional(c) && !is_mark(c))).collect();
     let mut out = String::with_capacity(html.len());
     for (i, tok) in kept.iter().enumerate() {
         match tok {
@@ -805,6 +814,17 @@ mod tests {
     fn minify_keeps_the_space_between_inline_elements() {
         assert_eq!(minify_html("<p><b>a</b> <i>b</i></p>"), "<p><b>a</b> <i>b</i></p>");
         assert_eq!(minify_html("<p>a <b>b</b> c</p>"), "<p>a <b>b</b> c</p>");
+    }
+
+    #[test]
+    fn minify_keeps_the_marks_of_templates_and_library_items() {
+        let html = "<p>uno <!-- #BeginLibraryItem \"/Library/a.lbi\" --><b>x</b><!-- #EndLibraryItem --> dos</p>\n<!-- InstanceBeginEditable name=\"m\" -->\n<p>y</p><!-- nota --><!-- InstanceEndEditable --><!-- TemplateBeginEditable name=\"z\" -->";
+        let out = minify_html(html);
+        assert!(out.starts_with("<p>uno <!-- #BeginLibraryItem \"/Library/a.lbi\" --><b>x</b><!-- #EndLibraryItem --> dos</p>"), "{out}");
+        for mark in ["<!-- InstanceBeginEditable name=\"m\" -->", "<!-- InstanceEndEditable -->", "<!-- TemplateBeginEditable name=\"z\" -->"] {
+            assert!(out.contains(mark), "{mark}: {out}");
+        }
+        assert!(!out.contains("nota"));
     }
 
     #[test]

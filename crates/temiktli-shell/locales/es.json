@@ -829,6 +829,7 @@
     "template_pages_failed": " ⚠ sin actualizar: {list}",
     "library_pages_updated": " · páginas puestas al día (sin guardar): {n}",
     "library_nested": " ⚠ Un elemento de biblioteca no puede contener otro: las páginas no se actualizaron",
+    "library_full_page": " ⚠ Un elemento de biblioteca es un trozo de página, sin <html>, <head> ni <body>: las páginas no se actualizaron",
     "warning_prefix": "⚠ ",
     "startup_open_failed": "⚠ No se pudo abrir {path}: {error}",
     "opened": "Abierto: {path}",

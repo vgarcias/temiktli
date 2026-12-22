@@ -137,13 +137,22 @@ pub fn body_of(lbi: &str) -> &str {
     let Some(end) = text.find('>') else { return lbi };
     let tag = text[..end].to_ascii_lowercase();
     let attrs: Vec<&str> = tag[5..].split_whitespace().collect();
-    if attrs.iter().any(|a| a.starts_with("charset=") || a.starts_with("http-equiv=\"content-type") || a.starts_with("http-equiv='content-type"))
+    if attrs.iter().any(|a| a.starts_with("charset=") || a.replace(['"', '\''], "").starts_with("http-equiv=content-type"))
         && !attrs.iter().any(|a| a.starts_with("name="))
     {
         text[end + 1..].trim_start()
     } else {
         lbi
     }
+}
+
+/// ¿Es `lbi` un trozo de página, sin nada de lo que solo va una vez en ella (`<!DOCTYPE>`, `<html>`,
+/// `<head>`, `<body>`)?
+pub fn is_fragment(lbi: &str) -> bool {
+    let lower = lbi.to_ascii_lowercase();
+    !["<!doctype", "<html", "<head", "<body"].iter().any(|tag| {
+        lower.match_indices(tag).any(|(at, _)| lower[at + tag.len()..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/'))
+    })
 }
 
 /// `page` con `content` en cada copia del elemento `path`; las marcas se quedan como estaban.
@@ -270,8 +279,17 @@ mod tests {
     fn the_charset_of_the_file_stays_in_it() {
         assert_eq!(body_of("<meta charset=\"utf-8\">\r\n<p>x</p>"), "<p>x</p>");
         assert_eq!(body_of("<META http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\" />\n<p>x</p>"), "<p>x</p>");
+        assert_eq!(body_of("<meta content='text/html; charset=utf-8' http-equiv=Content-Type><p>x</p>"), "<p>x</p>");
         for whole in ["<p>x</p>", "<meta name=\"a\" content=\"charset=b\"><p>x</p>", "\n<p>x</p>\n", "<meta charset"] {
             assert_eq!(body_of(whole), whole);
+        }
+    }
+
+    #[test]
+    fn a_whole_page_is_not_an_item() {
+        assert!(is_fragment("<meta charset=\"utf-8\"><header>x</header><p>body</p>"));
+        for page in ["<!DOCTYPE html><p>x</p>", "<html><p>x</p></html>", "<HEAD></HEAD>", "<p>x</p><body\nclass=a>"] {
+            assert!(!is_fragment(page), "{page}");
         }
     }
 

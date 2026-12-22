@@ -644,7 +644,9 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 - **Decidido en la Fase 31:** el formato de los elementos de biblioteca está descrito de memoria, sin
   contrastarlo con un sitio real. Fuera de alcance: un elemento dentro de otro, las páginas de servidor
   y seguir un `.lbi` renombrado (las páginas conservan la ruta antigua). Al insertar se lee el `.lbi`
-  del disco, no los cambios sin guardar de su pestaña.
+  del disco, no los cambios sin guardar de su pestaña. No se ajustan los enlaces de un `<style>` que
+  vaya dentro del elemento, ni se actualiza nada si el sitio se abrió desde una carpeta por encima de
+  la que contiene `Library/`.
 
 ## 6. Inventario frente a Dreamweaver
 

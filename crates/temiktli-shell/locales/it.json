@@ -829,6 +829,7 @@
     "template_pages_failed": " ⚠ non aggiornate: {list}",
     "library_pages_updated": " · pagine aggiornate (non salvate): {n}",
     "library_nested": " ⚠ Un elemento di libreria non può contenerne un altro: le pagine non sono state aggiornate",
+    "library_full_page": " ⚠ Un elemento di libreria è un pezzo di pagina, senza <html>, <head> né <body>: le pagine non sono state aggiornate",
     "warning_prefix": "⚠ ",
     "startup_open_failed": "⚠ Impossibile aprire {path}: {error}",
     "opened": "Aperto: {path}",

@@ -213,11 +213,11 @@ async function scenarioPage(root) {
     await s.code.keyboard.press('Control+Z');
 
     // Recursos.
-    const assetsReady = await until(async () => (await s.panel.$$('#assets-tabs .atab')).length === 7);
-    ok('Recursos: siete pestañas', assetsReady);
+    const assetsReady = await until(async () => (await s.panel.$$('#assets-tabs .atab')).length === 8);
+    ok('Recursos: ocho pestañas', assetsReady);
     const tabs = await s.panel.$$eval('#assets-tabs .atab', (b) => b.map((x) => x.textContent));
     ok('Recursos: cuenta imágenes, multimedia y scripts', /1$/.test(tabs[0]) && /1$/.test(tabs[1]) && /1$/.test(tabs[2]), tabs.join(' · '));
-    await s.panel.click('#assets-tabs .atab:nth-child(6)');
+    await s.panel.click('#assets-tabs .atab:nth-child(7)');
     const colors = await s.panel.$$eval('#assets-list .asset', (r) => r.map((x) => x.textContent));
     ok('Recursos: colores del CSS', colors.includes('#336699'), colors.join(' '));
     await s.panel.click('#assets-list .asset');
@@ -890,6 +890,37 @@ async function scenarioLibrary(root) {
     ok('Guardar todo las escribe', await until(() => [normal, blog, closed].every((f) => read(f).includes('<p>Nuevo Pie común</p>')), 6000), await status());
     ok('…cada una con sus enlaces y la marca como estaba', read(normal).includes('src="img/a.png"') && read(blog).includes('src="../img/a.png"') && read(closed).includes('"/Library/Pie.lbi"') && read(closed).includes('src="img/a.png"'), read(closed));
 
+    // Insertar en el propio original, sin nada seleccionado: sigue siendo un trozo de página.
+    await showFileTab(s, 'pie.lbi');
+    await until(() => s.canvas.$('footer img'));
+    await post({ type: 'Select', id: null });
+    await post({ type: 'Insert', tag: 'hr' });
+    await until(() => s.canvas.$('hr'));
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+s');
+    ok('insertar algo en el original no lo convierte en una página entera', await until(() => read(item).includes('<hr>'), 4000) && !/<html|<body/.test(read(item)), read(item));
+
+    // La página que estaba cerrada quedó como texto: allí la copia también está protegida, y se ve
+    // lo que le pone Guardar todo aunque el cursor esté en ella.
+    await showFileTab(s, 'cerrada.html');
+    ok('la página cerrada recibe el cambio en su pestaña de texto', !!(await shows('<hr>')), await status());
+    await s.code.focus('#src');
+    await codeCaret(s, 'Nuevo Pie');
+    await s.code.keyboard.type('Z');
+    ok('…donde escribir dentro de la copia también se rechaza y se repone', !!(await says(/⚠.*\/Library\/Pie\.lbi/)) && !!(await until(async () => !(await codeText(s)).includes('ZNuevo'))), await status());
+    await showFileTab(s, 'pie.lbi');
+    await until(() => s.canvas.$('footer img'));
+    await s.code.focus('#src');
+    await codeCaret(s, 'Nuevo Pie');
+    await s.code.keyboard.type('Muy ');
+    await until(async () => (await dirtyTabs()).some((x) => x.includes('pie.lbi')));
+    await showFileTab(s, 'cerrada.html');
+    await until(async () => (await codeText(s)).includes('<title>C</title>'));
+    await s.code.focus('#src');
+    await codeCaret(s, '<title>');
+    await s.code.keyboard.press('Control+Alt+s');
+    ok('Guardar todo desde esa pestaña: el código muestra lo nuevo', !!(await shows('Muy Nuevo Pie')) && await until(() => [normal, blog, closed].every((f) => read(f).includes('Muy Nuevo Pie')), 6000), await status());
+
     // Separar, editar y deshacer.
     await showFileTab(s, 'normal.html');
     await until(() => s.canvas.$('p >> text="Mi Contenido propio"'));
@@ -899,9 +930,9 @@ async function scenarioLibrary(root) {
     await edit('#i-lib-detach');
     ok('separar quita las marcas y el bloqueo', await until(async () => !(await codeText(s)).includes('LibraryItem') && !(await s.canvas.$('[data-tk-locked]')), 5000), await status());
     await s.code.focus('#src');
-    await codeCaret(s, 'Nuevo Pie');
+    await codeCaret(s, 'Muy Nuevo Pie');
     await s.code.keyboard.type('Mío ');
-    ok('…y ya se puede editar', await until(() => s.canvas.$('footer p >> text="Mío Nuevo Pie común"')), await status());
+    ok('…y ya se puede editar', await until(() => s.canvas.$('footer p >> text="Mío Muy Nuevo Pie común"')), await status());
     await post({ type: 'Undo' });
     await until(async () => !(await codeText(s)).includes('Mío'));
     for (let i = 0; i < 6 && !(await codeText(s)).includes('LibraryItem'); i++) { await post({ type: 'Undo' }); await sleep(400); }

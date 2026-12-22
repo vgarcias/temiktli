@@ -844,6 +844,7 @@
     "template_pages_failed": " ⚠ nie zaktualizowano: {list}",
     "library_pages_updated": " · zaktualizowane strony (niezapisane): {n}",
     "library_nested": " ⚠ Element biblioteki nie może zawierać innego: strony nie zostały zaktualizowane",
+    "library_full_page": " ⚠ Element biblioteki to fragment strony, bez <html>, <head> i <body>: strony nie zostały zaktualizowane",
     "warning_prefix": "⚠ ",
     "startup_open_failed": "⚠ Nie udało się otworzyć {path}: {error}",
     "opened": "Otwarto: {path}",
