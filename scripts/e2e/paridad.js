@@ -586,6 +586,122 @@ async function scenarioDetach(root) {
   } finally { await close(s); }
 }
 
+// Aplicar una plantilla a una página que ya existe: qué se pierde, dónde cae todo, deshacer, y que
+// después se ponga al día con ella.
+async function scenarioApply(root) {
+  console.log('\n● Aplicar una plantilla a una página existente (normal.html, index.html y blog/x.html)');
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const write = (rel, text) => fs.writeFileSync(path.join(root, rel), text);
+  write('normal.html', read('normal.html').replace('<body>', '<body class="mia">'));
+  const base = read('Templates/base.dwt');
+  write('Templates/dos.dwt', base.replace('name="main"', 'name="otra"').replace('Cabecera', 'Dos')
+    .replace('<footer>', '<!-- TemplateBeginEditable name="final" --><p>Final</p><!-- TemplateEndEditable -->\n<footer>'));
+  write('Templates/mala.dwt', '<p>x</p>');
+  const before = read('normal.html');
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const status = () => s.toolbar.textContent('#status');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const code = (re) => until(async () => re.test(await codeText(s)), 5000);
+  const form = async () => {
+    await sleep(500);   // un menú recién cerrado no se reabre al instante
+    await openMenu(s, 'file');
+    await s.popup.waitForSelector('#m-file:not([hidden])');
+    await s.popup.click('#i-tpl-apply');
+    await s.popup.waitForSelector('#applyform');
+  };
+  const ready = () => until(() => s.popup.$eval('#at-apply', (b) => !b.disabled), 5000);
+  const lost = () => s.popup.textContent('#at-lost');
+  try {
+    await until(() => s.canvas.$('footer'));
+    await form();
+    const options = await s.popup.$$eval('#at-template option', (o) => o.map((x) => x.textContent + (x.disabled ? ' (no)' : '')));
+    ok('el formulario lista las plantillas y desactiva la que no vale', options.length === 3 && options.filter((o) => o.endsWith('(no)')).length === 1 && options.some((o) => /mala/.test(o) && o.endsWith('(no)')), options.join(' | '));
+    ok('…con el foco en la primera lista', await s.popup.evaluate(() => document.activeElement.id === 'at-template'));
+    await ready();
+    ok('…y nombra lo que se pierde', (await lost()).includes('class="mia"'), await lost());
+    await s.popup.selectOption('#at-template', 'Templates/dos.dwt');
+    ok('al cambiar de plantilla cambian las regiones', await until(async () => (await s.popup.$$eval('#at-region option', (o) => o.map((x) => x.value))).join() === 'otra,final'));
+    await s.popup.selectOption('#at-template', 'Templates/base.dwt');
+    await ready();
+    await s.popup.click('#at-apply');
+    ok('aplicar pone las marcas de la plantilla', await code(/InstanceBegin template="\/Templates\/base\.dwt"/), await status());
+    ok('…y la barra repite lo perdido', await until(async () => (await status()).includes('Templates/base.dwt') && (await status()).includes('class="mia"')), await status());
+    ok('…el contenido queda en su región, editable', await until(() => s.canvas.$$eval('p', (p) => p.some((x) => x.textContent === 'Contenido propio' && !x.hasAttribute('data-tk-locked')))));
+    ok('…lo de la plantilla queda fijado', await until(async () => (await s.canvas.$$('footer[data-tk-locked]')).length === 1 && (await s.canvas.$$('footer')).length === 2));
+    ok('…el título es el de la página y la hoja no se repite', /<title>Normal<\/title>/.test(await codeText(s)) && count(await codeText(s), 'css/main.css') === 1);
+    ok('…y nada se escribe en disco', read('normal.html') === before);
+    await sleep(500);
+    await openMenu(s, 'edit');
+    await s.popup.waitForSelector('#m-edit:not([hidden])');
+    await s.popup.click('#i-undo');
+    ok('un solo Deshacer la devuelve como estaba', await until(async () => (await codeText(s)) === before.replace(/\r\n/g, '\n')));
+
+    // Con el teclado, y guardada, la plantilla la pone al día.
+    await form();
+    await ready();
+    await s.popup.focus('#at-template');
+    await s.popup.keyboard.press('ArrowDown');
+    ok('con las flechas se elige la plantilla', await until(() => s.popup.$eval('#at-template', (x) => x.value === 'Templates/dos.dwt'), 3000), await s.popup.$eval('#at-template', (x) => x.value).catch(String));
+    await s.popup.keyboard.press('ArrowUp');
+    // Con el ratón: la lista desplegada no cierra el menú, y elegir con Intro no aplica.
+    await s.popup.click('#at-template');
+    await sleep(600);
+    if (process.env.E2E_SHOT) await s.popup.screenshot({ path: process.env.E2E_SHOT });
+    ok('desplegar la lista no cierra el menú', !!(await s.popup.$('#applyform')) && await s.popup.isVisible('#m-file'));
+    await s.popup.keyboard.press('ArrowDown');
+    await s.popup.keyboard.press('Enter');
+    await sleep(600);
+    ok('…e Intro en ella elige sin aplicar', !(await codeText(s)).includes('InstanceBegin') && !!(await s.popup.$('#applyform')) && await s.popup.$eval('#at-template', (x) => x.value === 'Templates/dos.dwt'));
+    await s.popup.selectOption('#at-template', 'Templates/base.dwt');
+    await ready();
+    await s.popup.focus('#at-apply');
+    await s.popup.keyboard.press('Enter');
+    await code(/InstanceBegin template/);
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+s');
+    ok('Intro en Aplicar aplica, y se guarda', await until(() => read('normal.html').includes('InstanceBegin template="/Templates/base.dwt"')), await status());
+    await post({ type: 'OpenPath', path: 'Templates/base.dwt' });
+    await code(/TemplateBeginEditable/);
+    await s.code.focus('#src');
+    await codeCaret(s, 'Pie común');
+    await s.code.keyboard.type('Otro ');
+    await until(() => s.canvas.$eval('footer', (f) => f.textContent.startsWith('Otro')));
+    await s.code.keyboard.press('Control+s');
+    await until(() => read('Templates/base.dwt').includes('Otro Pie común'));
+    ok('a una plantilla no se le aplica otra', await (async () => {
+      await sleep(500);
+      await openMenu(s, 'file');
+      await s.popup.waitForSelector('#m-file:not([hidden])');
+      const off = await until(() => s.popup.$eval('#i-tpl-apply', (b) => b.disabled));
+      await s.popup.keyboard.press('Escape');
+      return off;
+    })());
+    await showFileTab(s, 'normal.html');
+    ok('guardar la plantilla la pone al día, con su contenido', await code(/Contenido propio[^]*<footer>Otro Pie común/), await status());
+
+    // De una plantilla a otra: lo de la región que no existe va a la elegida.
+    await post({ type: 'OpenPath', path: 'index.html' });
+    await code(/Contenido propio del inicio/);
+    await form();
+    await s.popup.selectOption('#at-template', 'Templates/dos.dwt');
+    await s.popup.selectOption('#at-region', 'final');
+    await ready();
+    await s.popup.click('#at-apply');
+    ok('cambiar de plantilla lleva el contenido a la región elegida', await code(/name="final" --><p>Contenido propio del inicio<\/p>/), await status());
+    ok('…y quita lo que fijaba la anterior', await until(async () => (await s.canvas.$$('footer')).length === 1 && (await s.canvas.$eval('h1', (h) => h.textContent)) === 'Dos'));
+
+    // En una subcarpeta, los enlaces de la plantilla se ajustan.
+    await post({ type: 'OpenPath', path: 'blog/x.html' });
+    await until(async () => (await codeTabs(s)).some((x) => x.includes('x.html')));
+    await sleep(400);
+    await form();
+    await ready();
+    await s.popup.click('#at-apply');
+    await code(/InstanceBegin template/);
+    ok('en blog/ la hoja de la plantilla carga', await until(() => s.canvas.$eval('h1.titulo', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)')), await status());
+  } finally { await close(s); }
+}
+
 async function scenarioSubfolder(root) {
   console.log('\n● Página de una subcarpeta (blog/x.html)');
   const s = await launch(APP, path.join(root, 'about.html'), root);
@@ -4712,7 +4828,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

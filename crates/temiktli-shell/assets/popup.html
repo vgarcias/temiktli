@@ -117,6 +117,10 @@
   .propsform input[type="color"] { width: 28px; height: 22px; padding: 0 2px; }
   .propsform .none { font-size: 11px; padding: 1px 6px; }
   .propsform .where { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+  .applyform { max-width: 460px; }
+  .applyform select { min-width: 0; }
+  .applyform .lost { grid-column: 1 / -1; font-size: 11px; color: var(--muted); max-height: 120px; overflow: auto; overflow-wrap: anywhere; }
+  .applyform .lost ul { margin: 2px 0 0; padding-left: 16px; }
   .propsform .ok { grid-column: 2 / -1; justify-self: end; }
 
   /* Insertar etiquetas: cada categoría abre un submenú con sus etiquetas, una por fila (como Vista).
@@ -194,6 +198,8 @@
     <div class="rule"></div>
     <button class="item" data-msg="NewFromTemplate" data-i18n-title="menu.file.new_from_template_title"><span class="grow" data-i18n="menu.file.new_from_template"></span></button>
     <button class="item" data-msg="SaveAsTemplate" data-i18n-title="menu.file.save_template_title"><span class="grow" data-i18n="menu.file.save_template"></span></button>
+    <!-- Las plantillas las manda Rust al pedirlas (ver `applyForm`); el formulario sale debajo. -->
+    <button class="item" id="i-tpl-apply"><span class="grow" data-i18n="menu.file.apply_template"></span></button>
     <div class="rule"></div>
     <button class="item" data-msg="OpenPreferences"><span class="grow" data-i18n="menu.file.preferences"></span><kbd>Ctrl+,</kbd></button>
     <div class="rule"></div>
@@ -463,6 +469,8 @@
     const canRegion = !!(state.selection && /\.dwt$/i.test(state.doc_path || ''));
     $('i-region').disabled = !canRegion;
     $('i-region').title = t(canRegion ? 'menu.edit.region_title' : 'menu.edit.region_title_disabled');
+    $('i-tpl-apply').disabled = !state.can_apply_template;
+    $('i-tpl-apply').title = t(state.can_apply_template ? 'menu.file.apply_template_title' : 'menu.file.apply_template_disabled');
     const from = state.page_template;
     $('i-tpl-detach').disabled = !from;
     $('i-tpl-detach').title = from ? t('menu.edit.template_detach_title', { file: from }) : t('menu.edit.template_detach_disabled');
@@ -555,6 +563,65 @@
   }
   function resetPropsForm() {
     const form = $('propsform');
+    if (form) form.remove();
+  }
+
+  // Archivo → Aplicar plantilla: se eligen la plantilla y la región que recibe el contenido, y Rust
+  // dice qué se perdería (`applyLost`) antes de dejar aplicar.
+  $('i-tpl-apply').addEventListener('click', () => { if (!$('i-tpl-apply').disabled) send({ type: 'ApplyTemplateRequest' }); });
+  function applyForm(list) {
+    resetApplyForm();
+    const form = el('div', { className: 'propsform applyform', id: 'applyform' });
+    const lost = el('div', { className: 'lost', id: 'at-lost' });
+    lost.setAttribute('role', 'status');
+    const usable = list.find((c) => !c.error);
+    if (!usable) {
+      lost.textContent = list.length ? list.map((c) => c.path + ': ' + c.error).join(' · ') : t('menu.file.apply_none');
+      form.append(lost);
+      $('i-tpl-apply').after(form);
+      report();
+      return;
+    }
+    const field = (id, label) => {
+      const select = el('select', { id, className: 'wide' });
+      form.append(el('label', { htmlFor: id, textContent: label }), select);
+      return select;
+    };
+    const template = field('at-template', t('menu.file.apply_which'));
+    const region = field('at-region', t('menu.file.apply_where'));
+    template.append(...list.map((c) => el('option', { value: c.path, textContent: c.path.replace(/^[^/]*\//, ''), disabled: !!c.error, title: c.error || c.path })));
+    template.value = usable.path;
+    const ok = el('button', { className: 'ok', id: 'at-apply', textContent: t('menu.file.props_apply') });
+    const check = () => {
+      ok.disabled = true;
+      send({ type: 'ApplyTemplateCheck', path: template.value, region: region.value });
+    };
+    const fill = () => {
+      const choice = list.find((c) => c.path === template.value);
+      region.replaceChildren(...choice.regions.map((r) => el('option', { value: r, textContent: r })));
+      check();
+    };
+    const submit = () => { if (!ok.disabled) send({ type: 'ApplyTemplate', path: template.value, region: region.value }); };
+    template.addEventListener('change', fill);
+    region.addEventListener('change', check);
+    ok.addEventListener('click', submit);
+    // Intro solo aplica en el botón: en una lista desplegada, elige.
+    form.append(lost, ok);
+    $('i-tpl-apply').after(form);
+    fill();
+    template.focus();
+    report();
+  }
+  function applyLost(data) {
+    // La respuesta a una elección que ya cambió no vale.
+    if (!$('at-template') || $('at-template').value !== data.path || $('at-region').value !== data.region) return;
+    $('at-apply').disabled = !!data.error;
+    const lines = data.lost.map((l) => el('li', { textContent: l }));
+    $('at-lost').replaceChildren(data.error ? '⚠ ' + data.error : t(lines.length ? 'menu.file.apply_lost' : 'menu.file.apply_nothing_lost'), ...(lines.length ? [el('ul', {}, ...lines)] : []));
+    report();
+  }
+  function resetApplyForm() {
+    const form = $('applyform');
     if (form) form.remove();
   }
 
@@ -1371,7 +1438,7 @@
         if (keptDraft) openEditor(keptDraft);
       }
       if (name === 'edit') resetRegionForm();
-      if (name === 'file') resetPropsForm();
+      if (name === 'file') { resetPropsForm(); resetApplyForm(); }
       // Lo buscado se vuelve a leer: las pestañas y los archivos pudieron cambiar con el menú cerrado.
       if (name === 'search') { requestSearch(); $('sq').focus(); $('sq').select(); }
       else if (name === 'help') $('help-list').focus();
@@ -1446,6 +1513,10 @@
     reviewStale() {
       if (lastReview) renderReview(lastReview, true);
     },
+    applyTemplate(list) {
+      if (current === 'file') applyForm(list);
+    },
+    applyLost,
     pageProps(data) {
       if (current === 'file') propsForm(data);
     },
@@ -1466,7 +1537,7 @@
     if (e.key === 'Escape' && editing) { e.preventDefault(); cancelEditor(); return; }
     if (e.key === 'Escape') { e.preventDefault(); send({ type: 'CloseMenu', refocus: true }); return; }
     if (!current || current === 'search' || current === 'review' || current === 'help') return;
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     const menu = $('m-' + current);
     const active = document.activeElement;
     const inside = active && menu.contains(active) ? active.closest('.list, .sublist') : null;
