@@ -233,6 +233,8 @@
     <button class="item" data-msg="IndentHtml" id="indenthtml" data-i18n-title="menu.review.indent_title"><span class="grow" data-i18n="menu.review.indent"></span></button>
     <button class="item" data-msg="MinifyHtml" id="minifyhtml" data-i18n-title="menu.review.minify_title"><span class="grow" data-i18n="menu.review.minify"></span></button>
     <div class="rule"></div>
+    <!-- Sobre la celda seleccionada: lo que se puede hacer lo dice Rust (`table_ops`). -->
+    <button class="item sub" data-sub="table" id="i-table"><span class="grow" data-i18n="menu.edit.table"></span><span class="arrow"></span></button>
     <button class="item" data-msg="ExportTableCsv" id="i-export-csv" data-i18n-title="menu.edit.export_csv_title"><span class="grow" data-i18n="menu.edit.export_csv"></span></button>
     <button class="item" data-msg="ExternalizeScript" id="i-externalize" data-i18n-title="menu.edit.externalize_title"><span class="grow" data-i18n="menu.edit.externalize"></span></button>
     <div class="rule"></div>
@@ -244,6 +246,19 @@
     <button class="item" id="i-lib-make"><span class="grow" data-i18n="menu.edit.library_make"></span></button>
     <button class="item" data-msg="OpenLibraryItem" id="i-lib-open"><span class="grow" data-i18n="menu.edit.library_open"></span></button>
     <button class="item" data-msg="DetachLibraryItem" id="i-lib-detach"><span class="grow" data-i18n="menu.edit.library_detach"></span></button>
+  </div>
+  <div class="sublist" id="sub-table" hidden>
+    <button class="item" data-table="RowAbove"><span class="grow" data-i18n="menu.table.row_above"></span></button>
+    <button class="item" data-table="RowBelow"><span class="grow" data-i18n="menu.table.row_below"></span></button>
+    <button class="item" data-table="ColumnLeft"><span class="grow" data-i18n="menu.table.column_left"></span></button>
+    <button class="item" data-table="ColumnRight"><span class="grow" data-i18n="menu.table.column_right"></span></button>
+    <div class="rule"></div>
+    <button class="item" data-table="DeleteRow"><span class="grow" data-i18n="menu.table.delete_row"></span></button>
+    <button class="item" data-table="DeleteColumn"><span class="grow" data-i18n="menu.table.delete_column"></span></button>
+    <div class="rule"></div>
+    <button class="item" data-table="MergeRight"><span class="grow" data-i18n="menu.table.merge_right"></span></button>
+    <button class="item" data-table="MergeDown"><span class="grow" data-i18n="menu.table.merge_down"></span></button>
+    <button class="item" data-table="Split"><span class="grow" data-i18n="menu.table.split"></span></button>
   </div>
   <!-- Código: cada opción lleva en `data-code` el nombre del comando, el mismo que usan las
        teclas de la vista de código. -->
@@ -394,6 +409,9 @@
   document.querySelectorAll('[data-code]').forEach((b) =>
     b.addEventListener('click', () => { close(); send({ type: 'CodeCommand', name: b.dataset.code }); }));
 
+  document.querySelectorAll('[data-table]').forEach((b) =>
+    b.addEventListener('click', () => { close(); send({ type: 'TableOp', op: b.dataset.table }); }));
+
   // Archivo → Mudar las copias .bak del sitio: cuántas quedan junto a los archivos del sitio. Lo
   // dice Rust justo antes de abrir el menú (`__popup.backups`): sin ninguna la orden se apaga, y
   // con `null` (un sitio demasiado grande para contarlas) se ofrece sin número.
@@ -461,6 +479,10 @@
     $('i-undo').disabled = !state.can_undo;
     $('i-redo').disabled = !state.can_redo;
     $('i-export-csv').disabled = !state.can_export_table;
+    $('i-table').disabled = !state.table_ops.length;
+    $('i-table').title = state.table_ops.length ? '' : t('menu.edit.table_disabled');
+    if (!state.table_ops.length && !$('sub-table').hidden) showSub('m-edit', null);
+    document.querySelectorAll('[data-table]').forEach((b) => { b.disabled = !state.table_ops.includes(b.dataset.table); });
     $('i-externalize').disabled = !state.can_externalize;
     // Una plantilla o un elemento de biblioteca no se abren en el navegador (el sistema no sabe con qué).
     const template = /\.dwt$/i.test(state.doc_path || ''), library = /\.lbi$/i.test(state.doc_path || '');

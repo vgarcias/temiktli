@@ -39,6 +39,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{CursorIcon, Window, WindowBuilder};
+use temiktli_core::table::TableOp;
 use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::library;
 use temiktli_core::markers;
@@ -1063,6 +1064,21 @@ fn apply_template_text(root: &Path, rel: &str, page: &str, page_rel: &str, page_
 
 fn apply_template_step(doc: &Document, html: &str, rel: &str) -> Box<dyn Command> {
     Box::new(ReplaceDocument::new(html, doc.dialect()).named(StepName::new("step.apply_template").arg("file", rel)))
+}
+
+/// El nombre en el historial de una orden de Edición → Tabla: el mismo que en el menú.
+fn table_step(op: TableOp) -> StepName {
+    StepName::new(match op {
+        TableOp::RowAbove => "menu.table.row_above",
+        TableOp::RowBelow => "menu.table.row_below",
+        TableOp::ColumnLeft => "menu.table.column_left",
+        TableOp::ColumnRight => "menu.table.column_right",
+        TableOp::DeleteRow => "menu.table.delete_row",
+        TableOp::DeleteColumn => "menu.table.delete_column",
+        TableOp::MergeRight => "menu.table.merge_right",
+        TableOp::MergeDown => "menu.table.merge_down",
+        TableOp::Split => "menu.table.split",
+    })
 }
 
 fn detach_template_name(from: &str) -> StepName {
@@ -2157,6 +2173,7 @@ impl App {
             can_redo: !self.page.redo_log.is_empty(),
             can_paste: self.clipboard.is_some(),
             can_export_table: self.selected_table().is_some(),
+            table_ops: self.table_ops(),
             can_externalize: can_externalize(&self.page.doc, self.page.selection),
             can_apply_template: self.template_taker().is_some(),
             page_template: self.page_template(),
@@ -5198,6 +5215,34 @@ impl App {
         }
     }
 
+    /// Lo que Edición → Tabla puede hacer con la celda seleccionada. Nada en una página de servidor o
+    /// en lo que fija una plantilla o un elemento de biblioteca.
+    fn table_ops(&self) -> Vec<TableOp> {
+        match self.page.selection {
+            Some(id) if !self.page.doc.is_server() && self.page.doc.is_attached(id) && !self.is_locked(id) => self.page.doc.table_ops(id),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Una orden de Edición → Tabla, como un paso que se deshace.
+    fn table_op(&mut self, op: TableOp) {
+        let Some(id) = self.page.selection.filter(|&id| self.page.doc.is_attached(id) && !self.page.doc.is_server()) else {
+            self.status = format!("⚠ {}", t("command.table_no_cell"));
+            return;
+        };
+        let html = self.page.doc.to_saved_html().html;
+        match self.page.doc.with_table_op(&html, id, op) {
+            Ok(edit) => {
+                let version = self.page.doc_version;
+                self.replace_from_tree(Ok(edit.html), table_step(op), Some(edit.key));
+                if self.page.doc_version != version && !edit.lost.is_empty() {
+                    self.status = t!("status.table_merged_lost", list = edit.lost.join(" "));
+                }
+            }
+            Err(e) => self.status = format!("⚠ {e}"),
+        }
+    }
+
     /// Sustituye el documento por `html` (calculado desde el árbol) como un paso `name` y
     /// selecciona lo que quede en la posición `key`. Un error se dice en la barra de estado.
     fn replace_from_tree(&mut self, html: Result<String, String>, name: StepName, key: Option<Vec<usize>>) {
@@ -5369,7 +5414,7 @@ impl App {
                 | FromWebview::ApplyTemplate { .. } | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser | FromWebview::RefreshView
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. } | FromWebview::SaveUserSnippet { .. }
-                | FromWebview::TreeAction { .. } | FromWebview::Retag { .. } | FromWebview::AddRow { .. }
+                | FromWebview::TreeAction { .. } | FromWebview::Retag { .. } | FromWebview::AddRow { .. } | FromWebview::TableOp { .. }
         );
         let status_before = self.status.clone();
         match msg {
@@ -5747,6 +5792,10 @@ impl App {
             FromWebview::TreeAction { id, action } => self.tree_action(id, &action),
             FromWebview::Retag { id, tag } => self.retag(id, &tag),
             FromWebview::AddRow { id } => self.add_row(id),
+            FromWebview::TableOp { op } => {
+                self.close_menu();
+                self.table_op(op);
+            }
             FromWebview::TreeDragOver { id, target, place } => self.tree_drag_over(id, target, &place),
             FromWebview::HistoryGoTo { done } => self.history_go_to(done),
             FromWebview::Undo => self.undo(),
@@ -7993,6 +8042,33 @@ pub(crate) mod tests {
         assert_eq!(super::guard_locked(&html, &outside), Err(t("status.template_locked")));
         let (row, _) = doc.with_row_added(&html, doc.find_tag("td").unwrap()).unwrap();
         assert_eq!(super::guard_locked(&html, &row), Ok(()));
+    }
+
+    #[test]
+    fn the_table_menu_offers_every_op() {
+        use temiktli_core::table::TableOp::*;
+        for op in [RowAbove, RowBelow, ColumnLeft, ColumnRight, DeleteRow, DeleteColumn, MergeRight, MergeDown, Split] {
+            assert!(POPUP_HTML_SRC.contains(&format!("data-table=\"{op:?}\"")), "{op:?}");
+            let msg = serde_json::from_str::<FromWebview>(&format!(r#"{{"type":"TableOp","op":"{op:?}"}}"#)).unwrap();
+            assert!(matches!(msg, FromWebview::TableOp { op: o } if o == op));
+        }
+    }
+
+    #[test]
+    fn a_table_op_is_one_step_and_keeps_to_the_template_regions() {
+        let table = |id: &str| format!("<table id=\"{id}\">\r\n  <tr><td id=\"{id}1\">a</td><td>b</td></tr>\r\n</table>");
+        let html = format!("<!-- InstanceBegin template=\"/Templates/b.dwt\" --><html><head><title>t</title></head><body>{}\
+            <!-- InstanceBeginEditable name=\"body\" -->{}<!-- InstanceEndEditable --></body></html><!-- InstanceEnd -->", table("f"), table("m"));
+        let op = temiktli_core::table::TableOp::MergeRight;
+        let mut page = Page::new(1, Document::parse(&html), None, None, FileEncoding::UTF8, Eol::CrLf);
+        let edit = page.doc.with_table_op(&html, by_id(&page.doc, "m1"), op).unwrap();
+        let step = ReplaceDocument::new(&edit.html, page.doc.dialect()).named(table_step(op));
+        assert!(matches!(execute_guarded(&mut page, Box::new(step), Guard::Typed), Ran::Done(_)));
+        assert!(page.doc.to_saved_html().html.contains("<td id=\"m1\" colspan=\"2\">a<br>b</td></tr>\r\n"));
+        page.history.undo(&mut page.doc);
+        assert_eq!(page.doc.to_saved_html().html, html);
+        let fixed = page.doc.with_table_op(&html, by_id(&page.doc, "f1"), op).unwrap();
+        assert_eq!(super::guard_locked(&html, &fixed.html), Err(t("status.template_locked")));
     }
 
     #[test]

@@ -133,9 +133,22 @@
       "close": "Fechar arquivo",
       "close_title": "Fecha o arquivo atual e deixa um documento em branco"
     },
+    "table": {
+      "row_above": "Inserir linha acima",
+      "row_below": "Inserir linha abaixo",
+      "column_left": "Inserir coluna à esquerda",
+      "column_right": "Inserir coluna à direita",
+      "delete_row": "Eliminar linha",
+      "delete_column": "Eliminar coluna",
+      "merge_right": "Unir com a célula da direita",
+      "merge_down": "Unir com a célula de baixo",
+      "split": "Dividir célula"
+    },
     "edit": {
       "externalize": "Externalizar JavaScript…",
       "externalize_title": "Passa o código do script selecionado para um arquivo .js do site e liga o script a ele",
+      "table": "Tabela",
+      "table_disabled": "Selecione uma célula de uma tabela que se possa editar",
       "export_csv": "Exportar tabela para CSV…",
       "export_csv_title": "Salva o texto da tabela selecionada num arquivo CSV",
       "code": "Código",
@@ -833,6 +846,7 @@
     "template_detached": "Separada de {file}: já pode ser editada toda",
     "template_applied": "Modelo aplicado: {file} (por guardar)",
     "template_applied_lost": " ⚠ não tinha lugar: {list}",
+    "table_merged_lost": "⚠ Células unidas; a segunda tinha {list}, que já não está",
     "library_select": "⚠ Selecione um elemento que venha da biblioteca",
     "library_cannot_make": "⚠ Não é possível criar um elemento de biblioteca com isto: selecione um elemento completo sem marcas de modelo nem outro elemento de biblioteca",
     "library_need_site": "⚠ Salve antes a página na pasta do site",

@@ -133,9 +133,22 @@
       "close": "Zamknij plik",
       "close_title": "Zamyka bieżący plik i pozostawia pusty dokument"
     },
+    "table": {
+      "row_above": "Wstaw wiersz powyżej",
+      "row_below": "Wstaw wiersz poniżej",
+      "column_left": "Wstaw kolumnę po lewej",
+      "column_right": "Wstaw kolumnę po prawej",
+      "delete_row": "Usuń wiersz",
+      "delete_column": "Usuń kolumnę",
+      "merge_right": "Scal z komórką po prawej",
+      "merge_down": "Scal z komórką poniżej",
+      "split": "Podziel komórkę"
+    },
     "edit": {
       "externalize": "Przenieś JavaScript do pliku…",
       "externalize_title": "Przenosi kod zaznaczonego skryptu do pliku .js w witrynie i łączy z nim skrypt",
+      "table": "Tabela",
+      "table_disabled": "Zaznacz komórkę tabeli, którą można edytować",
       "export_csv": "Eksportuj tabelę do CSV…",
       "export_csv_title": "Zapisuje tekst zaznaczonej tabeli w pliku CSV",
       "code": "Kod",
@@ -848,6 +861,7 @@
     "template_detached": "Odłączono od {file}: można już edytować całą stronę",
     "template_applied": "Zastosowano szablon: {file} (niezapisane)",
     "template_applied_lost": " ⚠ bez miejsca: {list}",
+    "table_merged_lost": "⚠ Komórki scalone; druga miała {list}, czego już nie ma",
     "library_select": "⚠ Zaznacz element, który pochodzi z biblioteki",
     "library_cannot_make": "⚠ Nie można z tego utworzyć elementu biblioteki: zaznacz cały element bez znaczników szablonu i bez innego elementu biblioteki",
     "library_need_site": "⚠ Najpierw zapisz stronę w folderze witryny",

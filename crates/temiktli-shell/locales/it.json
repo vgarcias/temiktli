@@ -133,9 +133,22 @@
       "close": "Chiudi file",
       "close_title": "Chiude il file corrente e lascia un documento vuoto"
     },
+    "table": {
+      "row_above": "Inserisci riga sopra",
+      "row_below": "Inserisci riga sotto",
+      "column_left": "Inserisci colonna a sinistra",
+      "column_right": "Inserisci colonna a destra",
+      "delete_row": "Elimina riga",
+      "delete_column": "Elimina colonna",
+      "merge_right": "Unisci con la cella a destra",
+      "merge_down": "Unisci con la cella sotto",
+      "split": "Dividi cella"
+    },
     "edit": {
       "externalize": "Esternalizza JavaScript…",
       "externalize_title": "Sposta il codice dello script selezionato in un file .js del sito e collega lo script a esso",
+      "table": "Tabella",
+      "table_disabled": "Seleziona una cella di una tabella modificabile",
       "export_csv": "Esporta tabella in CSV…",
       "export_csv_title": "Salva il testo della tabella selezionata in un file CSV",
       "code": "Codice",
@@ -833,6 +846,7 @@
     "template_detached": "Staccata da {file}: ora si può modificare tutta la pagina",
     "template_applied": "Modello applicato: {file} (non salvato)",
     "template_applied_lost": " ⚠ senza posto: {list}",
+    "table_merged_lost": "⚠ Celle unite; la seconda aveva {list}, che non c'è più",
     "library_select": "⚠ Seleziona un elemento che provenga dalla libreria",
     "library_cannot_make": "⚠ Da questo non si può creare un elemento di libreria: seleziona un elemento completo senza marcatori di modello né altri elementi di libreria",
     "library_need_site": "⚠ Salva prima la pagina nella cartella del sito",

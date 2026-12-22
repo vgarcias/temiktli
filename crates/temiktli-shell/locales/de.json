@@ -133,9 +133,22 @@
       "close": "Datei schließen",
       "close_title": "Schließt die aktuelle Datei und lässt ein leeres Dokument zurück"
     },
+    "table": {
+      "row_above": "Zeile darüber einfügen",
+      "row_below": "Zeile darunter einfügen",
+      "column_left": "Spalte links einfügen",
+      "column_right": "Spalte rechts einfügen",
+      "delete_row": "Zeile löschen",
+      "delete_column": "Spalte löschen",
+      "merge_right": "Mit der Zelle rechts verbinden",
+      "merge_down": "Mit der Zelle darunter verbinden",
+      "split": "Zelle teilen"
+    },
     "edit": {
       "externalize": "JavaScript auslagern…",
       "externalize_title": "Verschiebt den Code des ausgewählten Skripts in eine .js-Datei der Website und verknüpft das Skript damit",
+      "table": "Tabelle",
+      "table_disabled": "Wähle eine Zelle einer Tabelle, die sich bearbeiten lässt",
       "export_csv": "Tabelle als CSV exportieren…",
       "export_csv_title": "Speichert den Text der ausgewählten Tabelle in einer CSV-Datei",
       "code": "Code",
@@ -833,6 +846,7 @@
     "template_detached": "Von {file} abgelöst: Die ganze Seite ist jetzt bearbeitbar",
     "template_applied": "Vorlage angewendet: {file} (nicht gespeichert)",
     "template_applied_lost": " ⚠ hatte keinen Platz: {list}",
+    "table_merged_lost": "⚠ Zellen verbunden; die zweite hatte {list}, das ist entfallen",
     "library_select": "⚠ Wähle ein Element aus, das aus der Bibliothek stammt",
     "library_cannot_make": "⚠ Daraus lässt sich kein Bibliothekselement erstellen: Wähle ein vollständiges Element ohne Vorlagenmarken und ohne anderes Bibliothekselement aus",
     "library_need_site": "⚠ Speichere die Seite zuerst im Ordner der Website",

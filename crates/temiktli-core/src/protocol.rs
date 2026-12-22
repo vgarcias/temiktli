@@ -2,6 +2,7 @@
 
 use crate::css::RuleView;
 use crate::lint::ReviewCounts;
+use crate::table::TableOp;
 use serde::{Deserialize, Serialize};
 
 pub type NodeId = u64;
@@ -64,6 +65,8 @@ pub enum FromWebview {
     Retag { id: NodeId, tag: String },
     /// «+ Fila» en Propiedades: una fila vacía más en la tabla de `id` (tabla, fila o celda).
     AddRow { id: NodeId },
+    /// Edición → Tabla, sobre la celda seleccionada.
+    TableOp { op: TableOp },
     /// Arrastrando en el árbol DOM: como `DragOver`, pero responde al panel
     /// (`__panel.dropState({ok, why})`) y no toca el lienzo. Soltar es `MoveElement`.
     TreeDragOver { id: NodeId, target: NodeId, place: String },
@@ -489,6 +492,8 @@ pub struct PanelState {
     pub can_paste: bool,
     /// La selección es una tabla o está dentro de una: se puede exportar a CSV.
     pub can_export_table: bool,
+    /// Edición → Tabla: lo que se puede hacer con la celda seleccionada. Vacío: nada, o no hay celda.
+    pub table_ops: Vec<TableOp>,
     /// La selección es un `<script>` sin `src` y con texto: se puede externalizar.
     pub can_externalize: bool,
     /// A la página activa se le puede aplicar una plantilla.

@@ -2373,6 +2373,84 @@ async function scenarioTables(root) {
   } finally { await close(s); }
 }
 
+// Edición → Tabla: insertar y quitar filas y columnas, combinar y dividir celdas.
+async function scenarioCells(root) {
+  console.log('\n● Filas, columnas y celdas combinadas (celdas.html e index.html)');
+  const file = path.join(root, 'celdas.html');
+  const TABLE = '<table>\n  <tr><td>a</td><td id="b">b</td></tr>\n  <tr><td>c</td><td>d</td></tr>\n</table>';
+  fs.writeFileSync(file, `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Celdas</title>\n</head>\n<body>\n<p class="intro">Texto</p>\n${TABLE}\n</body>\n</html>\n`);
+  const s = await launch(APP, file, root);
+  const status = () => s.toolbar.textContent('#status');
+  const table = async () => ((await codeText(s)).match(/<table>[^]*<\/table>/) || [''])[0];
+  const is = (want) => until(async () => (await table()) === want, 5000);
+  const pick = async (text) => {
+    // Tras una orden el lienzo se recarga: la celda se vuelve a buscar hasta que se deja pulsar. El asa
+    // de la selección tapa la celda de encima en una tabla tan baja: antes se selecciona el párrafo.
+    const click = async () => {
+      await s.canvas.click('p.intro', { timeout: 1000 });
+      for (const td of await s.canvas.$$('td')) if ((await td.textContent()) === text) { await td.click({ timeout: 1000 }); return true; }
+      return false;
+    };
+    if (!await until(() => click().catch(() => false), 6000)) throw new Error('sin la celda ' + text);
+    await sleep(200);
+  };
+  const open = async () => {
+    await sleep(500);   // un menú recién cerrado no se reabre al instante
+    await openMenu(s, 'edit');
+    await s.popup.waitForSelector('#m-edit:not([hidden])');
+  };
+  const run = async (op) => {
+    await open();
+    await until(() => s.popup.$eval('#i-table', (b) => !b.disabled), 3000);
+    await s.popup.click('#i-table');
+    await s.popup.click(`#sub-table:not([hidden]) [data-table="${op}"]`);
+  };
+  const undo = async () => { await open(); await s.popup.click('#i-undo'); };
+  const offered = () => s.popup.$$eval('[data-table]', (b) => b.filter((x) => !x.disabled).map((x) => x.dataset.table).join());
+  try {
+    await until(() => s.canvas.$('#b'));
+    await s.canvas.click('p.intro');
+    ok('Tabla: apagada con un párrafo seleccionado', await until(() => s.popup.$eval('#i-table', (b) => b.disabled && !!b.title), 3000));
+    await pick('a');
+    ok('…y con una celda ofrece lo que se puede hacer con ella', await until(async () => (await offered()) === 'RowAbove,RowBelow,ColumnLeft,ColumnRight,DeleteRow,DeleteColumn,MergeRight,MergeDown', 3000), await offered());
+    await run('ColumnRight');
+    ok('insertar una columna a la derecha', await is(TABLE.replace('a</td>', 'a</td><td></td>').replace('c</td>', 'c</td><td></td>')), await table());
+    await run('DeleteColumn');
+    ok('…queda seleccionada la nueva: quitar columna la quita', await is(TABLE), await table());
+    await pick('a');
+    await run('RowBelow');
+    ok('insertar una fila debajo, en su línea', await is(TABLE.replace('  <tr><td>c', '  <tr><td></td><td></td></tr>\n  <tr><td>c')), await table());
+    await run('DeleteRow');
+    ok('…y quitarla', await is(TABLE), await table());
+    await pick('a');
+    await run('MergeRight');
+    ok('combinar con la de la derecha junta el contenido', await is(TABLE.replace('<td>a</td><td id="b">b</td>', '<td colspan="2">a<br>b</td>')), await table());
+    ok('…y la barra nombra el atributo que se pierde', await until(async () => (await status()).includes('id="b"'), 3000), await status());
+    await undo();
+    ok('…un Deshacer la devuelve', await is(TABLE), await table());
+    await pick('b');
+    // Con el teclado: del menú al submenú, y la última orden que se ofrece.
+    await open();
+    await until(() => s.popup.$eval('#i-table', (b) => !b.disabled), 3000);
+    await s.popup.focus('#i-table');
+    await s.popup.keyboard.press('ArrowRight');
+    await s.popup.keyboard.press('End');
+    ok('con el teclado se llega a las órdenes', await until(() => s.popup.evaluate(() => document.activeElement.dataset.table === 'MergeDown'), 3000), await s.popup.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+    await s.popup.keyboard.press('Enter');
+    ok('…e Intro combina con la de abajo', await is(TABLE.replace('<td id="b">b</td>', '<td id="b" rowspan="2">b<br>d</td>').replace('<td>d</td>', '')), await table());
+    await run('Split');
+    ok('dividir devuelve las celdas', await is(TABLE.replace('b</td>', 'b<br>d</td>').replace('<td>d</td>', '<td></td>')), await table());
+    ok('…y nada se escribe en disco', fs.readFileSync(file, 'utf8').includes(TABLE));
+    // Lo que fija una plantilla no ofrece nada.
+    const base = path.join(root, 'index.html');
+    fs.writeFileSync(base, fs.readFileSync(base, 'utf8').replace('<footer>', '<table><tr><td class="fija">f</td></tr></table><footer>'));
+    await s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), { type: 'OpenPath', path: 'index.html' });
+    await until(() => s.canvas.$('td.fija'));
+    await s.canvas.click('td.fija');
+    ok('en una celda que fija la plantilla, Tabla está apagada', await until(() => s.popup.$eval('#i-table', (b) => b.disabled), 3000));
+  } finally { await close(s); }
+}
+
 async function scenarioExternalize(root) {
   console.log('\n● Externalizar JavaScript (externo.html)');
   const file = path.join(root, 'externo.html');
@@ -4828,7 +4906,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
