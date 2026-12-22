@@ -9,6 +9,7 @@ pub mod csv;
 mod dom;
 mod emmet;
 pub mod i18n;
+pub mod library;
 mod lint;
 pub mod markers;
 pub mod prefs;

@@ -1649,6 +1649,25 @@ impl Document {
             .collect()
     }
 
+    /// Elementos que están dentro de una copia de un elemento de biblioteca, con la ruta de ese
+    /// elemento: su contenido solo se cambia en el original. `html` es el texto de este
+    /// documento. Siempre vacío en una página de servidor.
+    pub fn library_locked(&self, html: &str) -> Vec<(NodeId, String)> {
+        let items = if self.is_server() { Vec::new() } else { crate::library::items(html) };
+        if items.is_empty() {
+            return Vec::new();
+        }
+        let Some(index) = self.source_index(html) else { return Vec::new() };
+        index
+            .spans
+            .iter()
+            .filter_map(|s| {
+                let item = items.iter().find(|i| i.content.start <= s.tag.start && s.end <= i.content.end)?;
+                Some((s.id, item.path.clone()))
+            })
+            .collect()
+    }
+
     /// Tras guardar, el texto guardado pasa a ser el "original" de las próximas ediciones.
     /// En una página de servidor, `saved` pasa a ser también el texto de partida y el árbol
     /// de ahora, el de partida. Salvo si `saved` no es el árbol de ahora (se guardó el texto
