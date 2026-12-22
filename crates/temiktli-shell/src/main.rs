@@ -995,6 +995,68 @@ fn guard_locked(before: &str, after: &str) -> Result<(), String> {
     }
 }
 
+/// Una plantilla del sitio para el formulario de aplicarla: las regiones que pueden recibir el
+/// contenido o por qué no vale.
+#[derive(Debug, serde::Serialize)]
+struct TemplateChoice {
+    path: String,
+    regions: Vec<String>,
+    error: Option<String>,
+}
+
+/// ¿Es `rel` una plantilla de la carpeta de plantillas del sitio?
+fn is_site_template(rel: &str) -> bool {
+    let rel = rel.to_ascii_lowercase();
+    rel.starts_with(&format!("{}/", template::TEMPLATES_DIR.to_ascii_lowercase())) && rel.ends_with(&format!(".{}", template::TEMPLATE_EXT))
+}
+
+/// ¿Se le puede aplicar una plantilla a `rel`? Es una página, y no de servidor, plantilla ni elemento.
+fn takes_template(rel: &str) -> bool {
+    let ext = Path::new(rel).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    site::is_page(rel) && !site::is_server_page(rel) && ![template::TEMPLATE_EXT, library::LIBRARY_EXT].contains(&ext.as_str())
+}
+
+/// El texto en disco de la plantilla `rel`, con `\n`, y su codificación.
+fn read_template(root: &Path, rel: &str) -> Result<(String, FileEncoding), String> {
+    let path = site::resolve_in_root(root, rel).filter(|_| is_site_template(rel)).ok_or_else(|| t!("status.cannot_open", path = rel))?;
+    match encoding::read(&path) {
+        Ok(Some((text, encoding))) => Ok((lf(&text), encoding)),
+        Ok(None) => Err(t!("status.unknown_encoding", path = rel)),
+        Err(e) => Err(t!("status.cannot_read", path = rel, error = e)),
+    }
+}
+
+fn template_choices(root: &Path) -> Vec<TemplateChoice> {
+    let mut entries = Vec::new();
+    fileops::walk_all(root, "", &mut entries);
+    let mut list: Vec<TemplateChoice> = entries
+        .into_iter()
+        .filter(|(rel, is_dir)| !is_dir && is_site_template(rel))
+        .map(|(path, _)| match read_template(root, &path).and_then(|(text, _)| temiktli_core::apply::targets(&text)) {
+            Ok(regions) => TemplateChoice { path, regions, error: None },
+            Err(why) => TemplateChoice { path, regions: Vec::new(), error: Some(why) },
+        })
+        .collect();
+    list.sort_by_key(|c| c.path.to_ascii_lowercase());
+    list
+}
+
+/// `page` (la página `page_rel` del sitio) con la plantilla `rel`, que se lee del disco, y su contenido
+/// en `region`. Con `\n` en cada línea.
+fn apply_template_text(root: &Path, rel: &str, page: &str, page_rel: &str, page_encoding: FileEncoding, region: &str) -> Result<temiktli_core::apply::Applied, String> {
+    let (text, encoding) = read_template(root, rel)?;
+    // La página declararía la codificación de la plantilla y se guardaría en la suya.
+    if encoding.name() != page_encoding.name() {
+        return Err(t!("template.apply_encoding", page = page_encoding.name(), template = encoding.name()));
+    }
+    let here = relink::rebase(&text, relink::Kind::Html, rel, page_rel).0;
+    temiktli_core::apply::apply(&here, &format!("/{rel}"), &lf(page), region)
+}
+
+fn apply_template_step(doc: &Document, html: &str, rel: &str) -> Box<dyn Command> {
+    Box::new(ReplaceDocument::new(html, doc.dialect()).named(StepName::new("step.apply_template").arg("file", rel)))
+}
+
 fn detach_template_name(from: &str) -> StepName {
     StepName::new("step.detach_template").arg("file", from)
 }
@@ -2088,6 +2150,7 @@ impl App {
             can_paste: self.clipboard.is_some(),
             can_export_table: self.selected_table().is_some(),
             can_externalize: can_externalize(&self.page.doc, self.page.selection),
+            can_apply_template: self.template_taker().is_some(),
             page_template: self.page_template(),
             library_item: self.selected_item(),
             can_make_library: self.can_make_library(),
@@ -3479,6 +3542,73 @@ impl App {
         match self.active_html_tab() {
             Some(i) => template::template_of(&self.text_files[i].text),
             None => self.page.from_template.clone(),
+        }
+    }
+
+    /// La página activa, si se le puede aplicar una plantilla: su sitio, su ruta en él y su pestaña de
+    /// texto (`None`: es la del lienzo).
+    fn template_taker(&self) -> Option<(PathBuf, String, Option<usize>)> {
+        let tab = self.active_html_tab();
+        let rel = match tab {
+            Some(i) => self.text_files[i].rel.clone(),
+            None if self.page.path.is_some() && !self.page.doc.is_server() => self.doc_rel(),
+            None => return None,
+        };
+        Some((self.site_root()?, rel, tab)).filter(|(_, rel, _)| takes_template(rel))
+    }
+
+    /// Lo que quedaría en la página activa con la plantilla `path`, y dónde (como `template_taker`).
+    fn with_template(&self, path: &str, region: &str) -> Result<(temiktli_core::apply::Applied, Option<usize>), String> {
+        let (root, rel, tab) = self.template_taker().ok_or_else(|| t("menu.file.apply_template_disabled"))?;
+        let (text, encoding) = match tab {
+            Some(i) => (self.text_files[i].text.clone(), self.text_files[i].encoding),
+            None => (self.page.doc.to_saved_html().html, self.page.encoding),
+        };
+        Ok((apply_template_text(&root, path, &text, &rel, encoding, region)?, tab))
+    }
+
+    fn send_template_choices(&self) {
+        let list = self.template_taker().map(|(root, ..)| template_choices(&root)).unwrap_or_default();
+        let json = serde_json::to_string(&list).expect("json");
+        eval(&self.popup, &format!("window.__popup && window.__popup.applyTemplate({json})"));
+    }
+
+    /// Dice al menú qué se perdería. La respuesta lleva la elección, por si ya ha cambiado.
+    fn check_template(&self, path: &str, region: &str) {
+        let (lost, error) = match self.with_template(path, region) {
+            Ok((applied, _)) => (applied.lost, None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        let json = serde_json::json!({ "path": path, "region": region, "lost": lost, "error": error });
+        eval(&self.popup, &format!("window.__popup && window.__popup.applyLost({json})"));
+    }
+
+    /// Aplica la plantilla `path` del sitio a la página activa, en un paso que se deshace.
+    fn apply_template(&mut self, path: &str, region: &str) {
+        let (applied, tab) = match self.with_template(path, region) {
+            Ok(done) => done,
+            Err(why) => {
+                self.status = format!("⚠ {why}");
+                return;
+            }
+        };
+        if let Some(i) = tab {
+            self.commit_text(i, applied.html, StepName::new("step.apply_template").arg("file", path));
+            self.stale_tab = true;
+        } else {
+            let html = eol::to_disk(&applied.html, self.page.doc_eol);
+            if let Err(why) = page_doc(&html, self.page.doc.dialect()) {
+                self.status = format!("⚠ {why}");
+                return;
+            }
+            if self.run_unlocked(apply_template_step(&self.page.doc, &html, path)).is_none() {
+                return;
+            }
+            self.page.code_force = true;
+        }
+        self.status = t!("status.template_applied", file = path);
+        if !applied.lost.is_empty() {
+            self.status.push_str(&t!("status.template_applied_lost", list = applied.lost.join(" · ")));
         }
     }
 
@@ -5228,7 +5358,7 @@ impl App {
             FromWebview::Save | FromWebview::SaveAs | FromWebview::SaveAll | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
                 | FromWebview::Revert | FromWebview::ConvertToUtf8 | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
-                | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser | FromWebview::RefreshView
+                | FromWebview::ApplyTemplate { .. } | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser | FromWebview::RefreshView
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. } | FromWebview::SaveUserSnippet { .. }
                 | FromWebview::TreeAction { .. } | FromWebview::Retag { .. } | FromWebview::AddRow { .. }
@@ -5334,6 +5464,12 @@ impl App {
             FromWebview::MakeRegion { name } => {
                 self.close_menu();
                 self.make_region(&name);
+            }
+            FromWebview::ApplyTemplateRequest => self.send_template_choices(),
+            FromWebview::ApplyTemplateCheck { path, region } => self.check_template(&path, &region),
+            FromWebview::ApplyTemplate { path, region } => {
+                self.close_menu();
+                self.apply_template(&path, &region);
             }
             FromWebview::DetachTemplate => {
                 self.close_menu();
@@ -9649,6 +9785,68 @@ pub(crate) mod tests {
         assert_eq!(page.doc.to_saved_html().html, INSTANCE);
         // En una página de servidor no hay plantilla que valga.
         assert!(detach_template_step(&Document::parse_in(INSTANCE, Dialect::Server)).is_none());
+    }
+
+    const APPLY_TPL: &str = "<!DOCTYPE html>\r\n<html lang=\"es\"><head><meta charset=\"utf-8\">\r\n<!-- TemplateBeginEditable name=\"t\" --><title>S</title><!-- TemplateEndEditable -->\r\n<link rel=\"stylesheet\" href=\"../css/main.css\">\r\n</head>\r\n<body><a href=\"../index.html\">Inicio</a><!-- TemplateBeginEditable name=\"main\" -->x<!-- TemplateEndEditable --></body></html>\r\n";
+
+    #[test]
+    fn a_template_is_applied_with_its_links() {
+        let (root, _) = layout_fixture("apply");
+        fs::write(root.join("Templates/base.dwt"), APPLY_TPL).unwrap();
+        let page = "<!DOCTYPE html>\n<html lang=\"es\"><head><title>P</title><link rel=\"stylesheet\" href=\"../css/main.css\"></head>\n<body><img src=\"../img/a.png\"><a href=\"y.html\">y</a></body></html>\n";
+        let run = |rel: &str, enc: FileEncoding, region: &str| apply_template_text(&root, rel, page, "blog/x.html", enc, region);
+        let out = run("Templates/base.dwt", FileEncoding::UTF8, "main").expect("se aplica");
+        assert_eq!(out.html.matches("href=\"../css/main.css\"").count(), 1);
+        assert!(out.html.contains("href=\"../index.html\"") && out.html.contains("<img src=\"../img/a.png\"><a href=\"y.html\">"), "{}", out.html);
+        assert_eq!(template::template_of(&out.html).as_deref(), Some("/Templates/base.dwt"));
+        assert!(!out.html.contains('\r') && out.lost.is_empty(), "{:?}", out.lost);
+        // Desde la raíz, los de la plantilla se escriben de otra forma.
+        let top = apply_template_text(&root, "Templates/base.dwt", "<body>a</body>", "index.html", FileEncoding::UTF8, "main").unwrap();
+        assert!(top.html.contains("href=\"css/main.css\"") && top.html.contains("href=\"index.html\""));
+        // Otra codificación: se dice cuáles y no se aplica.
+        let latin = encoding::decode("a.html", b"\xe9").unwrap().1;
+        let why = run("Templates/base.dwt", latin, "main").unwrap_err();
+        assert!(why.contains(latin.name()) && why.contains("UTF-8"), "{why}");
+        // Lo que no es una plantilla de la carpeta, o ya no está.
+        for bad in ["index.html", "../fuera.dwt", "Templates/no.dwt", "blog/otra.dwt"] {
+            assert!(run(bad, FileEncoding::UTF8, "main").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn applying_a_template_is_one_step() {
+        let mut page = Page::new(1, Document::parse(INSTANCE), None, None, FileEncoding::UTF8, Eol::Lf);
+        let new = temiktli_core::apply::apply(&lf(APPLY_TPL), "/Templates/otra.dwt", INSTANCE, "main").unwrap().html;
+        let step = apply_template_step(&page.doc, &new, "Templates/otra.dwt");
+        assert!(matches!(execute_guarded(&mut page, step, Guard::Unlocked), Ran::Done(_)));
+        assert_eq!(page.doc.to_saved_html().html, new);
+        assert!(new.contains("Pie común propio"));
+        page.history.undo(&mut page.doc);
+        assert_eq!(page.doc.to_saved_html().html, INSTANCE);
+    }
+
+    #[test]
+    fn only_a_page_can_take_a_template() {
+        for rel in ["index.html", "blog/x.HTM"] {
+            assert!(takes_template(rel), "{rel}");
+        }
+        for rel in ["Templates/base.dwt", "Library/pie.lbi", "a.aspx", "a.master", "a.css", "a.txt", ""] {
+            assert!(!takes_template(rel), "{rel}");
+        }
+    }
+
+    #[test]
+    fn templates_are_listed_with_their_regions() {
+        let (root, _) = layout_fixture("applylist");
+        fs::write(root.join("Templates/base.dwt"), APPLY_TPL).unwrap();
+        fs::write(root.join("Templates/mala.dwt"), "<p>x</p>").unwrap();
+        fs::write(root.join("Templates/nota.html"), "x").unwrap();
+        fs::write(root.join("blog/suelta.dwt"), APPLY_TPL).unwrap();
+        let list = template_choices(&root);
+        assert_eq!(list.len(), 2, "{list:?}");
+        assert_eq!((list[0].path.as_str(), list[0].regions.as_slice(), &list[0].error), ("Templates/base.dwt", &["main".to_string()][..], &None));
+        assert_eq!(list[1].path, "Templates/mala.dwt");
+        assert!(list[1].regions.is_empty() && list[1].error.is_some());
     }
 
     #[test]

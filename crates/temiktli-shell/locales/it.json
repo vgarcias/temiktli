@@ -117,6 +117,9 @@
       "recent_clear": "Svuota elenco",
       "save_template": "Salva come modello…",
       "save_template_title": "Trasforma questa pagina in un modello (.dwt) nella cartella Templates del sito. Il corpo e il titolo diventano regioni modificabili: regolale dopo.",
+      "apply_template": "Applica modello…",
+      "apply_template_title": "Passa il contenuto di questa pagina a un modello del sito. Si può annullare.",
+      "apply_template_disabled": "Apri una pagina salvata nel sito (non un modello, un .lbi o una pagina server)",
       "new_from_template": "Nuova pagina da modello…",
       "new_from_template_title": "Crea una nuova pagina da un modello .dwt del sito. Quando il modello viene salvato, le pagine create con esso si aggiornano.",
       "open": "Apri…",
@@ -823,6 +826,8 @@
     "library_created": "Creato {file}: la selezione ora è una sua copia",
     "library_detached": "Staccato da {file}: ora si può modificare",
     "template_detached": "Staccata da {file}: ora si può modificare tutta la pagina",
+    "template_applied": "Modello applicato: {file} (non salvato)",
+    "template_applied_lost": " ⚠ senza posto: {list}",
     "library_select": "⚠ Seleziona un elemento che provenga dalla libreria",
     "library_cannot_make": "⚠ Da questo non si può creare un elemento di libreria: seleziona un elemento completo senza marcatori di modello né altri elementi di libreria",
     "library_need_site": "⚠ Salva prima la pagina nella cartella del sito",
@@ -1009,6 +1014,7 @@
     "make_library": "Crea elemento di libreria: {file}",
     "detach_library": "Stacca da {file}",
     "detach_template": "Stacca da {file}",
+    "apply_template": "Applica {file}",
     "paste": "Incolla",
     "insert_snippet": "Inserisci frammento: {name}",
     "insert_piece": "Inserisci blocco: {name}",
@@ -1130,7 +1136,8 @@
     "apply_no_body": "Questa pagina non ha <body>: non c'è contenuto da passare al modello",
     "apply_no_region": "Il modello non ha nel <body> nessuna regione modificabile che possa ricevere il contenuto",
     "apply_missing_region": "Il modello ora non ha una regione «{name}» che possa ricevere il contenuto",
-    "apply_unsafe": "Il contenuto della pagina non si può inserire nel modello senza alterarlo: di solito è un commento o un tag non chiuso"
+    "apply_unsafe": "Il contenuto della pagina non si può inserire nel modello senza alterarlo: di solito è un commento o un tag non chiuso",
+    "apply_encoding": "La pagina è in {page} e il modello in {template}: apri prima quello che non è in UTF-8 e usa File → Converti in UTF-8"
   },
 
   "lint": {

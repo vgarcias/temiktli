@@ -315,6 +315,13 @@ pub enum FromWebview {
     NewFromTemplate,
     /// Marca el elemento seleccionado de la plantilla abierta como región editable `name`.
     MakeRegion { name: String },
+    /// El menú abre el formulario de aplicar una plantilla: Rust responde con
+    /// `__popup.applyTemplate([{path, regions, error}])`.
+    ApplyTemplateRequest,
+    /// Qué se perdería con esa plantilla y esa región. Responde `__popup.applyLost(…)`.
+    ApplyTemplateCheck { path: String, region: String },
+    /// Aplica a la página la plantilla `path`, con su contenido en la región `region`.
+    ApplyTemplate { path: String, region: String },
     /// Quita de la página las marcas de su plantilla: pasa a ser una página corriente.
     DetachTemplate,
     /// Inserta donde está el usuario una copia del elemento de biblioteca `path` (`Library/pie.lbi`).
@@ -484,6 +491,8 @@ pub struct PanelState {
     pub can_export_table: bool,
     /// La selección es un `<script>` sin `src` y con texto: se puede externalizar.
     pub can_externalize: bool,
+    /// A la página activa se le puede aplicar una plantilla.
+    pub can_apply_template: bool,
     /// La ruta de la plantilla de la que sale la página activa (`/Templates/base.dwt`).
     pub page_template: Option<String>,
     /// La ruta del elemento de biblioteca del que viene la selección (`/Library/pie.lbi`).

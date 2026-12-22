@@ -117,6 +117,9 @@
       "recent_clear": "Clear list",
       "save_template": "Save as template…",
       "save_template_title": "Turns this page into a template (.dwt) in the site's Templates folder. The body and the title become editable regions: adjust them afterwards.",
+      "apply_template": "Apply template…",
+      "apply_template_title": "Moves the content of this page into a template of the site. It can be undone.",
+      "apply_template_disabled": "Open a page saved in the site (not a template, an .lbi or a server page)",
       "new_from_template": "New page from template…",
       "new_from_template_title": "Creates a new page from a .dwt template of the site. When the template is saved, the pages made from it are updated.",
       "open": "Open…",
@@ -823,6 +826,8 @@
     "library_created": "Created {file}: the selection is now a copy of it",
     "library_detached": "Detached from {file}: it can be edited now",
     "template_detached": "Detached from {file}: the whole page can be edited now",
+    "template_applied": "Template applied: {file} (unsaved)",
+    "template_applied_lost": " ⚠ had no place: {list}",
     "library_select": "⚠ Select an element that comes from the library",
     "library_cannot_make": "⚠ A library item can't be created from this: select a whole element that contains no template marks and no other library item",
     "library_need_site": "⚠ Save the page in the site folder first",
@@ -1009,6 +1014,7 @@
     "make_library": "Create library item: {file}",
     "detach_library": "Detach from {file}",
     "detach_template": "Detach from {file}",
+    "apply_template": "Apply {file}",
     "paste": "Paste",
     "insert_snippet": "Insert snippet: {name}",
     "insert_piece": "Insert piece: {name}",
@@ -1130,7 +1136,8 @@
     "apply_no_body": "This page has no <body>: there is no content to move into the template",
     "apply_no_region": "The template has no editable region in its <body> that can receive the content",
     "apply_missing_region": "The template does not have a region “{name}” that can receive the content now",
-    "apply_unsafe": "The page content cannot be placed in the template without altering it: usually an unclosed comment or tag"
+    "apply_unsafe": "The page content cannot be placed in the template without altering it: usually an unclosed comment or tag",
+    "apply_encoding": "The page is in {page} and the template in {template}: first open the one that is not in UTF-8 and use File → Convert to UTF-8"
   },
 
   "lint": {

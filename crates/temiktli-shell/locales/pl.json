@@ -117,6 +117,9 @@
       "recent_clear": "Wyczyść listę",
       "save_template": "Zapisz jako szablon…",
       "save_template_title": "Zamienia tę stronę w szablon (.dwt) w folderze Templates witryny. Treść i tytuł stają się regionami edytowalnymi: dostosuj je potem.",
+      "apply_template": "Zastosuj szablon…",
+      "apply_template_title": "Przenosi treść tej strony do szablonu witryny. Można to cofnąć.",
+      "apply_template_disabled": "Otwórz stronę zapisaną w witrynie (nie szablon, plik .lbi ani stronę serwerową)",
       "new_from_template": "Nowa strona z szablonu…",
       "new_from_template_title": "Tworzy nową stronę z szablonu .dwt witryny. Po zapisaniu szablonu strony utworzone z niego są aktualizowane.",
       "open": "Otwórz…",
@@ -838,6 +841,8 @@
     "library_created": "Utworzono {file}: zaznaczenie jest teraz jego kopią",
     "library_detached": "Odłączono od {file}: można już edytować",
     "template_detached": "Odłączono od {file}: można już edytować całą stronę",
+    "template_applied": "Zastosowano szablon: {file} (niezapisane)",
+    "template_applied_lost": " ⚠ bez miejsca: {list}",
     "library_select": "⚠ Zaznacz element, który pochodzi z biblioteki",
     "library_cannot_make": "⚠ Nie można z tego utworzyć elementu biblioteki: zaznacz cały element bez znaczników szablonu i bez innego elementu biblioteki",
     "library_need_site": "⚠ Najpierw zapisz stronę w folderze witryny",
@@ -1024,6 +1029,7 @@
     "make_library": "Utwórz element biblioteki: {file}",
     "detach_library": "Odłącz od {file}",
     "detach_template": "Odłącz od {file}",
+    "apply_template": "Zastosuj {file}",
     "paste": "Wklej",
     "insert_snippet": "Wstaw fragment: {name}",
     "insert_piece": "Wstaw blok: {name}",
@@ -1145,7 +1151,8 @@
     "apply_no_body": "Ta strona nie ma <body>: nie ma treści do przeniesienia do szablonu",
     "apply_no_region": "Szablon nie ma w <body> regionu edytowalnego, który może przyjąć treść",
     "apply_missing_region": "Szablon nie ma teraz regionu „{name}”, który może przyjąć treść",
-    "apply_unsafe": "Treści strony nie można umieścić w szablonie bez jego naruszenia: zwykle to niezamknięty komentarz lub znacznik"
+    "apply_unsafe": "Treści strony nie można umieścić w szablonie bez jego naruszenia: zwykle to niezamknięty komentarz lub znacznik",
+    "apply_encoding": "Strona jest w {page}, a szablon w {template}: najpierw otwórz ten plik, który nie jest w UTF-8, i użyj Plik → Konwertuj na UTF-8"
   },
 
   "lint": {

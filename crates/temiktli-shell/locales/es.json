@@ -117,6 +117,9 @@
       "recent_clear": "Vaciar lista",
       "save_template": "Guardar como plantilla…",
       "save_template_title": "Convierte esta página en una plantilla (.dwt) en la carpeta Templates del sitio. El cuerpo y el título quedan como regiones editables: ajústalas después.",
+      "apply_template": "Aplicar plantilla…",
+      "apply_template_title": "Pasa el contenido de esta página a una plantilla del sitio. Se puede deshacer.",
+      "apply_template_disabled": "Abre una página guardada en el sitio (no una plantilla, un .lbi ni una página de servidor)",
       "new_from_template": "Nueva página desde plantilla…",
       "new_from_template_title": "Crea una página nueva a partir de una plantilla .dwt del sitio. Al guardar la plantilla, las páginas creadas con ella se actualizan.",
       "open": "Abrir…",
@@ -823,6 +826,8 @@
     "library_created": "Creado {file}: lo seleccionado es ahora una copia suya",
     "library_detached": "Separado de {file}: ya se puede editar",
     "template_detached": "Separada de {file}: ya se puede editar entera",
+    "template_applied": "Plantilla aplicada: {file} (sin guardar)",
+    "template_applied_lost": " ⚠ no tenía sitio: {list}",
     "library_select": "⚠ Selecciona un elemento que venga de la biblioteca",
     "library_cannot_make": "⚠ Con esto no se puede crear un elemento de biblioteca: selecciona un elemento completo que no contenga marcas de plantilla ni otro elemento de biblioteca",
     "library_need_site": "⚠ Guarda antes la página en la carpeta del sitio",
@@ -1009,6 +1014,7 @@
     "make_library": "Crear elemento de biblioteca: {file}",
     "detach_library": "Separar de {file}",
     "detach_template": "Separar de {file}",
+    "apply_template": "Aplicar {file}",
     "paste": "Pegar",
     "insert_snippet": "Insertar fragmento: {name}",
     "insert_piece": "Insertar pieza: {name}",
@@ -1130,7 +1136,8 @@
     "apply_no_body": "Esta página no tiene <body>: no hay contenido que pasar a la plantilla",
     "apply_no_region": "La plantilla no tiene en el <body> ninguna región editable que pueda recibir el contenido",
     "apply_missing_region": "La plantilla no tiene ahora una región «{name}» que pueda recibir el contenido",
-    "apply_unsafe": "El contenido de la página no se puede colocar en la plantilla sin alterarla: suele ser un comentario o una etiqueta sin cerrar"
+    "apply_unsafe": "El contenido de la página no se puede colocar en la plantilla sin alterarla: suele ser un comentario o una etiqueta sin cerrar",
+    "apply_encoding": "La página está en {page} y la plantilla en {template}: ábrelas y usa antes Archivo → Convertir a UTF-8 en la que no lo esté"
   },
 
   "lint": {

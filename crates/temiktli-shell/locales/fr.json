@@ -117,6 +117,9 @@
       "recent_clear": "Vider la liste",
       "save_template": "Enregistrer comme modèle…",
       "save_template_title": "Transforme cette page en modèle (.dwt) dans le dossier Templates du site. Le corps et le titre deviennent des régions modifiables : ajustez-les ensuite.",
+      "apply_template": "Appliquer un modèle…",
+      "apply_template_title": "Place le contenu de cette page dans un modèle du site. Peut être annulé.",
+      "apply_template_disabled": "Ouvrez une page enregistrée dans le site (ni modèle, ni .lbi, ni page serveur)",
       "new_from_template": "Nouvelle page à partir d'un modèle…",
       "new_from_template_title": "Crée une nouvelle page à partir d'un modèle .dwt du site. Quand le modèle est enregistré, les pages créées avec lui sont mises à jour.",
       "open": "Ouvrir…",
@@ -823,6 +826,8 @@
     "library_created": "{file} créé : la sélection en est maintenant une copie",
     "library_detached": "Détaché de {file} : modifiable maintenant",
     "template_detached": "Détachée de {file} : toute la page est modifiable maintenant",
+    "template_applied": "Modèle appliqué : {file} (non enregistré)",
+    "template_applied_lost": " ⚠ sans emplacement : {list}",
     "library_select": "⚠ Sélectionnez un élément qui vient de la bibliothèque",
     "library_cannot_make": "⚠ Impossible de créer un élément de bibliothèque avec ceci : sélectionnez un élément complet sans marques de modèle ni autre élément de bibliothèque",
     "library_need_site": "⚠ Enregistrez d'abord la page dans le dossier du site",
@@ -1009,6 +1014,7 @@
     "make_library": "Créer l'élément de bibliothèque : {file}",
     "detach_library": "Détacher de {file}",
     "detach_template": "Détacher de {file}",
+    "apply_template": "Appliquer {file}",
     "paste": "Coller",
     "insert_snippet": "Insérer un fragment : {name}",
     "insert_piece": "Insérer une pièce : {name}",
@@ -1130,7 +1136,8 @@
     "apply_no_body": "Cette page n'a pas de <body> : aucun contenu à placer dans le modèle",
     "apply_no_region": "Le modèle n'a dans son <body> aucune région modifiable pouvant recevoir le contenu",
     "apply_missing_region": "Le modèle n'a pas actuellement de région « {name} » pouvant recevoir le contenu",
-    "apply_unsafe": "Le contenu de la page ne peut pas être placé dans le modèle sans l'altérer : souvent un commentaire ou une balise non fermés"
+    "apply_unsafe": "Le contenu de la page ne peut pas être placé dans le modèle sans l'altérer : souvent un commentaire ou une balise non fermés",
+    "apply_encoding": "La page est en {page} et le modèle en {template} : ouvrez d'abord celui qui n'est pas en UTF-8 et utilisez Fichier → Convertir en UTF-8"
   },
 
   "lint": {

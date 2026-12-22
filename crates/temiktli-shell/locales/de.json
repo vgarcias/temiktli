@@ -117,6 +117,9 @@
       "recent_clear": "Liste leeren",
       "save_template": "Als Vorlage speichern…",
       "save_template_title": "Macht diese Seite zu einer Vorlage (.dwt) im Ordner Templates der Website. Inhalt und Titel werden bearbeitbare Bereiche: passen Sie sie danach an.",
+      "apply_template": "Vorlage anwenden…",
+      "apply_template_title": "Überträgt den Inhalt dieser Seite in eine Vorlage der Website. Lässt sich rückgängig machen.",
+      "apply_template_disabled": "Öffne eine in der Website gespeicherte Seite (keine Vorlage, .lbi oder Serverseite)",
       "new_from_template": "Neue Seite aus Vorlage…",
       "new_from_template_title": "Erstellt eine neue Seite aus einer .dwt-Vorlage der Website. Beim Speichern der Vorlage werden die daraus erstellten Seiten aktualisiert.",
       "open": "Öffnen…",
@@ -823,6 +826,8 @@
     "library_created": "{file} erstellt: Die Auswahl ist jetzt eine Kopie davon",
     "library_detached": "Von {file} abgelöst: jetzt bearbeitbar",
     "template_detached": "Von {file} abgelöst: Die ganze Seite ist jetzt bearbeitbar",
+    "template_applied": "Vorlage angewendet: {file} (nicht gespeichert)",
+    "template_applied_lost": " ⚠ hatte keinen Platz: {list}",
     "library_select": "⚠ Wähle ein Element aus, das aus der Bibliothek stammt",
     "library_cannot_make": "⚠ Daraus lässt sich kein Bibliothekselement erstellen: Wähle ein vollständiges Element ohne Vorlagenmarken und ohne anderes Bibliothekselement aus",
     "library_need_site": "⚠ Speichere die Seite zuerst im Ordner der Website",
@@ -1009,6 +1014,7 @@
     "make_library": "Bibliothekselement erstellen: {file}",
     "detach_library": "Von {file} ablösen",
     "detach_template": "Von {file} ablösen",
+    "apply_template": "{file} anwenden",
     "paste": "Einfügen",
     "insert_snippet": "Snippet einfügen: {name}",
     "insert_piece": "Baustein einfügen: {name}",
@@ -1130,7 +1136,8 @@
     "apply_no_body": "Diese Seite hat kein <body>: Es gibt keinen Inhalt für die Vorlage",
     "apply_no_region": "Die Vorlage hat im <body> keinen bearbeitbaren Bereich, der den Inhalt aufnehmen kann",
     "apply_missing_region": "Die Vorlage hat derzeit keinen Bereich „{name}“, der den Inhalt aufnehmen kann",
-    "apply_unsafe": "Der Seiteninhalt lässt sich nicht in die Vorlage einsetzen, ohne sie zu verändern: meist ein nicht geschlossener Kommentar oder Tag"
+    "apply_unsafe": "Der Seiteninhalt lässt sich nicht in die Vorlage einsetzen, ohne sie zu verändern: meist ein nicht geschlossener Kommentar oder Tag",
+    "apply_encoding": "Die Seite ist in {page} und die Vorlage in {template}: Öffne zuerst die, die nicht in UTF-8 ist, und nutze Datei → In UTF-8 umwandeln"
   },
 
   "lint": {
