@@ -5,7 +5,8 @@
 //! cambian, y el resultado se vuelve a leer antes de darlo por bueno.
 
 use crate::source::{SourceIndex, reparses_unchanged};
-use crate::spanparse::scan_tag;
+use crate::reformat::is_block;
+use crate::spanparse::{parse_spans, scan_tag};
 use crate::{Document, NodeId, t};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -227,6 +228,14 @@ fn unsafe_edit() -> String {
     t("command.table_unsafe")
 }
 
+/// ¿No se ve nada en una celda con este contenido? Cuentan como nada los espacios, `&nbsp;` y un `<br>`.
+fn is_blank(content: &str) -> bool {
+    let text = content.replace("&nbsp;", " ").to_ascii_lowercase();
+    let text = text.trim();
+    let br = text.strip_prefix("<br").and_then(|r| r.strip_suffix('>')).is_some_and(|r| r.trim().is_empty() || r.trim() == "/");
+    text.is_empty() || br
+}
+
 fn empty_cell(tag: &str) -> String {
     format!("<{tag}></{tag}>")
 }
@@ -257,29 +266,33 @@ impl<'a> Edits<'a> {
         Ok((start, line.map_or("", |at| &self.html[at..start])))
     }
 
-    /// La etiqueta de inicio con el atributo numérico `name` a `value`; sin él si vale 1.
-    fn tag_with(&self, id: NodeId, name: &str, value: usize) -> Result<(Range<usize>, String), String> {
+    /// La etiqueta de inicio con estos atributos numéricos; sin los que valen 1.
+    fn tag_with(&self, id: NodeId, spans: &[(&str, usize)]) -> Result<(Range<usize>, String), String> {
         let at = self.index.tag_range(id).ok_or_else(unsafe_edit)?;
         let scan = scan_tag(self.html.as_bytes(), at.start).filter(|s| s.end == at.end).ok_or_else(unsafe_edit)?;
+        let mut parts: Vec<(Range<usize>, String)> = Vec::new();
+        for &(name, value) in spans {
+            let new = format!("{name}=\"{value}\"");
+            match scan.attrs.iter().find(|(n, _)| n == name) {
+                Some((_, r)) if value == 1 => parts.push((self.html[..r.start].trim_end().len()..r.end, String::new())),
+                Some((_, r)) => parts.push((r.clone(), new)),
+                None if value == 1 => {}
+                None => {
+                    let from = self.html[..scan.close_at].trim_end().len();
+                    parts.push((from..from, format!(" {new}")));
+                }
+            }
+        }
+        parts.sort_by_key(|(r, _)| r.start);
         let mut tag = self.html[at.clone()].to_string();
-        let new = format!("{name}=\"{value}\"");
-        match scan.attrs.iter().find(|(n, _)| n == name) {
-            Some((_, r)) if value == 1 => {
-                let from = self.html[..r.start].trim_end().len();
-                tag.replace_range(from - at.start..r.end - at.start, "");
-            }
-            Some((_, r)) => tag.replace_range(r.start - at.start..r.end - at.start, &new),
-            None if value == 1 => {}
-            None => {
-                let from = self.html[..scan.close_at].trim_end().len();
-                tag.insert_str(from - at.start, &format!(" {new}"));
-            }
+        for (r, text) in parts.into_iter().rev() {
+            tag.replace_range(r.start - at.start..r.end - at.start, &text);
         }
         Ok((at, tag))
     }
 
     fn set_span(&mut self, id: NodeId, name: &str, value: usize) -> Result<(), String> {
-        let edit = self.tag_with(id, name, value)?;
+        let edit = self.tag_with(id, &[(name, value)])?;
         self.out.push(edit);
         Ok(())
     }
@@ -404,9 +417,26 @@ impl Document {
                 edits.take_column(&grid, col)?;
                 width = Some(grid.width() - 1);
             }
-            TableOp::MergeRight | TableOp::MergeDown | TableOp::Split => {
-                lost.clear();
-                return Err(t("command.table_op_unavailable"));
+            TableOp::MergeRight => {
+                let next = sec.at(row, cell.end_col()).ok_or_else(unsafe_edit)?;
+                edits.set_span(cell.id, "colspan", cell.cols + next.cols)?;
+                lost = edits.absorb(cell, next)?;
+            }
+            TableOp::MergeDown => {
+                let next = sec.at(row + cell.rows, col).ok_or_else(unsafe_edit)?;
+                edits.set_span(cell.id, "rowspan", cell.rows + next.rows)?;
+                lost = edits.absorb(cell, next)?;
+            }
+            TableOp::Split => {
+                let edit = edits.tag_with(cell.id, &[("colspan", 1), ("rowspan", 1)])?;
+                edits.out.push(edit);
+                for line in row..row + cell.rows {
+                    let from = col + usize::from(line == row);
+                    let cells = vec![empty_cell(&cell.tag); cell.end_col() - from];
+                    if !cells.is_empty() {
+                        edits.put_cells(sec, line, from, &cells, cells.len())?;
+                    }
+                }
             }
         }
         let key = self.structural_key(grid.table).ok_or_else(unsafe_edit)?;
@@ -529,6 +559,47 @@ impl Edits<'_> {
         Ok(())
     }
 
+    /// Pasa a `cell` el contenido de `next`, que desaparece. Devuelve los atributos de `next` que se
+    /// pierden.
+    fn absorb(&mut self, cell: &Cell, next: &Cell) -> Result<Vec<String>, String> {
+        let inner = self.closed(cell.id)?.1;
+        let theirs = self.closed(next.id)?.1;
+        let (left, right) = (&self.html[inner.clone()], &self.html[theirs]);
+        if is_blank(right) {
+            // Queda lo de `cell`, tal cual.
+        } else if is_blank(left) {
+            self.elements += self.doc.subtree_len(next.id) as isize - self.doc.subtree_len(cell.id) as isize;
+            self.out.push((inner, right.to_string()));
+        } else {
+            let (left, right) = (left.trim_end(), right.trim());
+            let tags = |text: &str| parse_spans(text).map(|s| s.tags).ok_or_else(unsafe_edit);
+            let before = tags(left)?;
+            // Algo sin cerrar alcanzaría a lo que se le pone detrás.
+            let mut open: Vec<&str> = Vec::new();
+            for tag in &before {
+                if tag.scan.is_end {
+                    if let Some(at) = open.iter().rposition(|o| *o == tag.name) {
+                        open.truncate(at);
+                    }
+                } else if !crate::is_void(&tag.name) && !tag.scan.self_closing {
+                    open.push(&tag.name);
+                }
+            }
+            if let Some(tag) = open.first() {
+                return Err(t!(self.unclosed, tag = *tag));
+            }
+            let breaks = |name: &str| name == "br" || is_block(name);
+            let apart = before.last().is_some_and(|t| t.scan.end == left.len() && breaks(&t.name)) || tags(right)?.first().is_some_and(|t| t.scan.start == 0 && breaks(&t.name));
+            let sep = if apart { "" } else { "<br>" };
+            self.elements += self.doc.subtree_len(next.id) as isize - 1 + isize::from(!apart);
+            self.out.push((inner.start + left.len()..inner.end, format!("{sep}{right}")));
+        }
+        self.remove(next.id)?;
+        let mine = self.doc.attrs(cell.id);
+        let lost = self.doc.attrs(next.id).into_iter().filter(|a| !matches!(a.0.as_str(), "colspan" | "rowspan") && !mine.contains(a));
+        Ok(lost.map(|(name, value)| format!("{name}=\"{value}\"")).collect())
+    }
+
     fn take_row(&mut self, sec: &Section, row: usize) -> Result<(), String> {
         for cell in sec.cells.iter().filter(|c| c.has_row(row)) {
             let left = if cell.written == 0 { 0 } else { cell.written - 1 };
@@ -539,7 +610,7 @@ impl Edits<'_> {
             } else if cell.rows > 1 {
                 // Empieza en esta fila y sigue: pasa a la siguiente, en su columna.
                 let (outer, _) = self.closed(cell.id)?;
-                let (tag, text) = if cell.written == 0 { (outer.start..outer.start, String::new()) } else { self.tag_with(cell.id, "rowspan", left)? };
+                let (tag, text) = if cell.written == 0 { (outer.start..outer.start, String::new()) } else { self.tag_with(cell.id, &[("rowspan", left)])? };
                 let moved = format!("{text}{}", &self.html[tag.end..outer.end]);
                 self.put_cells(sec, row + 1, cell.col, &[moved], self.doc.subtree_len(cell.id))?;
             }
@@ -717,5 +788,115 @@ mod tests {
         assert_eq!(doc.table_ops(doc.find_tag("b").unwrap()), INSERT);
         assert!(doc.table_ops(doc.find_tag("p").unwrap()).is_empty() && doc.table_ops(doc.find_tag("tr").unwrap()).is_empty());
     }
-//@@
+
+    #[test]
+    fn merging_joins_content_and_spans() {
+        let one = |cells: &str| format!("<table><tr>{cells}</tr></table>");
+        assert_eq!(table(&one("<td>a</td><td>b</td>"), "a", MergeRight), one("<td colspan=\"2\">a<br>b</td>"));
+        assert_eq!(table(&one("<td class=\"x\">a</td><td> &nbsp; </td>"), "a", MergeRight), one("<td class=\"x\" colspan=\"2\">a</td>"));
+        assert_eq!(table(&one("<td>\n <br>\n</td><td><b>b</b></td>"), "", MergeRight), one("<td colspan=\"2\"><b>b</b></td>"));
+        assert_eq!(table(&one("<td><p>a</p> </td><td> b</td>"), "a", MergeRight), one("<td colspan=\"2\"><p>a</p>b</td>"));
+        assert_eq!(table(&one("<td>a</td><td><ul><li>b</li></ul></td>"), "a", MergeRight), one("<td colspan=\"2\">a<ul><li>b</li></ul></td>"));
+        assert_eq!(table(&one("<td colspan=\"2\">a</td><td>b</td>"), "a", MergeRight), one("<td colspan=\"3\">a<br>b</td>"));
+        let t = "<table>\n  <tr>\n    <td>a</td>\n    <td>b</td>\n  </tr>\n  <tr>\n    <td>c</td>\n    <td>d</td>\n  </tr>\n</table>";
+        assert_eq!(table(t, "a", MergeRight), "<table>\n  <tr>\n    <td colspan=\"2\">a<br>b</td>\n  </tr>\n  <tr>\n    <td>c</td>\n    <td>d</td>\n  </tr>\n</table>");
+        assert_eq!(table(t, "b", MergeDown), "<table>\n  <tr>\n    <td>a</td>\n    <td rowspan=\"2\">b<br>d</td>\n  </tr>\n  <tr>\n    <td>c</td>\n  </tr>\n</table>");
+        // Cuatro en una, y abajo una que llega hasta el final.
+        let two = table("<table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>", "a", MergeRight);
+        let two = table(&two, "c", MergeRight);
+        assert_eq!(table(&two, "a b", MergeDown), "<table><tr><td colspan=\"2\" rowspan=\"2\">a<br>b<br>c<br>d</td></tr><tr></tr></table>");
+        let zero = "<table><tr><td>a</td><td>b</td></tr><tr><td rowspan=\"0\">c</td><td>d</td></tr><tr><td>e</td></tr></table>";
+        assert_eq!(table(zero, "a", MergeDown), "<table><tr><td rowspan=\"3\">a<br>c</td><td>b</td></tr><tr><td>d</td></tr><tr><td>e</td></tr></table>");
+        assert_eq!(run(t, "a", MergeRight).unwrap().1, "a b");
+    }
+
+    #[test]
+    fn merging_names_the_attributes_it_drops() {
+        let t = "<table><tr><td class=\"x\">a</td><td class=\"x\" id='pie' COLSPAN=\"1\" style=\"color:red\">b</td></tr></table>";
+        assert_eq!(run(t, "a", MergeRight).unwrap().2, ["id=\"pie\"", "style=\"color:red\""]);
+        let t = "<table><tr><td>a</td><td class=\"y\">b</td></tr></table>";
+        assert_eq!(run(t, "a", MergeRight).unwrap().2, ["class=\"y\""]);
+        assert!(run(t, "a", ColumnRight).unwrap().2.is_empty());
+    }
+
+    #[test]
+    fn merging_needs_a_rectangle() {
+        let t = "<table><thead><tr><th>h</th><th>i</th></tr></thead><tbody><tr><td rowspan=\"2\">a</td><td>b</td></tr><tr><td>c</td></tr><tr><td colspan=\"2\">d</td></tr></tbody></table>";
+        for (text, op) in [("a", MergeRight), ("a", MergeDown), ("c", MergeDown), ("b", MergeRight), ("h", MergeDown), ("d", MergeDown)] {
+            assert_eq!(run(t, text, op).unwrap_err(), crate::t("command.table_op_unavailable"), "{text} {op:?}");
+        }
+        assert!(run(t, "b", MergeDown).is_ok());
+    }
+
+    #[test]
+    fn splitting_gives_back_every_cell() {
+        assert_eq!(table("<table><tr><th colspan=\"3\" class=\"x\">a</th></tr><tr><td>b</td><td>c</td><td>d</td></tr></table>", "a", Split),
+            "<table><tr><th class=\"x\">a</th><th></th><th></th></tr><tr><td>b</td><td>c</td><td>d</td></tr></table>");
+        let t = "<table><tr><td>a</td><td rowspan=\"2\" colspan=\"2\">m</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>";
+        let want = "<table><tr><td>a</td><td>m</td><td></td><td>b</td></tr><tr><td>c</td><td></td><td></td><td>d</td></tr></table>";
+        assert_eq!(run(t, "m", Split).unwrap(), (want.to_string(), "m".to_string(), Vec::new()));
+        // Una fila sin celdas propias, y una alta hasta el final.
+        assert_eq!(table("<table><tr><td rowspan=\"0\">a</td></tr><tr></tr></table>", "a", Split), "<table><tr><td>a</td></tr><tr><td></td></tr></table>");
+        // Una que se sale de su sección solo se divide en lo que ocupa.
+        assert!(run("<table><tr><td rowspan=\"5\">a</td></tr></table>", "a", Split).is_err());
+    }
+
+    #[test]
+    fn cells_without_end_tag_are_refused() {
+        let t = "<table><tr><td>a<td>b<tr><td>c<td>d</table>";
+        let missing = |tag: &str| t!("command.table_needs_end_tag", tag = tag);
+        for (text, op, tag) in [("b", ColumnRight, "td"), ("a", RowBelow, "tr"), ("a", DeleteRow, "tr"), ("a", DeleteColumn, "td"), ("a", MergeRight, "td"), ("a", MergeDown, "td")] {
+            assert_eq!(run(t, text, op).unwrap_err(), missing(tag), "{text} {op:?}");
+        }
+        assert_eq!(run("<table><tr><td colspan=2>a</table>", "a", Split).unwrap_err(), missing("td"));
+        // Tampoco si al combinar quedaría algo abierto que alcanzaría a la otra.
+        assert_eq!(run("<table><tr><td><b>a</td><td>b</td></tr></table>", "a", MergeRight).unwrap_err(), missing("b"));
+        assert_eq!(run("<table><tr><td><p>a</td><td>b</td></tr></table>", "a", MergeRight).unwrap_err(), missing("p"));
+    }
+
+    /// Los textos de la tabla y si está bien cuadrada: sin huecos dobles y con las filas igual de anchas.
+    fn shape(html: &str) -> (Vec<String>, bool, Vec<usize>) {
+        let doc = Document::parse(&page(html));
+        let grid = Grid::new(&doc, doc.find_tag("table").unwrap());
+        let mut texts: Vec<String> = grid.sections.iter().flat_map(|s| &s.cells).flat_map(|c| doc.text_content(c.id).split(' ').map(String::from).collect::<Vec<_>>()).filter(|t| !t.is_empty()).collect();
+        texts.sort();
+        let full = grid.sections.iter().flat_map(|s| &s.slots).all(|r| r.iter().all(Option::is_some));
+        (texts, full && !grid.overlap, grid.sections.iter().flat_map(|s| s.slots.iter().map(Vec::len)).collect())
+    }
+
+    #[test]
+    fn every_op_keeps_the_grid_square() {
+        let tables = [
+            "<table><tr><td>a</td><td>b</td><td>c</td></tr><tr><td>d</td><td>e</td><td>f</td></tr><tr><td>g</td><td>h</td><td>i</td></tr></table>",
+            "<table><tr><td rowspan=\"2\" colspan=\"2\">a</td><td>b</td></tr><tr><td>c</td></tr><tr><td>d</td><td colspan=\"2\">e</td></tr></table>",
+            "<table><thead><tr><th colspan=\"3\">a</th></tr></thead><tbody><tr><td>b</td><td rowspan=\"3\">c</td><td>d</td></tr><tr><td rowspan=\"2\">e</td><td>f</td></tr><tr><td>g</td></tr></tbody></table>",
+            "<table><tr><td>a</td><td rowspan=\"0\">b</td><td>c</td></tr><tr><td rowspan=\"2\">d</td><td>e</td></tr><tr><td>f</td></tr></table>",
+            "<table><tr><td>a</td><td rowspan=\"3\">b</td></tr><tr><td rowspan=\"2\">c</td></tr><tr></tr><tr><td colspan=\"2\">d</td></tr></table>",
+        ];
+        let mut done = 0;
+        for html in tables {
+            let (before, square, widths) = shape(html);
+            assert!(square, "{html}");
+            for text in &before {
+                for op in [RowAbove, RowBelow, ColumnLeft, ColumnRight, DeleteRow, DeleteColumn, MergeRight, MergeDown, Split] {
+                    let Ok((out, ..)) = run(html, text, op) else {
+                        let doc = Document::parse(&page(html));
+                        assert!(!doc.table_ops(cell(&doc, text)).contains(&op), "ofrece {op:?} en {text} y no la hace: {html}");
+                        continue;
+                    };
+                    let (after, square, new) = shape(&out);
+                    let wide = widths[0] + usize::from(matches!(op, ColumnLeft | ColumnRight)) - usize::from(op == DeleteColumn);
+                    assert!(square && new.iter().all(|&w| w == wide), "{op:?} en {text}: {out}");
+                    if !matches!(op, DeleteRow | DeleteColumn) {
+                        assert_eq!(after, before, "{op:?} en {text}: {out}");
+                    }
+                    if op == Split || op == MergeRight || op == MergeDown {
+                        assert_eq!(new, widths, "{op:?} en {text}: {out}");
+                    }
+                    done += 1;
+                }
+            }
+        }
+        assert!(done > 150, "{done}");
+    }
 }

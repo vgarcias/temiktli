@@ -23,7 +23,7 @@ const BLOCK: &[&str] = &[
 /// Su contenido es texto tal cual (o casi): no se tocan sus espacios.
 const VERBATIM: &[&str] = &["script", "style", "pre", "textarea"];
 
-fn is_block(name: &str) -> bool {
+pub(crate) fn is_block(name: &str) -> bool {
     BLOCK.contains(&name)
 }
 
