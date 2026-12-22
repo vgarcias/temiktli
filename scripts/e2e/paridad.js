@@ -758,6 +758,21 @@ async function scenarioDisk(root) {
     await answer;
     ok('…«Aceptar» escribe lo propio', !!(await until(() => read().includes('Desde panel'), 5000)), await status());
 
+    // Recargada sola, deshecho y guardar: lo del otro programa no se pierde sin preguntar.
+    outside('Suyo 4b');
+    await check();
+    await heading('Suyo 4b');
+    await post({ type: 'Undo' });
+    await heading('Desde panel');
+    answer = answerDialog(pid, { button: '2' });
+    await post({ type: 'Save' });
+    answer = await answer;
+    ok('deshacer una recarga y guardar pregunta', /^OK Sobrescribir/.test(answer) && read().includes('Suyo 4b'), answer);
+    answer = answerDialog(pid, { button: '1' });
+    await post({ type: 'Save' });
+    await answer;
+    await until(() => read().includes('Desde panel'), 5000);
+
     // 5. Página y hoja a la vez: una sola pregunta.
     await post({ type: 'OpenCss', path: 'disco.css' });
     await until(async () => (await codeText(s)).includes('color: red'), 4000);
@@ -768,7 +783,9 @@ async function scenarioDisk(root) {
     fs.writeFileSync(sheet, 'h1 { color: green }\n');
     answer = answerDialog(pid, { button: '6' });
     await check();
-    ok('página y hoja con cambios: pregunta', /^OK/.test(await answer));
+    answer = await answer;
+    ok('página y hoja con cambios: pregunta', /^OK/.test(answer), answer);
+    ok('…y mientras pregunta no se puede escribir detrás', /ventana bloqueada/.test(answer), answer);
     ok('…recarga la página', !!(await heading('Suyo 5')), await s.canvas.textContent('h1'));
     await showFileTab(s, 'disco.css');
     ok('…y la hoja', !!(await until(async () => (await codeText(s)).includes('green'), 4000)), await codeText(s));

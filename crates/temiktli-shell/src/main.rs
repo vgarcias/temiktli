@@ -1359,6 +1359,8 @@ fn is_template_page(page: &Page) -> bool {
 }
 
 struct App {
+    /// La ventana principal, dueña de las preguntas que no dejan seguir escribiendo detrás.
+    window: std::rc::Rc<Window>,
     /// La página activa (la que muestra el lienzo).
     page: Page,
     /// Las demás páginas abiertas, inactivas. Cambiar de página es un `mem::swap` con `page`.
@@ -2870,11 +2872,17 @@ impl App {
         match self.page.undo_log.pop()? {
             Step::Doc => {
                 let (name, patches) = self.page.history.undo(&mut self.page.doc)?;
+                if name.key == disk::RELOAD_STEP {
+                    self.page.disk.reload_undone();
+                }
                 self.page.redo_log.push(Step::Doc);
                 Some((name, Some(patches)))
             }
             Step::Text(e) => {
                 let restored = self.restore_text(&e, &e.after, &e.before);
+                if restored == Restored::Done && e.name.key == disk::RELOAD_STEP && let Some(i) = self.find_buf(&e.file) {
+                    self.text_files[i].disk.reload_undone();
+                }
                 let name = (restored == Restored::Done).then(|| e.name.clone());
                 settle_text_step(e, restored, &mut self.page.undo_log, &mut self.page.redo_log);
                 name.map(|n| (n, None))
@@ -2887,11 +2895,17 @@ impl App {
         match self.page.redo_log.pop()? {
             Step::Doc => {
                 let (name, patches) = self.page.history.redo(&mut self.page.doc)?;
+                if name.key == disk::RELOAD_STEP {
+                    self.page.disk.reload_redone();
+                }
                 self.page.undo_log.push(Step::Doc);
                 Some((name, Some(patches)))
             }
             Step::Text(e) => {
                 let restored = self.restore_text(&e, &e.before, &e.after);
+                if restored == Restored::Done && e.name.key == disk::RELOAD_STEP && let Some(i) = self.find_buf(&e.file) {
+                    self.text_files[i].disk.reload_redone();
+                }
                 let name = (restored == Restored::Done).then(|| e.name.clone());
                 settle_text_step(e, restored, &mut self.page.redo_log, &mut self.page.undo_log);
                 name.map(|n| (n, None))
@@ -10207,7 +10221,9 @@ fn run() -> wry::Result<()> {
     // pestaña hasta que se edita. Las de la sesión la sustituyen al abrirse.
     let mut page = Page::new(0, doc, None, root, FileEncoding::UTF8, new_eol);
     page.filler = true;
+    let window = std::rc::Rc::new(window);
     let mut app = App {
+        window: window.clone(),
         page,
         pages: Vec::new(),
         retired_filler: None,

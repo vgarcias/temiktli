@@ -8,6 +8,8 @@ using System;
 using System.Runtime.InteropServices;
 public static class Dlg {
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
 }
 '@
@@ -16,10 +18,22 @@ $root = $A::RootElement
 $cond = New-Object System.Windows.Automation.AndCondition(
   (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcessId)),
   (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32770')))
+$mine = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcessId)
+# Un diálogo suelto cuelga del escritorio; el que tiene dueña, de la ventana de la aplicación.
+$find = {
+  $d = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+  if (-not $d) {
+    foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $mine)) {
+      $d = $w.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+      if ($d) { break }
+    }
+  }
+  $d
+}
 $end = (Get-Date).AddSeconds($TimeoutSec)
 $dlg = $null
 while (-not $dlg -and (Get-Date) -lt $end) {
-  $dlg = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+  $dlg = & $find
   if (-not $dlg) { Start-Sleep -Milliseconds 200 }
 }
 if (-not $dlg) { Write-Output 'SIN DIALOGO'; exit 1 }
@@ -27,6 +41,9 @@ Start-Sleep -Milliseconds 400
 $byId = { param($id) $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
   (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id))) }
 $name = $dlg.Current.Name
+# ¿Bloquea la ventana de la aplicación mientras está abierto?
+$owner = [Dlg]::GetWindow([IntPtr]$dlg.Current.NativeWindowHandle, 4)
+$note = if ($owner -ne [IntPtr]::Zero -and -not [Dlg]::IsWindowEnabled($owner)) { ' (ventana bloqueada)' } else { '' }
 if ($Path) {
   # El diálogo de archivos abre con el foco en el nombre: se escribe como lo haría una persona.
   Add-Type -AssemblyName System.Windows.Forms
@@ -57,8 +74,8 @@ if ($Path) {
 # Que el diálogo se haya cerrado de verdad.
 $end = (Get-Date).AddSeconds(5)
 while ((Get-Date) -lt $end) {
-  $still = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
-  if (-not $still -or $still.Current.Name -ne $name) { Write-Output ('OK ' + $name); exit 0 }
+  $still = & $find
+  if (-not $still -or $still.Current.Name -ne $name) { Write-Output ('OK ' + $name + $note); exit 0 }
   Start-Sleep -Milliseconds 200
 }
 Write-Output ('SIGUE ABIERTO ' + $name); exit 1

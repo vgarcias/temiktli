@@ -59,6 +59,9 @@ pub(crate) struct DiskState {
     /// La versión de otro programa por la que ya se preguntó, sin que se aceptara ni se
     /// descartara: no se vuelve a preguntar por ella hasta que se guarde.
     pub(crate) asked: Option<DiskMark>,
+    /// Lo que se sabe es de una versión de otro programa que se recargó, sin nada nuestro guardado
+    /// después.
+    reloaded: Option<DiskMark>,
 }
 
 /// Qué le pasó a un archivo desde la última vez que se leyó o se escribió.
@@ -105,6 +108,29 @@ impl DiskState {
     pub(crate) fn settle(&mut self, mark: Option<DiskMark>) {
         self.known = mark;
         self.asked = None;
+        self.reloaded = None;
+    }
+
+    /// `settle` tras recargar la versión `mark`.
+    fn settle_reloaded(&mut self, mark: DiskMark) {
+        self.settle(Some(mark.clone()));
+        self.reloaded = Some(mark);
+    }
+
+    /// Se deshizo la recarga: la pestaña vuelve a no tener lo del otro programa, así que guardarla
+    /// pregunta. Volver a la ventana, no: se acaba de deshacer a propósito.
+    pub(crate) fn reload_undone(&mut self) {
+        if let Some(mark) = self.reloaded.take() {
+            self.known = None;
+            self.asked = Some(mark);
+        }
+    }
+
+    /// Se rehízo la recarga que se había deshecho: la pestaña vuelve a tener lo de esa versión.
+    pub(crate) fn reload_redone(&mut self) {
+        if self.known.is_none() && let Some(mark) = self.asked.take() {
+            self.settle_reloaded(mark);
+        }
     }
 }
 
@@ -246,7 +272,10 @@ impl App {
         }
         if !ask.is_empty() {
             let list = ask.iter().map(|(_, _, name)| name.as_str()).collect::<Vec<_>>().join("\n");
+            // Con la ventana como dueña, que queda bloqueada: lo que se escribiera detrás llegaría
+            // después de recargar y pisaría lo recargado.
             let answer = MessageDialog::new()
+                .set_parent(&*self.window)
                 .set_level(MessageLevel::Warning)
                 .set_title(t("dialog.disk_changed_title"))
                 .set_description(t!("dialog.disk_changed_text", list = list))
@@ -379,6 +408,9 @@ impl App {
     }
 }
 
+/// El nombre en el Historial del paso de una recarga.
+pub(crate) const RELOAD_STEP: &str = "step.reload_disk";
+
 /// Vuelve a leer del disco la página `page`, como un paso de su deshacer, sin la vigilancia de la
 /// plantilla: queda sin cambios y con la selección en la misma posición. No toca las vistas:
 /// devuelve los parches. Error: el motivo, y la página no se tocó.
@@ -389,7 +421,7 @@ pub(crate) fn reload_page(page: &mut Page) -> Result<Vec<Patch>, String> {
     // Solo para rechazar lo que no se puede editar, antes de tocar nada.
     page_doc(&text, dialect)?;
     let key = page.selection.and_then(|id| page.doc.structural_key(id));
-    let step = ReplaceDocument::new(&text, dialect).named(StepName::new("step.reload_disk"));
+    let step = ReplaceDocument::new(&text, dialect).named(StepName::new(RELOAD_STEP));
     let patches = match execute_guarded(page, Box::new(step), Guard::Unlocked) {
         Ran::Done(patches) => patches,
         Ran::Failed(why) | Ran::Refused { why, .. } => return Err(why),
@@ -402,7 +434,7 @@ pub(crate) fn reload_page(page: &mut Page) -> Result<Vec<Patch>, String> {
     page.doc_eol = eol::eol_or(&text, page.doc_eol);
     page.dirty = false;
     page.code_force = true;
-    page.disk.settle(Some(mark));
+    page.disk.settle_reloaded(mark);
     Ok(patches)
 }
 
@@ -418,8 +450,8 @@ pub(crate) fn reload_buf(buf: &mut TextBuf) -> Result<TextEdit, String> {
     buf.encoding = encoding;
     buf.saved_encoding = encoding;
     buf.detached = false;
-    buf.disk.settle(Some(mark));
-    Ok(TextEdit { file: buf.key.clone(), before, after: buf.text.clone(), name: StepName::new("step.reload_disk") })
+    buf.disk.settle_reloaded(mark);
+    Ok(TextEdit { file: buf.key.clone(), before, after: buf.text.clone(), name: StepName::new(RELOAD_STEP) })
 }
 
 #[cfg(test)]
@@ -515,7 +547,7 @@ mod tests {
     fn a_version_already_asked_about_is_remembered() {
         let path = file("preguntado.css", b"uno");
         let (one, two) = (DiskMark::of(&path, b"uno"), DiskMark::of(&path, b"dos"));
-        let mut state = DiskState { known: None, asked: Some(one.clone()) };
+        let mut state = DiskState { known: None, asked: Some(one.clone()), reloaded: None };
         assert!(state.is_asked(&one) && !state.is_asked(&two));
         state.settle(Some(two));
         assert!(!state.is_asked(&one), "resuelto, no queda nada preguntado");
@@ -559,6 +591,54 @@ mod tests {
         fs::create_dir_all(&path).unwrap();
         assert!(matches!(before_save(&mut state, &path, true), BeforeSave::Refuse(_)));
         fs::remove_dir(&path).unwrap();
+    }
+
+    #[test]
+    fn an_undone_reload_does_not_allow_overwriting() {
+        // Se recargó sola lo de otro programa y se deshizo: guardar lo pisaría, así que pregunta.
+        let (mut page, path) = page("deshecha.html", b"<h1>uno</h1>");
+        fs::write(&path, b"<h1>suyo</h1>").unwrap();
+        reload_page(&mut page).unwrap();
+        page.disk.reload_undone();
+        let DiskChange::Changed(mark) = page.disk.check(&path, false) else { panic!("ya no se ve el cambio") };
+        assert!(page.disk.is_asked(&mark), "al volver a la ventana no se pregunta por lo que se acaba de deshacer");
+        assert!(matches!(before_save(&mut page.disk, &path, true), BeforeSave::Ask(_)));
+        // Igual en una hoja.
+        let path = file("deshecha.css", b"uno");
+        let mut buf = crate::tests::tab_from_disk(&path);
+        fs::write(&path, b"suyo").unwrap();
+        reload_buf(&mut buf).unwrap();
+        buf.disk.reload_undone();
+        assert!(matches!(before_save(&mut buf.disk, &path, true), BeforeSave::Ask(_)));
+    }
+
+    #[test]
+    fn a_redone_reload_saves_without_asking() {
+        let (mut page, path) = page("rehecha.html", b"<h1>uno</h1>");
+        fs::write(&path, b"<h1>suyo</h1>").unwrap();
+        reload_page(&mut page).unwrap();
+        page.disk.reload_undone();
+        page.disk.reload_redone();
+        assert_eq!(before_save(&mut page.disk, &path, true), BeforeSave::Write);
+        page.disk.reload_undone();
+        assert!(matches!(before_save(&mut page.disk, &path, true), BeforeSave::Ask(_)), "y se puede volver a deshacer");
+        // Rehacer cuando lo del disco es nuestro no cambia nada.
+        page.disk.settle(None);
+        page.disk.reload_redone();
+        assert!(page.disk.known.is_none());
+    }
+
+    #[test]
+    fn undoing_past_a_save_of_ours_does_not_ask() {
+        // Recargada, editada y guardada: lo que hay en el disco es nuestro.
+        let path = file("guardada.css", b"uno");
+        let mut buf = crate::tests::tab_from_disk(&path);
+        fs::write(&path, b"suyo").unwrap();
+        reload_buf(&mut buf).unwrap();
+        fs::write(&path, b"mio").unwrap();
+        buf.disk.settle(Some(DiskMark::of(&path, b"mio")));
+        buf.disk.reload_undone();
+        assert_eq!(before_save(&mut buf.disk, &path, true), BeforeSave::Write);
     }
 
     #[test]
