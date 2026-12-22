@@ -637,6 +637,10 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 - **Fase 6, sobre ese límite:** cada archivo reciente guarda la raíz de su sitio. Al reabrirlo —desde Archivo → Recientes, desde la pantalla de inicio, al arrancar, con Abrir o por argumento— la raíz se restaura si el archivo sigue dentro, así que una página de subcarpeta abierta una vez desde su sitio vuelve a ver sus recursos de arriba. Solo toma su carpeta como raíz la página que nunca se abrió desde su sitio, o que ya salió de los 12 recientes. Renombrar o borrar desde Archivos mantiene la lista al día: los recientes siguen al archivo (o a lo que hay en la carpeta) renombrado y lo enviado a la Papelera deja de ofrecerse.
 - **Decidido en la Fase 29:** las regiones opcionales y repetibles se entienden por compatibilidad (crear,
   actualizar y bloquear como Dreamweaver), sin editor propio de parámetros ni de entradas.
+- **Decidido en la Fase 30:** los cambios en disco se comprueban en momentos concretos, sin vigilar la
+  carpeta. Fuera de alcance: fusionar versiones, mostrar diferencias y seguir archivos renombrados
+  fuera. Si la aplicación arranca detrás de otra ventana, la primera vez que se pasa a ella no se
+  comprueba; guardar sí pregunta.
 
 ## 6. Inventario frente a Dreamweaver
 
@@ -660,7 +664,7 @@ línea y ajuste de líneas.
 
 | Función de Dreamweaver | Temiktli hoy | Propuesta |
 |---|---|---|
-| Avisar si un archivo abierto cambió en disco fuera del editor, y ofrecer recargarlo | No: al guardar se escribe encima sin comprobar si el archivo cambió | Migrar: evita perder trabajo |
+| Avisar si un archivo abierto cambió en disco fuera del editor, y ofrecer recargarlo | Sí (Fase 30): al volver a la ventana, al activar una pestaña y antes de guardar (`disk.rs`) | ✅ Hecho |
 | Elementos de biblioteca (`Library/*.lbi`, `<!-- #BeginLibraryItem -->`): insertar, bloquear y actualizar las páginas que los usan | No | Migrar: los sitios hechos con Dreamweaver los usan, como las repetibles (Fase 29), y reutiliza el bloqueo y la actualización de `template.rs` |
 | Plantillas: separar una página de su plantilla, aplicar una plantilla a una página existente | No: solo crear desde plantilla y actualizar | Migrar |
 | Plantillas anidadas (una plantilla hecha desde otra) y exportar el sitio sin marcas de plantilla | No | Opcional |

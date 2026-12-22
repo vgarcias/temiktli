@@ -3,6 +3,14 @@
 # Uso: dialog.ps1 -ProcessId <pid> [-Path <ruta>] [-Button <id>] [-TimeoutSec 15]
 param([int]$ProcessId, [string]$Path = '', [string]$Button = '1', [int]$TimeoutSec = 15)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Dlg {
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+}
+'@
 $A = [System.Windows.Automation.AutomationElement]
 $root = $A::RootElement
 $cond = New-Object System.Windows.Automation.AndCondition(
@@ -29,6 +37,9 @@ if ($Path) {
   [System.Windows.Forms.SendKeys]::SendWait($keys)
   Start-Sleep -Milliseconds 200
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+} elseif (($hwnd = [IntPtr]$dlg.Current.NativeWindowHandle) -ne [IntPtr]::Zero -and ($item = [Dlg]::GetDlgItem($hwnd, [int]$Button)) -ne [IntPtr]::Zero) {
+  # Un cuadro de mensaje corriente: se le manda la pulsación (WM_COMMAND) sin depender del foco.
+  [Dlg]::PostMessage($hwnd, 0x0111, [IntPtr][int]$Button, $item) | Out-Null
 } else {
   $btn = & $byId $Button
   if (-not $btn) { Write-Output "SIN BOTON $Button"; exit 1 }

@@ -547,10 +547,10 @@ async function scenarioSubfolder(root) {
 
 // Responde al próximo diálogo nativo de la app (ver dialog.ps1). Se lanza antes de la acción
 // que lo abre y devuelve lo que contestó.
-function answerDialog(pid, { pathValue = '', button = '1' } = {}) {
+function answerDialog(pid, { pathValue = '', button = '1', timeout = 15 } = {}) {
   return new Promise((resolve) => {
     const ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'dialog.ps1'),
-      '-ProcessId', String(pid), '-Path', pathValue, '-Button', button], { stdio: ['ignore', 'pipe', 'pipe'] });
+      '-ProcessId', String(pid), '-Path', pathValue, '-Button', button, '-TimeoutSec', String(timeout)], { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     ps.stdout.on('data', (d) => { out += d; });
     ps.stderr.on('data', (d) => { out += d; });
@@ -666,6 +666,136 @@ async function scenarioRevert(root) {
     await revert();
     ok('revertir sin el archivo en disco: avisa del fallo', await until(async () => /^⚠/.test((await status()).trim())), await status());
     ok('…y el documento sigue como estaba', await s.canvas.$('h1 >> text="Cambiado fuera"'));
+  } finally { await close(s); }
+}
+
+// Deja la ventana de la app y vuelve a ella, como una persona (ver focus.ps1).
+function leaveAndReturn(pid) {
+  return new Promise((resolve) => {
+    const ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'focus.ps1'), '-ProcessId', String(pid)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    ps.stdout.on('data', (d) => { out += d; });
+    ps.stderr.on('data', (d) => { out += d; });
+    ps.on('close', () => resolve(out.trim()));
+  });
+}
+
+async function scenarioDisk(root) {
+  console.log('\n● Cambios en disco hechos por otro programa (normal.html y disco.css)');
+  const file = path.join(root, 'normal.html');
+  const sheet = path.join(root, 'disco.css');
+  fs.writeFileSync(sheet, 'h1 { color: red }\n');
+  const s = await launch(APP, file, root);
+  const pid = s.app.pid;
+  const status = () => s.toolbar.textContent('#status');
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const check = () => post({ type: 'CheckDisk' });
+  const read = () => fs.readFileSync(file, 'utf8');
+  // Otro programa cambia el titular del archivo.
+  const outside = (text) => fs.writeFileSync(file, read().replace(/(<h1[^>]*>)[^<]*/, '$1' + text));
+  const heading = (text) => until(async () => (await s.canvas.textContent('h1').catch(() => '')) === text, 5000);
+  const says = (re) => until(async () => re.test(await status()), 5000);
+  const pageDirty = () => s.toolbar.$eval('#tabs .tab[data-tab^="p:"]', (t) => t.classList.contains('dirty') || /[●•*]/.test(t.textContent));
+  // Un cambio propio: un párrafo tras el titular.
+  const mine = async () => {
+    await s.canvas.click('h1');
+    await post({ type: 'Insert', tag: 'p' });
+    return until(pageDirty, 4000);
+  };
+  // Un diálogo que no debía salir haría fallar lo siguiente: se busca durante un momento.
+  const noDialog = async () => /SIN DIALOGO/.test(await answerDialog(pid, { button: '7', timeout: 2 }));
+  try {
+    await heading('Cabecera');
+    // La app recién lanzada por la prueba puede no estar delante: se le da el foco una vez antes.
+    await leaveAndReturn(pid);
+    // 1. Sin cambios propios, al volver de verdad a la ventana, con el foco en cada vista.
+    for (const [name, focus] of [['lienzo', () => s.canvas.click('h1')], ['código', () => s.code.click('#src')], ['panel', () => s.panel.click('body', { position: { x: 3, y: 3 } })]]) {
+      await focus();
+      outside('Desde ' + name);
+      const out = await leaveAndReturn(pid);
+      ok('al volver a la ventana (foco en ' + name + ') la página se recarga', !!(await heading('Desde ' + name)), out + ' · ' + (await status()));
+    }
+    ok('…la vista de código también', !!(await until(async () => (await codeText(s)).includes('Desde panel'), 4000)));
+    ok('…la barra lo dice', !!(await says(/Recargado del disco: normal\.html/)), await status());
+    ok('…y sigue sin cambios', !(await pageDirty()));
+    await post({ type: 'Undo' });
+    ok('deshacer vuelve a lo anterior', !!(await heading('Desde código')));
+    await post({ type: 'Redo' });
+    await heading('Desde panel');
+    await post({ type: 'Save' });
+    await says(/Guardado/);
+
+    // 2. Con cambios propios: «No» los conserva, y guardar ya no pregunta.
+    ok('un cambio propio deja la página sin guardar', !!(await mine()));
+    outside('Suyo 2');
+    let answer = answerDialog(pid, { button: '7' });
+    await check();
+    answer = await answer; ok('con cambios propios, pregunta', /^OK/.test(answer), answer + ' · ' + (await status()));
+    ok('…«No» conserva lo propio', !!(await says(/Se conserva lo tuyo: normal\.html/)) && !!(await heading('Desde panel')), await status());
+    await post({ type: 'Save' });
+    ok('…y guardar lo escribe sin volver a preguntar', !!(await until(() => read().includes('Desde panel'), 5000)), await status());
+
+    // 3. «Sí» recarga, y deshacer recupera lo propio.
+    await mine();
+    const count = await s.canvas.$$eval('p', (p) => p.length);
+    outside('Suyo 3');
+    answer = answerDialog(pid, { button: '6' });
+    await check();
+    await answer;
+    ok('«Sí» recarga la página', !!(await heading('Suyo 3')), await status());
+    await post({ type: 'Undo' });
+    ok('…y deshacer recupera lo propio', !!(await heading('Desde panel')) && (await s.canvas.$$eval('p', (p) => p.length)) === count);
+
+    // 4. Guardar sin haberlo visto: pregunta. La página tiene cambios (el deshacer).
+    outside('Suyo 4');
+    answer = answerDialog(pid, { button: '2' });
+    await post({ type: 'Save' });
+    answer = await answer; ok('guardar sobre un archivo cambiado pregunta', /^OK/.test(answer), answer + ' · ' + (await status()));
+    ok('…«Cancelar» no lo toca y lo dice', !!(await says(/no se sobrescribió/)) && read().includes('Suyo 4'), await status());
+    ok('…y al volver a la ventana no pregunta otra vez por lo mismo', await noDialog());
+    answer = answerDialog(pid, { button: '1' });
+    await post({ type: 'Save' });
+    await answer;
+    ok('…«Aceptar» escribe lo propio', !!(await until(() => read().includes('Desde panel'), 5000)), await status());
+
+    // 5. Página y hoja a la vez: una sola pregunta.
+    await post({ type: 'OpenCss', path: 'disco.css' });
+    await until(async () => (await codeText(s)).includes('color: red'), 4000);
+    await s.code.fill('#src', 'h1 { color: blue }\n');
+    await sleep(800);
+    await mine();
+    outside('Suyo 5');
+    fs.writeFileSync(sheet, 'h1 { color: green }\n');
+    answer = answerDialog(pid, { button: '6' });
+    await check();
+    ok('página y hoja con cambios: pregunta', /^OK/.test(await answer));
+    ok('…recarga la página', !!(await heading('Suyo 5')), await s.canvas.textContent('h1'));
+    await showFileTab(s, 'disco.css');
+    ok('…y la hoja', !!(await until(async () => (await codeText(s)).includes('green'), 4000)), await codeText(s));
+    ok('…y no pregunta dos veces', /normal\.html, disco\.css/.test(await status()) && await noDialog(), await status());
+
+    // 6. Al activar la pestaña, solo ella.
+    fs.writeFileSync(sheet, 'h1 { color: black }\n');
+    await showDocTab(s);
+    await sleep(500);
+    await showFileTab(s, 'disco.css');
+    ok('activar una pestaña comprueba su archivo', !!(await until(async () => (await codeText(s)).includes('black'), 4000)), await status());
+
+    // 7. Borrado: queda sin guardar y guardar lo vuelve a crear.
+    await showDocTab(s);
+    const before = read();
+    fs.rmSync(file);
+    await check();
+    ok('borrado fuera: avisa y queda sin guardar', !!(await says(/Ya no está en el disco.*normal\.html/)) && await pageDirty(), await status());
+    fs.writeFileSync(file, before);
+    await check();
+    ok('…si vuelve igual, deja de estar sin guardar', !!(await until(async () => !(await pageDirty()), 4000)));
+    fs.rmSync(file);
+    await check();
+    await says(/Ya no está en el disco/);
+    await until(pageDirty, 4000);
+    await post({ type: 'Save' });
+    ok('…y guardar lo vuelve a crear', !!(await until(() => fs.existsSync(file) && read() === before, 5000)), await status());
   } finally { await close(s); }
 }
 
@@ -4377,7 +4507,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
