@@ -1126,7 +1126,11 @@
     "duplicate_region": "Hay dos regiones editables llamadas «{name}»",
     "region_without_name": "Una región editable no tiene nombre",
     "bad_path": "«{path}» no sirve como ruta de plantilla",
-    "not_instance": "Esta página no se creó desde una plantilla"
+    "not_instance": "Esta página no se creó desde una plantilla",
+    "apply_no_body": "Esta página no tiene <body>: no hay contenido que pasar a la plantilla",
+    "apply_no_region": "La plantilla no tiene en el <body> ninguna región editable que pueda recibir el contenido",
+    "apply_missing_region": "La plantilla no tiene ahora una región «{name}» que pueda recibir el contenido",
+    "apply_unsafe": "El contenido de la página no se puede colocar en la plantilla sin alterarla: suele ser un comentario o una etiqueta sin cerrar"
   },
 
   "lint": {

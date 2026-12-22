@@ -108,7 +108,7 @@ fn readable(fragment: &str, dialect: Dialect) -> Option<std::borrow::Cow<'_, str
 
 /// ¿Se puede insertar este HTML dentro de un elemento sin descuadrar lo que lo rodea? En una
 /// página de servidor se lee con el código tapado: lo que hay dentro de un bloque no cuenta.
-fn check_fragment(inner: &str, dialect: Dialect) -> Result<(), String> {
+pub(crate) fn check_fragment(inner: &str, dialect: Dialect) -> Result<(), String> {
     let text = readable(inner, dialect).ok_or_else(|| t("source.parse_failed"))?;
     let spans = parse_spans(&text).ok_or_else(|| t("source.parse_failed"))?;
     let mut open: Vec<&str> = Vec::new();

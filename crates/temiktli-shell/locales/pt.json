@@ -1126,7 +1126,11 @@
     "duplicate_region": "Há duas regiões editáveis chamadas «{name}»",
     "region_without_name": "Uma região editável não tem nome",
     "bad_path": "«{path}» não serve como caminho de modelo",
-    "not_instance": "Esta página não foi criada a partir de um modelo"
+    "not_instance": "Esta página não foi criada a partir de um modelo",
+    "apply_no_body": "Esta página não tem <body>: não há conteúdo para passar ao modelo",
+    "apply_no_region": "O modelo não tem no <body> nenhuma região editável que possa receber o conteúdo",
+    "apply_missing_region": "O modelo não tem agora uma região «{name}» que possa receber o conteúdo",
+    "apply_unsafe": "O conteúdo da página não pode ser colocado no modelo sem o alterar: costuma ser um comentário ou uma etiqueta por fechar"
   },
 
   "lint": {

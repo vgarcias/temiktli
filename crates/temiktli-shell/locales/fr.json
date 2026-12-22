@@ -1126,7 +1126,11 @@
     "duplicate_region": "Il y a deux régions modifiables nommées « {name} »",
     "region_without_name": "Une région modifiable n'a pas de nom",
     "bad_path": "« {path} » ne peut pas servir de chemin de modèle",
-    "not_instance": "Cette page n'a pas été créée à partir d'un modèle"
+    "not_instance": "Cette page n'a pas été créée à partir d'un modèle",
+    "apply_no_body": "Cette page n'a pas de <body> : aucun contenu à placer dans le modèle",
+    "apply_no_region": "Le modèle n'a dans son <body> aucune région modifiable pouvant recevoir le contenu",
+    "apply_missing_region": "Le modèle n'a pas actuellement de région « {name} » pouvant recevoir le contenu",
+    "apply_unsafe": "Le contenu de la page ne peut pas être placé dans le modèle sans l'altérer : souvent un commentaire ou une balise non fermés"
   },
 
   "lint": {

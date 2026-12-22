@@ -1141,7 +1141,11 @@
     "duplicate_region": "Są dwa regiony edytowalne o nazwie „{name}”",
     "region_without_name": "Region edytowalny nie ma nazwy",
     "bad_path": "„{path}” nie może być ścieżką szablonu",
-    "not_instance": "Ta strona nie została utworzona z szablonu"
+    "not_instance": "Ta strona nie została utworzona z szablonu",
+    "apply_no_body": "Ta strona nie ma <body>: nie ma treści do przeniesienia do szablonu",
+    "apply_no_region": "Szablon nie ma w <body> regionu edytowalnego, który może przyjąć treść",
+    "apply_missing_region": "Szablon nie ma teraz regionu „{name}”, który może przyjąć treść",
+    "apply_unsafe": "Treści strony nie można umieścić w szablonie bez jego naruszenia: zwykle to niezamknięty komentarz lub znacznik"
   },
 
   "lint": {

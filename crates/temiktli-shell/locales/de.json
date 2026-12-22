@@ -1126,7 +1126,11 @@
     "duplicate_region": "Es gibt zwei bearbeitbare Bereiche mit dem Namen „{name}“",
     "region_without_name": "Ein bearbeitbarer Bereich hat keinen Namen",
     "bad_path": "„{path}“ kann nicht als Vorlagenpfad verwendet werden",
-    "not_instance": "Diese Seite wurde nicht aus einer Vorlage erstellt"
+    "not_instance": "Diese Seite wurde nicht aus einer Vorlage erstellt",
+    "apply_no_body": "Diese Seite hat kein <body>: Es gibt keinen Inhalt für die Vorlage",
+    "apply_no_region": "Die Vorlage hat im <body> keinen bearbeitbaren Bereich, der den Inhalt aufnehmen kann",
+    "apply_missing_region": "Die Vorlage hat derzeit keinen Bereich „{name}“, der den Inhalt aufnehmen kann",
+    "apply_unsafe": "Der Seiteninhalt lässt sich nicht in die Vorlage einsetzen, ohne sie zu verändern: meist ein nicht geschlossener Kommentar oder Tag"
   },
 
   "lint": {

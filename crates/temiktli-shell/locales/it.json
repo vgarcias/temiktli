@@ -1126,7 +1126,11 @@
     "duplicate_region": "Ci sono due regioni modificabili chiamate «{name}»",
     "region_without_name": "Una regione modificabile non ha nome",
     "bad_path": "«{path}» non può essere usato come percorso del modello",
-    "not_instance": "Questa pagina non è stata creata da un modello"
+    "not_instance": "Questa pagina non è stata creata da un modello",
+    "apply_no_body": "Questa pagina non ha <body>: non c'è contenuto da passare al modello",
+    "apply_no_region": "Il modello non ha nel <body> nessuna regione modificabile che possa ricevere il contenuto",
+    "apply_missing_region": "Il modello ora non ha una regione «{name}» che possa ricevere il contenuto",
+    "apply_unsafe": "Il contenuto della pagina non si può inserire nel modello senza alterarlo: di solito è un commento o un tag non chiuso"
   },
 
   "lint": {

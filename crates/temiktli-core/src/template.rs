@@ -325,6 +325,11 @@ pub fn template_of(page: &str) -> Option<String> {
 /// Vale también si las marcas no cuadran. `None` si no sale de una plantilla.
 pub fn detach(page: &str) -> Option<(String, String)> {
     let from = template_of(page)?;
+    Some((strip_marks(page), from))
+}
+
+/// `page` sin sus marcas `Instance…`, cuadren o no.
+pub(crate) fn strip_marks(page: &str) -> String {
     let mut out = String::with_capacity(page.len());
     let mut rest = page;
     while let Some(start) = rest.find("<!--") {
@@ -347,7 +352,7 @@ pub fn detach(page: &str) -> Option<(String, String)> {
         rest = &rest[stop..];
     }
     out.push_str(rest);
-    Some((out, from))
+    out
 }
 
 /// Lo que la plantilla fija en una página creada desde ella: el texto sin el contenido de sus

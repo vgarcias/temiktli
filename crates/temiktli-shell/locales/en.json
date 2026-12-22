@@ -1126,7 +1126,11 @@
     "duplicate_region": "There are two editable regions called “{name}”",
     "region_without_name": "An editable region has no name",
     "bad_path": "“{path}” cannot be used as a template path",
-    "not_instance": "This page was not made from a template"
+    "not_instance": "This page was not made from a template",
+    "apply_no_body": "This page has no <body>: there is no content to move into the template",
+    "apply_no_region": "The template has no editable region in its <body> that can receive the content",
+    "apply_missing_region": "The template does not have a region “{name}” that can receive the content now",
+    "apply_unsafe": "The page content cannot be placed in the template without altering it: usually an unclosed comment or tag"
   },
 
   "lint": {
