@@ -29,11 +29,15 @@ pub struct Item {
     pub content: Range<usize>,
 }
 
-/// Los elementos de `text`, en orden. Una apertura sin su cierre (o sin ruta) no es un elemento;
-/// si detrás empieza otro, cuenta ese.
-pub fn items(text: &str) -> Vec<Item> {
+enum Mark {
+    /// Con su ruta; `None` si no la lleva bien escrita.
+    Begin(Option<String>),
+    End,
+}
+
+/// Las marcas de `text`, en orden, con o sin pareja.
+fn marks(text: &str) -> Vec<(Range<usize>, Mark)> {
     let mut out = Vec::new();
-    let mut open: Option<(String, Range<usize>)> = None;
     let mut from = 0;
     while let Some(len) = text[from..].find("-->") {
         let stop = from + len + 3;
@@ -42,14 +46,30 @@ pub fn items(text: &str) -> Vec<Item> {
             let start = from + p;
             let inner = text[start + 4..stop - 3].trim();
             if let Some(rest) = inner.strip_prefix(BEGIN) {
-                open = quoted(rest).map(|path| (path, start..stop));
-            } else if inner == END
-                && let Some((path, begin)) = open.take()
-            {
-                out.push(Item { path, outer: begin.start..stop, content: begin.end..start });
+                out.push((start..stop, Mark::Begin(quoted(rest))));
+            } else if inner == END {
+                out.push((start..stop, Mark::End));
             }
         }
         from = stop;
+    }
+    out
+}
+
+/// Los elementos de `text`, en orden. Una apertura sin su cierre (o sin ruta) no es un elemento;
+/// si detrás empieza otro, cuenta ese.
+pub fn items(text: &str) -> Vec<Item> {
+    let mut out = Vec::new();
+    let mut open: Option<(String, Range<usize>)> = None;
+    for (at, mark) in marks(text) {
+        match mark {
+            Mark::Begin(path) => open = path.map(|path| (path, at)),
+            Mark::End => {
+                if let Some((path, begin)) = open.take() {
+                    out.push(Item { path, outer: begin.start..at.end, content: begin.end..at.start });
+                }
+            }
+        }
     }
     out
 }
@@ -75,7 +95,8 @@ pub fn same_path(a: &str, b: &str) -> bool {
 
 /// La ruta del elemento que `after` cambia respecto a `before`, si cambia alguno: falta el
 /// contenido de una copia que había y aparece otro distinto con la misma ruta. Los espacios no
-/// cuentan. Quitar una copia entera, moverla, quitarle las marcas o añadir otra no es cambiarla.
+/// cuentan. Quitar una copia entera, moverla, quitarle las marcas o añadir otra no es cambiarla;
+/// meterle dentro otras marcas, que la dejan sin pareja, sí.
 pub fn changed_item(before: &str, after: &str) -> Option<String> {
     let bare = |text: &str, i: &Item| (path_key(&i.path), text[i.content.clone()].split_whitespace().collect::<String>());
     let had = items(before);
@@ -91,7 +112,19 @@ pub fn changed_item(before: &str, after: &str) -> Option<String> {
             None => missing.push(item),
         }
     }
-    missing.into_iter().find(|i| now.iter().any(|(path, _)| *path == path_key(&i.path))).map(|i| i.path.clone())
+    // Cuántas aperturas de `path`, y cuántos cierres, hay en `text`.
+    let count = |text: &str, path: &str| {
+        marks(text).iter().fold((0, 0), |(begins, ends), (_, mark)| match mark {
+            Mark::Begin(Some(p)) if same_path(p, path) => (begins + 1, ends),
+            Mark::Begin(_) => (begins, ends),
+            Mark::End => (begins, ends + 1),
+        })
+    };
+    let broken = |path: &str| {
+        let (had, has) = (count(before, path), count(after, path));
+        has.0 >= had.0 && has.1 >= had.1
+    };
+    missing.into_iter().find(|i| now.iter().any(|(path, _)| *path == path_key(&i.path)) || broken(&i.path)).map(|i| i.path.clone())
 }
 
 /// Lo que un `.lbi` aporta a las páginas: su texto sin el `<meta>` del principio que declara la
@@ -192,6 +225,18 @@ mod tests {
         let after = page(&format!("{FOOT}<hr>{}", FOOT.replace("Hola", "Adiós")));
         assert_eq!(changed_item(&before, &after).as_deref(), Some("/Library/pie.lbi"));
         assert_eq!(changed_item(&before, &page(FOOT)), None);
+    }
+
+    #[test]
+    fn an_item_put_inside_another_is_noticed() {
+        // Las marcas del de fuera se quedan sin pareja: se perdería sin decir nada.
+        let inner = FOOT.replace("pie", "otro");
+        let after = page(&FOOT.replace("<p>Hola", &format!("{inner}<p>Hola")));
+        assert_eq!(changed_item(&page(FOOT), &after).as_deref(), Some("/Library/pie.lbi"));
+        let half = page(&FOOT.replace("<p>Hola", "<!-- #BeginLibraryItem \"/Library/otro.lbi\" --><p>Hola"));
+        assert_eq!(changed_item(&page(FOOT), &half).as_deref(), Some("/Library/pie.lbi"));
+        // Borrar una de las dos marcas es separarlo.
+        assert_eq!(changed_item(&page(FOOT), &page(FOOT).replace("<!-- #EndLibraryItem -->", "")), None);
     }
 
     #[test]

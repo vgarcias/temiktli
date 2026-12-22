@@ -3,6 +3,15 @@
 
 use super::*;
 
+/// Por qué no se puede editar un elemento en el lienzo.
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub(crate) struct Lock {
+    /// Lo fija la plantilla (o, en una página de servidor, su diseño está bloqueado).
+    pub(crate) fixed: bool,
+    /// El elemento de biblioteca del que es copia.
+    pub(crate) item: Option<String>,
+}
+
 /// Cómo se vigila una orden que cambia el documento (`App::run_guarded`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Guard {
@@ -80,9 +89,9 @@ pub(crate) struct Page {
     /// servidor, para la versión del documento y el id dados (ver `selection_info`).
     pub(crate) inner_cache: std::cell::RefCell<Option<(u32, NodeId, InnerShown)>>,
     /// Elementos que fija la plantilla de la página, o que son de la copia de un elemento de
-    /// biblioteca (con su ruta), y la versión del documento para la que se
+    /// biblioteca, y la versión del documento para la que se
     /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
-    pub(crate) locks: Option<(u32, Vec<(NodeId, Option<String>)>)>,
+    pub(crate) locks: Option<(u32, HashMap<NodeId, Lock>)>,
     /// ¿Se avisó ya de que el diseño de esta página de servidor está bloqueado? Se avisa una
     /// vez cada vez que queda bloqueado (al abrirla, o al escribir en el código algo que lo
     /// bloquea), no en cada pulsación.

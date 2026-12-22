@@ -400,6 +400,8 @@ pub struct SiteAssets {
     pub fonts: Vec<String>,
     pub colors: Vec<String>,
     pub urls: Vec<String>,
+    /// Los elementos de biblioteca (`.lbi`).
+    pub library: Vec<String>,
 }
 
 /// Máximo de páginas y hojas que se leen buscando colores y direcciones.
@@ -428,6 +430,9 @@ pub fn site_assets(root: &Path, open: &[(String, String)]) -> SiteAssets {
             AssetKind::Style => out.styles.push(rel.clone()),
             AssetKind::Font => out.fonts.push(rel.clone()),
             AssetKind::Page | AssetKind::Other => {}
+        }
+        if crate::is_library_item(Path::new(&rel)) {
+            out.library.push(rel.clone());
         }
         let is_page = site::is_page(&rel);
         if !(is_page || kind == AssetKind::Style) || read_count >= MAX_ASSET_TEXTS {
@@ -721,6 +726,8 @@ mod tests {
         let mut found = names(&[("index.html".into(), "<p>x</p>".into()), ("otra.html".into(), with("/Library/pie.lbi"))]);
         found.sort();
         assert_eq!(found, ["Templates/base.dwt", "blog/p.html", "otra.html"]);
+        // Y el panel Recursos los ofrece.
+        assert_eq!(site_assets(&root, &[]).library, ["Library/pie.lbi"]);
     }
 
     #[test]

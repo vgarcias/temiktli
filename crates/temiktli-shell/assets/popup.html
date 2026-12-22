@@ -230,8 +230,13 @@
     <button class="item" data-msg="ExportTableCsv" id="i-export-csv" data-i18n-title="menu.edit.export_csv_title"><span class="grow" data-i18n="menu.edit.export_csv"></span></button>
     <button class="item" data-msg="ExternalizeScript" id="i-externalize" data-i18n-title="menu.edit.externalize_title"><span class="grow" data-i18n="menu.edit.externalize"></span></button>
     <div class="rule"></div>
-    <!-- Solo en plantillas (.dwt): el nombre se pide ahí mismo (ver `regionForm`). -->
+    <!-- Solo en plantillas (.dwt): el nombre se pide ahí mismo (ver `nameForm`). -->
     <button class="item" id="i-region"><span class="grow" data-i18n="menu.edit.region"></span></button>
+    <div class="rule"></div>
+    <!-- Elementos de biblioteca (.lbi): el nombre del nuevo se pide ahí mismo (ver `nameForm`). -->
+    <button class="item" id="i-lib-make"><span class="grow" data-i18n="menu.edit.library_make"></span></button>
+    <button class="item" data-msg="OpenLibraryItem" id="i-lib-open"><span class="grow" data-i18n="menu.edit.library_open"></span></button>
+    <button class="item" data-msg="DetachLibraryItem" id="i-lib-detach"><span class="grow" data-i18n="menu.edit.library_detach"></span></button>
   </div>
   <!-- Código: cada opción lleva en `data-code` el nombre del comando, el mismo que usan las
        teclas de la vista de código. -->
@@ -450,21 +455,29 @@
     $('i-redo').disabled = !state.can_redo;
     $('i-export-csv').disabled = !state.can_export_table;
     $('i-externalize').disabled = !state.can_externalize;
-    // Una plantilla no se abre en el navegador (el sistema no sabe con qué).
-    const template = /\.dwt$/i.test(state.doc_path || '');
+    // Una plantilla o un elemento de biblioteca no se abren en el navegador (el sistema no sabe con qué).
+    const template = /\.(dwt|lbi)$/i.test(state.doc_path || '');
     $('i-preview').disabled = template;
     $('i-preview').title = t(template ? 'menu.file.preview_title_template' : 'menu.file.preview_title');
     const canRegion = !!(state.selection && /\.dwt$/i.test(state.doc_path || ''));
     $('i-region').disabled = !canRegion;
     $('i-region').title = t(canRegion ? 'menu.edit.region_title' : 'menu.edit.region_title_disabled');
+    $('i-lib-make').disabled = !state.can_make_library;
+    $('i-lib-make').title = t(state.can_make_library ? 'menu.edit.library_make_title' : 'menu.edit.library_make_disabled');
+    const item = state.library_item;
+    for (const [id, title] of [['i-lib-open', 'menu.edit.library_open_title'], ['i-lib-detach', 'menu.edit.library_detach_title']]) {
+      $(id).disabled = !item;
+      $(id).title = item ? t(title, { file: item }) : t('menu.edit.library_select_disabled');
+    }
   }
 
-  // Edición → Región editable: el nombre se pide ahí mismo, como al guardar un snippet.
-  function regionForm() {
-    const item = $('i-region');
-    const input = el('input', { placeholder: t('menu.edit.region_placeholder'), maxLength: 60, spellcheck: false });
+  // Edición → Región editable y → Crear elemento de biblioteca: el nombre se pide ahí mismo, como al
+  // guardar un snippet. `type` es el mensaje que lo lleva.
+  function nameForm(item, placeholder, type) {
+    resetRegionForm();
+    const input = el('input', { placeholder, maxLength: 60, spellcheck: false });
     const ok = el('button', { textContent: t('menu.edit.region_button') });
-    const submit = () => { if (input.value.trim()) send({ type: 'MakeRegion', name: input.value }); };
+    const submit = () => { if (input.value.trim()) send({ type, name: input.value }); };
     ok.addEventListener('click', submit);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
     item.hidden = true;
@@ -476,8 +489,10 @@
     const form = $('regionform');
     if (form) form.remove();
     $('i-region').hidden = false;
+    $('i-lib-make').hidden = false;
   }
-  $('i-region').addEventListener('click', () => { if (!$('i-region').disabled) regionForm(); });
+  $('i-region').addEventListener('click', () => { if (!$('i-region').disabled) nameForm($('i-region'), t('menu.edit.region_placeholder'), 'MakeRegion'); });
+  $('i-lib-make').addEventListener('click', () => { if (!$('i-lib-make').disabled) nameForm($('i-lib-make'), t('menu.edit.library_placeholder'), 'CreateLibraryItem'); });
 
   // Archivo → Propiedades de página: se piden los valores a Rust (`pageProps` los trae) y el
   // formulario sale debajo de la orden, que le hace de título. Al aplicar solo viaja lo que se cambió: abrir y aplicar

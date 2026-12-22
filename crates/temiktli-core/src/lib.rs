@@ -38,7 +38,7 @@ pub use fmtjson::{indent_json, minify_json};
 pub use reformat::{Reformatted, SkipWhy, SkippedStyle, indent_html, minify_html};
 pub use server::Dialect;
 pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineItem, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
-pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements, source_reads};
+pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements, keeps_every_tag, source_reads};
 
 #[cfg(test)]
 mod tests {
@@ -933,6 +933,15 @@ mod tests {
         assert!(matches!(m, FromWebview::TreeDragOver { id: 4, target: 9, ref place } if place == "inside"));
         let m: FromWebview = serde_json::from_str(r#"{"type":"HistoryGoTo","done":0}"#).unwrap();
         assert!(matches!(m, FromWebview::HistoryGoTo { done: 0 }));
+    }
+
+    #[test]
+    fn library_messages_parse() {
+        let parse = |s: &str| serde_json::from_str::<FromWebview>(s).unwrap();
+        assert!(matches!(parse(r#"{"type":"InsertLibraryItem","path":"Library/pie.lbi"}"#), FromWebview::InsertLibraryItem { path } if path == "Library/pie.lbi"));
+        assert!(matches!(parse(r#"{"type":"CreateLibraryItem","name":"Pie"}"#), FromWebview::CreateLibraryItem { name } if name == "Pie"));
+        assert!(matches!(parse(r#"{"type":"OpenLibraryItem"}"#), FromWebview::OpenLibraryItem));
+        assert!(matches!(parse(r#"{"type":"DetachLibraryItem"}"#), FromWebview::DetachLibraryItem));
     }
 
     #[test]

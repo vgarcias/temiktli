@@ -315,6 +315,14 @@ pub enum FromWebview {
     NewFromTemplate,
     /// Marca el elemento seleccionado de la plantilla abierta como región editable `name`.
     MakeRegion { name: String },
+    /// Inserta donde está el usuario una copia del elemento de biblioteca `path` (`Library/pie.lbi`).
+    InsertLibraryItem { path: String },
+    /// Abre el original de la copia en la que está la selección.
+    OpenLibraryItem,
+    /// Convierte la copia en la que está la selección en HTML corriente.
+    DetachLibraryItem,
+    /// Guarda lo seleccionado como el elemento de biblioteca `name` y deja en su lugar una copia.
+    CreateLibraryItem { name: String },
     /// Comprueba los enlaces de todas las páginas y hojas de la carpeta del sitio: enlaces a
     /// archivos que no existen y páginas a las que nadie enlaza. Rust responde con
     /// `__popup.links(…)` (o `null` si el documento aún no tiene carpeta).
@@ -474,6 +482,10 @@ pub struct PanelState {
     pub can_export_table: bool,
     /// La selección es un `<script>` sin `src` y con texto: se puede externalizar.
     pub can_externalize: bool,
+    /// La ruta del elemento de biblioteca del que viene la selección (`/Library/pie.lbi`).
+    pub library_item: Option<String>,
+    /// Con la selección se puede crear un elemento de biblioteca.
+    pub can_make_library: bool,
     /// Resultado de la última revisión, mientras siga vigente (el documento no ha cambiado).
     pub review: Option<ReviewCounts>,
     pub dirty: bool,

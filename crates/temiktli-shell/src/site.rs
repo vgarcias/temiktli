@@ -118,6 +118,19 @@ pub(crate) fn check_segments(parts: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// El archivo del elemento de biblioteca que el usuario llama `name`, con su extensión la escriba o
+/// no. `None` si no vale como nombre de archivo, o si rompería las marcas de las páginas.
+pub fn library_file_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    let ext = format!(".{}", temiktli_core::library::LIBRARY_EXT);
+    let stem = match name.len().checked_sub(ext.len()).and_then(|at| name.get(at..)) {
+        Some(end) if end.eq_ignore_ascii_case(&ext) => &name[..name.len() - ext.len()],
+        _ => name,
+    };
+    let bad = stem.contains(['/', '\\', '"', '\'']) || stem.contains("--");
+    (!bad && check_segments(&[stem]).is_ok()).then(|| format!("{stem}{ext}"))
+}
+
 /// ¿Lo escrito en el campo "nuevo" pide una carpeta? Sí si termina en `/` o si el último
 /// nombre no tiene extensión (`img`, `assets/fuentes/`); si la tiene, es un archivo.
 pub fn wants_folder(rel: &str) -> bool {
@@ -128,7 +141,7 @@ pub fn wants_folder(rel: &str) -> bool {
 /// La entrada de `dir` que se llama `name` sin distinguir mayúsculas. Un sitio debe poder
 /// copiarse a Windows o macOS, donde `index.html` e `INDEX.HTML` son el mismo archivo, así que
 /// también en Linux (donde el sistema de archivos sí los distingue) cuentan como existentes.
-fn entry_named(dir: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn entry_named(dir: &Path, name: &str) -> Option<PathBuf> {
     let wanted = name.to_lowercase();
     std::fs::read_dir(dir)
         .ok()?
@@ -656,6 +669,16 @@ mod tests {
         assert!(is_linked(html, "css/main.css"));
         assert!(!is_linked(html, "css/other.css"));
         assert!(!is_linked("<p>css/main.css</p>", "css/main.css"));
+    }
+
+    #[test]
+    fn a_library_item_name_is_a_file_name() {
+        assert_eq!(library_file_name(" Pie "), Some("Pie.lbi".into()));
+        assert_eq!(library_file_name("pie.LBI"), Some("pie.lbi".into()));
+        assert_eq!(library_file_name("menú v1.2"), Some("menú v1.2.lbi".into()));
+        for bad in ["", "  ", ".lbi", "a/b", "a\\b", "..", "a\"b", "a'b", "a--b", "CON", "a>b"] {
+            assert_eq!(library_file_name(bad), None, "{bad:?}");
+        }
     }
 
     #[test]

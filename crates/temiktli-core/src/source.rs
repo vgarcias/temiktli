@@ -71,6 +71,13 @@ pub fn fragment_elements(fragment: &str, dialect: Dialect) -> usize {
     Document::parse_plain_in(&page, dialect).element_tree().len().saturating_sub(3)
 }
 
+/// ¿Conserva el analizador todas las etiquetas de `fragment` puesto solo en un cuerpo? Una fila
+/// `<tr>` fuera de su tabla, por ejemplo, se pierde.
+pub fn keeps_every_tag(fragment: &str) -> bool {
+    let written = parse_spans(fragment).map(|spans| spans.tags.iter().filter(|t| !t.scan.is_end).count());
+    written == Some(fragment_elements(fragment, Dialect::Html))
+}
+
 /// Comprobación final de las ediciones que reescriben la fuente (`with_wrapped`,
 /// `with_unwrapped`…): `new`, reanalizado en `dialect`, tiene exactamente `expected` elementos
 /// (el parser no ha descartado ni creado ninguno) y se guardaría tal cual (`saves_as_is`).

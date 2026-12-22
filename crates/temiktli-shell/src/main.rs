@@ -24,7 +24,7 @@ mod starters;
 mod tabs;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1365,6 +1365,36 @@ fn library_update(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Opti
     library::update(page, item_rel, &library_content(page, page_rel, lbi, item_rel))
 }
 
+/// Una copia del elemento de biblioteca `item_rel` (`lbi`, el texto de su archivo) lista para
+/// insertar en `page`, con sus marcas. `None` si contiene otro o su ruta no cabe en una marca.
+fn library_copy(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Option<String> {
+    let copy = library::wrap(&library_content(page, page_rel, lbi, item_rel), &format!("/{item_rel}"));
+    let found = library::items(&copy);
+    (found.len() == 1 && found[0].outer == (0..copy.len())).then_some(copy)
+}
+
+/// El trozo `range` de la página `html` (`page_rel`) hecho elemento de biblioteca (`item_rel`): la
+/// página con sus marcas alrededor y el texto del archivo, que declara la codificación `charset`.
+/// `None` si no vale: contiene marcas de plantilla, toca otro elemento o suelto pierde etiquetas
+/// (una fila sin su tabla).
+fn make_library_item(html: &str, range: std::ops::Range<usize>, page_rel: &str, item_rel: &str, charset: &str) -> Option<(String, String)> {
+    let content = html.get(range.clone())?;
+    let touches = library::items(html).iter().any(|i| i.outer.start < range.end && range.start < i.outer.end);
+    let template_marks = content.split("<!--").skip(1).any(|c| ["Template", "Instance"].iter().any(|w| c.trim_start().starts_with(w)));
+    if touches || template_marks {
+        return None;
+    }
+    let (moved, _) = relink::rebase(content, relink::Kind::Html, page_rel, item_rel);
+    let eol = eol::eol_of(html);
+    let file = format!("<meta charset=\"{}\">{}{moved}", charset.to_ascii_lowercase(), eol::to_disk("\n", eol));
+    // Tal como quedará en una página: si el analizador pierde algo, ni se abriría bien ni se vería.
+    if !temiktli_core::keeps_every_tag(content) {
+        return None;
+    }
+    let page = [&html[..range.start], &library::wrap(content, &format!("/{item_rel}")), &html[range.end..]].concat();
+    Some((page, file))
+}
+
 /// Lo que el elemento de biblioteca `item_rel` (`lbi`, el texto de su archivo) pone en `page`.
 fn library_content(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> String {
     let (content, _) = relink::rebase(library::body_of(lbi), relink::Kind::Html, item_rel, page_rel);
@@ -2028,6 +2058,8 @@ impl App {
             can_paste: self.clipboard.is_some(),
             can_export_table: self.selected_table().is_some(),
             can_externalize: can_externalize(&self.page.doc, self.page.selection),
+            library_item: self.selected_item(),
+            can_make_library: self.can_make_library(),
             review: self.review_counts(),
             dirty: self.any_dirty(),
             file_name: self.file_name(),
@@ -3349,6 +3381,147 @@ impl App {
         }
     }
 
+    /// Inserta una copia del elemento de biblioteca `rel` del sitio donde está el usuario, como una
+    /// pieza (`insert_piece`): en el cursor del código o tras la selección del lienzo. Se lee del
+    /// disco, que es lo que tienen las demás páginas.
+    fn insert_library_item(&mut self, rel: &str) {
+        let in_code = insert_where(self.arrangement, self.last_focus) == "code";
+        // Lo que recibe la copia: la página o, en el código, la pestaña de texto activa.
+        let active = self.active_file.as_deref().filter(|_| in_code).and_then(|key| self.find_buf(key)).map(|i| &self.text_files[i]);
+        let (page, page_rel) = match active {
+            Some(buf) => (buf.text.clone(), buf.rel.clone()),
+            None => (self.page.doc.to_saved_html().html, self.doc_rel()),
+        };
+        let Some(root) = self.site_root() else {
+            self.status = t("status.library_need_site");
+            return;
+        };
+        let takes = |rel: &str| filekind::tab_lang(rel) == filekind::Lang::Html && !site::is_server_page(rel) && !is_library_item(Path::new(rel));
+        if (active.is_none() && self.page.doc.is_server()) || !takes(&page_rel) {
+            self.status = t("status.library_only_page");
+            return;
+        }
+        let abs = site::resolve_in_root(&root, rel).filter(|abs| is_library_item(abs));
+        let Some((lbi, _)) = abs.and_then(|abs| encoding::read(&abs).ok().flatten()) else {
+            self.status = t!("status.cannot_open", path = rel);
+            return;
+        };
+        let Some(copy) = library_copy(&page, &page_rel, &lbi, rel) else {
+            self.status = t("status.library_only_page");
+            return;
+        };
+        if in_code {
+            self.show_code();
+            let json = serde_json::json!({ "name": rel, "before": lf(&copy), "after": "", "caret": null });
+            let _ = self.code.focus();
+            eval(&self.code, &format!("window.__code && window.__code.insertPiece({json})"));
+            return;
+        }
+        let target = self.page.selection.filter(|&id| self.page.doc.is_attached(id)).or_else(|| self.page.doc.find_tag("body"));
+        let Some(target) = target else {
+            self.status = t("status.no_body");
+            return;
+        };
+        let elements = temiktli_core::fragment_elements(&copy, self.page.doc.dialect());
+        self.paste_fragment(target, &copy, elements, &t!("status.library_inserted", file = rel), StepName::new("step.insert_library").arg("file", rel));
+    }
+
+    /// Quita las marcas de la copia en la que está la selección: pasa a ser HTML corriente.
+    fn detach_library_item(&mut self) {
+        let html = self.page.doc.to_saved_html().html;
+        let at = self.page.selection.and_then(|id| self.page.doc.source_index(&html)?.outer_range(id));
+        let item = at.and_then(|at| library::items(&html).into_iter().find(|i| i.content.start <= at.start && at.end <= i.content.end));
+        let detached = item.and_then(|item| Some((library::detach(&html, item.outer.start)?, item.path)));
+        let Some((new, file)) = detached.filter(|_| !self.page.doc.is_server()) else {
+            self.status = t("status.library_select");
+            return;
+        };
+        // Se salta la vigilancia del elemento, no la de la plantilla.
+        if template::changes_locked_text(&html, &new) {
+            self.status = t("status.template_locked");
+            return;
+        }
+        let key = self.selection_key();
+        let step = ReplaceDocument::new(&new, self.page.doc.dialect()).named(StepName::new("step.detach_library").arg("file", &file));
+        if let Some(patches) = self.run_unlocked(Box::new(step)) {
+            self.restore_selection(&patches, key);
+            self.page.code_force = true;
+            self.status = t!("status.library_detached", file = file);
+        }
+    }
+
+    /// ¿Vale la selección para crear un elemento de biblioteca? Lo que depende del texto se mira al
+    /// crearlo (`make_library_item`).
+    fn can_make_library(&self) -> bool {
+        let Some(path) = self.page.path.as_deref() else { return false };
+        !self.page.doc.is_server()
+            && !is_library_item(path)
+            && self.page.selection.is_some_and(|id| {
+                self.lock_of(id).is_none() && !matches!(self.page.doc.tag(id).as_deref(), Some("html" | "head") | None)
+            })
+    }
+
+    /// Guarda lo seleccionado (con el `<body>`, su contenido) como `Library/<name>.lbi`, sin pisar
+    /// nada, y lo rodea en la página con las marcas de su copia.
+    fn create_library_item(&mut self, name: &str) {
+        let Some(root) = self.site_root().filter(|_| self.page.path.is_some()) else {
+            self.status = t("status.library_need_site");
+            return;
+        };
+        let Some(file_name) = site::library_file_name(name) else {
+            self.status = t("status.library_bad_name");
+            return;
+        };
+        let rel = format!("{}/{file_name}", library::LIBRARY_DIR);
+        let html = self.page.doc.to_saved_html().html;
+        let range = self.page.selection.filter(|_| self.can_make_library()).and_then(|id| {
+            let index = self.page.doc.source_index(&html)?;
+            if self.page.doc.tag(id).as_deref() == Some("body") { index.inner_range(id) } else { index.outer_range(id) }
+        });
+        let made = range.and_then(|range| make_library_item(&html, range, &self.doc_rel(), &rel, self.page.encoding.name()));
+        let Some((page, text)) = made else {
+            self.status = t("status.library_cannot_make");
+            return;
+        };
+        // Antes de escribir nada: lo que fija la plantilla no se marca.
+        if let Err(why) = guard_locked(&html, &page) {
+            self.status = why;
+            return;
+        }
+        let bytes = match self.page.encoding.encode(&text) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.status = format!("⚠ {}", unencodable_text(e, self.page.encoding));
+                return;
+            }
+        };
+        let dir = root.join(library::LIBRARY_DIR);
+        if site::entry_named(&dir, &file_name).is_some() {
+            self.status = format!("⚠ {}", t!("site.already_exists", path = rel));
+            return;
+        }
+        // `create_new` falla si el archivo apareció entretanto: nunca se sobrescribe.
+        let written = std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&file_name)))
+            .and_then(|mut f| std::io::Write::write_all(&mut f, &bytes));
+        if let Err(e) = written {
+            self.status = t!("status.file_create_failed", path = rel, error = e);
+            return;
+        }
+        self.refresh_files();
+        let key = self.selection_key();
+        let step = ReplaceDocument::new(&page, self.page.doc.dialect()).named(StepName::new("step.make_library").arg("file", &rel));
+        match self.run(Box::new(step)) {
+            Some(patches) => {
+                self.restore_selection(&patches, key);
+                self.page.code_force = true;
+                self.status = t!("status.library_created", file = rel);
+            }
+            // El archivo se queda: se dice junto al motivo.
+            None => self.status = format!("{} · {}", self.status, t!("status.file_created", path = rel)),
+        }
+    }
+
     /// Lo abierto en el sitio `root` además de `self.page`: las páginas (id y ruta), y el texto, con
     /// sus cambios sin guardar, de ellas y de los búferes.
     fn open_elsewhere(&self, root: &Path) -> (Vec<(PageId, String)>, Vec<(String, String)>) {
@@ -4547,17 +4720,20 @@ impl App {
         }
         // En una página de servidor no hay plantilla que valga: si su diseño está bloqueado, lo
         // está entero.
-        let locks: Vec<(NodeId, Option<String>)> = if self.page.doc.is_server() {
-            if self.design_locked() { self.page.doc.outline().into_iter().filter(|i| !i.text).map(|i| (i.id, None)).collect() } else { Vec::new() }
+        let mut locks: HashMap<NodeId, Lock> = HashMap::new();
+        if self.page.doc.is_server() {
+            if self.design_locked() {
+                locks.extend(self.page.doc.outline().into_iter().filter(|i| !i.text).map(|i| (i.id, Lock { fixed: true, item: None })));
+            }
         } else {
             let html = self.page.doc.to_saved_html().html;
-            // Dentro de lo que fija la plantilla, manda la plantilla.
-            let mut locks: Vec<_> = self.page.doc.template_locked(&html).into_iter().map(|id| (id, None)).collect();
-            let fixed: HashSet<NodeId> = locks.iter().map(|(id, _)| *id).collect();
-            locks.extend(self.page.doc.library_locked(&html).into_iter().filter(|(id, _)| !fixed.contains(id)).map(|(id, file)| (id, Some(file))));
-            locks
-        };
-        let ids: Vec<NodeId> = locks.iter().map(|(id, _)| *id).collect();
+            locks.extend(self.page.doc.template_locked(&html).into_iter().map(|id| (id, Lock { fixed: true, item: None })));
+            for (id, file) in self.page.doc.library_locked(&html) {
+                locks.entry(id).or_default().item = Some(file);
+            }
+        }
+        let mut ids: Vec<NodeId> = locks.keys().copied().collect();
+        ids.sort_unstable();
         let json = serde_json::to_string(&ids).expect("json");
         eval(&self.canvas, &format!("window.__tk && window.__tk.setLocked({json})"));
         self.page.locks = Some((self.page.doc_version, locks));
@@ -4613,7 +4789,8 @@ impl App {
     /// plantilla, es de un elemento de biblioteca o, en una página de servidor, su diseño está
     /// bloqueado (sin el «⚠», que pone quien lo cuenta).
     fn locked_notice(&self, id: NodeId) -> String {
-        let file = self.page.locks.as_ref().and_then(|(_, locks)| locks.iter().find(|(l, _)| *l == id)?.1.clone());
+        // Dentro de lo que fija la plantilla, manda la plantilla.
+        let file = self.lock_of(id).filter(|lock| !lock.fixed).and_then(|lock| lock.item.as_ref());
         if self.page.doc.is_server() {
             t("status.server_locked_design").trim_start_matches('⚠').trim_start().to_string()
         } else if let Some(file) = file {
@@ -4625,7 +4802,16 @@ impl App {
 
     /// ¿Lo fija la plantilla o un elemento de biblioteca? (Según lo último enviado al lienzo, que es lo que ve el usuario.)
     fn is_locked(&self, id: NodeId) -> bool {
-        self.page.locks.as_ref().is_some_and(|(_, locks)| locks.iter().any(|(l, _)| *l == id))
+        self.lock_of(id).is_some()
+    }
+
+    fn lock_of(&self, id: NodeId) -> Option<&Lock> {
+        self.page.locks.as_ref().and_then(|(_, locks)| locks.get(&id))
+    }
+
+    /// La ruta (como está en su marca) del elemento de biblioteca del que viene la selección.
+    fn selected_item(&self) -> Option<String> {
+        self.lock_of(self.page.selection?)?.item.clone()
     }
 
     /// Dónde caería `id` soltado en `place` de `target` (padre y posición), o por qué no se puede:
@@ -5055,6 +5241,22 @@ impl App {
             FromWebview::MakeRegion { name } => {
                 self.close_menu();
                 self.make_region(&name);
+            }
+            FromWebview::InsertLibraryItem { path } => self.insert_library_item(&path),
+            FromWebview::OpenLibraryItem => {
+                self.close_menu();
+                match self.selected_item() {
+                    Some(file) => self.open_path(file.trim_start_matches('/')),
+                    None => self.status = t("status.library_select"),
+                }
+            }
+            FromWebview::DetachLibraryItem => {
+                self.close_menu();
+                self.detach_library_item();
+            }
+            FromWebview::CreateLibraryItem { name } => {
+                self.close_menu();
+                self.create_library_item(&name);
             }
             FromWebview::ReplaceInSite { count, files } => self.replace_in_site(count, files),
             FromWebview::GoTo { path, line, col, len, tab } => {
@@ -9277,6 +9479,53 @@ pub(crate) mod tests {
         assert!(at("blog/p.html").contains("--><p>\r\n<img src=\"../img/a.png\"><a href=\"/x.html\">x</a></p><!--"), "{}", at("blog/p.html"));
         assert!(at("index.html").contains("<img src=\"img/a.png\">"));
         assert!(at("a/b/p.html").contains("<img src=\"../../img/a.png\">"));
+    }
+
+    #[test]
+    fn a_piece_of_a_page_becomes_a_library_item() {
+        let html = "<html><head></head><body>\r\n<h1>Uno</h1>\r\n<footer>\r\n<img src=\"../img/a.png\"></footer>\r\n<table><tr><td>x</td></tr></table></body></html>";
+        let doc = Document::parse(html);
+        let range = |doc: &Document, html: &str, tag: &str| doc.source_index(html).unwrap().outer_range(doc.find_tag(tag).unwrap()).unwrap();
+        let (page, file) = make_library_item(html, range(&doc, html, "footer"), "blog/x.html", "Library/pie.lbi", "utf-8").expect("vale");
+        assert_eq!(page, html.replace("<footer>", "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><footer>").replace("</footer>", "</footer><!-- #EndLibraryItem -->"));
+        assert_eq!(file, "<meta charset=\"utf-8\">\r\n<footer>\r\n<img src=\"../img/a.png\"></footer>");
+        // Desde una página de la raíz, el enlace se reescribe; y al volver a ella es el de antes.
+        let root = html.replace("../img", "img");
+        let at = range(&Document::parse(&root), &root, "footer");
+        let (page, file) = make_library_item(&root, at, "index.html", "Library/pie.lbi", "utf-8").expect("vale");
+        assert!(file.contains("src=\"../img/a.png\""));
+        assert_eq!(library_update(&page, "index.html", &file, "Library/pie.lbi"), None);
+        // Una fila suelta no se podría abrir: el analizador la pierde fuera de su tabla.
+        assert_eq!(make_library_item(html, range(&doc, html, "tr"), "a.html", "Library/f.lbi", "utf-8"), None);
+        // Ni con otro elemento dentro, ni dentro de otro, ni con una región de plantilla.
+        let all = page.find("<body>").unwrap() + 6..page.find("</body>").unwrap();
+        assert_eq!(make_library_item(&page, all, "index.html", "Library/z.lbi", "utf-8"), None);
+        let img = range(&Document::parse(&page), &page, "img");
+        assert_eq!(make_library_item(&page, img, "index.html", "Library/z.lbi", "utf-8"), None);
+        let body = range(&Document::parse(INSTANCE), INSTANCE, "body");
+        assert_eq!(make_library_item(INSTANCE, body, "a.html", "Library/z.lbi", "utf-8"), None);
+    }
+
+    #[test]
+    fn an_item_is_inserted_with_its_marks_and_its_links() {
+        let lbi = "<meta charset=\"utf-8\">\n<footer><img src=\"../img/a.png\"></footer>";
+        let html = "<!DOCTYPE html>\n<html><head><title>x</title></head><body>\n<h1>Uno</h1>\n</body></html>\n";
+        let fragment = library_copy(html, "blog/p.html", lbi, "Library/pie.lbi").expect("vale");
+        assert_eq!(fragment, "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><footer><img src=\"../img/a.png\"></footer><!-- #EndLibraryItem -->");
+        let doc = Document::parse(html);
+        let new = doc.with_pasted(html, doc.find_tag("h1").unwrap(), &fragment, 2).expect("se pega");
+        // Las marcas sobreviven al documento.
+        assert_eq!(library::items(&Document::parse(&new).to_saved_html().html).len(), 1);
+        assert_eq!(library_copy(html, "p.html", &fragment, "Library/otro.lbi"), None, "no se anidan");
+    }
+
+    #[test]
+    fn the_menus_speak_the_library_messages() {
+        assert!(PANEL_HTML_SRC.contains("library: ['InsertLibraryItem'"));
+        for msg in ["OpenLibraryItem", "DetachLibraryItem"] {
+            assert!(POPUP_HTML_SRC.contains(&format!("data-msg=\"{msg}\"")), "{msg}");
+        }
+        assert!(POPUP_HTML_SRC.contains("'CreateLibraryItem'"));
     }
 
     #[test]

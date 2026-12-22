@@ -1651,12 +1651,13 @@
   // ---------- Recursos del sitio ----------
   // Los calcula Rust al abrir la sección, al pulsar Actualizar y cuando cambian los archivos.
   // Un clic inserta o enlaza el recurso; colores, direcciones y fuentes se copian.
-  const ASSET_TABS = ['images', 'media', 'scripts', 'styles', 'fonts', 'colors', 'urls'];
+  const ASSET_TABS = ['images', 'media', 'scripts', 'styles', 'fonts', 'library', 'colors', 'urls'];
   const ASSET_ACTION = {
     images: ['InsertImage', 'panel.assets.insert_title'],
     media: ['InsertMedia', 'panel.assets.insert_title'],
     scripts: ['AddScript', 'panel.assets.script_title'],
     styles: ['LinkCss', 'panel.files.link_title'],
+    library: ['InsertLibraryItem', 'panel.assets.library_title'],
   };
   let assets = null;
   let assetTab = recall('tk-assets-tab', 'images');
