@@ -24,6 +24,7 @@ mod source;
 mod spanparse;
 mod tagcheck;
 mod tags;
+pub mod table;
 pub mod template;
 
 pub use clean::{CleanReport, clean_fragment};

@@ -1210,6 +1210,10 @@ impl Document {
         };
         let section = self.parent_and_index(row).map(|(p, _)| p).ok_or_else(refuse)?;
         let table = self.parent_and_index(section).map(|(p, _)| p).filter(|&t| tagged(t, &["table"])).ok_or_else(refuse)?;
+        // En el cuerpo la fila va detrás de la de referencia, contando las celdas que bajan de otras.
+        if !tagged(section, &["thead", "tfoot"]) {
+            return self.with_body_row(html, table, row);
+        }
         let columns: usize = elements(row)
             .into_iter()
             .filter(|&c| tagged(c, &["td", "th"]))
@@ -1218,7 +1222,7 @@ impl Document {
             .max(1);
 
         let index = self.source_index(html).ok_or_else(refuse)?;
-        // Dónde se escribe: tras un elemento (`after`) o antes de uno (`before`).
+        // Dónde se escribe: tras una sección, antes de un elemento o en un cuerpo vacío.
         enum At {
             After(NodeId),
             Before(NodeId),
@@ -1226,20 +1230,15 @@ impl Document {
             Inside(NodeId),
         }
         let mut new_tbody = false;
-        let at = if tagged(section, &["thead", "tfoot"]) {
-            let sections = elements(table);
-            match sections.iter().copied().find(|&s| tagged(s, &["tbody"])) {
-                Some(body) => match rows(body).first() {
-                    Some(&first) => At::Before(first),
-                    None => At::Inside(body),
-                },
-                None => {
-                    new_tbody = true;
-                    if tagged(section, &["thead"]) { At::After(section) } else { At::Before(section) }
-                }
+        let at = match elements(table).into_iter().find(|&s| tagged(s, &["tbody"])) {
+            Some(body) => match rows(body).first() {
+                Some(&first) => At::Before(first),
+                None => At::Inside(body),
+            },
+            None => {
+                new_tbody = true;
+                if tagged(section, &["thead"]) { At::After(section) } else { At::Before(section) }
             }
-        } else {
-            At::After(row)
         };
         let anchor = match at {
             At::After(id) | At::Before(id) | At::Inside(id) => id,
@@ -1636,7 +1635,7 @@ impl Document {
     /// `new` reanalizado en el dialecto del documento, para comprobar una edición de texto. En
     /// una página de servidor, solo si se podría seguir editando en diseño (su código se tapa y
     /// guardarlo sin cambios lo reproduce): si no, `None`.
-    fn reparsed(&self, new: &str) -> Option<Document> {
+    pub(crate) fn reparsed(&self, new: &str) -> Option<Document> {
         match self.dialect() {
             Dialect::Html => Some(Document::parse_plain(new)),
             Dialect::Server => Some(Document::parse_in(new, Dialect::Server)).filter(Document::design_editable),
@@ -1660,7 +1659,7 @@ impl Document {
     }
 
     /// Cuántos elementos hay en el subárbol de `id`, contándolo a él.
-    fn subtree_len(&self, id: NodeId) -> usize {
+    pub(crate) fn subtree_len(&self, id: NodeId) -> usize {
         let tree = self.element_tree();
         let parent: HashMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
         tree.iter()
@@ -2499,6 +2498,14 @@ mod tests {
         let table = "<table>\n  <tfoot>\n    <tr><td>f</td></tr>\n  </tfoot>\n</table>";
         let want = "<table>\n  <tr><td></td></tr>\n  <tfoot>\n    <tr><td>f</td></tr>\n  </tfoot>\n</table>";
         assert_eq!(add_row(&page(table), "td", 0).unwrap(), page(want));
+    }
+
+    #[test]
+    fn row_added_under_a_rowspan_has_the_missing_cells() {
+        let table = "<table><tr><td rowspan=\"2\">a</td><td>b</td></tr><tr><td>c</td></tr></table>";
+        // En medio, la alta crece; al final, la fila lleva todas.
+        assert_eq!(add_row(&page(table), "td", 1).unwrap(), page("<table><tr><td rowspan=\"3\">a</td><td>b</td></tr><tr><td></td></tr><tr><td>c</td></tr></table>"));
+        assert_eq!(add_row(&page(table), "td", 2).unwrap(), page(&table.replace("</table>", "<tr><td></td><td></td></tr></table>")));
     }
 
     #[test]
