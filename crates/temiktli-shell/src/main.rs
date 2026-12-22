@@ -1358,10 +1358,17 @@ fn referrer_lines(referrers: &[fileops::Referrer]) -> String {
 
 // ---------- Aplicación ----------
 
-/// Pone al día con su plantilla (`tpl_rel`) una página abierta que no está en el lienzo: `html` es
-/// lo que dio `template::update_instance`. Queda como un paso de su deshacer. `true` si se aplicó.
-fn update_page_from_template(page: &mut Page, html: &str, tpl_rel: &str) -> bool {
-    replace_page_unlocked(page, html, StepName::new("step.update_from_template").arg("file", tpl_rel))
+/// El texto `page` de la página `page_rel` con las copias del elemento de biblioteca `item_rel` al
+/// día de su archivo (`lbi`): sus enlaces, vistos desde la página, y el fin de línea de ella. `None`
+/// si no hay ninguna copia o ya lo estaban.
+fn library_update(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Option<String> {
+    library::update(page, item_rel, &library_content(page, page_rel, lbi, item_rel))
+}
+
+/// Lo que el elemento de biblioteca `item_rel` (`lbi`, el texto de su archivo) pone en `page`.
+fn library_content(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> String {
+    let (content, _) = relink::rebase(library::body_of(lbi), relink::Kind::Html, item_rel, page_rel);
+    eol::to_disk(&lf(&content), eol::eol_of(page))
 }
 
 /// ¿Es una plantilla (`.dwt`) el archivo de la página?
@@ -3310,14 +3317,7 @@ impl App {
             self.status.push_str(&format!(" ⚠ {e}"));
             return;
         }
-        // Lo abierto se lee con sus cambios sin guardar: las páginas (por su ruta en el sitio) y
-        // los búferes de texto.
-        let page_rels: Vec<(PageId, String)> = self.page_rels(&root).into_iter().filter(|(id, _)| *id != self.page.id).collect();
-        let mut open: Vec<(String, String)> = page_rels
-            .iter()
-            .filter_map(|(id, rel)| self.pages.iter().find(|p| p.id == *id).map(|p| (rel.clone(), p.doc.to_saved_html().html)))
-            .collect();
-        open.extend(self.open_buffers(&root));
+        let (page_rels, open) = self.open_elsewhere(&root);
         let (mut updated, mut dropped, mut failed) = (0, Vec::new(), Vec::new());
         for (rel, text) in fileops::template_pages(&root, &tpl_rel, &open) {
             let here = relink::rebase(&tpl_text, relink::Kind::Html, &tpl_rel, &rel).0;
@@ -3327,19 +3327,7 @@ impl App {
                         dropped.push(format!("{rel} ({})", up.dropped.join(", ")));
                     }
                     if up.html != text {
-                        let page = page_rels.iter().find(|(_, r)| site::rel_key(r) == site::rel_key(&rel)).map(|(id, _)| *id);
-                        let done = match page.and_then(|id| self.pages.iter().position(|p| p.id == id)) {
-                            // Una página abierta: en memoria (cargarla como texto daría dos copias).
-                            Some(i) => update_page_from_template(&mut self.pages[i], &up.html, &tpl_rel),
-                            None => match self.load_buffer(&rel) {
-                                Some(i) => {
-                                    self.commit_text(i, up.html, StepName::new("step.update_from_template").arg("file", &tpl_rel));
-                                    true
-                                }
-                                None => false,
-                            },
-                        };
-                        if done {
+                        if self.apply_to_page(&page_rels, &rel, up.html, StepName::new("step.update_from_template").arg("file", &tpl_rel)) {
                             updated += 1;
                         } else {
                             failed.push(rel);
@@ -3355,6 +3343,66 @@ impl App {
         }
         if !dropped.is_empty() {
             self.status.push_str(&t!("status.template_pages_dropped", list = dropped.join("; ")));
+        }
+        if !failed.is_empty() {
+            self.status.push_str(&t!("status.template_pages_failed", list = failed.join("; ")));
+        }
+    }
+
+    /// Lo abierto en el sitio `root` además de `self.page`: las páginas (id y ruta), y el texto, con
+    /// sus cambios sin guardar, de ellas y de los búferes.
+    fn open_elsewhere(&self, root: &Path) -> (Vec<(PageId, String)>, Vec<(String, String)>) {
+        let page_rels: Vec<(PageId, String)> = self.page_rels(root).into_iter().filter(|(id, _)| *id != self.page.id).collect();
+        let mut open: Vec<(String, String)> = page_rels
+            .iter()
+            .filter_map(|(id, rel)| self.pages.iter().find(|p| p.id == *id).map(|p| (rel.clone(), p.doc.to_saved_html().html)))
+            .collect();
+        open.extend(self.open_buffers(root));
+        (page_rels, open)
+    }
+
+    /// Deja la página `rel` del sitio con el texto `html`, como un paso `name` que se deshace: una
+    /// abierta (de `page_rels`), en memoria —cargarla como texto daría dos copias—; las demás, como
+    /// pestaña de texto sin guardar. `false` si no se pudo.
+    fn apply_to_page(&mut self, page_rels: &[(PageId, String)], rel: &str, html: String, name: StepName) -> bool {
+        let page = page_rels.iter().find(|(_, r)| site::rel_key(r) == site::rel_key(rel)).map(|(id, _)| *id);
+        match page.and_then(|id| self.pages.iter().position(|p| p.id == id)) {
+            Some(i) => replace_page_unlocked(&mut self.pages[i], &html, name),
+            None => match self.load_buffer(rel) {
+                Some(i) => {
+                    self.commit_text(i, html, name);
+                    true
+                }
+                None => false,
+            },
+        }
+    }
+
+    /// Tras guardar el elemento de biblioteca de `self.page`: pone al día cada copia en las páginas y
+    /// plantillas del sitio, que quedan sin guardar como en `update_template_pages`. Añade el
+    /// resultado al aviso.
+    fn update_library_pages(&mut self) {
+        let Some(root) = self.site_root() else { return };
+        let item_rel = self.doc_rel();
+        let item = self.page.doc.to_saved_html().html;
+        let (page_rels, open) = self.open_elsewhere(&root);
+        let pages = fileops::library_pages(&root, &item_rel, &open);
+        if !pages.is_empty() && !library::items(&item).is_empty() {
+            self.status.push_str(&t("status.library_nested"));
+            return;
+        }
+        let (mut updated, mut failed) = (0, Vec::new());
+        for (rel, text) in pages {
+            let Some(html) = library_update(&text, &rel, &item, &item_rel) else { continue };
+            if self.apply_to_page(&page_rels, &rel, html, StepName::new("step.update_from_library").arg("file", &item_rel)) {
+                updated += 1;
+            } else {
+                failed.push(rel);
+            }
+        }
+        if updated > 0 {
+            self.status.push_str(&t!("status.library_pages_updated", n = updated));
+            self.page.code_dirty = true;
         }
         if !failed.is_empty() {
             self.status.push_str(&t!("status.template_pages_failed", list = failed.join("; ")));
@@ -9200,11 +9248,35 @@ pub(crate) mod tests {
     fn an_open_page_is_updated_from_its_template_as_an_undoable_step() {
         let mut page = Page::new(10, Document::parse(INSTANCE), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
         let new = INSTANCE.replace("<footer>Pie común</footer>", "<footer>Pie nuevo</footer>");
-        assert!(update_page_from_template(&mut page, &new, "Templates/base.dwt"));
+        assert!(replace_page_unlocked(&mut page, &new, StepName::new("step.update_from_template").arg("file", "Templates/base.dwt")));
         assert!(page.dirty && page.doc.to_saved_html().html.contains("Pie nuevo"));
         assert!(matches!(page.undo_log.last(), Some(Step::Doc)));
         page.history.undo(&mut page.doc).expect("se deshace");
         assert_eq!(page.doc.to_saved_html().html, INSTANCE);
+    }
+
+    #[test]
+    fn an_item_inside_the_fixed_part_is_updated() {
+        let old = "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><p>Viejo</p><!-- #EndLibraryItem -->";
+        let html = INSTANCE.replace("<footer>Pie común</footer>", &format!("<footer>{old}</footer>"));
+        let mut page = Page::new(11, Document::parse(&html), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
+        let new = library_update(&html, "a.html", "<meta charset=\"utf-8\">\n<p>Nuevo</p>", "Library/pie.lbi").expect("cambia");
+        assert_eq!(new, html.replace("Viejo", "Nuevo"));
+        assert!(replace_page_unlocked(&mut page, &new, StepName::new("step.update_from_library").arg("file", "Library/pie.lbi")));
+        assert_eq!(page.doc.to_saved_html().html, new);
+        page.history.undo(&mut page.doc).expect("se deshace");
+        assert_eq!(page.doc.to_saved_html().html, html);
+        assert_eq!(library_update(&new, "a.html", "<p>Nuevo</p>", "Library/pie.lbi"), None);
+    }
+
+    #[test]
+    fn an_item_reaches_each_page_with_its_links_and_its_line_ends() {
+        let page = "<body>\r\n<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><!-- #EndLibraryItem -->\r\n</body>\r\n";
+        let item = "<p>\n<img src=\"../img/a.png\"><a href=\"/x.html\">x</a></p>";
+        let at = |rel: &str| library_update(page, rel, item, "Library/pie.lbi").expect("cambia");
+        assert!(at("blog/p.html").contains("--><p>\r\n<img src=\"../img/a.png\"><a href=\"/x.html\">x</a></p><!--"), "{}", at("blog/p.html"));
+        assert!(at("index.html").contains("<img src=\"img/a.png\">"));
+        assert!(at("a/b/p.html").contains("<img src=\"../../img/a.png\">"));
     }
 
     #[test]

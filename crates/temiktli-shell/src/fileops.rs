@@ -460,19 +460,32 @@ pub fn site_assets(root: &Path, open: &[(String, String)]) -> SiteAssets {
 /// `Templates/base.dwt`), con su texto. Las de `open` (ruta y texto) se leen de ahí, con sus
 /// cambios sin guardar; las que no se pueden leer se omiten.
 pub fn template_pages(root: &Path, template_rel: &str, open: &[(String, String)]) -> Vec<(String, String)> {
+    pages_where(root, template_rel, open, |text| {
+        temiktli_core::template::template_of(text)
+            .is_some_and(|from| site::rel_key(from.trim_start_matches('/')) == site::rel_key(template_rel))
+    })
+}
+
+/// Páginas y plantillas del sitio (no las de servidor) con alguna copia del elemento de biblioteca
+/// `item_rel` (`Library/pie.lbi`), con su texto; `open`, como en `template_pages`.
+pub fn library_pages(root: &Path, item_rel: &str, open: &[(String, String)]) -> Vec<(String, String)> {
+    use temiktli_core::library;
+    pages_where(root, item_rel, open, |text| library::items(text).iter().any(|i| library::same_path(&i.path, item_rel)))
+}
+
+/// Las páginas del sitio que no son de servidor, ni `source`, y cuyo texto cumple `wanted`.
+fn pages_where(root: &Path, source: &str, open: &[(String, String)], wanted: impl Fn(&str) -> bool) -> Vec<(String, String)> {
     let mut entries = Vec::new();
     walk_all(root, "", &mut entries);
-    let wanted = format!("/{template_rel}");
     entries
         .into_iter()
-        .filter(|(rel, is_dir)| !is_dir && site::is_page(rel) && !site::is_server_page(rel) && !rel.eq_ignore_ascii_case(template_rel))
+        .filter(|(rel, is_dir)| !is_dir && site::is_page(rel) && !site::is_server_page(rel) && !rel.eq_ignore_ascii_case(source))
         .filter_map(|(rel, _)| {
             let text = match open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(&rel)) {
                 Some((_, t)) => t.clone(),
                 None => read_text(&root.join(&rel))?,
             };
-            let from = temiktli_core::template::template_of(&text)?;
-            (site::rel_key(from.trim_start_matches('/')) == site::rel_key(wanted.trim_start_matches('/'))).then_some((rel, text))
+            wanted(&text).then_some((rel, text))
         })
         .collect()
 }
@@ -681,6 +694,33 @@ mod tests {
         let pages = template_pages(&root, "Templates/base.dwt", &open);
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].0, "blog/p.html");
+    }
+
+    #[test]
+    fn library_pages_finds_pages_and_templates() {
+        let root = site("libpages");
+        for dir in ["Templates", "Library"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let with = |path: &str| format!("<body><!-- #BeginLibraryItem \"{path}\" --><p>x</p><!-- #EndLibraryItem --></body>");
+        for (rel, path) in [
+            ("index.html", "/Library/pie.lbi"),
+            ("blog/p.html", "/library/PIE.lbi"),
+            ("Templates/base.dwt", "/Library/pie.lbi"),
+            ("otra.html", "/Library/otro.lbi"),
+            ("x.aspx", "/Library/pie.lbi"),
+            ("Library/pie.lbi", "/Library/pie.lbi"),
+        ] {
+            fs::write(root.join(rel), with(path)).unwrap();
+        }
+        let names = |open: &[(String, String)]| -> Vec<String> { library_pages(&root, "Library/pie.lbi", open).into_iter().map(|(r, _)| r).collect() };
+        let mut found = names(&[]);
+        found.sort();
+        assert_eq!(found, ["Templates/base.dwt", "blog/p.html", "index.html"]);
+        // Lo abierto cuenta con sus cambios.
+        let mut found = names(&[("index.html".into(), "<p>x</p>".into()), ("otra.html".into(), with("/Library/pie.lbi"))]);
+        found.sort();
+        assert_eq!(found, ["Templates/base.dwt", "blog/p.html", "otra.html"]);
     }
 
     #[test]

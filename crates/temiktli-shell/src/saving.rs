@@ -99,14 +99,24 @@ pub(crate) fn server_save_refusal(doc: &Document, saved: &SavedHtml) -> Option<S
 }
 
 /// La próxima pestaña que guarda «Guardar todo» de las que tienen cambios (`dirty`), sin las ya
-/// intentadas (`tried`). Primero las plantillas, que ponen al día sus páginas, cada una después de
-/// aquella con la que se hizo (`depth`, ver `template_depth`); luego las demás páginas, y al final
+/// intentadas (`tried`). Primero lo que pone al día otras páginas, por orden (`depth`, ver
+/// `save_rank`): los elementos de biblioteca y las plantillas; luego las demás páginas, y al final
 /// los archivos.
 fn next_to_save(dirty: Vec<tabs::TabId>, tried: &[tabs::TabId], depth: impl Fn(PageId) -> Option<usize>) -> Option<tabs::TabId> {
     dirty.into_iter().filter(|tab| !tried.contains(tab)).min_by_key(|tab| match tab {
         tabs::TabId::Page(id) => depth(*id).map_or((1, 0), |depth| (0, depth)),
         tabs::TabId::File(_) => (2, 0),
     })
+}
+
+/// El turno de guardado de la página `id` si al guardarla se ponen al día otras: los elementos de
+/// biblioteca, que también cambian plantillas, y después cada plantilla tras aquella con la que se
+/// hizo. `None` en las demás.
+fn save_rank(pages: &[&Page], id: PageId) -> Option<usize> {
+    if pages.iter().any(|p| p.id == id && p.path.as_deref().is_some_and(is_library_item)) {
+        return Some(0);
+    }
+    template_depth(pages, id).map(|depth| depth + 1)
 }
 
 /// De cuántas plantillas abiertas en `pages` desciende la plantilla `id`: 0 si no se hizo con otra
@@ -373,9 +383,11 @@ impl App {
             }
             self.refresh_files();
         }
-        // Una plantilla pone al día sus páginas, sea o no la del lienzo.
+        // Una plantilla o un elemento de biblioteca pone al día sus páginas, sea o no la del lienzo.
         if self.is_template() {
             self.update_template_pages();
+        } else if self.page.path.as_deref().is_some_and(is_library_item) {
+            self.update_library_pages();
         }
         // A un elemento de biblioteca le faltan a propósito el título, el idioma…: no se revisa solo.
         if shown && self.auto_review && !self.page.path.as_deref().is_some_and(is_library_item) {
@@ -530,10 +542,10 @@ impl App {
     /// `next_to_save` con las páginas abiertas.
     fn next_unsaved(&self, tried: &[tabs::TabId]) -> Option<tabs::TabId> {
         let pages: Vec<&Page> = self.all_pages().collect();
-        next_to_save(self.dirty_tabs(), tried, |id| template_depth(&pages, id))
+        next_to_save(self.dirty_tabs(), tried, |id| save_rank(&pages, id))
     }
 
-    /// Guarda todas las pestañas con cambios, en el orden de `next_to_save`: las plantillas, las
+    /// Guarda todas las pestañas con cambios, en el orden de `next_to_save`: los elementos de biblioteca, las plantillas, las
     /// páginas (las que no tienen ruta, con su «Guardar como») y los archivos. Lo pendiente se vuelve
     /// a mirar tras cada una: una plantilla pone al día sus páginas, que se guardan en esta pasada.
     /// Si una falla sigue con las demás: se guarda todo lo que se puede. `true` solo si se guardó
@@ -796,6 +808,14 @@ mod tests {
             tried.push(tab);
         }
         assert_eq!(tried, [3, 2, 1, 4].map(TabId::Page));
+        // Un elemento de biblioteca va antes que todas: también las pone al día a ellas.
+        let item = Page::new(7, Document::parse("<p>x</p>"), Some(root.join("Library").join("pie.lbi")), Some(root.clone()), FileEncoding::UTF8, Eol::Lf);
+        let pages = [&grandchild, &child, &mother, &plain, &item];
+        let mut tried = Vec::new();
+        while let Some(tab) = next_to_save([4, 1, 2, 3, 7].map(TabId::Page).to_vec(), &tried, |id| save_rank(&pages, id)) {
+            tried.push(tab);
+        }
+        assert_eq!(tried, [7, 3, 2, 1, 4].map(TabId::Page));
         // Dos hechas la una con la otra: no se queda dando vueltas.
         let (a, b) = (page(5, "a.dwt", Some("b.dwt")), page(6, "b.dwt", Some("a.dwt")));
         assert!(template_depth(&[&a, &b], 5).is_some());
