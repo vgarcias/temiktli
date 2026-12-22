@@ -8,6 +8,7 @@
 mod accent;
 mod backups;
 mod config;
+mod disk;
 mod encoding;
 mod eol;
 mod filekind;
