@@ -874,6 +874,8 @@ mod tests {
         );
         let m: FromWebview = serde_json::from_str(r#"{"type":"RefreshFiles"}"#).unwrap();
         assert!(matches!(m, FromWebview::RefreshFiles));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CheckDisk"}"#).unwrap();
+        assert!(matches!(m, FromWebview::CheckDisk));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SearchSite"}"#).unwrap();
         assert!(matches!(m, FromWebview::SearchSite { open: false }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SearchSite","open":true}"#).unwrap();

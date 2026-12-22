@@ -559,6 +559,10 @@
     "csv_filter": "Tabellen (CSV, TSV)",
     "revert_title": "Zurück zur gespeicherten Fassung",
     "revert_text": "Die ungespeicherten Änderungen an {name} gehen verloren. Fortfahren?",
+    "disk_changed_title": "Auf der Festplatte geändert",
+    "disk_changed_text": "Ein anderes Programm hat diese Dateien geändert, die hier nicht gespeicherte Änderungen haben:\n\n{list}\n\nJa: von der Festplatte neu laden (kann rückgängig gemacht werden).\nNein: meine Änderungen behalten.",
+    "overwrite_title": "Überschreiben",
+    "overwrite_text": "Ein anderes Programm hat „{file}“ geändert, nachdem die Datei hier geöffnet wurde.\n\nOK: Ihre Version darüber speichern; die Änderungen des anderen Programms gehen verloren.\nAbbrechen: nicht speichern.",
     "template_filter": "Vorlagen",
     "unsaved_title": "Ungespeicherte Änderungen",
     "unsaved_text": "„{file}“ hat ungespeicherte Änderungen. Möchten Sie sie speichern?",
@@ -857,6 +861,11 @@
     "css_changed_since": "⚠ „{path}“ hat sich seitdem geändert: verwenden Sie Strg+Z im Code-Editor",
 
     "replace_cancelled": "Ersetzen abgebrochen",
+    "disk_reloaded": "Von der Festplatte neu geladen: {list}",
+    "disk_kept": "Ihre Änderungen bleiben erhalten: {list}",
+    "disk_gone": "⚠ Nicht mehr auf der Festplatte; Speichern legt die Datei neu an: {list}",
+    "disk_reload_failed": "⚠ Auf der Festplatte geändert, Neuladen nicht möglich: {list}",
+    "save_conflict": "ein anderes Programm hat die Datei geändert; sie wurde nicht überschrieben",
     "replaced_in_files": "In {n} Dateien ersetzt (ungespeichert)",
     "replaced_stale": " · ⚠ {n} haben sich seit der Suche geändert: erneut suchen",
 

@@ -559,6 +559,10 @@
     "csv_filter": "Tables (CSV, TSV)",
     "revert_title": "Revert to saved",
     "revert_text": "Unsaved changes to {name} will be lost. Continue?",
+    "disk_changed_title": "Changed on disk",
+    "disk_changed_text": "Another program changed these files, which have unsaved changes here:\n\n{list}\n\nYes: reload them from disk (can be undone).\nNo: keep my changes.",
+    "overwrite_title": "Overwrite",
+    "overwrite_text": "Another program changed “{file}” after it was opened here.\n\nOK: save your version over it; the other program’s changes are lost.\nCancel: do not save.",
     "template_filter": "Templates",
     "unsaved_title": "Unsaved changes",
     "unsaved_text": "“{file}” has unsaved changes. Do you want to save them?",
@@ -857,6 +861,11 @@
     "css_changed_since": "⚠ “{path}” changed since then: use Ctrl+Z in the code editor",
 
     "replace_cancelled": "Replacement cancelled",
+    "disk_reloaded": "Reloaded from disk: {list}",
+    "disk_kept": "Your changes were kept: {list}",
+    "disk_gone": "⚠ No longer on disk; saving creates it again: {list}",
+    "disk_reload_failed": "⚠ Changed on disk and could not be reloaded: {list}",
+    "save_conflict": "another program changed it and it was not overwritten",
     "replaced_in_files": "Replaced in {n} files (unsaved)",
     "replaced_stale": " · ⚠ {n} changed since the search: search again",
 

@@ -559,6 +559,10 @@
     "csv_filter": "Tablas (CSV, TSV)",
     "revert_title": "Revertir al disco",
     "revert_text": "Se perderán los cambios sin guardar de {name}. ¿Continuar?",
+    "disk_changed_title": "Cambiado en el disco",
+    "disk_changed_text": "Otro programa cambió estos archivos, que tienen cambios sin guardar aquí:\n\n{list}\n\nSí: recargarlos del disco (se puede deshacer).\nNo: conservar lo mío.",
+    "overwrite_title": "Sobrescribir",
+    "overwrite_text": "Otro programa cambió «{file}» después de abrirlo aquí.\n\nAceptar: guardar lo tuyo encima; lo del otro programa se pierde.\nCancelar: no guardar.",
     "template_filter": "Plantillas",
     "unsaved_title": "Cambios sin guardar",
     "unsaved_text": "«{file}» tiene cambios sin guardar. ¿Quieres guardarlos?",
@@ -857,6 +861,11 @@
     "css_changed_since": "⚠ «{path}» cambió desde entonces: usa Ctrl+Z en el editor de código",
 
     "replace_cancelled": "Reemplazo cancelado",
+    "disk_reloaded": "Recargado del disco: {list}",
+    "disk_kept": "Se conserva lo tuyo: {list}",
+    "disk_gone": "⚠ Ya no está en el disco; guardar lo vuelve a crear: {list}",
+    "disk_reload_failed": "⚠ Cambió en el disco y no se pudo recargar: {list}",
+    "save_conflict": "otro programa lo cambió y no se sobrescribió",
     "replaced_in_files": "Reemplazado en {n} archivos (sin guardar)",
     "replaced_stale": " · ⚠ {n} cambiaron desde la búsqueda: vuelve a buscar",
 

@@ -177,6 +177,8 @@ pub enum FromWebview {
     RenamePath { path: String, new_name: String },
     /// Vuelve a leer la carpeta del sitio.
     RefreshFiles,
+    /// Se volvió a la ventana: comprueba si otro programa cambió los archivos abiertos.
+    CheckDisk,
     /// El menú Buscar pide el texto de los archivos editables del sitio para buscar en ellos o,
     /// con `open`, el de las pestañas abiertas (sean del sitio que sean).
     SearchSite {

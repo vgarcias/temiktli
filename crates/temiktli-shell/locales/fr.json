@@ -559,6 +559,10 @@
     "csv_filter": "Tableaux (CSV, TSV)",
     "revert_title": "Revenir à la version enregistrée",
     "revert_text": "Les modifications non enregistrées de {name} seront perdues. Continuer ?",
+    "disk_changed_title": "Modifié sur le disque",
+    "disk_changed_text": "Un autre programme a modifié ces fichiers, qui ont ici des modifications non enregistrées :\n\n{list}\n\nOui : les recharger depuis le disque (annulable).\nNon : garder mes modifications.",
+    "overwrite_title": "Remplacer",
+    "overwrite_text": "Un autre programme a modifié « {file} » après son ouverture ici.\n\nOK : enregistrer votre version par-dessus ; les modifications de l'autre programme sont perdues.\nAnnuler : ne pas enregistrer.",
     "template_filter": "Modèles",
     "unsaved_title": "Modifications non enregistrées",
     "unsaved_text": "« {file} » contient des modifications non enregistrées. Voulez-vous les enregistrer ?",
@@ -857,6 +861,11 @@
     "css_changed_since": "⚠ « {path} » a changé depuis : utilisez Ctrl+Z dans l'éditeur de code",
 
     "replace_cancelled": "Remplacement annulé",
+    "disk_reloaded": "Rechargé depuis le disque : {list}",
+    "disk_kept": "Vos modifications sont conservées : {list}",
+    "disk_gone": "⚠ N'est plus sur le disque ; l'enregistrer le recrée : {list}",
+    "disk_reload_failed": "⚠ Modifié sur le disque, rechargement impossible : {list}",
+    "save_conflict": "un autre programme l'a modifié ; il n'a pas été remplacé",
     "replaced_in_files": "Remplacé dans {n} fichiers (non enregistré)",
     "replaced_stale": " · ⚠ {n} ont changé depuis la recherche : relancez-la",
 

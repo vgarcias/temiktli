@@ -4821,6 +4821,10 @@ impl App {
         if matches!(&msg, FromWebview::Focus { view } if focus_change(self.last_focus, view).is_none()) {
             return;
         }
+        // Al volver a la ventana, casi siempre sin novedades: entonces no hay estado que mandar.
+        if matches!(msg, FromWebview::CheckDisk) && !self.check_disk(None) {
+            return;
+        }
         // Lo escrito en la vista de código antes de cambiar de pestaña llega tarde: no es de la
         // pestaña activa, sino de la suya. El texto de un archivo va al suyo por su clave
         // (`set_file_text`); el HTML, a su página si sigue abierta (`late_source`).
@@ -4908,6 +4912,7 @@ impl App {
             FromWebview::CycleTab { step } => {
                 if let Some(tab) = self.tabs.step(&self.active_tab_id(), step) {
                     self.activate_tab(&tab);
+                    self.check_disk(Some(&tab));
                 }
             }
             FromWebview::CloseActiveTab => {
@@ -4917,6 +4922,7 @@ impl App {
             FromWebview::ActivateTab { tab } => {
                 if let Some(tab) = tabs::TabId::decode(&tab) {
                     self.activate_tab(&tab);
+                    self.check_disk(Some(&tab));
                 }
             }
             FromWebview::CloseTab { tab } => {
@@ -4930,7 +4936,7 @@ impl App {
                 }
             }
             // Ya atendidos al principio.
-            FromWebview::CanvasScroll { .. } | FromWebview::CodeView { .. } | FromWebview::FromCanvas { .. } => {}
+            FromWebview::CheckDisk | FromWebview::CanvasScroll { .. } | FromWebview::CodeView { .. } | FromWebview::FromCanvas { .. } => {}
             FromWebview::LinkCss { path } => self.link_css(&path),
             FromWebview::DeletePath { path } => self.delete_path(&path),
             FromWebview::RenamePath { path, new_name } => self.rename_path(&path, &new_name),
@@ -10313,6 +10319,11 @@ fn run() -> wry::Result<()> {
                 event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
                 ..
             } => app.relayout(&window),
+            // Se vuelve a la ventana. Va como un mensaje: puede preguntar, y un diálogo abierto
+            // dentro de este evento dejaría el foco a medias.
+            Event::WindowEvent { event: WindowEvent::Focused(true), .. } => {
+                let _ = prefs_proxy.send_event(FromWebview::CheckDisk);
+            }
             Event::WindowEvent { event: WindowEvent::CursorMoved { position, .. }, .. } => {
                 app.pointer_moved(&window, (position.x, position.y));
             }

@@ -571,6 +571,10 @@
     "csv_filter": "Tabele (CSV, TSV)",
     "revert_title": "Przywróć z dysku",
     "revert_text": "Niezapisane zmiany w {name} zostaną utracone. Kontynuować?",
+    "disk_changed_title": "Zmieniono na dysku",
+    "disk_changed_text": "Inny program zmienił te pliki, które mają tutaj niezapisane zmiany:\n\n{list}\n\nTak: wczytaj je ponownie z dysku (można cofnąć).\nNie: zachowaj moje zmiany.",
+    "overwrite_title": "Zastąp",
+    "overwrite_text": "Inny program zmienił „{file}” po otwarciu tutaj.\n\nOK: zapisz swoją wersję; zmiany z drugiego programu przepadną.\nAnuluj: nie zapisuj.",
     "template_filter": "Szablony",
     "unsaved_title": "Niezapisane zmiany",
     "unsaved_text": "„{file}” ma niezapisane zmiany. Czy chcesz je zapisać?",
@@ -872,6 +876,11 @@
     "css_changed_since": "⚠ „{path}” zmienił się od tego czasu: użyj Ctrl+Z w edytorze kodu",
 
     "replace_cancelled": "Zamianę anulowano",
+    "disk_reloaded": "Wczytano ponownie z dysku: {list}",
+    "disk_kept": "Zachowano Twoje zmiany: {list}",
+    "disk_gone": "⚠ Nie ma już na dysku; zapisanie utworzy ponownie: {list}",
+    "disk_reload_failed": "⚠ Zmieniono na dysku, nie udało się wczytać ponownie: {list}",
+    "save_conflict": "inny program go zmienił i nie został zastąpiony",
     "replaced_in_files": "Zamieniono w {n} plikach (niezapisane)",
     "replaced_stale": " · ⚠ {n} zmieniło się od wyszukiwania: wyszukaj ponownie",
 

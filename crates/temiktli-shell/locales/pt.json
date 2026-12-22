@@ -559,6 +559,10 @@
     "csv_filter": "Tabelas (CSV, TSV)",
     "revert_title": "Reverter para o disco",
     "revert_text": "As alterações não salvas de {name} serão perdidas. Continuar?",
+    "disk_changed_title": "Alterado no disco",
+    "disk_changed_text": "Outro programa alterou estes arquivos, que têm alterações não salvas aqui:\n\n{list}\n\nSim: recarregá-los do disco (pode ser desfeito).\nNão: manter as minhas alterações.",
+    "overwrite_title": "Sobrescrever",
+    "overwrite_text": "Outro programa alterou “{file}” depois de aberto aqui.\n\nOK: salvar a sua versão por cima; as alterações do outro programa são perdidas.\nCancelar: não salvar.",
     "template_filter": "Modelos",
     "unsaved_title": "Alterações não salvas",
     "unsaved_text": "«{file}» tem alterações não salvas. Quer salvá-las?",
@@ -857,6 +861,11 @@
     "css_changed_since": "⚠ «{path}» mudou desde então: use Ctrl+Z no editor de código",
 
     "replace_cancelled": "Substituição cancelada",
+    "disk_reloaded": "Recarregado do disco: {list}",
+    "disk_kept": "As suas alterações foram mantidas: {list}",
+    "disk_gone": "⚠ Não está mais no disco; salvar o cria novamente: {list}",
+    "disk_reload_failed": "⚠ Alterado no disco e não foi possível recarregar: {list}",
+    "save_conflict": "outro programa o alterou e ele não foi sobrescrito",
     "replaced_in_files": "Substituído em {n} arquivos (sem salvar)",
     "replaced_stale": " · ⚠ {n} mudaram desde a busca: busque de novo",
 

@@ -773,7 +773,7 @@ impl App {
     }
 
     /// La página abierta `id` (la del lienzo o una inactiva).
-    fn page_mut(&mut self, id: PageId) -> Option<&mut Page> {
+    pub(crate) fn page_mut(&mut self, id: PageId) -> Option<&mut Page> {
         self.all_pages_mut().find(|p| p.id == id)
     }
 

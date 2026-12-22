@@ -75,12 +75,18 @@ fn write_buf(tab: &mut TextBuf, store: Option<&Path>) -> Result<Option<backups::
     let bytes = tab_on_disk(tab).map_err(|e| unencodable_text(e, tab.encoding))?;
     let kept = backups::keep_original(store, &tab.abs)?;
     std::fs::write(&tab.abs, &bytes).map_err(|e| e.to_string())?;
-    tab.disk.settle(Some(DiskMark::of(&tab.abs, &bytes)));
-    tab.detached = false;
+    let mark = DiskMark::of(&tab.abs, &bytes);
+    mark_saved(tab, mark);
+    Ok(kept)
+}
+
+/// El archivo de `tab` tiene ya su texto, con la huella `mark`: es lo guardado.
+pub(crate) fn mark_saved(tab: &mut TextBuf, mark: DiskMark) {
     tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
     tab.saved = tab.text.clone();
     tab.saved_encoding = tab.encoding;
-    Ok(kept)
+    tab.detached = false;
+    tab.disk.settle(Some(mark));
 }
 
 /// Si guardar `saved` (el `to_saved_html()` de `doc`) escribiría el texto anterior de una
@@ -232,6 +238,17 @@ impl App {
         if self.server_save_refused(&saved) {
             return false;
         }
+        if !as_new && let Some(path) = self.page.path.clone() {
+            let name = self.page.name();
+            match disk::allow_save(&mut self.page.disk, &path, self.page.dirty, &name) {
+                Ok(true) => {}
+                Ok(false) => return self.reloaded_instead(name, |app| app.reload_current(shown)),
+                Err(why) => {
+                    self.status = t!("status.save_failed", error = why);
+                    return false;
+                }
+            }
+        }
         let target = match (&self.page.path, as_new) {
             (Some(p), false) => p.clone(),
             _ => {
@@ -251,6 +268,17 @@ impl App {
             }
         };
         self.write_saved(target, saved, shown)
+    }
+
+    /// Guardar una pestaña sin cambios propios cuyo archivo cambió otro programa: se recarga con
+    /// `reload` en vez de escribirla encima. `false`, con el motivo en la barra, si no se pudo.
+    fn reloaded_instead(&mut self, name: String, reload: impl FnOnce(&mut Self) -> Result<(), String>) -> bool {
+        let result = reload(self);
+        self.status = match &result {
+            Ok(()) => t!("status.disk_reloaded", list = name),
+            Err(why) => t!("status.disk_reload_failed", list = format!("{name} ({})", why.trim_start_matches('⚠').trim())),
+        };
+        result.is_ok()
     }
 
     /// `true` (con el aviso en la barra) si `target` es el archivo de otra pestaña abierta: «Guardar
@@ -360,6 +388,15 @@ impl App {
         let Some(i) = self.find_buf(key) else { return false };
         // Para el aviso, sin el prefijo `\\?\` de la ruta canónica.
         let path = recent::plain(&self.text_files[i].abs);
+        let (name, dirty) = (self.text_files[i].rel.clone(), self.text_files[i].dirty());
+        match disk::allow_save(&mut self.text_files[i].disk, &path, dirty, &name) {
+            Ok(true) => {}
+            Ok(false) => return self.reloaded_instead(name, |app| app.reload_tab(&tabs::TabId::File(key.to_path_buf()))),
+            Err(why) => {
+                self.status = t!("status.save_failed", error = format!("{name}: {why}"));
+                return false;
+            }
+        }
         if !self.text_files[i].dirty() {
             self.status = t!("status.saved", path = path.display());
             return true;
@@ -398,7 +435,8 @@ impl App {
         let mut mismatched = Vec::new();
         let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
-            match write_buf(tab, store.as_deref()) {
+            let allowed = disk::allow_save(&mut tab.disk, &tab.abs, true, &tab.rel);
+            match allowed.and_then(|_| write_buf(tab, store.as_deref())) {
                 Ok(k) => {
                     saved += 1;
                     kept.extend(k);
