@@ -641,6 +641,10 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
   carpeta. Fuera de alcance: fusionar versiones, mostrar diferencias y seguir archivos renombrados
   fuera. Si la aplicación arranca detrás de otra ventana, la primera vez que se pasa a ella no se
   comprueba; guardar sí pregunta.
+- **Decidido en la Fase 31:** el formato de los elementos de biblioteca está descrito de memoria, sin
+  contrastarlo con un sitio real. Fuera de alcance: un elemento dentro de otro, las páginas de servidor
+  y seguir un `.lbi` renombrado (las páginas conservan la ruta antigua). Al insertar se lee el `.lbi`
+  del disco, no los cambios sin guardar de su pestaña.
 
 ## 6. Inventario frente a Dreamweaver
 
@@ -665,7 +669,7 @@ línea y ajuste de líneas.
 | Función de Dreamweaver | Temiktli hoy | Propuesta |
 |---|---|---|
 | Avisar si un archivo abierto cambió en disco fuera del editor, y ofrecer recargarlo | Sí (Fase 30): al volver a la ventana, al activar una pestaña y antes de guardar (`disk.rs`) | ✅ Hecho |
-| Elementos de biblioteca (`Library/*.lbi`, `<!-- #BeginLibraryItem -->`): insertar, bloquear y actualizar las páginas que los usan | No | Migrar: los sitios hechos con Dreamweaver los usan, como las repetibles (Fase 29), y reutiliza el bloqueo y la actualización de `template.rs` |
+| Elementos de biblioteca (`Library/*.lbi`, `<!-- #BeginLibraryItem -->`): insertar, bloquear y actualizar las páginas que los usan | Sí (Fase 31): además, crearlos desde la selección, abrir el original y separar una copia (`library.rs`) | ✅ Hecho |
 | Plantillas: separar una página de su plantilla, aplicar una plantilla a una página existente | No: solo crear desde plantilla y actualizar | Migrar |
 | Plantillas anidadas (una plantilla hecha desde otra) y exportar el sitio sin marcas de plantilla | No | Opcional |
 | Tablas: combinar y dividir celdas, insertar y quitar columnas | Solo «+ Fila» y el campo `colspan` de Propiedades (Fase 28) | Migrar |

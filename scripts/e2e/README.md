@@ -13,6 +13,7 @@
 - varias páginas abiertas a la vez: la fila de pestañas, la barra de enlazados, Guardar todo y la sesión;
 - Archivo → Nuevo con maquetas y Archivo → Revertir al disco;
 - los cambios que otro programa hace en los archivos abiertos (`disco`; `focus.ps1` sale de la ventana y vuelve);
+- elementos de biblioteca (`biblioteca`): crear, bloquear, insertar, actualizar y separar;
 - comandos de la vista de código, con sus atajos y desde Edición → Código;
 - otros tipos de archivo en pestañas (`.js`, `.json`, `.svg`, `.txt`…): abrirlos desde Archivos, su
   color, los comandos según el lenguaje, crearlos, buscarlos y lo que llega al lienzo;
@@ -60,7 +61,7 @@ Un segundo argumento opcional fija la carpeta de trabajo. Si no se da, se usa
 no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan tecleando. Al final
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
 
-Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `disco`, `página`,
+Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `disco`, `biblioteca`, `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `plantilla-logica`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `propiedades-tipo`, `externalizar`, `vista`, `insertar`,
 `arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `teclas`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar`, `codificación`, `etiquetas`, `formatear` y `anidado` (p. ej. `E2E_ONLY=subcarpeta`). Para ejecutar varias tandas a la vez, cada una con su carpeta de trabajo (el segundo argumento) y su puerto en `E2E_PORT` (de serie, 9333). `recientes` arranca la aplicación varias

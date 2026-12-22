@@ -816,6 +816,99 @@ async function scenarioDisk(root) {
   } finally { await close(s); }
 }
 
+// Elementos de biblioteca (Library/*.lbi): crear, bloquear, insertar, actualizar y separar.
+async function scenarioLibrary(root) {
+  console.log('\n● Elementos de biblioteca (normal.html y blog/x.html)');
+  const normal = path.join(root, 'normal.html'), blog = path.join(root, 'blog', 'x.html'), item = path.join(root, 'Library', 'pie.lbi');
+  const read = (file) => fs.readFileSync(file, 'utf8');
+  const OPEN = '<!-- #BeginLibraryItem "/Library/pie.lbi" -->', CLOSE = '<!-- #EndLibraryItem -->';
+  fs.writeFileSync(normal, read(normal).replace('<footer>Pie común</footer>', '<footer><p>Pie común</p><img src="img/a.png" alt="a"></footer>'));
+  // Una página cerrada que ya lo usa, escrita con otras mayúsculas.
+  const closed = path.join(root, 'cerrada.html');
+  fs.writeFileSync(closed, `<!DOCTYPE html>\n<html lang="es"><head><title>C</title></head><body>${OPEN.replace('pie', 'Pie')}<p>viejo</p>${CLOSE}</body></html>\n`);
+  const s = await launch(APP, normal, root);
+  const status = () => s.toolbar.textContent('#status');
+  const says = (re) => until(async () => re.test(await status()), 5000);
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const dirtyTabs = async () => (await codeTabs(s)).filter((x) => x.includes('●'));
+  const edit = async (id) => { await openMenu(s, 'edit'); await until(() => s.popup.$eval(id, (b) => !b.disabled && b.offsetParent !== null)); await s.popup.click(id); };
+  const shows = (text) => until(async () => (await codeText(s)).includes(text), 5000);
+  try {
+    await until(() => s.canvas.$('footer img'));
+    // Crear desde la selección.
+    await post({ type: 'Select', id: await s.canvas.$eval('footer', (f) => +f.dataset.tkId) });
+    await edit('#i-lib-make');
+    await s.popup.fill('#regionform input', 'pie');
+    await s.popup.press('#regionform input', 'Enter');
+    ok('crear: el archivo nace en Library/, con los enlaces vistos desde allí', await until(() => fs.existsSync(item) && read(item).includes('../img/a.png'), 5000), await status());
+    ok('…sin tocar lo demás del elemento', fs.existsSync(item) && read(item).replace(/^<meta charset="utf-8">\r?\n/, '') === '<footer><p>Pie común</p><img src="../img/a.png" alt="a"></footer>', fs.existsSync(item) ? read(item) : '');
+    ok('…y la página lleva su copia marcada', await shows(`${OPEN}<footer><p>Pie común</p><img src="img/a.png" alt="a"></footer>${CLOSE}`), await status());
+    ok('…bloqueada en el lienzo', await until(() => s.canvas.$('footer[data-tk-locked] p[data-tk-locked]')));
+
+    // Bloqueo.
+    await s.canvas.click('footer p');
+    ok('seleccionar algo de la copia dice de qué archivo viene', !!(await says(/🔒.*\/Library\/pie\.lbi/)), await status());
+    await s.canvas.dblclick('footer p');
+    await sleep(300);
+    ok('…y el doble clic no lo edita', !(await s.canvas.$eval('footer p', (p) => p.isContentEditable)));
+    await s.code.focus('#src');
+    await codeCaret(s, 'Pie común');
+    await s.code.keyboard.type('Z');
+    ok('código: escribir dentro se rechaza, nombra el archivo y se repone', !!(await says(/⚠.*\/Library\/pie\.lbi/)) && !!(await shows('<p>Pie común</p>')), await status());
+    await codeCaret(s, 'Contenido propio');
+    await s.code.keyboard.type('Mi ');
+    ok('código: fuera se escribe', await until(() => s.canvas.$('p >> text="Mi Contenido propio"')));
+
+    // Insertar en una página de otra carpeta, desde Recursos.
+    await post({ type: 'OpenPath', path: 'blog/x.html' });
+    await until(() => s.canvas.$('h1 >> text="Entrada"'));
+    await s.canvas.click('h1');
+    await s.panel.click('#assets-refresh');
+    await until(() => s.panel.$('#assets-tabs .atab:has-text("Biblioteca 1")'));
+    await s.panel.click('#assets-tabs .atab:has-text("Biblioteca")');
+    await s.panel.click('#assets-list .asset');
+    ok('insertar: la copia llega con sus marcas y sus enlaces', await shows(`${OPEN}<footer><p>Pie común</p><img src="../img/a.png" alt="a"></footer>${CLOSE}`), await status());
+    ok('…y el lienzo ve la imagen', await until(() => s.canvas.$eval('footer img', (i) => i.naturalWidth === 1)));
+
+    // Abrir el original, cambiarlo y guardarlo.
+    await s.canvas.click('footer p');
+    await says(/🔒/);
+    await edit('#i-lib-open');
+    ok('Edición → Abrir el original', await until(async () => (await codeText(s)).includes('../img/a.png') && (await s.toolbar.textContent('#tabs .tab.active')).includes('pie.lbi'), 5000), await status());
+    await until(() => s.canvas.$('footer img'));
+    ok('…con su lienzo y sin bloqueo', !(await s.canvas.$('[data-tk-locked]')) && await until(() => s.canvas.$eval('footer img', (i) => i.naturalWidth === 1)));
+    await s.code.focus('#src');
+    await codeCaret(s, 'Pie común');
+    await s.code.keyboard.type('Nuevo ');
+    await until(async () => (await dirtyTabs()).some((x) => x.includes('pie.lbi')));
+    await s.code.keyboard.press('Control+s');
+    ok('guardarlo pone al día las tres páginas', !!(await says(/páginas puestas al día \(sin guardar\): 3/)), await status());
+    ok('…abiertas y cerrada quedan sin guardar', await until(async () => { const d = await dirtyTabs(); return ['normal.html', 'x.html', 'cerrada.html'].every((n) => d.some((x) => x.includes(n))); }), (await codeTabs(s)).join(' | '));
+    ok('…y en disco aún no cambian', !read(normal).includes('Nuevo') && read(closed).includes('viejo'));
+    await s.toolbar.focus('#tabs .tab.active');
+    await s.toolbar.keyboard.press('Control+Alt+s');
+    ok('Guardar todo las escribe', await until(() => [normal, blog, closed].every((f) => read(f).includes('<p>Nuevo Pie común</p>')), 6000), await status());
+    ok('…cada una con sus enlaces y la marca como estaba', read(normal).includes('src="img/a.png"') && read(blog).includes('src="../img/a.png"') && read(closed).includes('"/Library/Pie.lbi"') && read(closed).includes('src="img/a.png"'), read(closed));
+
+    // Separar, editar y deshacer.
+    await showFileTab(s, 'normal.html');
+    await until(() => s.canvas.$('p >> text="Mi Contenido propio"'));
+    await until(() => s.canvas.$('footer p[data-tk-locked]'));
+    await s.canvas.click('footer p');
+    await says(/🔒/);
+    await edit('#i-lib-detach');
+    ok('separar quita las marcas y el bloqueo', await until(async () => !(await codeText(s)).includes('LibraryItem') && !(await s.canvas.$('[data-tk-locked]')), 5000), await status());
+    await s.code.focus('#src');
+    await codeCaret(s, 'Nuevo Pie');
+    await s.code.keyboard.type('Mío ');
+    ok('…y ya se puede editar', await until(() => s.canvas.$('footer p >> text="Mío Nuevo Pie común"')), await status());
+    await post({ type: 'Undo' });
+    await until(async () => !(await codeText(s)).includes('Mío'));
+    for (let i = 0; i < 6 && !(await codeText(s)).includes('LibraryItem'); i++) { await post({ type: 'Undo' }); await sleep(400); }
+    ok('…deshacer lo vuelve a bloquear', await until(() => s.canvas.$('footer p[data-tk-locked]')), await status());
+  } finally { await close(s); }
+}
+
 async function scenarioRecent(site) {
   console.log('\n● Recientes y arranque');
   const config = path.join(APP_DIR, 'data', 'config.json');
@@ -4524,7 +4617,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

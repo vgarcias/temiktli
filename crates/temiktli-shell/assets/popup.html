@@ -456,9 +456,9 @@
     $('i-export-csv').disabled = !state.can_export_table;
     $('i-externalize').disabled = !state.can_externalize;
     // Una plantilla o un elemento de biblioteca no se abren en el navegador (el sistema no sabe con qué).
-    const template = /\.(dwt|lbi)$/i.test(state.doc_path || '');
-    $('i-preview').disabled = template;
-    $('i-preview').title = t(template ? 'menu.file.preview_title_template' : 'menu.file.preview_title');
+    const template = /\.dwt$/i.test(state.doc_path || ''), library = /\.lbi$/i.test(state.doc_path || '');
+    $('i-preview').disabled = template || library;
+    $('i-preview').title = t(template ? 'menu.file.preview_title_template' : library ? 'menu.file.preview_title_library' : 'menu.file.preview_title');
     const canRegion = !!(state.selection && /\.dwt$/i.test(state.doc_path || ''));
     $('i-region').disabled = !canRegion;
     $('i-region').title = t(canRegion ? 'menu.edit.region_title' : 'menu.edit.region_title_disabled');

@@ -1406,6 +1406,9 @@ fn is_template_page(page: &Page) -> bool {
     page.path.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT))
 }
 
+/// Páginas abiertas, por id, con su ruta en el sitio.
+type PageRels = Vec<(PageId, String)>;
+
 /// ¿Es un elemento de biblioteca (`.lbi`)?
 fn is_library_item(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case(library::LIBRARY_EXT))
@@ -3524,8 +3527,8 @@ impl App {
 
     /// Lo abierto en el sitio `root` además de `self.page`: las páginas (id y ruta), y el texto, con
     /// sus cambios sin guardar, de ellas y de los búferes.
-    fn open_elsewhere(&self, root: &Path) -> (Vec<(PageId, String)>, Vec<(String, String)>) {
-        let page_rels: Vec<(PageId, String)> = self.page_rels(root).into_iter().filter(|(id, _)| *id != self.page.id).collect();
+    fn open_elsewhere(&self, root: &Path) -> (PageRels, Vec<(String, String)>) {
+        let page_rels: PageRels = self.page_rels(root).into_iter().filter(|(id, _)| *id != self.page.id).collect();
         let mut open: Vec<(String, String)> = page_rels
             .iter()
             .filter_map(|(id, rel)| self.pages.iter().find(|p| p.id == *id).map(|p| (rel.clone(), p.doc.to_saved_html().html)))
@@ -6476,6 +6479,10 @@ impl App {
         }
         if self.is_template() {
             self.status = t("status.preview_template");
+            return;
+        }
+        if self.page.path.as_deref().is_some_and(is_library_item) {
+            self.status = t("status.preview_library");
             return;
         }
         // El navegador lee del disco la página y lo que enlaza: se guardan ella y los archivos
