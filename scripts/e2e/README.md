@@ -58,7 +58,7 @@ NODE_PATH="$(npm root -g)" node scripts/e2e/paridad.js target/debug/temiktli-she
 
 Un segundo argumento opcional fija la carpeta de trabajo. Si no se da, se usa
 `%TEMP%\temiktli-e2e`. Durante la prueba se abren y cierran varias ventanas de Temiktli: conviene
-no usar el teclado mientras tanto, porque los diálogos de archivo se rellenan tecleando. Al final
+no usar el teclado mientras tanto, porque alguna puede ponerse delante y recibir lo tecleado. Al final
 se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si alguna falló.
 
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `disco`, `biblioteca`, `página`,
@@ -166,8 +166,10 @@ que no prueba que el teclado real las entregue: eso se comprueba a mano.
   contenido.
 - **Diálogos nativos:** abrir, guardar y confirmar no son páginas web. `dialog.ps1` los contesta
   con UI Automation de Windows:
-  - en los de archivo escribe la ruta con el teclado y pulsa Enter;
-  - en las confirmaciones pulsa el botón pedido (6 = Sí).
+  - en los de archivo pone la ruta en el cuadro del nombre y pulsa Abrir o Guardar;
+  - en las confirmaciones pulsa el botón pedido (6 = Sí);
+  - todo con mensajes a ese diálogo, nunca con pulsaciones globales (`SendKeys`): si el diálogo no está
+    delante, las recibiría otro programa del escritorio.
 - **Esc en la vista de código:** prepara la salida del editor con el Tab siguiente, así que la
   prueba no pulsa Esc antes de comprobar Emmet.
 

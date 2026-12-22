@@ -576,7 +576,7 @@ async function scenarioDialogs(root) {
     const created = await until(() => fs.existsSync(newPage) && fs.readFileSync(newPage, 'utf8'));
     ok('nueva página desde plantilla', created && created.includes('InstanceBegin template="/Templates/base.dwt"'), a1 + ' / ' + a2);
     ok('…con los enlaces reescritos para blog/', created && created.includes('href="../css/main.css"'));
-    ok('…y se abre', await until(async () => (await codeText(s)).includes('InstanceBegin template="/Templates/base.dwt"') && (await s.canvas.$('h1'))));
+    ok('…y se abre', await until(async () => (await codeText(s)).includes('href="../css/main.css"') && (await s.canvas.$('h1'))));
     // Hallazgo (no es de la fusión): con el sitio implícito, blog/nueva.html es su propio sitio y
     // ../css/main.css queda fuera, así que el lienzo no la sirve. Se registra aparte.
     const color = await s.canvas.$eval('h1', (h) => getComputedStyle(h).color);
