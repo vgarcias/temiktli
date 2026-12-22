@@ -72,10 +72,10 @@ fn ext_of(rel: &str) -> String {
     rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
-/// ¿Es una página que se abre como documento? `.html`, `.htm`, una plantilla `.dwt` o una página
-/// de servidor.
+/// ¿Es una página que se abre como documento? `.html`, `.htm`, una plantilla `.dwt`, un elemento de
+/// biblioteca `.lbi` o una página de servidor.
 pub fn is_page(rel: &str) -> bool {
-    matches!(ext_of(rel).as_str(), "html" | "htm" | temiktli_core::template::TEMPLATE_EXT) || is_server_page(rel)
+    matches!(ext_of(rel).as_str(), "html" | "htm" | temiktli_core::template::TEMPLATE_EXT | temiktli_core::library::LIBRARY_EXT) || is_server_page(rel)
 }
 
 /// ¿Es una página de servidor (`.aspx`, `.ascx`, `.master`)?

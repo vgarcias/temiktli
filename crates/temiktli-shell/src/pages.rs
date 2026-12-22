@@ -79,9 +79,10 @@ pub(crate) struct Page {
     /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
     /// servidor, para la versión del documento y el id dados (ver `selection_info`).
     pub(crate) inner_cache: std::cell::RefCell<Option<(u32, NodeId, InnerShown)>>,
-    /// Elementos que fija la plantilla de la página y la versión del documento para la que se
+    /// Elementos que fija la plantilla de la página, o que son de la copia de un elemento de
+    /// biblioteca (con su ruta), y la versión del documento para la que se
     /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
-    pub(crate) locks: Option<(u32, Vec<NodeId>)>,
+    pub(crate) locks: Option<(u32, Vec<(NodeId, Option<String>)>)>,
     /// ¿Se avisó ya de que el diseño de esta página de servidor está bloqueado? Se avisa una
     /// vez cada vez que queda bloqueado (al abrirla, o al escribir en el código algo que lo
     /// bloquea), no en cada pulsación.
@@ -224,13 +225,14 @@ pub(crate) fn execute_guarded(page: &mut Page, cmd: Box<dyn Command>, guard: Gua
     if server && guard == Guard::Design && !page.doc.design_editable() {
         return Ran::Failed(t("status.server_locked_design"));
     }
-    // En una página de plantilla, lo que fija la plantilla no se cambia: la orden se
+    // En una página de plantilla, lo que fija la plantilla no se cambia, ni en ninguna la copia de
+    // un elemento de biblioteca: la orden se
     // aplica, se compara y, si lo tocó, se revierte y se olvida. En una página de servidor
     // las marcas de plantilla son comentarios corrientes; lo que se vigila es que el
     // resultado de una orden del diseño se pueda guardar conservando el texto.
     let checked = if server { guard == Guard::Design } else { guard != Guard::Unlocked };
     let before = if checked { page.doc.to_saved_html().html } else { String::new() };
-    let locked = checked && !server && template::locked_text(&before).is_some();
+    let locked = checked && !server && (template::locked_text(&before).is_some() || !library::items(&before).is_empty());
     let patches = match page.history.execute(&mut page.doc, cmd) {
         Ok(patches) => patches,
         Err(e) => return Ran::Failed(format!("⚠ {e}")),
@@ -332,13 +334,13 @@ pub(crate) fn canvas_message_fate(msg: &FromWebview, v: u32, current: u32, since
 }
 
 /// Cómo quedó un archivo en «Reemplazar en el sitio».
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SiteReplace {
     Done,
     /// Cambió desde la búsqueda (o no se pudo leer): no se tocó.
     Stale,
-    /// El cambio tocaba lo que fija su plantilla: no se tocó.
-    Locked,
+    /// El cambio tocaba lo que fija su plantilla o un elemento de biblioteca: no se tocó, y por qué.
+    Locked(String),
 }
 
 /// El nombre en el Historial de un reemplazo en los archivos del sitio y en las pestañas abiertas.
@@ -367,7 +369,7 @@ pub(crate) fn replace_page_text(page: &mut Page, from_len: usize, new_text: &str
             }
             SiteReplace::Done
         }
-        Ran::Refused { .. } => SiteReplace::Locked,
+        Ran::Refused { why, .. } => SiteReplace::Locked(why),
         Ran::Failed(_) => SiteReplace::Stale,
     }
 }
@@ -1029,6 +1031,41 @@ mod tests {
         assert_eq!(page.doc.to_saved_html().html, before);
     }
 
+    /// Una página con un elemento de biblioteca dentro de un `<div>`.
+    fn with_item() -> Page {
+        let html = "<!DOCTYPE html>\n<html><head><title>x</title></head><body>\n<h1>Uno</h1>\n<div><!-- #BeginLibraryItem \"/Library/pie.lbi\" -->\
+            <footer><p>Hola</p></footer><!-- #EndLibraryItem --></div>\n</body></html>\n";
+        Page::new(6, Document::parse(html), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf)
+    }
+
+    #[test]
+    fn a_library_item_is_guarded() {
+        let mut page = with_item();
+        let before = page.doc.to_saved_html().html;
+        let (h1, p, div) = (page.doc.find_tag("h1").unwrap(), page.doc.find_tag("p").unwrap(), page.doc.find_tag("div").unwrap());
+        let text = |id, s: &str| Box::new(SetText::new(id, s.into()));
+        let why = match execute_guarded(&mut page, text(p, "Adiós"), Guard::Design) {
+            Ran::Refused { why, .. } => why,
+            _ => panic!("cambió el elemento"),
+        };
+        assert_eq!(why, t!("status.library_locked", file = "/Library/pie.lbi"));
+        assert_eq!(page.doc.to_saved_html().html, before);
+        assert!(matches!(execute_guarded(&mut page, text(h1, "Dos"), Guard::Design), Ran::Done(_)));
+        assert!(matches!(execute_guarded(&mut page, text(p, "Adiós"), Guard::Unlocked), Ran::Done(_)));
+        // Entero sí se quita.
+        assert!(matches!(execute_guarded(&mut page, Box::new(DeleteNode::new(div)), Guard::Design), Ran::Done(_)));
+    }
+
+    #[test]
+    fn replacing_inside_an_item_is_locked() {
+        let mut page = with_item();
+        let text = page.doc.to_saved_html().html;
+        let len = eol::view_text(&text).encode_utf16().count();
+        let why = t!("status.library_locked", file = "/Library/pie.lbi");
+        assert_eq!(replace_page_text(&mut page, len, &text.replace("Hola", "Adiós"), REPLACE_IN_SITE), SiteReplace::Locked(why));
+        assert_eq!(replace_page_text(&mut page, len, &text.replace("Uno", "Dos"), REPLACE_IN_SITE), SiteReplace::Done);
+    }
+
     #[test]
     fn late_code_edit_is_not_for_the_active_tab() {
         use tabs::TabId;
@@ -1062,7 +1099,7 @@ mod tests {
         let len = view.encode_utf16().count();
         // El pie lo fija la plantilla: no se cambia, y la página sigue como estaba.
         let locked = view.replace("<footer>Pie común</footer>", "<footer>Pie nuevo</footer>");
-        assert_eq!(replace_page_text(&mut page, len, &locked, REPLACE_IN_SITE), SiteReplace::Locked);
+        assert_eq!(replace_page_text(&mut page, len, &locked, REPLACE_IN_SITE), SiteReplace::Locked(t("status.template_locked")));
         assert!(!page.dirty && page.undo_log.is_empty());
         assert_eq!(page.doc.to_saved_html().html, crate::tests::INSTANCE);
         // Dentro de su región editable, sí.

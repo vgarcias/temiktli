@@ -785,6 +785,8 @@
     "recent_save_failed": "⚠ Não foi possível salvar a lista de recentes: {error}",
     "template_locked": "⚠ Esta alteração toca uma parte fixada pelo modelo: só as suas regiões editáveis podem ser editadas",
     "template_locked_select": "🔒 Fixado pelo modelo: não pode ser editado aqui",
+    "library_locked": "⚠ Isto é do elemento de biblioteca {file}: edite o original ou separe-o (menu Editar)",
+    "library_locked_select": "🔒 Do elemento de biblioteca {file}: edita-se no original ou depois de o separar (menu Editar)",
     "rule_added": "Regra {selector} adicionada",
     "rule_removed": "Regra {selector} removida",
     "invalid_selector": "⚠ Esse seletor não pode ser escrito tal como está (sem { } ; nem <)",

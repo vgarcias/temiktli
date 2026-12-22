@@ -377,7 +377,8 @@ impl App {
         if self.is_template() {
             self.update_template_pages();
         }
-        if shown && self.auto_review {
+        // A un elemento de biblioteca le faltan a propósito el título, el idioma…: no se revisa solo.
+        if shown && self.auto_review && !self.page.path.as_deref().is_some_and(is_library_item) {
             self.review_after_save();
         }
         true

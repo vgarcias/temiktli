@@ -24,7 +24,7 @@ mod starters;
 mod tabs;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,6 +40,7 @@ use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{CursorIcon, Window, WindowBuilder};
 use temiktli_core::assets::{self, AssetKind};
+use temiktli_core::library;
 use temiktli_core::markers;
 use temiktli_core::prefs::Prefs;
 use temiktli_core::template;
@@ -395,7 +396,7 @@ fn read_site_file(root: Option<&Path>, url_path: &str) -> Option<(Vec<u8>, &'sta
 
 fn mime_for(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
-        Some("html" | "htm" | "dwt") => "text/html; charset=utf-8",
+        Some("html" | "htm" | "dwt" | "lbi") => "text/html; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("json") => "application/json",
@@ -838,7 +839,7 @@ fn relink_copy_failed(error: String) -> String {
 }
 
 /// Las extensiones que ofrecen los diálogos Abrir y Guardar como: las páginas (`site::is_page`).
-const PAGE_FILTER: [&str; 6] = ["html", "htm", template::TEMPLATE_EXT, "aspx", "ascx", "master"];
+const PAGE_FILTER: [&str; 7] = ["html", "htm", template::TEMPLATE_EXT, library::LIBRARY_EXT, "aspx", "ascx", "master"];
 
 /// Hasta dónde se cuentan las copias de antes al abrir el menú Archivo.
 const BACKUPS_COUNT_ENTRIES: usize = 5_000;
@@ -857,8 +858,8 @@ fn read_page(path: &Path) -> Result<(String, FileEncoding, DiskMark), String> {
 /// Raíz del sitio del documento `path` y su carpeta dentro de ella (`""`, o `"blog/"` con la
 /// barra). Si el documento está dentro de la raíz actual `current_root`, esa se conserva: así
 /// una página de una subcarpeta abierta desde el sitio sigue viendo sus recursos de arriba. Si
-/// no, la raíz es la carpeta del documento; una plantilla (`.dwt`) guardada en `Templates/`
-/// pertenece al sitio de la carpeta de arriba.
+/// no, la raíz es la carpeta del documento; una plantilla (`.dwt`) guardada en `Templates/`, o un
+/// elemento de biblioteca (`.lbi`) en `Library/`, pertenece al sitio de la carpeta de arriba.
 fn site_layout(path: Option<&Path>, current_root: Option<&Path>) -> (Option<PathBuf>, String) {
     let Some(dir) = path.and_then(Path::parent) else { return (None, String::new()) };
     if let Some(root) = current_root
@@ -867,12 +868,16 @@ fn site_layout(path: Option<&Path>, current_root: Option<&Path>) -> (Option<Path
         let folder = if rel.is_empty() { rel } else { format!("{rel}/") };
         return (Some(root.to_path_buf()), folder);
     }
-    let is_template = path
-        .and_then(Path::extension)
-        .is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT));
+    // La carpeta propia de ese tipo de archivo, si la tiene.
+    let home = path.and_then(Path::extension).and_then(|e| {
+        [(template::TEMPLATE_EXT, template::TEMPLATES_DIR), (library::LIBRARY_EXT, library::LIBRARY_DIR)]
+            .into_iter()
+            .find(|(ext, _)| e.eq_ignore_ascii_case(ext))
+            .map(|(_, home)| home)
+    });
     let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     match dir.parent() {
-        Some(up) if is_template && folder.eq_ignore_ascii_case(template::TEMPLATES_DIR) => {
+        Some(up) if home.is_some_and(|home| folder.eq_ignore_ascii_case(home)) => {
             (Some(up.to_path_buf()), format!("{folder}/"))
         }
         _ => (Some(dir.to_path_buf()), String::new()),
@@ -978,10 +983,16 @@ fn page_classes(doc: impl Iterator<Item = String>, selectors: impl Iterator<Item
     out.into_iter().collect()
 }
 
-/// Si `after` cambia algo de lo que la plantilla fija en la página `before`, el aviso que lo
-/// explica.
+/// Si `after` cambia algo de lo que la plantilla fija en la página `before`, o la copia de un
+/// elemento de biblioteca, el aviso que lo explica.
 fn guard_locked(before: &str, after: &str) -> Result<(), String> {
-    if template::changes_locked_text(before, after) { Err(t("status.template_locked")) } else { Ok(()) }
+    if template::changes_locked_text(before, after) {
+        return Err(t("status.template_locked"));
+    }
+    match library::changed_item(before, after) {
+        Some(file) => Err(t!("status.library_locked", file = file)),
+        None => Ok(()),
+    }
 }
 
 /// Por qué no vale el resultado de una orden del diseño sobre un documento de servidor.
@@ -1356,6 +1367,11 @@ fn update_page_from_template(page: &mut Page, html: &str, tpl_rel: &str) -> bool
 /// ¿Es una plantilla (`.dwt`) el archivo de la página?
 fn is_template_page(page: &Page) -> bool {
     page.path.as_deref().and_then(Path::extension).is_some_and(|e| e.eq_ignore_ascii_case(template::TEMPLATE_EXT))
+}
+
+/// ¿Es un elemento de biblioteca (`.lbi`)?
+fn is_library_item(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(library::LIBRARY_EXT))
 }
 
 struct App {
@@ -2169,11 +2185,7 @@ impl App {
         self.page.selection = Some(id);
         self.clear_notice();
         if self.is_locked(id) {
-            self.status = if self.page.doc.is_server() {
-                t("status.server_locked_design")
-            } else {
-                t("status.template_locked_select")
-            };
+            self.status = if self.page.doc.is_server() { t("status.server_locked_design") } else { self.locked_notice(id) };
         }
         self.highlight();
         // Con un archivo activo, el código pasa a la página: es donde está lo elegido.
@@ -2720,7 +2732,7 @@ impl App {
             self.status = t("status.replace_cancelled");
             return;
         }
-        let (mut done, mut stale, mut locked) = (0, 0, false);
+        let (mut done, mut stale, mut locked) = (0, 0, None);
         for f in files {
             // Solo los tipos en los que busca «Buscar en el sitio»: el panel no manda otros.
             if f.tab.is_none() && !filekind::searchable(&f.path) {
@@ -2745,7 +2757,7 @@ impl App {
             match result {
                 SiteReplace::Done => done += 1,
                 SiteReplace::Stale => stale += 1,
-                SiteReplace::Locked => locked = true,
+                SiteReplace::Locked(why) => locked = locked.or(Some(why)),
             }
         }
         self.page.code_dirty = true;
@@ -2753,9 +2765,10 @@ impl App {
         if stale > 0 {
             msg.push_str(&t!("status.replaced_stale", n = stale));
         }
-        // Si una página rechazó el cambio por su plantilla, el aviso va delante del resultado.
-        if locked {
-            msg = format!("{} {msg}", t("status.template_locked"));
+        // Si una página rechazó el cambio (su plantilla, un elemento de biblioteca), el aviso va
+        // delante del resultado.
+        if let Some(why) = locked {
+            msg = format!("{why} {msg}");
         }
         self.status = msg;
     }
@@ -2773,15 +2786,18 @@ impl App {
     /// «Reemplazar en el sitio» en la página del lienzo, como un comando más de su deshacer. El
     /// menú leyó su texto de vista: con él se mide, y lo que devuelve recibe su fin de línea.
     fn replace_in_canvas_page(&mut self, f: &SiteEdit) -> SiteReplace {
-        let Some(text) = eol::replacement(&self.page.doc.to_saved_html().html, f.from_len, &f.text) else {
+        let before = self.page.doc.to_saved_html().html;
+        let Some(text) = eol::replacement(&before, f.from_len, &f.text) else {
             return SiteReplace::Stale;
         };
         let step = ReplaceDocument::new(&text, self.page.doc.dialect()).named(StepName::new(replace_step(f)));
         if self.run_guarded(Box::new(step), Guard::Typed).is_some() {
             self.page.code_force = true;
             SiteReplace::Done
-        } else if self.status == t("status.template_locked") {
-            SiteReplace::Locked
+        } else if let Err(why) = guard_locked(&before, &text)
+            && !self.page.doc.is_server()
+        {
+            SiteReplace::Locked(why)
         } else {
             SiteReplace::Stale
         }
@@ -4475,7 +4491,7 @@ impl App {
         self.send_insert_mark();
     }
 
-    /// Envía al lienzo qué elementos fija la plantilla, si el documento cambió desde el último
+    /// Envía al lienzo qué elementos fija la plantilla o un elemento de biblioteca, si el documento cambió desde el último
     /// envío.
     fn push_locks(&mut self) {
         if self.page.locks.as_ref().is_some_and(|(v, _)| *v == self.page.doc_version) {
@@ -4483,14 +4499,20 @@ impl App {
         }
         // En una página de servidor no hay plantilla que valga: si su diseño está bloqueado, lo
         // está entero.
-        let ids = if self.page.doc.is_server() {
-            if self.design_locked() { self.page.doc.outline().into_iter().filter(|i| !i.text).map(|i| i.id).collect() } else { Vec::new() }
+        let locks: Vec<(NodeId, Option<String>)> = if self.page.doc.is_server() {
+            if self.design_locked() { self.page.doc.outline().into_iter().filter(|i| !i.text).map(|i| (i.id, None)).collect() } else { Vec::new() }
         } else {
-            self.page.doc.template_locked(&self.page.doc.to_saved_html().html)
+            let html = self.page.doc.to_saved_html().html;
+            // Dentro de lo que fija la plantilla, manda la plantilla.
+            let mut locks: Vec<_> = self.page.doc.template_locked(&html).into_iter().map(|id| (id, None)).collect();
+            let fixed: HashSet<NodeId> = locks.iter().map(|(id, _)| *id).collect();
+            locks.extend(self.page.doc.library_locked(&html).into_iter().filter(|(id, _)| !fixed.contains(id)).map(|(id, file)| (id, Some(file))));
+            locks
         };
+        let ids: Vec<NodeId> = locks.iter().map(|(id, _)| *id).collect();
         let json = serde_json::to_string(&ids).expect("json");
         eval(&self.canvas, &format!("window.__tk && window.__tk.setLocked({json})"));
-        self.page.locks = Some((self.page.doc_version, ids));
+        self.page.locks = Some((self.page.doc_version, locks));
     }
 
     /// ¿Es una página de servidor cuyo diseño no se puede editar sin arriesgar su texto?
@@ -4539,26 +4561,30 @@ impl App {
         }
     }
 
-    /// Por qué no se puede soltar sobre un elemento bloqueado: lo fija la plantilla o, en una
-    /// página de servidor, su diseño está bloqueado (sin el «⚠», que pone quien lo cuenta).
-    fn locked_notice(&self) -> String {
+    /// Por qué no se puede editar, mover ni recibir nada el elemento bloqueado `id`: lo fija la
+    /// plantilla, es de un elemento de biblioteca o, en una página de servidor, su diseño está
+    /// bloqueado (sin el «⚠», que pone quien lo cuenta).
+    fn locked_notice(&self, id: NodeId) -> String {
+        let file = self.page.locks.as_ref().and_then(|(_, locks)| locks.iter().find(|(l, _)| *l == id)?.1.clone());
         if self.page.doc.is_server() {
             t("status.server_locked_design").trim_start_matches('⚠').trim_start().to_string()
+        } else if let Some(file) = file {
+            t!("status.library_locked_select", file = file)
         } else {
             t("status.template_locked_select")
         }
     }
 
-    /// ¿Lo fija la plantilla? (Según lo último enviado al lienzo, que es lo que ve el usuario.)
+    /// ¿Lo fija la plantilla o un elemento de biblioteca? (Según lo último enviado al lienzo, que es lo que ve el usuario.)
     fn is_locked(&self, id: NodeId) -> bool {
-        self.page.locks.as_ref().is_some_and(|(_, ids)| ids.contains(&id))
+        self.page.locks.as_ref().is_some_and(|(_, locks)| locks.iter().any(|(l, _)| *l == id))
     }
 
     /// Dónde caería `id` soltado en `place` de `target` (padre y posición), o por qué no se puede:
     /// lo que fija la plantilla no se mueve, y el resto sigue las reglas de anidación.
     fn drop_check(&self, id: NodeId, target: NodeId, place: &str) -> Result<(NodeId, usize), String> {
-        if self.is_locked(id) || self.is_locked(target) {
-            return Err(self.locked_notice());
+        if let Some(locked) = [id, target].into_iter().find(|id| self.is_locked(*id)) {
+            return Err(self.locked_notice(locked));
         }
         self.page.doc.resolve_drop(id, target, place)
     }
@@ -6487,6 +6513,34 @@ pub(crate) mod tests {
         }
         std::fs::write(&path, encoding.encode(&doc.to_saved_html().html).unwrap()).unwrap();
         std::fs::read(&path).unwrap()
+    }
+
+    #[test]
+    fn a_library_item_opens_and_saves_untouched() {
+        let dir = std::env::temp_dir().join(format!("tk-lbi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for text in [
+            "<meta charset=\"utf-8\">\r\n<footer>\r\n  <h1>Hoy</h1>\r\n</footer>\r\n",
+            "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"><h1>Hoy</h1> y <b>más</b>",
+            "<h1>Hoy</h1>\n<p>Dos</p>",
+        ] {
+            assert_eq!(String::from_utf8(round_trip(&dir, "pie.lbi", text, false)).unwrap(), text);
+            assert_eq!(String::from_utf8(round_trip(&dir, "pie.lbi", text, true)).unwrap(), text.replace("Hoy", "Mañana"));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_library_item_belongs_to_the_site_above() {
+        let lib = Path::new("web").join("Library").join("pie.lbi");
+        assert_eq!(super::site_layout(Some(&lib), None), (Some(PathBuf::from("web")), "Library/".into()));
+        // Solo en su carpeta, y solo ese tipo.
+        for other in [Path::new("web").join("pie.lbi"), Path::new("web").join("Library").join("x.dwt")] {
+            assert_eq!(super::site_layout(Some(&other), None), (other.parent().map(Path::to_path_buf), String::new()));
+        }
+        assert!(super::is_library_item(&lib) && !super::is_library_item(Path::new("a.html")));
+        assert_eq!(super::mime_for(&lib), "text/html; charset=utf-8");
     }
 
     #[test]

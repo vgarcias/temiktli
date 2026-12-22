@@ -12,7 +12,7 @@ pub enum Kind {
 pub fn kind_of(rel: &str) -> Option<Kind> {
     let ext = rel.rsplit_once('.')?.1.to_ascii_lowercase();
     match ext.as_str() {
-        "html" | "htm" | "dwt" | "aspx" | "ascx" | "master" => Some(Kind::Html),
+        "html" | "htm" | "dwt" | "lbi" | "aspx" | "ascx" | "master" => Some(Kind::Html),
         "css" => Some(Kind::Css),
         _ => None,
     }

@@ -800,6 +800,8 @@
     "recent_save_failed": "⚠ Nie udało się zapisać listy ostatnich plików: {error}",
     "template_locked": "⚠ Ta zmiana dotyczy części ustalonej przez szablon: edytować można tylko jego obszary edytowalne",
     "template_locked_select": "🔒 Ustalone przez szablon: nie można tego tutaj edytować",
+    "library_locked": "⚠ To należy do elementu biblioteki {file}: edytuj oryginał albo go odłącz (menu Edycja)",
+    "library_locked_select": "🔒 Z elementu biblioteki {file}: edytuj w oryginale albo po odłączeniu (menu Edycja)",
     "rule_added": "Dodano regułę {selector}",
     "rule_removed": "Usunięto regułę {selector}",
     "invalid_selector": "⚠ Tego selektora nie można zapisać w tej postaci (bez { } ; ani <)",

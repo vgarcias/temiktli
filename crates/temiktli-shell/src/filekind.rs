@@ -4,6 +4,7 @@
 //! de repetir la lista. No clasifica recursos para el panel Recursos: eso es `assets::kind_of`,
 //! donde un `.svg` es una imagen y aquí es un texto.
 
+use temiktli_core::library::LIBRARY_EXT;
 use temiktli_core::template::TEMPLATE_EXT;
 
 /// Lenguaje con el que la vista de código muestra un archivo.
@@ -61,7 +62,7 @@ pub const MAX_TAB_BYTES: u64 = 1_000_000;
 
 /// La tabla. El orden es el de la lista de tipos que se enseña al usuario (`creatable_list`).
 const TABLE: &[(&[&str], Lang, Class)] = &[
-    (&["html", "htm", TEMPLATE_EXT], Lang::Html, Class::Page),
+    (&["html", "htm", TEMPLATE_EXT, LIBRARY_EXT], Lang::Html, Class::Page),
     // Páginas de servidor: se abren como documento, con su dialecto (`Dialect::of_path`).
     (&["aspx", "ascx", "master"], Lang::Html, Class::Page),
     (&["css"], Lang::Css, Class::Sheet),
@@ -75,9 +76,10 @@ const TABLE: &[(&[&str], Lang, Class)] = &[
     (&["txt", "md"], Lang::Text, Class::Text),
 ];
 
-/// Los tipos que no se crean desde Archivos: la plantilla nace con «Guardar como plantilla»;
+/// Los tipos que no se crean desde Archivos: la plantilla nace con «Guardar como plantilla» y el
+/// elemento de biblioteca, de la selección;
 /// una página o un código de servidor, no se estrena con el esqueleto de una página HTML.
-const NOT_CREATABLE: &[&str] = &[TEMPLATE_EXT, "aspx", "ascx", "master", "cs", "vb"];
+const NOT_CREATABLE: &[&str] = &[TEMPLATE_EXT, LIBRARY_EXT, "aspx", "ascx", "master", "cs", "vb"];
 
 /// La extensión del nombre del archivo, en minúsculas. Un nombre sin ella, o que empieza por
 /// punto (`.htaccess`), no la tiene; la de una carpeta del camino no cuenta.
@@ -141,6 +143,7 @@ mod tests {
         ("html", Lang::Html, Class::Page),
         ("htm", Lang::Html, Class::Page),
         ("dwt", Lang::Html, Class::Page),
+        ("lbi", Lang::Html, Class::Page),
         ("aspx", Lang::Html, Class::Page),
         ("ascx", Lang::Html, Class::Page),
         ("master", Lang::Html, Class::Page),
@@ -190,7 +193,7 @@ mod tests {
         for &(ext, _, class) in EXPECTED {
             let rel = format!("carpeta/x.{ext}");
             assert!(searchable(&rel), "{ext} debe entrar en Buscar");
-            assert_eq!(creatable(&rel), !["dwt", "aspx", "ascx", "master", "cs", "vb"].contains(&ext), "crear {ext}");
+            assert_eq!(creatable(&rel), !["dwt", "lbi", "aspx", "ascx", "master", "cs", "vb"].contains(&ext), "crear {ext}");
             assert_eq!(opens_in_tab(&rel), class != Class::Page, "pestaña {ext}");
             assert_eq!(is_sheet(&rel), ext == "css", "hoja {ext}");
             assert_eq!(size_capped(&rel), class == Class::Text, "límite {ext}");

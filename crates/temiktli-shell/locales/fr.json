@@ -785,6 +785,8 @@
     "recent_save_failed": "⚠ Impossible d'enregistrer la liste des fichiers récents : {error}",
     "template_locked": "⚠ Cette modification touche une partie fixée par le modèle : seules ses régions modifiables peuvent être modifiées",
     "template_locked_select": "🔒 Fixé par le modèle : impossible de le modifier ici",
+    "library_locked": "⚠ Ceci appartient à l'élément de bibliothèque {file} : modifiez l'original ou détachez-le (menu Édition)",
+    "library_locked_select": "🔒 De l'élément de bibliothèque {file} : à modifier dans l'original ou après l'avoir détaché (menu Édition)",
     "rule_added": "Règle {selector} ajoutée",
     "rule_removed": "Règle {selector} supprimée",
     "invalid_selector": "⚠ Ce sélecteur ne peut pas être écrit tel quel (sans { } ; ni <)",
