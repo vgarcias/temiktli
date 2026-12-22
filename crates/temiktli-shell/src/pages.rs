@@ -112,6 +112,8 @@ pub(crate) struct Page {
     pub(crate) doc_eol: eol::Eol,
     /// La codificación del archivo del documento, con la que se guarda.
     pub(crate) encoding: FileEncoding,
+    /// Lo que se sabe de su archivo, para ver si otro programa lo cambia.
+    pub(crate) disk: DiskState,
     /// Selección (línea, columna, largo) que la vista de código aplica al mostrar su próximo texto.
     pub(crate) pending_goto: Option<(usize, usize, usize)>,
     /// Elemento elegido que la vista de código marca al mostrar su próximo texto.
@@ -163,6 +165,7 @@ impl Page {
             code_text: String::new(),
             doc_eol,
             encoding,
+            disk: DiskState::default(),
             pending_goto: None,
             pending_show: None,
             undo_log: Vec::new(),
@@ -635,12 +638,22 @@ impl App {
     pub(crate) fn load_page(&mut self, path: &Path, root: Option<PathBuf>) -> Result<Page, String> {
         let key = site::file_key(path);
         let buf = self.find_buf(&key);
-        let (text, encoding, dirty) = opened_page_text(buf.map(|i| &self.text_files[i]), || read_page(path))?;
+        let mut disk = DiskState::default();
+        let (text, encoding, dirty) = opened_page_text(buf.map(|i| &self.text_files[i]), || {
+            let (text, encoding, mark) = read_page(path)?;
+            disk.settle(Some(mark));
+            Ok((text, encoding))
+        })?;
+        // El texto de un búfer con cambios parte de lo que el búfer leyó, no de lo que haya ahora.
+        if let Some(i) = buf.filter(|_| dirty) {
+            disk = self.text_files[i].disk.clone();
+        }
         let doc = page_doc(&text, Dialect::of_path(&path.to_string_lossy()))?;
         let root = pick_root(Some(path), root.as_deref(), &self.recent);
         // Su fin de línea es el suyo: `push_code` lo toma de su texto.
         let mut page = Page::new(self.take_page_id(), doc, Some(path.to_path_buf()), root, encoding, Eol::Lf);
         page.dirty = dirty;
+        page.disk = disk;
         if let Some(i) = buf {
             let gone = self.text_files.remove(i);
             self.sync_overrides();

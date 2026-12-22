@@ -74,7 +74,9 @@ pub(crate) fn tab_on_disk(tab: &TextBuf) -> Result<Vec<u8>, Unencodable> {
 fn write_buf(tab: &mut TextBuf, store: Option<&Path>) -> Result<Option<backups::Kept>, String> {
     let bytes = tab_on_disk(tab).map_err(|e| unencodable_text(e, tab.encoding))?;
     let kept = backups::keep_original(store, &tab.abs)?;
-    std::fs::write(&tab.abs, bytes).map_err(|e| e.to_string())?;
+    std::fs::write(&tab.abs, &bytes).map_err(|e| e.to_string())?;
+    tab.disk.settle(Some(DiskMark::of(&tab.abs, &bytes)));
+    tab.detached = false;
     tab.raw = eol::tab_to_disk(&tab.raw, &tab.saved, &tab.text, tab.eol);
     tab.saved = tab.text.clone();
     tab.saved_encoding = tab.encoding;
@@ -301,10 +303,11 @@ impl App {
                 return false;
             }
         };
-        if let Err(e) = std::fs::write(&target, bytes) {
+        if let Err(e) = std::fs::write(&target, &bytes) {
             self.status = t!("status.save_failed", error = e);
             return false;
         }
+        self.page.disk.settle(Some(DiskMark::of(&target, &bytes)));
         // Cambia el sitio si cambia su raíz o la carpeta del documento dentro de él (el
         // lienzo se sirve ahí): p. ej. al guardar una página como plantilla en Templates/.
         let before = self.doc_layout();
@@ -590,6 +593,21 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap(), "\u{feff}/* niño */\r\naño\n/* € */\r\n", "{name}");
             assert!(!tab.dirty());
         }
+    }
+
+    #[test]
+    fn a_detached_file_is_dirty_until_saved() {
+        let (root, _) = crate::tests::layout_fixture("detached");
+        let path = root.join("a.css");
+        fs::write(&path, b"uno").unwrap();
+        let mut tab = crate::tests::tab_from_disk(&path);
+        fs::remove_file(&path).unwrap();
+        tab.detached = true;
+        assert!(tab.dirty(), "el disco ya no tiene lo guardado");
+        write_buf(&mut tab, Some(&root.join("copias"))).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"uno");
+        assert!(!tab.dirty());
+        assert!(matches!(tab.disk.check(&path, true), disk::DiskChange::Same));
     }
 
     #[test]

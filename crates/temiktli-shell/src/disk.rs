@@ -108,6 +108,49 @@ impl DiskState {
     }
 }
 
+/// Vuelve a leer del disco la página `page`, como un paso de su deshacer, sin la vigilancia de la
+/// plantilla: queda sin cambios y con la selección en la misma posición. No toca las vistas:
+/// devuelve los parches. Error: el motivo, y la página no se tocó.
+pub(crate) fn reload_page(page: &mut Page) -> Result<Vec<Patch>, String> {
+    let path = page.path.clone().ok_or_else(|| t("status.revert_no_file"))?;
+    let (text, encoding, mark) = read_page(&path)?;
+    let dialect = page.doc.dialect();
+    // Solo para rechazar lo que no se puede editar, antes de tocar nada.
+    page_doc(&text, dialect)?;
+    let key = page.selection.and_then(|id| page.doc.structural_key(id));
+    let step = ReplaceDocument::new(&text, dialect).named(StepName::new("step.reload_disk"));
+    let patches = match execute_guarded(page, Box::new(step), Guard::Unlocked) {
+        Ran::Done(patches) => patches,
+        Ran::Failed(why) | Ran::Refused { why, .. } => return Err(why),
+    };
+    if patches.contains(&Patch::Reload) {
+        page.selection = key.and_then(|k| page.doc.node_at_key(&k));
+    }
+    page.doc.rebase_source(&text);
+    page.encoding = encoding;
+    page.doc_eol = eol::eol_or(&text, page.doc_eol);
+    page.dirty = false;
+    page.code_force = true;
+    page.disk.settle(Some(mark));
+    Ok(patches)
+}
+
+/// Como `reload_page`, para el archivo de texto `buf`: devuelve el paso de deshacer, que apunta
+/// quien llama.
+pub(crate) fn reload_buf(buf: &mut TextBuf) -> Result<TextEdit, String> {
+    let (text, encoding, mark) = read_page(&buf.abs)?;
+    let (saved, eol) = from_disk(&text);
+    let before = std::mem::replace(&mut buf.text, saved.clone());
+    buf.saved = saved;
+    buf.raw = text;
+    buf.eol = eol;
+    buf.encoding = encoding;
+    buf.saved_encoding = encoding;
+    buf.detached = false;
+    buf.disk.settle(Some(mark));
+    Ok(TextEdit { file: buf.key.clone(), before, after: buf.text.clone(), name: StepName::new("step.reload_disk") })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,6 +248,91 @@ mod tests {
         assert!(state.is_asked(&one) && !state.is_asked(&two));
         state.settle(Some(two));
         assert!(!state.is_asked(&one), "resuelto, no queda nada preguntado");
+    }
+
+    /// La página del archivo `name`, abierta con `bytes`, y su ruta.
+    fn page(name: &str, bytes: &[u8]) -> (Page, PathBuf) {
+        let path = file(name, bytes);
+        let (text, encoding, mark) = read_page(&path).unwrap();
+        let mut page = Page::new(1, page_doc(&text, Dialect::of_path(name)).unwrap(), Some(path.clone()), None, encoding, Eol::Lf);
+        page.disk.settle(Some(mark));
+        (page, path)
+    }
+
+    fn html(page: &Page) -> String {
+        page.doc.to_saved_html().html
+    }
+
+    #[test]
+    fn a_reloaded_page_is_clean_and_undoable() {
+        for name in ["recarga.html", "recarga.aspx"] {
+            let (mut page, path) = page(name, b"<h1>uno</h1>\r\n");
+            fs::write(&path, "<h1 class=x>dos</h1>\r\n<p>más</p>\r\n").unwrap();
+            reload_page(&mut page).unwrap();
+            assert_eq!(html(&page), "<h1 class=x>dos</h1>\r\n<p>más</p>\r\n", "{name}");
+            assert!(!page.dirty && matches!(page.undo_log[..], [Step::Doc]), "{name}");
+            assert!(matches!(page.disk.check(&path, true), DiskChange::Same), "{name}");
+            page.history.undo(&mut page.doc).unwrap();
+            assert_eq!(html(&page), "<h1>uno</h1>\r\n", "{name}");
+        }
+    }
+
+    #[test]
+    fn a_reload_keeps_the_unsaved_text_one_undo_away() {
+        let (mut page, path) = page("pendiente.html", b"<h1>uno</h1>");
+        let h1 = page.doc.find_tag("h1").unwrap();
+        execute_guarded(&mut page, Box::new(SetText::new(h1, "mio".into())), Guard::Design);
+        assert!(page.dirty);
+        fs::write(&path, "<h1>suyo</h1>").unwrap();
+        reload_page(&mut page).unwrap();
+        assert!(!page.dirty);
+        page.history.undo(&mut page.doc).unwrap();
+        assert_eq!(html(&page), "<h1>mio</h1>");
+    }
+
+    #[test]
+    fn a_reloaded_page_takes_the_new_encoding() {
+        let (mut page, path) = page("codif.html", "<h1>Año</h1>".as_bytes());
+        fs::write(&path, b"<h1>A\xf1o</h1>").unwrap();
+        reload_page(&mut page).unwrap();
+        assert_eq!(page.encoding.name(), "windows-1252");
+        assert_eq!(page.encoding.encode(&html(&page)).unwrap(), b"<h1>A\xf1o</h1>");
+    }
+
+    #[test]
+    fn a_reloaded_template_instance_is_not_refused() {
+        let (mut page, path) = page("instancia.html", crate::tests::INSTANCE.as_bytes());
+        let new = crate::tests::INSTANCE.replace("<footer>Pie común", "<footer>Pie nuevo");
+        fs::write(&path, &new).unwrap();
+        reload_page(&mut page).unwrap();
+        assert_eq!(html(&page), new);
+    }
+
+    #[test]
+    fn an_unreadable_version_leaves_the_tab_alone() {
+        let (mut page, path) = page("ilegible.html", b"<h1>uno</h1>");
+        let mut buf = crate::tests::tab_from_disk(&path);
+        let before = page.disk.known.clone();
+        fs::write(&path, b"\x89PNG\0").unwrap();
+        assert_eq!(reload_page(&mut page).unwrap_err(), t("status.file_unknown_encoding"));
+        assert!(reload_buf(&mut buf).is_err());
+        assert_eq!((html(&page).as_str(), page.dirty, page.disk.known), ("<h1>uno</h1>", false, before.clone()));
+        assert_eq!((buf.text.as_str(), buf.dirty(), buf.disk.known), ("<h1>uno</h1>", false, before));
+    }
+
+    #[test]
+    fn a_reloaded_file_is_clean_and_keeps_its_eol() {
+        let path = file("recarga.css", b"uno\n");
+        let mut buf = crate::tests::tab_from_disk(&path);
+        buf.text.push_str("mio\n");
+        buf.detached = true;
+        fs::write(&path, b"dos\r\ntres\r\n").unwrap();
+        let edit = reload_buf(&mut buf).unwrap();
+        assert!(!buf.dirty());
+        assert_eq!(tab_on_disk(&buf).unwrap(), b"dos\r\ntres\r\n");
+        assert_eq!((edit.before.as_str(), edit.after.as_str()), ("uno\nmio\n", "dos\ntres\n"));
+        assert_eq!(edit.file, buf.key);
+        assert!(matches!(buf.disk.check(&path, true), DiskChange::Same));
     }
 
     #[test]

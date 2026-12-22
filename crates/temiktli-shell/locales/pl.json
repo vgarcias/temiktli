@@ -969,6 +969,7 @@
     "retag": "Format: {from} → {to}",
     "add_row": "Dodaj wiersz",
     "type_code": "Pisanie w kodzie",
+    "reload_disk": "Wczytaj ponownie z dysku",
     "clean_html": "Wyczyść HTML",
     "indent_html": "Wcięcia w HTML",
     "minify_html": "Zminimalizuj HTML",

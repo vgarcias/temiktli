@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use disk::{DiskMark, DiskState};
 use encoding::{FileEncoding, Unencodable};
 use eol::{Eol, from_disk, lf};
 use recent::Recent;
@@ -843,11 +844,12 @@ const PAGE_FILTER: [&str; 6] = ["html", "htm", template::TEMPLATE_EXT, "aspx", "
 const BACKUPS_COUNT_ENTRIES: usize = 5_000;
 const BACKUPS_COUNT_TIME: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// El texto de una página en disco y su codificación. Si no se puede leer o no se reconoce su
+/// El texto de una página en disco, su codificación y la huella del archivo. Si no se puede leer o no se reconoce su
 /// codificación, el aviso que lo explica.
-fn read_page(path: &Path) -> Result<(String, FileEncoding), String> {
-    let read = encoding::read(path).map_err(|e| t!("status.read_failed", error = e))?;
-    read.ok_or_else(|| t("status.file_unknown_encoding"))
+fn read_page(path: &Path) -> Result<(String, FileEncoding, DiskMark), String> {
+    let (read, mark) = disk::read(path).map_err(|e| t!("status.read_failed", error = e))?;
+    let (text, encoding) = read.ok_or_else(|| t("status.file_unknown_encoding"))?;
+    Ok((text, encoding, mark))
 }
 
 /// Ruta de `file` relativa a `root` (con `/`), si existe y está dentro. Ambas se canonicalizan:
@@ -1498,6 +1500,11 @@ struct TextBuf {
     encoding: FileEncoding,
     /// La que tiene ahora en el disco: distinta de `encoding` si se convirtió y falta guardar.
     saved_encoding: FileEncoding,
+    /// Lo que se sabe de su archivo, para ver si otro programa lo cambia.
+    disk: DiskState,
+    /// El disco ya no tiene lo guardado (`saved`): se borró, u otro programa lo cambió y se
+    /// prefirió lo de aquí. Hay algo que guardar aunque el texto sea el mismo.
+    detached: bool,
 }
 
 /// Un paso del deshacer unificado: un comando del documento (que guarda `History`) o un
@@ -1574,7 +1581,7 @@ fn history_moves(done_now: usize, done: usize, can_redo: usize) -> Option<(bool,
 
 impl TextBuf {
     fn dirty(&self) -> bool {
-        self.text != self.saved || self.encoding != self.saved_encoding
+        self.text != self.saved || self.encoding != self.saved_encoding || self.detached
     }
 }
 
@@ -1586,7 +1593,7 @@ fn new_text_buf(rel: &str, abs: PathBuf, on_disk: Option<(&str, FileEncoding)>, 
     let (saved, disk_eol) = from_disk(raw);
     let eol = if on_disk.is_some() { disk_eol } else { eol };
     let key = site::file_key(&abs);
-    TextBuf { rel: rel.to_string(), abs, key, text: lf(text), saved, raw: raw.to_string(), eol, encoding, saved_encoding: encoding }
+    TextBuf { rel: rel.to_string(), abs, key, text: lf(text), saved, raw: raw.to_string(), eol, encoding, saved_encoding: encoding, disk: DiskState::default(), detached: false }
 }
 
 /// Convierte a UTF-8 el archivo de la página `page`, con la declaración cambiada: queda con cambios
@@ -2374,13 +2381,15 @@ impl App {
             self.status = t!("status.cannot_open", path = rel);
             return None;
         };
-        match encoding::read(&abs) {
-            Ok(Some((raw, encoding))) => {
-                self.text_files.push(new_text_buf(rel, abs, Some((&raw, encoding)), &raw, Eol::Lf));
+        match disk::read(&abs) {
+            Ok((Some((raw, encoding)), mark)) => {
+                let mut buf = new_text_buf(rel, abs, Some((&raw, encoding)), &raw, Eol::Lf);
+                buf.disk.settle(Some(mark));
+                self.text_files.push(buf);
                 self.sync_overrides();
                 Some(self.text_files.len() - 1)
             }
-            Ok(None) => {
+            Ok((None, _)) => {
                 self.status = t!("status.unknown_encoding", path = rel);
                 None
             }
@@ -3748,9 +3757,9 @@ impl App {
             return Some(i);
         }
         let on_disk = if abs.is_file() {
-            match encoding::read(&abs) {
-                Ok(Some(read)) => Some(read),
-                Ok(None) => {
+            match disk::read(&abs) {
+                Ok((Some(read), mark)) => Some((read, mark)),
+                Ok((None, _)) => {
                     self.status = t!("status.unknown_encoding", path = rel);
                     return None;
                 }
@@ -3762,8 +3771,10 @@ impl App {
         } else {
             None
         };
-        let on_disk = on_disk.as_ref().map(|(raw, encoding)| (raw.as_str(), *encoding));
+        let mark = on_disk.as_ref().map(|(_, mark)| mark.clone());
+        let on_disk = on_disk.as_ref().map(|((raw, encoding), _)| (raw.as_str(), *encoding));
         let mut buf = new_text_buf(rel, abs, on_disk, text, eol::default_eol(&self.prefs));
+        buf.disk.settle(mark);
         // Un archivo nuevo enlazado desde una página que no es UTF-8 lo leería el navegador con la
         // codificación de la página: con BOM lo lee bien.
         if on_disk.is_none() && self.page.encoding.label().is_some() {
@@ -6013,7 +6024,7 @@ impl App {
         if self.page.dirty && !confirm(&t("dialog.revert_title"), t!("dialog.revert_text", name = self.file_name())) {
             return;
         }
-        let (text, encoding) = match read_page(&path) {
+        let (text, encoding, mark) = match read_page(&path) {
             Ok(read) => read,
             Err(e) => {
                 self.status = format!("⚠ {e}");
@@ -6028,6 +6039,7 @@ impl App {
             }
         };
         self.page.encoding = encoding;
+        self.page.disk.settle(Some(mark));
         install_doc(&mut self.page, doc, &text);
         self.sync_shared();
         self.reload_canvas_fresh();
@@ -6428,14 +6440,18 @@ pub(crate) mod tests {
     fn read_page_strips_the_bom_and_says_there_was_one() {
         let (root, _) = layout_fixture("bom");
         std::fs::write(root.join("bom.html"), "\u{feff}<p>ñ</p>").unwrap();
-        assert_eq!(super::read_page(&root.join("bom.html")), Ok(("<p>ñ</p>".to_string(), FileEncoding::UTF8_BOM)));
-        assert_eq!(super::read_page(&root.join("index.html")), Ok(("<p>x</p>".to_string(), FileEncoding::UTF8)));
+        let read = |name: &str| super::read_page(&root.join(name)).map(|(text, encoding, _)| (text, encoding));
+        assert_eq!(read("bom.html"), Ok(("<p>ñ</p>".to_string(), FileEncoding::UTF8_BOM)));
+        assert_eq!(read("index.html"), Ok(("<p>x</p>".to_string(), FileEncoding::UTF8)));
     }
 
     /// La pestaña del archivo `path`, como la abre la aplicación.
     pub(crate) fn tab_from_disk(path: &Path) -> TextBuf {
-        let (raw, encoding) = crate::encoding::read(path).unwrap().unwrap();
-        new_text_buf(&path.file_name().unwrap().to_string_lossy(), path.to_path_buf(), Some((&raw, encoding)), &raw, Eol::Lf)
+        let (read, mark) = crate::disk::read(path).unwrap();
+        let (raw, encoding) = read.unwrap();
+        let mut buf = new_text_buf(&path.file_name().unwrap().to_string_lossy(), path.to_path_buf(), Some((&raw, encoding)), &raw, Eol::Lf);
+        buf.disk.settle(Some(mark));
+        buf
     }
 
     /// Lee `name` con `read_page`, cambia el `<h1>` a `Mañana` si `edit`, y lo escribe en el mismo
@@ -6443,7 +6459,7 @@ pub(crate) mod tests {
     pub(crate) fn round_trip(root: &Path, name: &str, original: impl AsRef<[u8]>, edit: bool) -> Vec<u8> {
         let path = root.join(name);
         std::fs::write(&path, original).unwrap();
-        let (text, encoding) = super::read_page(&path).unwrap();
+        let (text, encoding, _) = super::read_page(&path).unwrap();
         let mut doc = Document::parse_in(&text, Dialect::of_path(&path.to_string_lossy()));
         if edit {
             let h1 = doc.find_tag("h1").expect("h1");
@@ -6588,7 +6604,7 @@ pub(crate) mod tests {
         let (root, _) = layout_fixture("convertpage");
         let path = root.join("v.html");
         std::fs::write(&path, b"<meta charset=\"iso-8859-1\">\r\n<h1>A\xf1o</h1>\r\n").unwrap();
-        let (text, encoding) = super::read_page(&path).unwrap();
+        let (text, encoding, _) = super::read_page(&path).unwrap();
         let mut page = Page::new(1, Document::parse(&text), Some(path), Some(root), encoding, Eol::CrLf);
         let h1 = page.doc.find_tag("h1").unwrap();
         page.history.execute(&mut page.doc, Box::new(SetText::new(h1, "Mañana".into()))).unwrap();
@@ -8813,7 +8829,7 @@ pub(crate) mod tests {
     fn tab(root: &Path, rel: &str, text: &str) -> TextBuf {
         let abs = root.join(rel);
         let key = site::file_key(&abs);
-        TextBuf { rel: rel.into(), abs, key, text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, encoding: FileEncoding::UTF8, saved_encoding: FileEncoding::UTF8 }
+        TextBuf { rel: rel.into(), abs, key, text: text.into(), saved: text.into(), raw: text.into(), eol: Eol::Lf, encoding: FileEncoding::UTF8, saved_encoding: FileEncoding::UTF8, disk: DiskState::default(), detached: false }
     }
 
     #[test]

@@ -954,6 +954,7 @@
     "retag": "Format : {from} → {to}",
     "add_row": "Ajouter une ligne",
     "type_code": "Saisie dans le code",
+    "reload_disk": "Recharger depuis le disque",
     "clean_html": "Nettoyer le HTML",
     "indent_html": "Indenter le HTML",
     "minify_html": "Minifier le HTML",
