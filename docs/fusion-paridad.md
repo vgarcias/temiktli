@@ -672,7 +672,8 @@ línea y ajuste de líneas.
 |---|---|---|
 | Avisar si un archivo abierto cambió en disco fuera del editor, y ofrecer recargarlo | Sí (Fase 30): al volver a la ventana, al activar una pestaña y antes de guardar (`disk.rs`) | ✅ Hecho |
 | Elementos de biblioteca (`Library/*.lbi`, `<!-- #BeginLibraryItem -->`): insertar, bloquear y actualizar las páginas que los usan | Sí (Fase 31): además, crearlos desde la selección, abrir el original y separar una copia (`library.rs`) | ✅ Hecho |
-| Plantillas: separar una página de su plantilla, aplicar una plantilla a una página existente | No: solo crear desde plantilla y actualizar | Migrar |
+| Plantillas: separar una página de su plantilla | Sí (Fase 32): Edición → Separar de la plantilla (`template::detach`) | ✅ Hecho |
+| Plantillas: aplicar una plantilla a una página existente | No: solo crear desde plantilla y actualizar | Migrar |
 | Plantillas anidadas (una plantilla hecha desde otra) y exportar el sitio sin marcas de plantilla | No | Opcional |
 | Tablas: combinar y dividir celdas, insertar y quitar columnas | Solo «+ Fila» y el campo `colspan` de Propiedades (Fase 28) | Migrar |
 | Plegar bloques en la vista de código | No | Migrar |

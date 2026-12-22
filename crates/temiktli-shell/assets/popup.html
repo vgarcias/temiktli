@@ -232,6 +232,7 @@
     <div class="rule"></div>
     <!-- Solo en plantillas (.dwt): el nombre se pide ahí mismo (ver `nameForm`). -->
     <button class="item" id="i-region"><span class="grow" data-i18n="menu.edit.region"></span></button>
+    <button class="item" data-msg="DetachTemplate" id="i-tpl-detach"><span class="grow" data-i18n="menu.edit.template_detach"></span></button>
     <div class="rule"></div>
     <!-- Elementos de biblioteca (.lbi): el nombre del nuevo se pide ahí mismo (ver `nameForm`). -->
     <button class="item" id="i-lib-make"><span class="grow" data-i18n="menu.edit.library_make"></span></button>
@@ -462,6 +463,9 @@
     const canRegion = !!(state.selection && /\.dwt$/i.test(state.doc_path || ''));
     $('i-region').disabled = !canRegion;
     $('i-region').title = t(canRegion ? 'menu.edit.region_title' : 'menu.edit.region_title_disabled');
+    const from = state.page_template;
+    $('i-tpl-detach').disabled = !from;
+    $('i-tpl-detach').title = from ? t('menu.edit.template_detach_title', { file: from }) : t('menu.edit.template_detach_disabled');
     $('i-lib-make').disabled = !state.can_make_library;
     $('i-lib-make').title = t(state.can_make_library ? 'menu.edit.library_make_title' : 'menu.edit.library_make_disabled');
     const item = state.library_item;

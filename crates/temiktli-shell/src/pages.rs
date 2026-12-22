@@ -92,6 +92,8 @@ pub(crate) struct Page {
     /// biblioteca, y la versión del documento para la que se
     /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
     pub(crate) locks: Option<(u32, HashMap<NodeId, Lock>)>,
+    /// La plantilla de la que sale la página; se calcula a la vez que `locks`.
+    pub(crate) from_template: Option<String>,
     /// ¿Se avisó ya de que el diseño de esta página de servidor está bloqueado? Se avisa una
     /// vez cada vez que queda bloqueado (al abrirla, o al escribir en el código algo que lo
     /// bloquea), no en cada pulsación.
@@ -164,6 +166,7 @@ impl Page {
             doc_version: 0,
             inner_cache: std::cell::RefCell::new(None),
             locks: None,
+            from_template: None,
             lock_told: false,
             review: None,
             review_note: None,

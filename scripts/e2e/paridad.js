@@ -522,6 +522,70 @@ async function scenarioLocked(root) {
   } finally { await close(s); }
 }
 
+// Separar una página de su plantilla: se edita entera, se deshace y la plantilla ya no la cambia.
+async function scenarioDetach(root) {
+  console.log('\n● Separar una página de su plantilla (index.html)');
+  const page = path.join(root, 'index.html'), tpl = path.join(root, 'Templates', 'base.dwt');
+  const read = (file) => fs.readFileSync(file, 'utf8');
+  const before = read(page);
+  fs.writeFileSync(path.join(root, 'gemela.html'), before);
+  const s = await launch(APP, page, root);
+  const status = () => s.toolbar.textContent('#status');
+  const marks = async () => (await codeText(s)).includes('Instance');
+  const editMenu = async () => {
+    await sleep(500);   // un menú recién cerrado no se reabre al instante
+    await openMenu(s, 'edit');
+    await s.popup.waitForSelector('#m-edit:not([hidden])');
+  };
+  const detach = async () => {
+    await editMenu();
+    await s.popup.click('#i-tpl-detach');
+  };
+  try {
+    ok('el pie está fijado', await until(() => s.canvas.$('footer[data-tk-locked]')));
+    await until(marks);
+    await detach();
+    ok('separar quita las marcas', await until(async () => !(await marks())), await status());
+    ok('…la barra nombra la plantilla', await until(async () => (await status()).includes('/Templates/base.dwt')), await status());
+    ok('…el pie deja de estar fijado', await until(async () => (await s.canvas.$('footer')) && !(await s.canvas.$('[data-tk-locked]'))));
+    await editMenu();
+    ok('…la orden queda desactivada', await until(() => s.popup.$eval('#i-tpl-detach', (b) => b.disabled)));
+    await s.popup.click('#i-undo');
+    ok('deshacer devuelve las marcas y el bloqueo', await until(async () => (await marks()) && (await s.canvas.$('footer[data-tk-locked]'))));
+    ok('…y nada se ha escrito en disco', read(page) === before);
+    await detach();
+    await until(async () => !(await marks()));
+    await s.code.focus('#src');
+    await codeCaret(s, 'Pie común');
+    await s.code.keyboard.type('Mi ');
+    ok('el pie se puede editar', await until(() => s.canvas.$eval('footer', (f) => f.textContent === 'Mi Pie común')), await status());
+    await s.code.keyboard.press('Control+s');
+    ok('…y se guarda sin marcas, con lo demás igual', await until(() => read(page) === before.replace(/<!-- Instance.*?-->/g, '').replace('Pie común', 'Mi Pie común')), read(page));
+
+    // Guardar la plantilla ya no la toca.
+    await s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), { type: 'OpenPath', path: 'Templates/base.dwt' });
+    await until(async () => (await codeText(s)).includes('TemplateBeginEditable'));
+    await s.code.focus('#src');
+    await codeCaret(s, 'Pie común');
+    await s.code.keyboard.type('Otro ');
+    await until(() => s.canvas.$eval('footer', (f) => f.textContent.startsWith('Otro')));
+    await s.code.keyboard.press('Control+s');
+    await until(() => read(tpl).includes('Otro Pie común'));
+    await sleep(500);
+    ok('guardar la plantilla ya no cambia la página', read(tpl).includes('Otro Pie común') && !(await codeTabs(s)).some((x) => x.includes('index.html') && x.includes('●')), (await codeTabs(s)).join(' | '));
+
+    // Otra página que estaba cerrada queda puesta al día en una pestaña de texto: se separa esa, no la
+    // del lienzo.
+    await showFileTab(s, 'gemela.html');
+    ok('una página en una pestaña de texto recibe el cambio', await until(async () => (await codeText(s)).includes('Otro Pie común') && (await marks())), await status());
+    await detach();
+    ok('…y también se separa', await until(async () => !(await marks()) && (await codeText(s)).includes('Otro Pie común')), await status());
+    await editMenu();
+    await s.popup.click('#i-undo');
+    ok('…y se deshace', await until(marks));
+  } finally { await close(s); }
+}
+
 async function scenarioSubfolder(root) {
   console.log('\n● Página de una subcarpeta (blog/x.html)');
   const s = await launch(APP, path.join(root, 'about.html'), root);
@@ -4648,7 +4712,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

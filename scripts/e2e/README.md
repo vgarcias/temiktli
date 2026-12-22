@@ -7,7 +7,7 @@
 - búsqueda y reemplazo en el sitio;
 - recursos;
 - diseñador de CSS;
-- plantillas con regiones editables;
+- plantillas con regiones editables, y separar una página de la suya (`separar`);
 - páginas de subcarpetas que usan recursos de fuera de su carpeta, y localizar el documento en el árbol;
 - archivos recientes, reabrir las pestañas de la última sesión al arrancar y pantalla de inicio;
 - varias páginas abiertas a la vez: la fila de pestañas, la barra de enlazados, Guardar todo y la sesión;

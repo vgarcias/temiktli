@@ -315,6 +315,8 @@ pub enum FromWebview {
     NewFromTemplate,
     /// Marca el elemento seleccionado de la plantilla abierta como región editable `name`.
     MakeRegion { name: String },
+    /// Quita de la página las marcas de su plantilla: pasa a ser una página corriente.
+    DetachTemplate,
     /// Inserta donde está el usuario una copia del elemento de biblioteca `path` (`Library/pie.lbi`).
     InsertLibraryItem { path: String },
     /// Abre el original de la copia en la que está la selección.
@@ -482,6 +484,8 @@ pub struct PanelState {
     pub can_export_table: bool,
     /// La selección es un `<script>` sin `src` y con texto: se puede externalizar.
     pub can_externalize: bool,
+    /// La ruta de la plantilla de la que sale la página activa (`/Templates/base.dwt`).
+    pub page_template: Option<String>,
     /// La ruta del elemento de biblioteca del que viene la selección (`/Library/pie.lbi`).
     pub library_item: Option<String>,
     /// Con la selección se puede crear un elemento de biblioteca.

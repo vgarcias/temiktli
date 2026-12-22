@@ -995,6 +995,19 @@ fn guard_locked(before: &str, after: &str) -> Result<(), String> {
     }
 }
 
+fn detach_template_name(from: &str) -> StepName {
+    StepName::new("step.detach_template").arg("file", from)
+}
+
+/// El paso que separa `doc` de su plantilla, y la ruta de esta. `None` si no sale de ninguna.
+fn detach_template_step(doc: &Document) -> Option<(Box<dyn Command>, String)> {
+    if doc.is_server() {
+        return None;
+    }
+    let (new, from) = template::detach(&doc.to_saved_html().html)?;
+    Some((Box::new(ReplaceDocument::new(&new, doc.dialect()).named(detach_template_name(&from))), from))
+}
+
 /// Por qué no puede pasar de `before` a `after` el texto de la pestaña `rel`: el de una página (una
 /// puesta al día que no estaba abierta queda así) respeta lo mismo que abierta en el lienzo.
 fn tab_refuses(rel: &str, before: &str, after: &str) -> Option<String> {
@@ -2075,6 +2088,7 @@ impl App {
             can_paste: self.clipboard.is_some(),
             can_export_table: self.selected_table().is_some(),
             can_externalize: can_externalize(&self.page.doc, self.page.selection),
+            page_template: self.page_template(),
             library_item: self.selected_item(),
             can_make_library: self.can_make_library(),
             review: self.review_counts(),
@@ -3452,6 +3466,45 @@ impl App {
         self.paste_fragment(target, &copy, elements, &t!("status.library_inserted", file = rel), StepName::new("step.insert_library").arg("file", rel));
     }
 
+    /// La pestaña de texto activa, si es una página (y no de servidor): lo que se ve no es entonces la
+    /// página del lienzo.
+    fn active_html_tab(&self) -> Option<usize> {
+        let i = self.find_buf(self.active_file.as_deref()?)?;
+        let rel = &self.text_files[i].rel;
+        (filekind::tab_lang(rel) == filekind::Lang::Html && !site::is_server_page(rel)).then_some(i)
+    }
+
+    /// La plantilla de la que sale la página activa.
+    fn page_template(&self) -> Option<String> {
+        match self.active_html_tab() {
+            Some(i) => template::template_of(&self.text_files[i].text),
+            None => self.page.from_template.clone(),
+        }
+    }
+
+    /// Separa la página activa de su plantilla: quita sus marcas y deja lo demás como está.
+    fn detach_template(&mut self) {
+        let from = if let Some(i) = self.active_html_tab() {
+            template::detach(&self.text_files[i].text).map(|(new, from)| {
+                self.commit_text(i, new, detach_template_name(&from));
+                self.stale_tab = true;
+                from
+            })
+        } else if let Some((step, from)) = detach_template_step(&self.page.doc) {
+            let key = self.selection_key();
+            let Some(patches) = self.run_unlocked(step) else { return };
+            self.restore_selection(&patches, key);
+            self.page.code_force = true;
+            Some(from)
+        } else {
+            None
+        };
+        self.status = match from {
+            Some(from) => t!("status.template_detached", file = from),
+            None => t("menu.edit.template_detach_disabled"),
+        };
+    }
+
     /// Quita las marcas de la copia en la que está la selección: pasa a ser HTML corriente.
     fn detach_library_item(&mut self) {
         let html = self.page.doc.to_saved_html().html;
@@ -4759,12 +4812,14 @@ impl App {
         // En una página de servidor no hay plantilla que valga: si su diseño está bloqueado, lo
         // está entero.
         let mut locks: HashMap<NodeId, Lock> = HashMap::new();
+        self.page.from_template = None;
         if self.page.doc.is_server() {
             if self.design_locked() {
                 locks.extend(self.page.doc.outline().into_iter().filter(|i| !i.text).map(|i| (i.id, Lock { fixed: true, item: None })));
             }
         } else {
             let html = self.page.doc.to_saved_html().html;
+            self.page.from_template = template::template_of(&html);
             locks.extend(self.page.doc.template_locked(&html).into_iter().map(|id| (id, Lock { fixed: true, item: None })));
             for (id, file) in self.page.doc.library_locked(&html) {
                 locks.entry(id).or_default().item = Some(file);
@@ -5279,6 +5334,10 @@ impl App {
             FromWebview::MakeRegion { name } => {
                 self.close_menu();
                 self.make_region(&name);
+            }
+            FromWebview::DetachTemplate => {
+                self.close_menu();
+                self.detach_template();
             }
             FromWebview::InsertLibraryItem { path } => self.insert_library_item(&path),
             FromWebview::OpenLibraryItem => {
@@ -9573,6 +9632,23 @@ pub(crate) mod tests {
         assert_eq!(library_copy(html, "p.html", &fragment, "Library/otro.lbi"), None, "no se anidan");
         assert_eq!(library_copy(html, "p.html", html, "Library/otro.lbi"), None, "ni una página entera");
         assert_eq!(library_copy(html, "p.html", "<p>x</p><!-- #EndLibraryItem -->", "Library/otro.lbi"), None, "ni marcas sueltas");
+    }
+
+    #[test]
+    fn a_page_is_detached_from_its_template_in_one_step() {
+        assert!(POPUP_HTML_SRC.contains("data-msg=\"DetachTemplate\""));
+        let mut page = Page::new(1, Document::parse(INSTANCE), None, None, FileEncoding::UTF8, Eol::Lf);
+        let (step, from) = detach_template_step(&page.doc).expect("sale de una plantilla");
+        assert_eq!(from, "/Templates/base.dwt");
+        assert!(matches!(execute_guarded(&mut page, step, Guard::Unlocked), Ran::Done(_)));
+        let html = page.doc.to_saved_html().html;
+        assert!(!html.contains("Instance") && html.contains("<footer>Pie común</footer>"), "{html}");
+        assert!(page.doc.template_locked(&html).is_empty());
+        assert!(detach_template_step(&page.doc).is_none(), "ya separada");
+        page.history.undo(&mut page.doc);
+        assert_eq!(page.doc.to_saved_html().html, INSTANCE);
+        // En una página de servidor no hay plantilla que valga.
+        assert!(detach_template_step(&Document::parse_in(INSTANCE, Dialect::Server)).is_none());
     }
 
     #[test]

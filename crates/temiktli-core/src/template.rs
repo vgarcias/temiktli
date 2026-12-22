@@ -320,6 +320,36 @@ pub fn template_of(page: &str) -> Option<String> {
     })
 }
 
+/// `page` sin ninguna de las marcas de su plantilla, y la ruta de esta: pasa a ser una página
+/// corriente. Lo demás no se toca (tampoco las marcas `Template…` de una plantilla hecha desde otra).
+/// Vale también si las marcas no cuadran. `None` si no sale de una plantilla.
+pub fn detach(page: &str) -> Option<(String, String)> {
+    let from = template_of(page)?;
+    let mut out = String::with_capacity(page.len());
+    let mut rest = page;
+    while let Some(start) = rest.find("<!--") {
+        let Some(len) = rest[start + 4..].find("-->") else { break };
+        let stop = start + 4 + len + 3;
+        let word = rest[start + 4..stop - 3].split_whitespace().next().unwrap_or("");
+        let mark = matches!(
+            word,
+            "InstanceBegin"
+                | "InstanceEnd"
+                | "InstanceBeginEditable"
+                | "InstanceEndEditable"
+                | "InstanceParam"
+                | "InstanceBeginRepeat"
+                | "InstanceEndRepeat"
+                | "InstanceBeginRepeatEntry"
+                | "InstanceEndRepeatEntry"
+        );
+        out.push_str(&rest[..if mark { start } else { stop }]);
+        rest = &rest[stop..];
+    }
+    out.push_str(rest);
+    Some((out, from))
+}
+
 /// Lo que la plantilla fija en una página creada desde ella: el texto sin el contenido de sus
 /// regiones (las marcas se quedan) y sin espacios en blanco, para que reindentar o partir
 /// líneas no cuente como cambio (añadir o quitar solo espacios fuera de las regiones tampoco). `None` si no es una página de plantilla o si sus marcas
@@ -834,6 +864,30 @@ mod tests {
 
     fn names(rs: &[Region]) -> Vec<&str> {
         rs.iter().map(|r| r.name.as_str()).collect()
+    }
+
+    #[test]
+    fn detaching_removes_only_the_marks_of_the_template() {
+        let item = "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><p>Pie<br /></p><!-- #EndLibraryItem --><!-- nota -->";
+        let plain = TPL.replace("<footer>Pie</footer>", item);
+        let page = instance_from_template(&plain, REL).unwrap();
+        let (html, from) = detach(&page).unwrap();
+        assert_eq!(from, REL);
+        let bare = plain.replace("<!-- TemplateEndEditable -->", "").replace("<!-- TemplateBeginEditable name=\"doctitle\" -->", "").replace("<!-- TemplateBeginEditable name=\"main\" -->", "");
+        assert_eq!(html, bare);
+        assert_eq!((template_of(&html), locked_text(&html), detach(&html)), (None, None, None));
+
+        // Parámetros y repetibles, también lo que queda dentro de una editable.
+        let page = "<!-- InstanceBegin template=\"/T/a.dwt\" --><!-- InstanceParam name=\"p\" type=\"text\" value=\"x\" -->\
+            <!-- InstanceBeginRepeat name=\"r\" --><!-- InstanceBeginRepeatEntry --><!-- InstanceBeginEditable name=\"e\" -->a\
+            <!-- InstanceEndEditable --><!-- InstanceEndRepeatEntry --><!-- InstanceEndRepeat --><!-- InstanceEnd -->";
+        assert_eq!(detach(page), Some(("a".to_string(), "/T/a.dwt".to_string())));
+        // Marcas que no cuadran: una región sin cerrar.
+        let broken = "<!-- InstanceBegin template=\"/T/a.dwt\" --><!-- InstanceBeginEditable name=\"e\" --><p>a</p><!-- InstanceEnd -->";
+        assert_eq!(detach(broken).unwrap().0, "<p>a</p>");
+        // Una plantilla hecha desde otra sigue siendo plantilla.
+        let nested = "<!-- InstanceBegin template=\"/T/a.dwt\" --><!-- InstanceBeginEditable name=\"e\" --><!-- TemplateBeginEditable name=\"z\" -->a<!-- TemplateEndEditable --><!-- InstanceEndEditable --><!-- InstanceEnd -->";
+        assert_eq!(detach(nested).unwrap().0, "<!-- TemplateBeginEditable name=\"z\" -->a<!-- TemplateEndEditable -->");
     }
 
     #[test]
