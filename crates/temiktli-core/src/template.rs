@@ -328,6 +328,17 @@ pub fn detach(page: &str) -> Option<(String, String)> {
     Some((strip_marks(page), from))
 }
 
+/// Los parámetros escritos en `page`: nombre, tipo y valor.
+pub(crate) fn page_params(page: &str) -> Vec<(String, String, String)> {
+    scan_marks(page, Marks::Instance)
+        .into_iter()
+        .filter_map(|(_, m)| match m {
+            Mark::Param { name, kind, value } => Some((name, kind, value)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// `page` sin sus marcas `Instance…`, cuadren o no.
 pub(crate) fn strip_marks(page: &str) -> String {
     let mut out = String::with_capacity(page.len());
@@ -818,13 +829,7 @@ pub fn update_instance(template: &str, template_rel: &str, page: &str) -> Result
 /// conserva el valor de sus parámetros (si siguen con el mismo tipo), el número de entradas de
 /// cada repetible y el contenido de cada editable de cada entrada.
 fn update_with_logic(template: &str, template_rel: &str, page: &str, tree: &[Node], mine: &[Region]) -> Result<Updated, String> {
-    let page_params: Vec<(String, String, String)> = scan_marks(page, Marks::Instance)
-        .into_iter()
-        .filter_map(|(_, m)| match m {
-            Mark::Param { name, kind, value } => Some((name, kind, value)),
-            _ => None,
-        })
-        .collect();
+    let page_params = page_params(page);
     let values: Values = template_params(tree)
         .into_iter()
         .map(|(name, kind, value)| {

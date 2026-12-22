@@ -1142,6 +1142,8 @@
     "apply_no_region": "The template has no editable region in its <body> that can receive the content",
     "apply_missing_region": "The template does not have a region “{name}” that can receive the content now",
     "apply_unsafe": "The page content cannot be placed in the template without altering it: usually an unclosed comment or tag",
+    "apply_outside": "Written outside the regions: {text}",
+    "apply_outside_unknown": "Anything you wrote outside the regions (it cannot be compared with {file})",
     "apply_encoding": "The page is in {page} and the template in {template}: first open the one that is not in UTF-8 and use File → Convert to UTF-8"
   },
 

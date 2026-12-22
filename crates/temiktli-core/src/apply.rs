@@ -10,8 +10,9 @@
 //! sitio, comprobado, o un error: nunca a medias.
 
 use crate::spanparse::parse_spans;
-use crate::template::{Marks, Region, instance_from_template, locked_text, regions, strip_marks, template_of, update_instance};
+use crate::template::{Marks, Region, instance_from_template, locked_text, page_params, regions, strip_marks, template_of, update_instance};
 use crate::{Document, NodeId, t};
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// La página con la plantilla aplicada, y lo que se perdería, ya escrito para enseñarlo.
@@ -133,6 +134,81 @@ fn body_text(html: &str, body: &Range<usize>) -> Result<String, String> {
     Ok(out)
 }
 
+/// Dónde acaba lo que es de verdad de una cabecera en `text` (lo de una región del `<head>`): en lo
+/// primero que no puede ir en ella empieza el cuerpo.
+fn head_end(text: &str) -> Result<usize, String> {
+    const OPEN: &str = "<head>";
+    let items = layout(&format!("{OPEN}{text}</head><body></body>"))?.head;
+    let mut at = 0;
+    loop {
+        at += text[at..].len() - text[at..].trim_start().len();
+        if let Some(item) = items.iter().find(|i| i.range.start == at + OPEN.len()) {
+            at = (item.range.end - OPEN.len()).min(text.len());
+        } else if let Some(end) = text[at..].starts_with("<!--").then(|| text[at..].find("-->")).flatten() {
+            at += end + 3;
+        } else {
+            return Ok(at);
+        }
+    }
+}
+
+/// Las marcas que `strip_marks` quitaría de dentro de un `<script>` u otro elemento de solo texto: ahí
+/// no son comentarios, sino parte de lo escrito.
+fn marks_in_text(html: &str) -> Vec<String> {
+    let Some(spans) = parse_spans(html) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (i, tag) in spans.tags.iter().enumerate().filter(|(_, t)| !t.scan.is_end && matches!(t.name.as_str(), "script" | "style" | "textarea" | "title")) {
+        let end = spans.tags[i + 1..].iter().find(|t| t.scan.is_end && t.name == tag.name).map_or(html.len(), |t| t.scan.start);
+        let text = &html[tag.scan.end..end];
+        if strip_marks(text) != text {
+            let from = text.find("<!-- Instance").or_else(|| text.find("<!--")).unwrap_or(0);
+            out.push(short(&format!("<{}> {}", tag.name, &text[from..])));
+        }
+    }
+    out
+}
+
+/// Los elementos que no están en ninguna región, con sus antepasados escritos: lo que no puede cambiar
+/// al llenarlas. Lo que el contenido se traga o mete dentro de sí sale distinto.
+fn frame(html: &str) -> Option<Vec<(String, Vec<String>)>> {
+    let doc = Document::parse(html);
+    let index = doc.source_index(html)?;
+    let regions = regions(html, Marks::Instance).ok()?;
+    let within = |at: usize| regions.iter().any(|r| r.content.contains(&at));
+    let tree = doc.element_tree();
+    let parent: std::collections::HashMap<_, _> = tree.iter().copied().collect();
+    let mut out = Vec::new();
+    for (id, _) in &tree {
+        if index.outer_range(*id).is_none_or(|r| within(r.start)) {
+            continue;
+        }
+        let mut path = Vec::new();
+        let mut up = parent.get(id).copied().flatten();
+        while let Some(id) = up {
+            let tag = doc.tag(id).unwrap_or_default();
+            match index.outer_range(id) {
+                Some(r) => path.push(format!("{tag}{}", if within(r.start) { "*" } else { "" })),
+                // Los que el HTML pone solo; otro sin escribir es la copia de uno sin cerrar (`<b>`).
+                None if matches!(tag.as_str(), "html" | "head" | "body" | "tbody" | "tr" | "colgroup") => {}
+                None => path.push(tag + "*"),
+            }
+            up = parent.get(&id).copied().flatten();
+        }
+        out.push((doc.tag(*id).unwrap_or_default(), path));
+    }
+    Some(out)
+}
+
+/// ¿Sigue lo de la plantilla en su sitio con las regiones llenas como con ellas vacías?
+fn keeps_frame(html: &str) -> bool {
+    let Ok(regions) = regions(html, Marks::Instance) else { return false };
+    let mut empty = html.to_string();
+    for r in regions.iter().rev() {
+        empty.replace_range(r.content.clone(), "");
+    }
+    frame(html).is_some_and(|f| Some(f) == frame(&empty))
+}
+
 /// `text` en una línea y no muy largo.
 fn short(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -157,11 +233,17 @@ pub fn targets(template: &str) -> Result<Vec<String>, String> {
 /// escriben desde la página), con su contenido en la región `region`.
 pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Result<Applied, String> {
     // Lo que se reparte: cuerpo, cosas del `<head>`, y si el cuerpo sustituye el ejemplo de la región.
-    let mine = template_of(page).and_then(|_| regions(page, Marks::Instance).ok());
+    // Sin ninguna región (se le quitaron las marcas) es una página corriente.
+    let mine = template_of(page).and_then(|_| regions(page, Marks::Instance).ok()).filter(|m| !m.is_empty());
     let mut lost = Vec::new();
+    let params = page_params(page);
+    // Las regiones que conservan lo de la página: no son el ejemplo de la plantilla.
+    let mut filled: Vec<String> = Vec::new();
     let (base, content, head_text, keep) = match mine {
         Some(mine) => {
             // Las regiones (y entradas y parámetros) del mismo nombre las conserva la actualización.
+            let (page, mine) = by_side(template, template_rel, page, mine)?;
+            let page = page.as_str();
             let base = update_instance(template, template_rel, page)?.html;
             let there = regions(&base, Marks::Instance)?;
             let has = |m: &Region| there.iter().any(|r| r.name == m.name && r.entry == m.entry);
@@ -172,15 +254,24 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
                 if m.outer.start >= body.start {
                     content.push(text.to_string());
                 } else {
-                    head.push_str(text);
+                    let end = head_end(text)?;
+                    head.push_str(&text[..end]);
                     head.push('\n');
+                    if !text[end..].trim().is_empty() {
+                        content.push(text[end..].to_string());
+                    }
                 }
+            }
+            filled.extend(mine.iter().filter(|m| m.entry.is_none() && has(m)).map(|m| m.name.clone()));
+            for text in &content {
+                crate::source::check_fragment(text, crate::Dialect::Html)?;
             }
             let keep = mine.iter().any(|m| m.name == region && m.entry.is_none());
             (base, (!content.is_empty()).then(|| content.join(eol(template))), format!("<head>{head}</head><body></body>"), keep)
         }
         None => {
             let base = instance_from_template(template, template_rel)?;
+            lost.extend(marks_in_text(page));
             let page = strip_marks(page);
             let at = layout(&page)?;
             let new = layout(&base)?;
@@ -193,6 +284,13 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
             (base, Some(content), page, false)
         }
     };
+
+    let theirs = page_params(&base);
+    for (name, kind, value) in &params {
+        if !theirs.iter().any(|(n, k, v)| n == name && k.eq_ignore_ascii_case(kind) && v == value) {
+            lost.push(short(&format!("InstanceParam {name}=\"{value}\"")));
+        }
+    }
 
     let target = body_regions(&base)?.into_iter().find(|r| r.name == region).ok_or_else(|| t!("template.apply_missing_region", name = region))?;
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
@@ -210,9 +308,11 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
     let to = layout(&base)?;
     let head_regions: Vec<Region> = regions(&base, Marks::Instance)?.into_iter().filter(|r| r.entry.is_none() && r.outer.end <= to.body.start).collect();
     let inside = |i: &HeadItem, r: &Region| r.content.start <= i.range.start && i.range.end <= r.content.end;
-    let editable = |i: &HeadItem| head_regions.iter().any(|r| inside(i, r));
+    let sample = |i: &HeadItem| head_regions.iter().any(|r| inside(i, r) && !filled.contains(&r.name));
     let title = to.head.iter().find(|i| i.tag == "title");
-    let free: Vec<&Region> = head_regions.iter().filter(|r| !title.is_some_and(|i| inside(i, r))).collect();
+    // Ni la del título ni una que esté dentro de un `<style>` o de otro elemento.
+    let within = |r: &Region| to.head.iter().any(|i| i.range.start < r.outer.start && r.outer.end < i.range.end);
+    let free: Vec<&Region> = head_regions.iter().filter(|r| !title.is_some_and(|i| inside(i, r)) && !within(r)).collect();
     let room = free.iter().find(|r| r.name.eq_ignore_ascii_case("head")).or(free.last()).copied();
     let mut added: Vec<String> = Vec::new();
     for item in &from.head {
@@ -221,7 +321,7 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
         match clash {
             // La codificación es la del archivo: la de la plantilla ya lo dice (quien llama lo comprueba).
             Some(i) if i.same(item) || item.once().as_deref() == Some("charset") => {}
-            Some(i) if editable(i) && !edits.iter().any(|(r, _)| *r == i.range) => edits.push((i.range.clone(), text)),
+            Some(i) if sample(i) && !edits.iter().any(|(r, _)| *r == i.range) => edits.push((i.range.clone(), text)),
             Some(_) => lost.push(short(&text)),
             None if room.is_some() => added.push(text),
             None => lost.push(short(&text)),
@@ -244,10 +344,57 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
     let names = |html: &str| regions(html, Marks::Instance).map(|rs| rs.into_iter().map(|r| (r.name, r.entry)).collect::<Vec<_>>());
     let placed = regions(&html, Marks::Instance)
         .is_ok_and(|rs| rs.iter().any(|r| r.name == region && r.entry.is_none() && content.as_ref().is_none_or(|c| html[r.content.clone()].ends_with(c.as_str()))));
-    if locked_text(&html) != locked_text(&base) || names(&html)? != names(&base)? || !placed {
+    if locked_text(&html) != locked_text(&base) || names(&html)? != names(&base)? || !placed || !keeps_frame(&html) {
         return Err(t("template.apply_unsafe"));
     }
     Ok(Applied { html, lost })
+}
+
+/// `page` y sus regiones, con otro nombre las que se llaman como una de la plantilla que está en el otro
+/// lado (cabecera o cuerpo): no son la misma, y lo suyo se reparte como lo que no tiene región.
+fn by_side(template: &str, template_rel: &str, page: &str, mine: Vec<Region>) -> Result<(String, Vec<Region>), String> {
+    let base = update_instance(template, template_rel, page)?.html;
+    let (here, there) = (layout(page)?.body.start, layout(&base)?.body.start);
+    let theirs = regions(&base, Marks::Instance)?;
+    let mut out = page.to_string();
+    for m in mine.iter().rev() {
+        let in_body = m.outer.start >= here;
+        if theirs.iter().any(|r| r.name == m.name && r.entry == m.entry && (r.outer.start >= there) != in_body) {
+            let mark = page[m.outer.start..m.content.start].replacen(&m.name, &format!("{}\u{1}", m.name), 1);
+            out.replace_range(m.outer.start..m.content.start, &mark);
+        }
+    }
+    let mine = regions(&out, Marks::Instance)?;
+    Ok((out, mine))
+}
+
+/// Lo que se escribió en `page` fuera de sus regiones, y que otra plantilla sustituye: lo que no está
+/// en `old`, su plantilla de ahora (con los enlaces como desde la página). Sin ella no se puede saber,
+/// y se dice. `None` si no hay nada o si la página se reparte entera.
+pub fn outside_text(old: Option<&str>, page: &str) -> Option<String> {
+    let from = template_of(page)?;
+    let mine = regions(page, Marks::Instance).ok().filter(|m| !m.is_empty())?;
+    let Some(fresh) = old.and_then(|old| update_instance(old, &from, page).ok()) else {
+        return Some(t!("template.apply_outside_unknown", file = from));
+    };
+    // El texto de fuera, partido por etiquetas.
+    let pieces = |html: &str, regions: &[Region]| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for end in regions.iter().map(|r| r.outer.start).chain([html.len()]) {
+            let mut text = &html[at..end];
+            while !text.is_empty() {
+                let cut = text.char_indices().skip(1).find(|(_, c)| *c == '<').map_or(text.len(), |(p, _)| p);
+                out.push(text[..cut].split_whitespace().collect::<Vec<_>>().join(" "));
+                text = &text[cut..];
+            }
+            at = regions.iter().find(|r| r.outer.start == end).map_or(end, |r| r.outer.end);
+        }
+        out
+    };
+    let known: HashSet<String> = pieces(&fresh.html, &regions(&fresh.html, Marks::Instance).ok()?).into_iter().collect();
+    let new: Vec<String> = pieces(page, &mine).into_iter().filter(|p| !p.is_empty() && !p.starts_with("<!-- Instance") && !known.contains(p)).collect();
+    (!new.is_empty()).then(|| t!("template.apply_outside", text = new.iter().map(|p| short(p)).collect::<Vec<_>>().join(" ")))
 }
 
 fn eol(text: &str) -> &'static str {
@@ -375,8 +522,8 @@ mod tests {
         assert_eq!(main("").trim(), "");
         // Lo que va detrás de `</body>` también es de la página.
         assert_eq!(main("<body><p>a</p></body><script>f()</script></html>\n<!-- fin -->").replace('\n', ""), "<p>a</p><script>f()</script><!-- fin -->");
-        let script = "<script>var a = \"</body><!-- InstanceEndEditable -->\";</script><p>b</p>";
-        assert!(main(&page("", script)).ends_with("<p>b</p>"));
+        let script = "<script>var a = \"</body>\";</script><p>b</p>";
+        assert_eq!(main(&page("", script)), script);
         assert_eq!(main(&page("", "<!-- InstanceEndEditable --><p>a</p><!-- InstanceBeginEditable name=\"main\" -->")), "<p>a</p>");
         let item = "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><p>x</p><!-- #EndLibraryItem -->";
         assert_eq!(library::items(&apply(TPL, REL, &page("", item), "main").unwrap().html).len(), 1);
@@ -385,6 +532,107 @@ mod tests {
             assert!(apply(TPL, REL, &format!("<body>{bad}"), "main").is_err(), "{bad}");
         }
         assert!(apply(TPL, REL, "<html><frameset><frame src=\"a.html\"></frameset></html>", "main").is_err());
+    }
+
+    /// Una página que sale de otra plantilla, con esta cabecera y este cuerpo.
+    fn from_other(head: &str, body: &str) -> String {
+        format!("<html><!-- InstanceBegin template=\"/Templates/v.dwt\" --><head>{head}</head><body>{body}</body><!-- InstanceEnd --></html>")
+    }
+
+    fn editable(name: &str, content: &str) -> String {
+        format!("<!-- InstanceBeginEditable name=\"{name}\" -->{content}<!-- InstanceEndEditable -->")
+    }
+
+    #[test]
+    fn an_instance_without_regions_is_an_ordinary_page() {
+        let out = apply(TPL, REL, &from_other("<title>T</title>", "<p>Todo lo mío</p>"), "main").unwrap();
+        assert_eq!(region(&out.html, "main"), "<p>Todo lo mío</p>");
+        assert_eq!(region(&out.html, "doctitle"), "<title>T</title>");
+    }
+
+    #[test]
+    fn what_was_written_outside_the_regions_is_named() {
+        let old = "<html><head><title>v</title></head><body><nav>Viejo</nav><!-- TemplateBeginEditable name=\"main\" -->x<!-- TemplateEndEditable --></body></html>";
+        let clean = instance_from_template(old, "/Templates/v.dwt").unwrap().replace("-->x<", "--><p>mío</p><");
+        assert_eq!(outside_text(Some(old), &clean), None);
+        let mine = clean.replace("</nav>", "</nav>\n<p>Sin marcas</p>").replace("</html>", "</html><script>f()</script>");
+        let said = outside_text(Some(old), &mine).unwrap();
+        assert!(said.contains("Sin marcas") && said.contains("f()") && !said.contains("Viejo") && !said.contains("mío"), "{said}");
+        // Sin la plantilla no se puede saber: se dice.
+        assert!(outside_text(None, &clean).unwrap().contains("/Templates/v.dwt"));
+        // Una corriente, o sin regiones, va entera.
+        assert_eq!(outside_text(None, "<p>x</p>"), None);
+        assert_eq!(outside_text(None, &from_other("", "<p>x</p>")), None);
+    }
+
+    #[test]
+    fn body_content_in_a_head_region_goes_to_the_chosen_one() {
+        let mine = from_other(&editable("cab", "<title>Mío</title><div>EN HEAD</div>txt<style>a{}</style>"), &editable("main", "<p>a</p>"));
+        let out = apply(TPL, REL, &mine, "main").unwrap();
+        assert_eq!(region(&out.html, "main"), "<p>a</p>\n<div>EN HEAD</div>txt<style>a{}</style>");
+        assert_eq!(region(&out.html, "doctitle"), "<title>Mío</title>");
+        assert!(out.lost.is_empty(), "{:?}", out.lost);
+    }
+
+    #[test]
+    fn what_the_page_keeps_is_not_replaced() {
+        let tpl = TPL.replace("<meta name=\"description\" content=\"Fija\">\n", "");
+        let meta = |text: &str| format!("<meta name=\"description\" content=\"{text}\">");
+        let mine = from_other(&(editable("head", &meta("BUENA")) + &editable("seo", &meta("OTRA"))), &editable("main", "a"));
+        let out = apply(&tpl, REL, &mine, "main").unwrap();
+        assert_eq!(region(&out.html, "head"), meta("BUENA"));
+        assert_eq!(out.lost, [meta("OTRA")]);
+    }
+
+    #[test]
+    fn regions_match_by_name_only_on_their_side() {
+        let out = apply(TPL, REL, &from_other("", &editable("head", "<p>CUERPO</p>")), "main").unwrap();
+        assert_eq!((region(&out.html, "head").as_str(), region(&out.html, "main").as_str()), ("", "<p>CUERPO</p>"));
+        let out = apply(TPL, REL, &from_other(&editable("extra", "<title>Mío</title><link href=\"i.css\">"), &editable("main", "a")), "main").unwrap();
+        assert_eq!((region(&out.html, "extra").as_str(), region(&out.html, "doctitle").as_str()), ("<p>Más</p>", "<title>Mío</title>"));
+        assert!(region(&out.html, "head").contains("i.css") && out.lost.is_empty(), "{:?}", out.lost);
+    }
+
+    #[test]
+    fn content_that_would_take_in_the_template_is_refused() {
+        for bad in ["<div><p>a</p>", "<table><tr><td>a", "<select><option>a", "<noscript><p>a", "<template><p>a", "<b>a"] {
+            assert!(apply(TPL, REL, &format!("<body>{bad}"), "main").is_err(), "{bad}");
+            assert!(apply(TPL, REL, &from_other("", &editable("main", bad)), "extra").is_err(), "{bad}, conservada");
+        }
+        for bad in ["<title>T", "<style>a{}"] {
+            assert!(apply(TPL, REL, &format!("<html><head>{bad}"), "main").is_err(), "{bad}");
+        }
+        // Lo que el HTML deja sin cerrar no molesta.
+        for good in ["<p>a", "<ul><li>a</ul>", "<table><tr><td>a</table>", "<br>", "<noscript><img src=\"a\"></noscript>"] {
+            assert_eq!(apply(TPL, REL, &format!("<body>{good}"), "main").map(|o| region(&o.html, "main")), Ok(good.to_string()));
+        }
+    }
+
+    #[test]
+    fn a_mark_inside_a_script_is_named() {
+        let out = apply(TPL, REL, &page("", "<script>var s='<!-- InstanceEndEditable -->';</script>"), "main").unwrap();
+        assert!(out.lost.len() == 1 && out.lost[0].contains("<script>") && out.lost[0].contains("InstanceEndEditable"), "{:?}", out.lost);
+        assert!(apply(TPL, REL, &page("", "<!-- InstanceEndEditable --><p>a</p>"), "main").unwrap().lost.is_empty());
+    }
+
+    #[test]
+    fn a_region_inside_a_head_element_takes_nothing() {
+        let free = "<!-- TemplateBeginEditable name=\"head\" --><!-- TemplateEndEditable -->";
+        let css = TPL.replace(free, "<style><!-- TemplateBeginEditable name=\"css\" -->a{}<!-- TemplateEndEditable --></style>");
+        let title = TPL.replace(free, "").replace("<!-- TemplateBeginEditable name=\"doctitle\" --><title>Sitio</title>", "<title><!-- TemplateBeginEditable name=\"doctitle\" -->Sitio").replace("<!-- TemplateEndEditable -->\n<link", "<!-- TemplateEndEditable --></title>\n<link");
+        for tpl in [css, title] {
+            let out = apply(&tpl, REL, &page("<link href=\"o.css\">", "x"), "main").unwrap();
+            assert!(!out.html.contains("o.css") && out.lost == ["<link href=\"o.css\">"], "{:?}", out.lost);
+        }
+    }
+
+    #[test]
+    fn parameters_without_a_place_are_named() {
+        let mine = from_other("<!-- InstanceParam name=\"autor\" type=\"text\" value=\"ANA\" -->", &editable("main", "a"));
+        let out = apply(TPL, REL, &mine, "main").unwrap();
+        assert!(out.lost.len() == 1 && out.lost[0].contains("autor") && out.lost[0].contains("ANA"), "{:?}", out.lost);
+        let same = TPL.replace("</head>", "<!-- TemplateParam name=\"autor\" type=\"text\" value=\"x\" --></head>");
+        assert!(apply(&same, REL, &mine, "main").unwrap().lost.is_empty());
     }
 
     #[test]

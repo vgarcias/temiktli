@@ -1142,6 +1142,8 @@
     "apply_no_region": "O modelo não tem no <body> nenhuma região editável que possa receber o conteúdo",
     "apply_missing_region": "O modelo não tem agora uma região «{name}» que possa receber o conteúdo",
     "apply_unsafe": "O conteúdo da página não pode ser colocado no modelo sem o alterar: costuma ser um comentário ou uma etiqueta por fechar",
+    "apply_outside": "Escrito fora das regiões: {text}",
+    "apply_outside_unknown": "O que tenha escrito fora das regiões (não é possível comparar com {file})",
     "apply_encoding": "A página está em {page} e o modelo em {template}: abra primeiro o que não está em UTF-8 e use Ficheiro → Converter para UTF-8"
   },
 

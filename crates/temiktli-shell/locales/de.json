@@ -1142,6 +1142,8 @@
     "apply_no_region": "Die Vorlage hat im <body> keinen bearbeitbaren Bereich, der den Inhalt aufnehmen kann",
     "apply_missing_region": "Die Vorlage hat derzeit keinen Bereich „{name}“, der den Inhalt aufnehmen kann",
     "apply_unsafe": "Der Seiteninhalt lässt sich nicht in die Vorlage einsetzen, ohne sie zu verändern: meist ein nicht geschlossener Kommentar oder Tag",
+    "apply_outside": "Außerhalb der Bereiche geschrieben: {text}",
+    "apply_outside_unknown": "Alles, was du außerhalb der Bereiche geschrieben hast (kein Vergleich mit {file} möglich)",
     "apply_encoding": "Die Seite ist in {page} und die Vorlage in {template}: Öffne zuerst die, die nicht in UTF-8 ist, und nutze Datei → In UTF-8 umwandeln"
   },
 

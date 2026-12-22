@@ -1157,6 +1157,8 @@
     "apply_no_region": "Szablon nie ma w <body> regionu edytowalnego, który może przyjąć treść",
     "apply_missing_region": "Szablon nie ma teraz regionu „{name}”, który może przyjąć treść",
     "apply_unsafe": "Treści strony nie można umieścić w szablonie bez jego naruszenia: zwykle to niezamknięty komentarz lub znacznik",
+    "apply_outside": "Napisane poza regionami: {text}",
+    "apply_outside_unknown": "To, co napisano poza regionami (nie można porównać z {file})",
     "apply_encoding": "Strona jest w {page}, a szablon w {template}: najpierw otwórz ten plik, który nie jest w UTF-8, i użyj Plik → Konwertuj na UTF-8"
   },
 

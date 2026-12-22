@@ -1049,8 +1049,16 @@ fn apply_template_text(root: &Path, rel: &str, page: &str, page_rel: &str, page_
     if encoding.name() != page_encoding.name() {
         return Err(t!("template.apply_encoding", page = page_encoding.name(), template = encoding.name()));
     }
-    let here = relink::rebase(&text, relink::Kind::Html, rel, page_rel).0;
-    temiktli_core::apply::apply(&here, &format!("/{rel}"), &lf(page), region)
+    let page = lf(page);
+    let from_here = |text: &str, rel: &str| relink::rebase(text, relink::Kind::Html, rel, page_rel).0;
+    let mut applied = temiktli_core::apply::apply(&from_here(&text, rel), &format!("/{rel}"), &page, region)?;
+    // Lo que se escribió fuera de las regiones de la plantilla de ahora no pasa a la nueva.
+    let old = template::template_of(&page).and_then(|from| {
+        let from = from.trim_start_matches('/').to_string();
+        Some(from_here(&read_template(root, &from).ok()?.0, &from))
+    });
+    applied.lost.extend(temiktli_core::apply::outside_text(old.as_deref(), &page));
+    Ok(applied)
 }
 
 fn apply_template_step(doc: &Document, html: &str, rel: &str) -> Box<dyn Command> {
@@ -9807,6 +9815,12 @@ pub(crate) mod tests {
         let latin = encoding::decode("a.html", b"\xe9").unwrap().1;
         let why = run("Templates/base.dwt", latin, "main").unwrap_err();
         assert!(why.contains(latin.name()) && why.contains("UTF-8"), "{why}");
+        // Cambiar de plantilla nombra lo escrito fuera de sus regiones, y no los enlaces ajustados.
+        fs::write(root.join("Templates/dos.dwt"), APPLY_TPL.replace("Inicio", "Portada")).unwrap();
+        let swap = |page: &str| apply_template_text(&root, "Templates/dos.dwt", page, "blog/x.html", FileEncoding::UTF8, "main").unwrap().lost;
+        assert!(swap(&out.html).is_empty(), "{:?}", swap(&out.html));
+        assert!(swap(&out.html.replace("</body>", "<p>Fuera</p></body>")).iter().any(|l| l.contains("Fuera")));
+        assert!(swap(&out.html.replace("base.dwt", "ida.dwt")).iter().any(|l| l.contains("ida.dwt")));
         // Lo que no es una plantilla de la carpeta, o ya no está.
         for bad in ["index.html", "../fuera.dwt", "Templates/no.dwt", "blog/otra.dwt"] {
             assert!(run(bad, FileEncoding::UTF8, "main").is_err(), "{bad}");

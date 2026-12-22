@@ -1142,6 +1142,8 @@
     "apply_no_region": "Le modèle n'a dans son <body> aucune région modifiable pouvant recevoir le contenu",
     "apply_missing_region": "Le modèle n'a pas actuellement de région « {name} » pouvant recevoir le contenu",
     "apply_unsafe": "Le contenu de la page ne peut pas être placé dans le modèle sans l'altérer : souvent un commentaire ou une balise non fermés",
+    "apply_outside": "Écrit hors des régions : {text}",
+    "apply_outside_unknown": "Ce que vous avez écrit hors des régions (comparaison impossible avec {file})",
     "apply_encoding": "La page est en {page} et le modèle en {template} : ouvrez d'abord celui qui n'est pas en UTF-8 et utilisez Fichier → Convertir en UTF-8"
   },
 

@@ -1142,6 +1142,8 @@
     "apply_no_region": "La plantilla no tiene en el <body> ninguna región editable que pueda recibir el contenido",
     "apply_missing_region": "La plantilla no tiene ahora una región «{name}» que pueda recibir el contenido",
     "apply_unsafe": "El contenido de la página no se puede colocar en la plantilla sin alterarla: suele ser un comentario o una etiqueta sin cerrar",
+    "apply_outside": "Escrito fuera de las regiones: {text}",
+    "apply_outside_unknown": "Lo que hayas escrito fuera de las regiones (no se puede comparar con {file})",
     "apply_encoding": "La página está en {page} y la plantilla en {template}: ábrelas y usa antes Archivo → Convertir a UTF-8 en la que no lo esté"
   },
 
