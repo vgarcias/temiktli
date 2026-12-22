@@ -13,6 +13,7 @@
 - varias páginas abiertas a la vez: la fila de pestañas, la barra de enlazados, Guardar todo y la sesión;
 - Archivo → Nuevo con maquetas y Archivo → Revertir al disco;
 - los cambios que otro programa hace en los archivos abiertos (`disco`; `focus.ps1` sale de la ventana y vuelve);
+- filas, columnas y celdas combinadas (`celdas`);
 - elementos de biblioteca (`biblioteca`): crear, bloquear, insertar, actualizar y separar;
 - comandos de la vista de código, con sus atajos y desde Edición → Código;
 - otros tipos de archivo en pestañas (`.js`, `.json`, `.svg`, `.txt`…): abrirlos desde Archivos, su
