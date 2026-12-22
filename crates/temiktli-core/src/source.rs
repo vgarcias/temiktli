@@ -1828,7 +1828,7 @@ fn fp(h: &Handle, out: &mut String, loose: bool) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::cell::Cell;
     use crate::command::{DeleteNode, History, InsertElement, ReplaceDocument, SetAttr, SetText};
@@ -1836,7 +1836,7 @@ mod tests {
 
     thread_local! {
         /// Cuántas veces se ha llamado a `pointer_ids` en este hilo.
-        pub(super) static POINTER_MAPS: Cell<usize> = const { Cell::new(0) };
+        pub(crate) static POINTER_MAPS: Cell<usize> = const { Cell::new(0) };
     }
 
     /// `pointer_ids` recorre todos los nodos: llamarlo por cada elemento hacía que cada cambio en

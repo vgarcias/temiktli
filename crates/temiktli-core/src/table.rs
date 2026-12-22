@@ -82,7 +82,9 @@ impl Section {
 
     /// Las celdas escritas en la fila, en orden.
     fn own(&self, row: usize) -> impl DoubleEndedIterator<Item = &Cell> {
-        self.cells.iter().filter(move |c| c.row == row)
+        // Están en orden de fila.
+        let start = self.cells.partition_point(|c| c.row < row);
+        self.cells[start..].iter().take(self.cells[start..].partition_point(|c| c.row == row))
     }
 
     fn width(&self, row: usize) -> usize {
@@ -129,7 +131,7 @@ impl Grid {
             let all = kids.get(&id).map(Vec::as_slice).unwrap_or_default();
             all.iter().copied().filter(|&k| doc.tag(k).is_some_and(|t| tags.contains(&t.as_str()))).collect()
         };
-        let number = |id: NodeId, name: &str| doc.attr(id, name).and_then(|v| v.trim().parse::<usize>().ok());
+        let number = |id: NodeId, name: &str| doc.attr(id, name).and_then(|v| leading_number(&v));
         let mut overlap = false;
         let mut sections = Vec::new();
         for id in of(table, &["thead", "tbody", "tfoot"]) {
@@ -218,10 +220,22 @@ struct Edits<'a> {
     html: &'a str,
     index: SourceIndex,
     out: Vec<(Range<usize>, String)>,
+    /// Cuántos elementos hay en cada uno, contándolo a él. Se calculan todos de una vez: contarlos
+    /// celda a celda recorrería la página entera por cada fila.
+    sizes: HashMap<NodeId, usize>,
     /// Cuántos elementos hay de más (o de menos) al acabar.
     elements: isize,
     /// El aviso cuando a un elemento le falta escrita la etiqueta de cierre.
     unclosed: &'static str,
+}
+
+/// El número por el que empieza el valor, como lo lee el navegador: `2px` es 2.
+fn leading_number(value: &str) -> Option<usize> {
+    let value = value.trim_start_matches([' ', '\t', '\n', '\r', '\x0c']);
+    let value = value.strip_prefix('+').unwrap_or(value);
+    let digits = &value[..value.bytes().take_while(u8::is_ascii_digit).count()];
+    // Uno que no cabe es, a estos efectos, el mayor.
+    (!digits.is_empty()).then(|| digits.parse().unwrap_or(usize::MAX))
 }
 
 fn unsafe_edit() -> String {
@@ -243,7 +257,20 @@ fn empty_cell(tag: &str) -> String {
 impl<'a> Edits<'a> {
     fn new(doc: &'a Document, html: &'a str, unclosed: &'static str) -> Result<Edits<'a>, String> {
         let index = doc.source_index(html).ok_or_else(unsafe_edit)?;
-        Ok(Edits { doc, html, index, out: Vec::new(), elements: 0, unclosed })
+        let tree = doc.element_tree();
+        let mut sizes: HashMap<NodeId, usize> = tree.iter().map(|&(id, _)| (id, 1)).collect();
+        // Los hijos van siempre detrás de su padre: de atrás hacia delante, cada uno ya está completo.
+        for &(id, parent) in tree.iter().rev() {
+            if let Some(parent) = parent {
+                let size = sizes[&id];
+                *sizes.entry(parent).or_default() += size;
+            }
+        }
+        Ok(Edits { doc, html, index, out: Vec::new(), sizes, elements: 0, unclosed })
+    }
+
+    fn size(&self, id: NodeId) -> usize {
+        self.sizes.get(&id).copied().unwrap_or(1)
     }
 
     /// Dónde está el elemento y lo que encierra. Error si no tiene escrita su etiqueta de cierre: no
@@ -326,7 +353,7 @@ impl<'a> Edits<'a> {
         };
         let start = outer.start - self.lead(id)?.1.len();
         self.out.push((start..outer.end, String::new()));
-        self.elements -= self.doc.subtree_len(id) as isize;
+        self.elements -= self.size(id) as isize;
         Ok(())
     }
 
@@ -355,12 +382,16 @@ impl<'a> Edits<'a> {
 
     /// El texto nuevo, si releído tiene los elementos que debe y se guardaría tal cual.
     fn apply(mut self) -> Result<(String, Document), String> {
-        // De atrás hacia delante; en un mismo punto queda delante lo que se pidió antes.
+        // En un mismo punto queda delante lo que se pidió antes.
         self.out.sort_by_key(|(r, _)| (r.start, r.end));
-        let mut new = self.html.to_string();
-        for (range, text) in self.out.iter().rev() {
-            new.replace_range(range.clone(), text);
+        let mut new = String::with_capacity(self.html.len());
+        let mut done = 0;
+        for (range, text) in &self.out {
+            new.push_str(self.html.get(done..range.start).ok_or_else(unsafe_edit)?);
+            new.push_str(text);
+            done = range.end;
         }
+        new.push_str(&self.html[done..]);
         let expected = self.doc.element_tree().len().checked_add_signed(self.elements).ok_or_else(unsafe_edit)?;
         if !reparses_unchanged(&new, expected, self.doc.dialect()) {
             return Err(unsafe_edit());
@@ -568,20 +599,22 @@ impl Edits<'_> {
         if is_blank(right) {
             // Queda lo de `cell`, tal cual.
         } else if is_blank(left) {
-            self.elements += self.doc.subtree_len(next.id) as isize - self.doc.subtree_len(cell.id) as isize;
+            self.elements += self.size(next.id) as isize - self.size(cell.id) as isize;
             self.out.push((inner, right.to_string()));
         } else {
             let (left, right) = (left.trim_end(), right.trim());
-            let tags = |text: &str| parse_spans(text).map(|s| s.tags).ok_or_else(unsafe_edit);
-            let before = tags(left)?;
+            let spans = parse_spans(left).ok_or_else(unsafe_edit)?;
+            let before = &spans.tags;
+            let after = parse_spans(right).ok_or_else(unsafe_edit)?.tags;
             // Algo sin cerrar alcanzaría a lo que se le pone detrás.
             let mut open: Vec<&str> = Vec::new();
-            for tag in &before {
+            for tag in before {
                 if tag.scan.is_end {
                     if let Some(at) = open.iter().rposition(|o| *o == tag.name) {
                         open.truncate(at);
                     }
-                } else if !crate::is_void(&tag.name) && !tag.scan.self_closing {
+                } else if !crate::is_void(&tag.name) && !(tag.scan.self_closing && tag.element.is_some_and(|e| spans.elems[e].foreign)) {
+                    // (La barra de `<b/>` no cierra nada: solo vale en SVG y MathML.)
                     open.push(&tag.name);
                 }
             }
@@ -589,9 +622,9 @@ impl Edits<'_> {
                 return Err(t!(self.unclosed, tag = *tag));
             }
             let breaks = |name: &str| name == "br" || is_block(name);
-            let apart = before.last().is_some_and(|t| t.scan.end == left.len() && breaks(&t.name)) || tags(right)?.first().is_some_and(|t| t.scan.start == 0 && breaks(&t.name));
+            let apart = before.last().is_some_and(|t| t.scan.end == left.len() && breaks(&t.name)) || after.first().is_some_and(|t| t.scan.start == 0 && breaks(&t.name));
             let sep = if apart { "" } else { "<br>" };
-            self.elements += self.doc.subtree_len(next.id) as isize - 1 + isize::from(!apart);
+            self.elements += self.size(next.id) as isize - 1 + isize::from(!apart);
             self.out.push((inner.start + left.len()..inner.end, format!("{sep}{right}")));
         }
         self.remove(next.id)?;
@@ -612,7 +645,7 @@ impl Edits<'_> {
                 let (outer, _) = self.closed(cell.id)?;
                 let (tag, text) = if cell.written == 0 { (outer.start..outer.start, String::new()) } else { self.tag_with(cell.id, &[("rowspan", left)])? };
                 let moved = format!("{text}{}", &self.html[tag.end..outer.end]);
-                self.put_cells(sec, row + 1, cell.col, &[moved], self.doc.subtree_len(cell.id))?;
+                self.put_cells(sec, row + 1, cell.col, &[moved], self.size(cell.id))?;
             }
         }
         // La última fila de una sección se la lleva, si no queda nada más escrito en ella.
@@ -852,6 +885,40 @@ mod tests {
         // Tampoco si al combinar quedaría algo abierto que alcanzaría a la otra.
         assert_eq!(run("<table><tr><td><b>a</td><td>b</td></tr></table>", "a", MergeRight).unwrap_err(), missing("b"));
         assert_eq!(run("<table><tr><td><p>a</td><td>b</td></tr></table>", "a", MergeRight).unwrap_err(), missing("p"));
+    }
+
+    /// Recorrer el documento por cada celda dejaba la ventana parada más de un minuto con 5000 filas.
+    #[test]
+    fn long_tables_do_not_walk_the_page_for_every_cell() {
+        use crate::source::tests::POINTER_MAPS;
+        let maps = |rows: usize, op: TableOp| {
+            let doc = Document::parse(&page(&format!("<table><tr><td>x</td><td>y</td></tr>{}</table>", "<tr><td>a</td><td>b</td></tr>".repeat(rows))));
+            let html = doc.to_saved_html().html;
+            let target = cell(&doc, "x");
+            let before = POINTER_MAPS.with(|n| n.get());
+            doc.with_table_op(&html, target, op).unwrap();
+            POINTER_MAPS.with(|n| n.get()) - before
+        };
+        for op in [RowBelow, ColumnRight, DeleteRow, DeleteColumn, MergeRight, MergeDown] {
+            assert_eq!(maps(3, op), maps(40, op), "{op:?}");
+        }
+    }
+
+    #[test]
+    fn spans_are_read_like_a_browser_does() {
+        // Vale el número por el que empieza: la fila ya tenía tres columnas.
+        let t = "<table><tr><td colspan=\"2px\">a</td><td>b</td></tr><tr><td>c</td><td>d</td><td>e</td></tr></table>";
+        assert_eq!(table(t, "a", MergeRight), t.replace("<td colspan=\"2px\">a</td><td>b</td>", "<td colspan=\"3\">a<br>b</td>"));
+        let t = "<table><tr><td rowspan=\" +2.5\">a</td><td>b</td></tr><tr><td>c</td></tr></table>";
+        assert_eq!(table(t, "a", ColumnLeft), t.replace("<tr>", "<tr><td></td>"));
+    }
+
+    #[test]
+    fn a_slash_does_not_close_an_html_tag_when_merging() {
+        let missing = t!("command.table_needs_end_tag", tag = "b");
+        assert_eq!(run("<table><tr><td><b/>a</td><td>b</td></tr></table>", "a", MergeRight).unwrap_err(), missing);
+        let svg = "<table><tr><td><svg><path d=\"M0 0\"/></svg>a</td><td>b</td></tr></table>";
+        assert_eq!(table(svg, "a", MergeRight), svg.replace("<td><svg>", "<td colspan=\"2\"><svg>").replace("a</td><td>b", "a<br>b"));
     }
 
     /// Los textos de la tabla y si está bien cuadrada: sin huecos dobles y con las filas igual de anchas.
