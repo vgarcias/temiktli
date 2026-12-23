@@ -132,7 +132,7 @@ reescriben.
 |---|---|---|---|
 | Revisión HTML + accesibilidad, con correcciones de un clic y contraste | Sí, amplia (`lint.rs`, `Document::lint` y `review`) | Validación básica (`tools.rs:22`) | ✅ Temiktli (la de Zahualli es un subconjunto). La Fase 23 añade las etiquetas que no se cierran, que sobran o que están fuera de sitio, con su línea, solo donde html5ever reparó la página (`tagcheck.rs`) |
 | Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; `clean_up_html` no aporta reglas nuevas (§3.8) |
-| **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Enlaces del sitio, con páginas huérfanas, sobre `relink::scan/resolve` |
+| **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Comprobar enlaces, con páginas huérfanas, sobre `relink::scan/resolve` |
 | Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
 | Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | No | Stubs desactivados ("planned") | ⛔ No migrar |
 
@@ -571,7 +571,7 @@ Detectados al leer el código; la migración los evita:
 | 20 | Lo que llega tarde (texto del código o del lienzo, clics, órdenes) no se aplica a otra página | Hecho (pruebas en `pages.rs`; e2e `selección`) |
 | 21 | Buscar y reemplazar en las pestañas abiertas | Hecho (e2e `buscar`; el reemplazo, con su pregunta nativa, a mano) |
 | 22 | Archivos que no son UTF-8: abrir, editar, guardar y convertir; todo el sitio lee cada archivo en su codificación | Hecho (escenario e2e `codificación`) |
-| 22 | «Reemplazar en el sitio» con archivos que no son UTF-8 (pregunta nativa) | Pendiente de comprobar a mano |
+| 22 | «Reemplazar en el sitio» con archivos que no son UTF-8 (pregunta nativa) | Hecho (Fase 36, e2e `reemplazar-codificación`: compara los bytes de antes y después) |
 | 23 | Anchos de vista 414 y 1280 | Hecho (e2e `zoom`) |
 | 23 | Color para PHP | Hecho (`highlight.test.js`; e2e `tipos`, con un `.php` en Windows-1252) |
 | 23 | Etiquetas mal cerradas en Revisión, con su línea; nota en fragmentos y páginas con código de servidor | Hecho (pruebas de `tagcheck.rs` y `lint.rs`, 3000 páginas generadas y 62 025 reales; e2e `etiquetas`) |
@@ -585,6 +585,7 @@ Detectados al leer el código; la migración los evita:
 | 27 | Teclas F: secciones del panel (las enciende y despliega, nunca las pliega), F4 panel, F5 actualizar, F1 Ayuda, Mayús+F9 Snippets; una sola regla `fkeys.js` en lugar de los F12 repetidos | Hecho (`fkeys.test.js`, pruebas de `main.rs`; e2e `teclas`) |
 | 28 | Propiedades por tipo de elemento: campos con listas y casillas (enlace, imagen, formulario, tabla, celda, medios…), sugerencias de archivos del sitio, «Clases…» con las clases de la página, Formato (`p` ↔ `h1`…`h6` ↔ `pre`, `with_retagged`) y «+ Fila» (`with_row_added`), sin tocar el resto del código | Hecho (`propfields.test.js`, pruebas de `source.rs` y `main.rs`; e2e `propiedades-tipo`) |
 | 29 | Regiones opcionales y repetibles (compatibilidad): leer y bloquear páginas con `InstanceParam` y entradas repetidas; crear y actualizar evaluando parámetros, condiciones `p`/`!p`, repetibles y `@@(p)@@`/`@@(_index)@@`, avisando del contenido que se perdería; lo no admitido se rechaza con la expresión | Hecho (pruebas de `template.rs`; e2e `plantilla-logica`) |
+| 36 | Detalles pendientes de tablas, aplicar plantilla y vista de código; revisión de las traducciones (portugués, el de Brasil; alemán, con «Sie»); acciones de la CI sin Node.js 20 | Hecho (plan `2026-12-23-fase36-pendientes-en-paralelo.md`) |
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;
@@ -677,7 +678,7 @@ línea y ajuste de líneas.
 | Plantillas anidadas (una plantilla hecha desde otra) y exportar el sitio sin marcas de plantilla | No | Opcional |
 | Tablas: combinar y dividir celdas, insertar y quitar columnas | Sí (Fase 34): Edición → Tabla, sobre la celda seleccionada (`table.rs`). Se combina con la vecina, repitiendo; sin seleccionar varias celdas a la vez | ✅ Hecho |
 | Plegar bloques en la vista de código | Sí (Fase 35): flechas junto a los números, Edición → Código y Alt+← / Alt+→ (`fold.js`). HTML, XML, CSS, JS y JSON; no en C#, VB ni PHP, ni los bloques de dentro de un `<style>` o un `<script>` | ✅ Hecho |
-| Revisar todo el sitio (atributos `alt` que faltan, títulos vacíos, etiquetas vacías…) | Por página (Revisión) y enlaces del sitio | Migrar: la revisión de página sobre todas las del sitio, en el formato de «Enlaces del sitio» |
+| Revisar todo el sitio (atributos `alt` que faltan, títulos vacíos, etiquetas vacías…) | Sí (Fase 36): Revisión → Revisar todo el sitio (`fileops::review_site`), en otro hilo: páginas y plantillas con los cambios sin guardar, agrupadas por página, y cada aviso abre su línea. Sin contraste ni elementos de biblioteca; lista hasta 1000 avisos | ✅ Hecho |
 | Pegado especial: solo texto, o con estructura | Pegar copia elementos del propio lienzo | Opcional |
 | Ver en el lienzo el contenido de las inclusiones de servidor (`<!--#include -->`, `include` de PHP) | No: el lienzo no las resuelve | Opcional |
 | Mapas de imagen con zonas dibujadas sobre la imagen | `<map>` y `<area>` se insertan como piezas, sin dibujar | Opcional |
