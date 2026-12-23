@@ -115,7 +115,7 @@
       "new_blank": "Page vierge",
       "new_basic": "Basique : en-tête, contenu et pied de page",
       "new_sidebar": "Deux colonnes avec barre latérale",
-      "new_landing": "Page d'accueil",
+      "new_landing": "Page de destination",
       "recent": "Récents",
       "recent_empty": "Aucun fichier récent",
       "recent_clear": "Vider la liste",
@@ -456,7 +456,7 @@
       "inner_title": "Le code contenu dans cet élément. Appliqué en quittant la zone.",
       "wrap": "Renvoyer à la ligne",
       "wrap_title": "Coupe les lignes longues pour les voir en entier, ou les laisse sur une seule ligne avec défilement",
-      "inner_too_large": "Trop long pour être modifié ici : utilisez la vue code.",
+      "inner_too_large": "Trop long pour être modifié ici : utilisez la vue du code.",
       "delete": "Supprimer l'élément"
     },
     "files": {
@@ -625,8 +625,8 @@
     "delete_folder": "Envoyer le dossier « {path} » à la Corbeille ?\n\nIl contient {files} et {folders}.",
     "delete_file": "Envoyer « {path} » à la Corbeille ?",
     "delete_recoverable": "\nVous pourrez le récupérer depuis la Corbeille.",
-    "delete_breaks": "\n\n{links} dans {files} seront cassés :",
-    "delete_unchecked": "\n\n{files} n'ont pas pu être vérifiés (illisibles comme texte) : ils pourraient pointer ici.",
+    "delete_breaks": "\n\nCela cassera {links} dans {files} :",
+    "delete_unchecked": "\n\nNon vérifiés, car illisibles comme texte : {files}. Des liens pourraient pointer ici.",
     "delete_dirty_one": "\n\n{sheets} avec des modifications non enregistrées sera aussi fermé.",
     "delete_dirty_other": "\n\n{sheets} avec des modifications non enregistrées seront aussi fermés.",
     "rename_title": "Renommer",
@@ -634,9 +634,9 @@
     "rename_what_folder": "le dossier ",
     "rename_what_file": "",
     "rename_links": "\n\nIl y a {links} vers cet élément dans {files} :",
-    "rename_unchecked": "\n\n{unchecked} (illisible comme texte) : il pourrait pointer ici.",
+    "rename_unchecked": "\n\n{unchecked} (lecture comme texte impossible) : un lien vers cet élément est possible.",
     "rename_buttons": "\n\nOui : renommer et mettre à jour les liens.\nNon : renommer sans toucher aux liens (ils seront cassés).\nAnnuler : ne rien faire.",
-    "rename_only_unchecked": "Renommer « {from} » en « {to} » ?\n\nAucun fichier vérifié ne pointe vers lui, mais {unchecked} (illisible comme texte) et pourrait y pointer : ses liens ne seront pas mis à jour.",
+    "rename_only_unchecked": "Renommer « {from} » en « {to} » ?\n\nAucun fichier vérifié ne pointe vers lui, mais {unchecked} (lecture comme texte impossible). Un lien est possible ; il ne serait pas mis à jour.",
     "extension_title": "Changer l'extension",
     "extension_text": "Vous allez changer l'extension de « {name} » : de {from} à {to}.\n\nCela change le type de fichier et il pourrait ne plus s'ouvrir avec le même programme. Continuer ?",
     "extension_none": "sans extension",
@@ -656,7 +656,7 @@
     "ui_scale_title": "Agrandit ou réduit toute l’interface",
     "canvas_zoom": "Zoom du canevas",
     "canvas_zoom_title": "Zoom de la page modifiée, sans la changer",
-    "code_first": "Code d’abord",
+    "code_first": "Code en premier",
     "code_first_title": "Dans la vue partagée, le code passe avant le canevas : au-dessus ou à sa gauche",
     "language_files": "Fichiers de langue",
     "language_files_title": "Ajoutez ou corrigez des langues avec des fichiers dans le dossier des langues (ils sont lus au démarrage de Temiktli)",
@@ -793,7 +793,7 @@
     "piece_code_only": "⚠ Cet élément s'insère depuis la vue du code",
     "piece_bad_date": "⚠ Impossible de lire la date du jour : rien n'a été inséré",
     "piece_needs_selection": "⚠ Sélectionnez l'élément à envelopper avec « {name} »",
-    "externalize_not_js": "⚠ «{path}» n’est pas un fichier .js : le script ne peut aller que dans un fichier JavaScript",
+    "externalize_not_js": "⚠ « {path} » n’est pas un fichier .js : le script ne peut aller que dans un fichier JavaScript",
     "preview_opened": " · ouverte dans le navigateur",
     "preview_failed": " · ⚠ impossible d'ouvrir le navigateur ({error})",
     "preview_template": "⚠ Un modèle ne s'ouvre pas dans le navigateur : créez une page à partir de lui",
@@ -901,7 +901,7 @@
 
     "copy_select": "⚠ Sélectionnez un élément pour le copier",
     "copy_forbidden": "⚠ Impossible de copier <{tag}>",
-    "copied": "Copié <{tag}>",
+    "copied": "<{tag}> copié",
     "element_not_located": "⚠ Impossible de localiser l'élément dans le code",
     "nothing_to_paste": "Rien à coller : copiez d'abord un élément",
     "paste_select": "⚠ Sélectionnez un élément : le collage se fait juste après lui",
@@ -972,7 +972,7 @@
     "no_body": "⚠ Le document n'a pas de <body>",
 
     "clean_nothing": "Nettoyage : rien à nettoyer dans {scope}",
-    "clean_done": "Nettoyage de {scope} : {report} (Ctrl+Z pour annuler)",
+    "clean_done": "Nettoyage terminé dans {scope} : {report} (Ctrl+Z pour annuler)",
     "clean_scope_document": "le document",
     "clean_scope_selection": "l'élément sélectionné",
     "reformat_nothing": "{done} : rien à changer",
@@ -1024,9 +1024,9 @@
 
   "step": {
     "indent_css": "Indenter le CSS",
-    "minify_css": "Minifier le CSS",
+    "minify_css": "Réduire le CSS",
     "indent_json": "Indenter le JSON",
-    "minify_json": "Minifier le JSON",
+    "minify_json": "Réduire le JSON",
     "replace_in_tabs": "Remplacer dans les onglets ouverts",
     "duplicate": "Dupliquer : {tag}",
     "wrap": "Envelopper dans un div : {tag}",
@@ -1037,7 +1037,7 @@
     "reload_disk": "Recharger depuis le disque",
     "clean_html": "Nettoyer le HTML",
     "indent_html": "Indenter le HTML",
-    "minify_html": "Minifier le HTML",
+    "minify_html": "Réduire le HTML",
     "fix_issue": "Corriger : {issue}",
     "page_props": "Propriétés de la page",
     "add_style_block": "Ajouter un bloc de style",
@@ -1052,8 +1052,8 @@
     "detach_template": "Détacher de {file}",
     "apply_template": "Appliquer {file}",
     "paste": "Coller",
-    "insert_snippet": "Insérer un fragment : {name}",
-    "insert_piece": "Insérer une pièce : {name}",
+    "insert_snippet": "Insérer un snippet : {name}",
+    "insert_piece": "Insérer un élément : {name}",
     "insert_csv_table": "Insérer un tableau CSV",
     "externalize_script": "Externaliser le script",
     "set_inner_html": "Modifier le HTML intérieur",
@@ -1102,7 +1102,7 @@
     "head_only": "<{child}> ne va que dans <head>",
     "parent_accepts": "<{parent}> n'accepte que {list}",
     "html_children": "<html> ne contient que <head> et <body>",
-    "head_children": "<head> n'accepte que titre, meta, liens, styles et scripts",
+    "head_children": "<head> n'accepte que title, meta, liens, styles et scripts",
     "child_goes_inside": "<{child}> va dans {list}",
     "text_only_parent": "<{parent}> n'accepte que du texte et des éléments en ligne, pas <{child}>",
     "element_gone": "L'élément n'existe plus",
@@ -1369,7 +1369,7 @@
         "desc": "Va dans le <head>"
       },
       "viewport": {
-        "name": "Zone d'affichage",
+        "name": "Viewport",
         "desc": "Va dans le <head>"
       },
       "script": {
@@ -1530,17 +1530,17 @@
     },
     "templates": {
       "editable": {
-        "name": "Zone modifiable",
+        "name": "Région modifiable",
         "desc": "Partie d'un modèle que les pages peuvent modifier"
       },
       "optional": {
-        "name": "Zone facultative"
+        "name": "Région facultative"
       },
       "repeat": {
-        "name": "Zone répétée"
+        "name": "Région répétée"
       },
       "editable_optional": {
-        "name": "Zone facultative modifiable"
+        "name": "Région facultative modifiable"
       },
       "repeating_table": {
         "name": "Tableau répété"
