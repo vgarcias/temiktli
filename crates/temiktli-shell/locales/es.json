@@ -87,6 +87,7 @@
     "file": {
       "save_all": "Guardar todo",
       "preferences": "Preferencias…",
+      "compare": "Comparar…",
       "preview": "Vista previa en el navegador",
       "preview_title": "Guarda la página y la abre en el navegador predeterminado, con sus scripts funcionando",
       "preview_title_template": "Una plantilla no se abre en el navegador: crea una página desde ella",
@@ -730,6 +731,11 @@
     "no_storage": "No hay dónde guardar las preferencias: los cambios solo se aplican en esta sesión."
   },
 
+  "tool": {
+    "diff": {
+      "title": "Comparar"
+    }
+  },
   "format": {
     "unclosed_brace": "la llave de la línea {line} no se cierra",
     "extra_brace": "la llave de la línea {line} no cierra nada",
@@ -765,6 +771,7 @@
     "section_shown": "La sección «{section}» estaba oculta: se vuelve a mostrar",
     "refreshed": "Actualizado: archivos del sitio y lienzo",
     "prefs_window_failed": "⚠ No se pudo abrir la ventana Preferencias: {error}",
+    "tool_window_failed": "⚠ No se pudo abrir la ventana: {error}",
     "prefs_no_storage": "⚠ No hay dónde guardar las preferencias: solo se aplican en esta sesión",
     "prefs_save_failed": "⚠ No se pudieron guardar las preferencias: {error}",
     "piece_region_panel": "⚠ Las regiones editables se crean desde el panel Insertar, donde se les da nombre",

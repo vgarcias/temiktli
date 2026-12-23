@@ -87,6 +87,7 @@
     "file": {
       "save_all": "Save all",
       "preferences": "Preferences…",
+      "compare": "Compare…",
       "preview": "Preview in browser",
       "preview_title": "Saves the page and opens it in the default browser, with its scripts running",
       "preview_title_template": "A template does not open in the browser: create a page from it",
@@ -730,6 +731,11 @@
     "no_storage": "Nowhere to save the preferences: changes only apply to this session."
   },
 
+  "tool": {
+    "diff": {
+      "title": "Compare"
+    }
+  },
   "format": {
     "unclosed_brace": "the brace on line {line} is never closed",
     "extra_brace": "the brace on line {line} closes nothing",
@@ -765,6 +771,7 @@
     "section_shown": "The \"{section}\" section was hidden: it is shown again",
     "refreshed": "Refreshed: site files and canvas",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",
+    "tool_window_failed": "⚠ Could not open the window: {error}",
     "prefs_no_storage": "⚠ Nowhere to save the preferences: they only apply to this session",
     "prefs_save_failed": "⚠ Could not save the preferences: {error}",
     "piece_region_panel": "⚠ Editable regions are created from the Insert panel, where you give them a name",

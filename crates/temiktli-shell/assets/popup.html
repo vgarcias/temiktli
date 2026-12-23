@@ -202,6 +202,9 @@
     <!-- Las plantillas las manda Rust al pedirlas (ver `applyForm`); el formulario sale debajo. -->
     <button class="item" id="i-tpl-apply"><span class="grow" data-i18n="menu.file.apply_template"></span></button>
     <div class="rule"></div>
+    <!-- Ventanas de herramienta (ver `tools.rs`). -->
+    <button class="item" data-tool="diff"><span class="grow" data-i18n="menu.file.compare"></span></button>
+    <div class="rule"></div>
     <button class="item" data-msg="OpenPreferences"><span class="grow" data-i18n="menu.file.preferences"></span><kbd>Ctrl+,</kbd></button>
     <div class="rule"></div>
     <button class="item" data-msg="CloseDocument" data-i18n-title="menu.file.close_title"><span class="grow" data-i18n="menu.file.close"></span></button>
@@ -413,6 +416,8 @@
   // aparece con el menú todavía encima.
   document.querySelectorAll('[data-msg]').forEach((b) =>
     b.addEventListener('click', () => { close(); send({ type: b.dataset.msg }); }));
+  document.querySelectorAll('[data-tool]').forEach((b) =>
+    b.addEventListener('click', () => { close(); send({ type: 'OpenTool', tool: b.dataset.tool }); }));
   // Edición → Código: Rust devuelve el foco a la vista de código y ejecuta allí el comando.
   document.querySelectorAll('[data-code]').forEach((b) =>
     b.addEventListener('click', () => { close(); send({ type: 'CodeCommand', name: b.dataset.code }); }));

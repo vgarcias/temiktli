@@ -7,6 +7,7 @@
 
 mod accent;
 mod backups;
+mod compare;
 mod config;
 mod disk;
 mod encoding;
@@ -17,11 +18,13 @@ mod pages;
 mod pieces;
 mod recent;
 mod relink;
+mod sass;
 mod saving;
 mod site;
 mod snippets;
 mod starters;
 mod tabs;
+mod tools;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -1645,6 +1648,11 @@ struct App {
     prefs_view: Option<WebView>,
     /// Alguien pidió abrir la ventana Preferencias: lo lee y lo limpia el bucle de eventos.
     want_prefs_window: bool,
+    /// Las ventanas de herramienta abiertas y las que se han pedido abrir (ver `tools.rs`).
+    tools: Vec<tools::ToolView>,
+    want_tools: Vec<&'static str>,
+    /// Lo que enseña la ventana «Comparar».
+    diff: Option<(compare::DiffSide, compare::DiffSide)>,
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
     /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
     prefs_save_warned: bool,
@@ -2255,7 +2263,7 @@ impl App {
         // El tema y el acento de la aplicación, en cada vista propia. El lienzo solo recibe el acento
         // de la selección: la página del usuario no cambia de tema.
         let theme = accent::theme_js(&self.prefs);
-        for view in [&self.panel, &self.toolbar, &self.code, &self.popup].into_iter().chain(self.prefs_view.as_ref()) {
+        for view in [&self.panel, &self.toolbar, &self.code, &self.popup].into_iter().chain(self.prefs_view.as_ref()).chain(self.tools.iter().map(|t| &t.view)) {
             eval(view, &theme);
         }
         eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
@@ -2266,7 +2274,7 @@ impl App {
     /// lienzo. El zoom nativo del teclado sigue apagado.
     fn apply_zoom(&self) {
         let ui = self.prefs.ui_factor();
-        for view in [&self.panel, &self.toolbar, &self.code, &self.popup].into_iter().chain(self.prefs_view.as_ref()) {
+        for view in [&self.panel, &self.toolbar, &self.code, &self.popup].into_iter().chain(self.prefs_view.as_ref()).chain(self.tools.iter().map(|t| &t.view)) {
             let _ = view.zoom(ui);
         }
         let _ = self.canvas.zoom(self.prefs.zoom_factor());
@@ -2284,6 +2292,9 @@ impl App {
         self.synced_windows = Some(key);
         let ui = self.prefs.ui_factor();
         let theme = window_theme(&self.prefs);
+        for tool in &self.tools {
+            tool.window.set_theme(theme);
+        }
         for (w, base) in [(Some(main), main_min_logical(linked_row)), (prefs_window, PREFS_MIN_LOGICAL)] {
             let Some(w) = w else { continue };
             let min = capped_min_size(base, ui, screen_size(w), w.scale_factor());
@@ -5806,6 +5817,10 @@ impl App {
                 self.want_prefs_window = true;
             }
             FromWebview::ClosePreferences => self.prefs_view = None,
+            FromWebview::OpenTool { tool } => self.open_tool(&tool),
+            FromWebview::CloseTool { tool } => self.close_tool(&tool),
+            FromWebview::Tool { tool, msg } => self.tool_msg(&tool, msg),
+            FromWebview::ToolDone { tool, run, msg } => self.tool_done(&tool, run, msg),
             FromWebview::LegacyPrefs { wrap, auto_review } => {
                 if merge_legacy(&mut self.prefs, wrap, auto_review) {
                     self.auto_review = self.prefs.review_on_save();
@@ -10815,6 +10830,10 @@ fn canvas_message(body: &str) -> Result<FromWebview, serde_json::Error> {
         v: Option<u32>,
     }
     let msg = serde_json::from_str(body)?;
+    // La página que se edita no es de fiar: no manda en las ventanas de herramienta.
+    if matches!(msg, FromWebview::OpenTool { .. } | FromWebview::CloseTool { .. } | FromWebview::Tool { .. }) {
+        return Err(serde::de::Error::custom("no es un mensaje del lienzo"));
+    }
     Ok(match serde_json::from_str::<Load>(body)?.v {
         Some(v) => FromWebview::FromCanvas { v, msg: Box::new(msg) },
         None => msg,
@@ -10885,12 +10904,24 @@ fn prefs_placement(
     main: ((i32, i32), (u32, u32)),
     area: Option<(i32, i32, i32, i32)>,
 ) -> (LogicalSize<f64>, LogicalSize<f64>, (i32, i32)) {
+    window_placement((720.0, 520.0), PREFS_MIN_LOGICAL, ui, scale, main, area)
+}
+
+/// Lo mismo para cualquier ventana propia, con su tamaño de siempre y su mínimo.
+fn window_placement(
+    usual: (f64, f64),
+    min: (f64, f64),
+    ui: f64,
+    scale: f64,
+    main: ((i32, i32), (u32, u32)),
+    area: Option<(i32, i32, i32, i32)>,
+) -> (LogicalSize<f64>, LogicalSize<f64>, (i32, i32)) {
     let screen = area.map(|a| ((a.2 - a.0) as u32, (a.3 - a.1) as u32));
     // Con la escala alta el mínimo escalado supera los 720 × 520: ya nace con él, para que
     // `sync_windows` no la agrande después (y la mueva).
-    let min = capped_min_size(PREFS_MIN_LOGICAL, ui, screen, scale);
+    let min = capped_min_size(min, ui, screen, scale);
     // Los 720 × 520 de siempre, recortados (como el mínimo) a lo que cabe en el área.
-    let usual = capped_min_size((720.0, 520.0), 1.0, screen, scale);
+    let usual = capped_min_size(usual, 1.0, screen, scale);
     let size = LogicalSize::new(usual.width.max(min.width), usual.height.max(min.height));
     // Centrada sobre la principal (con varios monitores las coordenadas pueden ser negativas),
     // pero dentro del monitor de la principal: si esta se sale por un borde, Preferencias no. La
@@ -11186,6 +11217,9 @@ fn run() -> wry::Result<()> {
         prefs: cfg.prefs.clone(),
         prefs_view: None,
         want_prefs_window: false,
+        tools: Vec::new(),
+        want_tools: Vec::new(),
+        diff: None,
         prefs_save_warned: false,
         pending_focus: None,
         zoom_save_due: None,
@@ -11222,6 +11256,7 @@ fn run() -> wry::Result<()> {
                 if std::mem::take(&mut app.want_prefs_window) {
                     show_prefs_window(&mut app, &mut prefs_window, &window, target, &prefs_proxy);
                 }
+                tools::show_tools(&mut app, &window, target, &prefs_proxy);
                 window.set_title(&app.title());
                 app.sync_windows(&window, prefs_window.as_ref());
                 app.relayout(&window);
@@ -11229,7 +11264,10 @@ fn run() -> wry::Result<()> {
             }
             // La ✕ de la ventana Preferencias la cierra; nada más de ella toca la principal.
             Event::WindowEvent { window_id, event, .. } if window_id != main_id => {
-                if matches!(event, WindowEvent::CloseRequested) {
+                if !matches!(event, WindowEvent::CloseRequested) {
+                } else if app.tools.iter().any(|t| t.window.id() == window_id) {
+                    app.tools.retain(|t| t.window.id() != window_id);
+                } else {
                     app.prefs_view = None;
                     prefs_window = None;
                     app.forget_prefs_window();

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>/*I18N_JS*/</script>
+<title data-i18n="tool.diff.title"></title>
+<style>/*THEME_CSS*/</style>
+<style>/*TOOL_CSS*/</style>
+</head>
+<body data-tool="diff">
+<main></main>
+<div id="notice" role="status"></div>
+<script>/*TOOL_JS*/</script>
+<script>
+(function () {
+  'use strict';
+  window.__tool = { update(data) { document.getElementById('notice').textContent = (data && data.notice) || ''; } };
+  window.toolSend({ op: 'ready' });
+})();
+</script>
+</body>
+</html>

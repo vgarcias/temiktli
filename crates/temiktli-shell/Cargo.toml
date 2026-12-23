@@ -10,6 +10,7 @@ edition = "2024"
 [dependencies]
 dirs = "6"
 encoding_rs = "0.8"
+grass = { version = "0.13", default-features = false }
 rfd = "0.17.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

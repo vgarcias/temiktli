@@ -393,6 +393,7 @@ impl App {
         if shown && self.auto_review && !self.page.path.as_deref().is_some_and(is_library_item) {
             self.review_after_save();
         }
+        self.after_saved(&target);
         true
     }
 
@@ -419,6 +420,7 @@ impl App {
                 let tab = &self.text_files[i];
                 let mismatch = mismatch_note(&path, &tab.text, tab.encoding);
                 self.status = format!("{}{}{mismatch}", t!("status.saved", path = path.display()), kept_note(kept.as_ref()));
+                self.after_saved(&path);
                 true
             }
             Err(e) => {

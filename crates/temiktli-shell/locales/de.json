@@ -87,6 +87,7 @@
     "file": {
       "save_all": "Alle speichern",
       "preferences": "Einstellungen…",
+      "compare": "Vergleichen…",
       "preview": "Vorschau im Browser",
       "preview_title": "Speichert die Seite und öffnet sie im Standardbrowser, mit laufenden Skripten",
       "preview_title_template": "Eine Vorlage öffnet sich nicht im Browser: Erstellen Sie eine Seite daraus",
@@ -730,6 +731,11 @@
     "no_storage": "Kein Speicherort für die Einstellungen: Änderungen gelten nur für diese Sitzung."
   },
 
+  "tool": {
+    "diff": {
+      "title": "Vergleichen"
+    }
+  },
   "format": {
     "unclosed_brace": "die Klammer in Zeile {line} wird nicht geschlossen",
     "extra_brace": "die Klammer in Zeile {line} schließt nichts",
@@ -765,6 +771,7 @@
     "section_shown": "Der Abschnitt „{section}“ war ausgeblendet: er wird wieder angezeigt",
     "refreshed": "Aktualisiert: Dateien der Website und Arbeitsfläche",
     "prefs_window_failed": "⚠ Das Fenster „Einstellungen“ konnte nicht geöffnet werden: {error}",
+    "tool_window_failed": "⚠ Das Fenster konnte nicht geöffnet werden: {error}",
     "prefs_no_storage": "⚠ Kein Speicherort für die Einstellungen: gelten nur für diese Sitzung",
     "prefs_save_failed": "⚠ Die Einstellungen konnten nicht gespeichert werden: {error}",
     "piece_region_panel": "⚠ Bearbeitbare Bereiche werden im Bedienfeld „Einfügen“ angelegt, dort vergibt man ihren Namen",

@@ -263,6 +263,14 @@ pub enum FromWebview {
     OpenLanguagesFolder,
     /// Abre la ventana Preferencias.
     OpenPreferences,
+    /// Abre la ventana de una herramienta (`tools::TOOLS`) o la trae al frente.
+    OpenTool { tool: String },
+    CloseTool { tool: String },
+    /// Un mensaje de la ventana de una herramienta: lo entiende el archivo de cada una.
+    Tool { tool: String, msg: serde_json::Value },
+    /// Lo que devuelve el hilo de trabajo de una herramienta. Nunca llega de una página.
+    #[serde(skip)]
+    ToolDone { tool: String, run: u64, msg: serde_json::Value },
     /// La ventana Preferencias se cerró.
     ClosePreferences,
     /// Lo que la vista de código guardaba antes en `localStorage`; solo se usa si `Prefs` aún

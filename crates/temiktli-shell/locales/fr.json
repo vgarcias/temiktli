@@ -87,6 +87,7 @@
     "file": {
       "save_all": "Tout enregistrer",
       "preferences": "Préférences…",
+      "compare": "Comparer…",
       "preview": "Aperçu dans le navigateur",
       "preview_title": "Enregistre la page et l'ouvre dans le navigateur par défaut, avec ses scripts actifs",
       "preview_title_template": "Un modèle ne s'ouvre pas dans le navigateur : créez une page à partir de lui",
@@ -730,6 +731,11 @@
     "no_storage": "Aucun endroit où enregistrer les préférences : les changements ne valent que pour cette session."
   },
 
+  "tool": {
+    "diff": {
+      "title": "Comparer"
+    }
+  },
   "format": {
     "unclosed_brace": "l’accolade de la ligne {line} n’est pas fermée",
     "extra_brace": "l’accolade de la ligne {line} ne ferme rien",
@@ -765,6 +771,7 @@
     "section_shown": "La section « {section} » était masquée : elle est de nouveau affichée",
     "refreshed": "Actualisé : fichiers du site et canevas",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",
+    "tool_window_failed": "⚠ Impossible d’ouvrir la fenêtre : {error}",
     "prefs_no_storage": "⚠ Aucun endroit où enregistrer les préférences : elles ne s’appliquent qu’à cette session",
     "prefs_save_failed": "⚠ Impossible d'enregistrer les préférences : {error}",
     "piece_region_panel": "⚠ Les régions modifiables se créent depuis le panneau Insérer, où on leur donne un nom",

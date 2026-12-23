@@ -87,6 +87,7 @@
     "file": {
       "save_all": "Zapisz wszystko",
       "preferences": "Preferencje…",
+      "compare": "Porównaj…",
       "preview": "Podgląd w przeglądarce",
       "preview_title": "Zapisuje stronę i otwiera ją w domyślnej przeglądarce, z działającymi skryptami",
       "preview_title_template": "Szablon nie otwiera się w przeglądarce: utwórz z niego stronę",
@@ -747,6 +748,11 @@
     "no_storage": "Brak miejsca na zapis ustawień: zmiany obowiązują tylko w tej sesji."
   },
 
+  "tool": {
+    "diff": {
+      "title": "Porównaj"
+    }
+  },
   "format": {
     "unclosed_brace": "nawias klamrowy w wierszu {line} nie jest zamknięty",
     "extra_brace": "nawias klamrowy w wierszu {line} niczego nie zamyka",
@@ -782,6 +788,7 @@
     "section_shown": "Sekcja „{section}” była ukryta: pokazuję ją ponownie",
     "refreshed": "Odświeżono: pliki witryny i obszar roboczy",
     "prefs_window_failed": "⚠ Nie udało się otworzyć okna Preferencje: {error}",
+    "tool_window_failed": "⚠ Nie udało się otworzyć okna: {error}",
     "prefs_no_storage": "⚠ Brak miejsca na zapis ustawień: obowiązują tylko w tej sesji",
     "prefs_save_failed": "⚠ Nie udało się zapisać ustawień: {error}",
     "piece_region_panel": "⚠ Regiony edytowalne tworzy się w panelu Wstaw, gdzie nadaje się im nazwę",

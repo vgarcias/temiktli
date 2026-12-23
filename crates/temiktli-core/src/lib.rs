@@ -24,6 +24,7 @@ mod source;
 mod spanparse;
 mod tagcheck;
 mod tags;
+pub mod diff;
 pub mod table;
 pub mod template;
 

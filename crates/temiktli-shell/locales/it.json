@@ -87,6 +87,7 @@
     "file": {
       "save_all": "Salva tutto",
       "preferences": "Preferenze…",
+      "compare": "Confronta…",
       "preview": "Anteprima nel browser",
       "preview_title": "Salva la pagina e la apre nel browser predefinito, con gli script attivi",
       "preview_title_template": "Un modello non si apre nel browser: crea una pagina da esso",
@@ -730,6 +731,11 @@
     "no_storage": "Nessun posto dove salvare le preferenze: le modifiche valgono solo per questa sessione."
   },
 
+  "tool": {
+    "diff": {
+      "title": "Confronta"
+    }
+  },
   "format": {
     "unclosed_brace": "la graffa della riga {line} non viene chiusa",
     "extra_brace": "la graffa della riga {line} non chiude nulla",
@@ -765,6 +771,7 @@
     "section_shown": "La sezione «{section}» era nascosta: viene mostrata di nuovo",
     "refreshed": "Aggiornato: file del sito e area di lavoro",
     "prefs_window_failed": "⚠ Impossibile aprire la finestra Preferenze: {error}",
+    "tool_window_failed": "⚠ Impossibile aprire la finestra: {error}",
     "prefs_no_storage": "⚠ Nessun posto dove salvare le preferenze: valgono solo per questa sessione",
     "prefs_save_failed": "⚠ Impossibile salvare le preferenze: {error}",
     "piece_region_panel": "⚠ Le regioni modificabili si creano dal pannello Inserisci, dove si dà loro un nome",
