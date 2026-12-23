@@ -1771,7 +1771,7 @@ async function scenarioBackups(root) {
     await s.code.keyboard.press('Control+S');
     ok('guardar una página deja su original en la carpeta de copias', await until(() => (read(page) || '').includes('<!-- uno -->') && read(copyOf(page)) === ORIG, 5000), JSON.stringify([copyOf(page), read(copyOf(page))]));
     ok('…y ninguna .bak a su lado', !fs.existsSync(page + '.bak'));
-    ok('la barra de estado dice dónde quedó el original', /original en la carpeta de copias/.test(await status()), await status());
+    ok('la barra de estado dice dónde quedó el original', await until(async () => /original en la carpeta de copias/.test(await status()), 4000), await status());
     await write('<!-- dos -->\n');
     await s.code.keyboard.press('Control+S');
     const second = await until(() => (read(page) || '').includes('<!-- dos -->'), 5000);
