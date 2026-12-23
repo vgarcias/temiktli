@@ -3692,10 +3692,8 @@ async function scenarioPreferences(root) {
     await setPref(pw, 'code_font_size', 18);
     ok('letra 18: el cuadro de código la usa', !!(await until(async () => (await style('fontSize')) === '18px', 4000)), await style('fontSize'));
     await s.code.evaluate(() => { const ta = document.getElementById('src'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });
-    await s.code.keyboard.type('<d');
-    const popup = await until(() => s.code.evaluate(() => !document.getElementById('ac').hidden), 3000);
     // La posición real del texto escrito (en la capa de colores), respecto del editor.
-    const where = await s.code.evaluate(() => {
+    const measure = () => s.code.evaluate(() => {
       const ed = document.querySelector('.editor').getBoundingClientRect();
       const walker = document.createTreeWalker(document.getElementById('hlc'), NodeFilter.SHOW_TEXT);
       let last = null;
@@ -3707,14 +3705,24 @@ async function scenarioPreferences(root) {
       const box = r.getBoundingClientRect();
       const ac = document.getElementById('ac');
       return { textRight: box.right - ed.left, textMid: (box.top + box.bottom) / 2 - ed.top,
-        acLeft: parseFloat(ac.style.left), acTop: parseFloat(ac.style.top), acH: ac.offsetHeight, lineH: Math.round(18 * 20 / 13) };
+        acLeft: parseFloat(ac.style.left), acTop: parseFloat(ac.style.top), acH: ac.offsetHeight, lineH: Math.round(18 * 20 / 13), open: !ac.hidden };
     });
     // Bajo la línea del cursor (su borde inferior está media línea bajo el centro del texto) o, si no
     // cabe, encima: el borde inferior de la lista queda media línea sobre ese centro.
-    const below = Math.abs(where.acTop - (where.textMid + where.lineH / 2)) < 4;
-    const above = Math.abs(where.acTop + where.acH - (where.textMid - where.lineH / 2)) < 4;
-    ok('letra 18: la lista de sugerencias queda junto al cursor, a menos de 4 px', popup
-      && Math.abs(where.acLeft - where.textRight) < 4 && (below || above), JSON.stringify(where));
+    const near = (w) => w.open && Math.abs(w.acLeft - w.textRight) < 4
+      && (Math.abs(w.acTop - (w.textMid + w.lineH / 2)) < 4 || Math.abs(w.acTop + w.acH - (w.textMid - w.lineH / 2)) < 4);
+    // La línea del cursor no se ve entera: al escribir, el código se desplaza y su `scroll` llega después
+    // de abrirse la lista. Por eso se mide pasado un momento.
+    await s.code.keyboard.type('<');
+    await sleep(400);
+    let where = await measure();
+    ok('letra 18: si al escribir se desplaza el código, la lista sigue abierta y junto al cursor', near(where), JSON.stringify(where));
+    await s.code.keyboard.type('d');
+    await sleep(400);
+    where = await measure();
+    ok('letra 18: la lista de sugerencias queda junto al cursor, a menos de 4 px', near(where), JSON.stringify(where));
+    await s.code.evaluate(() => { document.getElementById('src').scrollTop = 0; });
+    ok('…y se cierra si el cursor deja de verse', await until(() => s.code.evaluate(() => document.getElementById('ac').hidden), 2000));
     await s.code.keyboard.press('Escape');
     // 5. Cambiar una opción no toca el texto ni la selección.
     await s.code.keyboard.type('abc');

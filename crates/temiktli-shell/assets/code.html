@@ -340,7 +340,7 @@
     mkc.style.transform = move;
     gn.style.transform = 'translateY(' + -ta.scrollTop + 'px)';
   }
-  ta.addEventListener('scroll', () => { scrollSync(); hidePopup(); });
+  ta.addEventListener('scroll', () => { scrollSync(); followPopup(); });
 
   function setState(text, busy) {
     state.textContent = text;
@@ -412,12 +412,29 @@
     sel = 0;
     ac.hidden = false;
     renderPopup();
-    // Bajo el cursor; si no cabe, encima.
+    placePopup();
+  }
+
+  // Al desplazarse el código, la lista sigue al cursor, y se cierra si este deja de verse. No basta con
+  // cerrarla: si lo escrito desplaza el código, el aviso llega cuando la lista ya se ha abierto.
+  function followPopup() {
+    if (ac.hidden) return;
+    const { x, y } = caretXY(ta.selectionStart);
+    if (y <= 0 || y - LINE_H >= ta.clientHeight || x < 0 || x > ta.clientWidth) hidePopup();
+    else placePopup();
+  }
+
+  function placePopup() {
+    // Bajo el cursor; si no cabe, encima. Si no cabe en ninguno, donde haya más sitio y con ese alto (se
+    // desplaza por dentro): no tapa la línea que se está escribiendo.
     const { x, y } = caretXY(ta.selectionStart);
     const box = ta.getBoundingClientRect();
+    ac.style.maxHeight = '';
+    const above = y - LINE_H, below = box.height - y;
+    if (ac.offsetHeight > Math.max(above, below)) ac.style.maxHeight = Math.max(above, below, LINE_H) + 'px';
     const h = ac.offsetHeight, w = ac.offsetWidth;
     ac.style.left = Math.max(0, Math.min(x, box.width - w - 4)) + 'px';
-    ac.style.top = (y + h > box.height ? Math.max(0, y - LINE_H - h) : y) + 'px';
+    ac.style.top = (h > below ? Math.max(0, above - h) : y) + 'px';
   }
 
   function accept(it) {
