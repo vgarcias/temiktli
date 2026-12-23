@@ -194,6 +194,9 @@
 /*FOLD_JS*/
 </script>
 <script>
+/*CODEWIN_JS*/
+</script>
+<script>
 (function () {
   const { t, tn } = window.__i18n;
   window.__i18n.apply(document);
@@ -328,10 +331,11 @@
     const nums = doc.folds.length ? F.lineNumbers(doc) : null;
     const starts = new Set(blockList.map((b) => b.first + 1));
     const marks = document.createDocumentFragment();
-    let s = '', at = 0, k = 0;
+    let at = 0, k = 0;
+    arrows = [];
     lines.forEach((line, i) => {
       const end = at + line.length, folded = k < doc.folds.length && doc.folds[k].at === end;
-      s += (folded ? '▸' : starts.has(nums ? nums[i] : i + 1) ? '▾' : ' ') + '\n' + (wrapOn ? '\n'.repeat(rows[i] - 1) : '');
+      arrows.push(folded ? '▸' : starts.has(nums ? nums[i] : i + 1) ? '▾' : ' ');
       if (folded) {
         const b = document.createElement('button');
         const p = lineEnd(line, i);
@@ -348,7 +352,8 @@
       }
       at = end + 1;
     });
-    ga.textContent = s;
+    if (win) { if (win.text === ta.value) paintWindow(); }   // si no, viene un `paint` detrás
+    else ga.textContent = perRow(arrows, 0, arrows.length - 1);
     fm.replaceChildren(marks);
   }
   // Dónde acaba la línea visible `i`, en coordenadas del contenido.
@@ -369,8 +374,9 @@
   ga.addEventListener('mousedown', (e) => e.preventDefault());
   ga.addEventListener('click', (e) => {
     const y = e.clientY - ga.getBoundingClientRect().top;
-    let i = Math.floor(y / LINE_H);
-    if (wrapOn) { i = tops.length - 1; while (i > 0 && tops[i] > y) i--; }
+    const above = win ? win.first : 0;   // la columna puede empezar más abajo que el texto
+    let i = above + Math.floor(y / LINE_H);
+    if (wrapOn) { i = tops.length - 1; while (i > 0 && tops[i] - tops[above] > y) i--; }
     const end = doc.visible.split('\n').slice(0, i + 1).join('\n').length;
     ta.focus({ preventScroll: true });
     if (doc.folds.some((f) => f.at === end)) { setDoc(F.unfoldAt(doc, end)); return; }
@@ -405,6 +411,8 @@
 
   // ---------- Colores y números de línea ----------
   let lastLines = 0;
+  let arrows = [];      // la flecha de plegar de cada línea visible, o un espacio
+  const CW = window.codeWin;
 
   // ---------- Preferencias ----------
   // Lo último que mandó Rust (`Prefs` entero: la casilla de ajuste de línea lo devuelve tal cual).
@@ -423,22 +431,35 @@
   let tops = [];        // y (px, sin el relleno superior) de cada línea del texto
   let rows = [];        // filas de pantalla de cada línea
   let mirrorValue = null, mirrorWidth = 0;
+  let mirrorLines = [], heights = [], mirrorSig = '';
 
+  // Solo se vuelven a repartir y a medir las líneas que han cambiado, salvo que cambie el ancho o la letra.
   function measure() {
     mirrorWidth = ta.clientWidth;
     mirrorValue = ta.value;
+    const sig = [mirrorWidth, LINE_H, TAB, P.code_font_size, window.devicePixelRatio].join();
+    const next = mirrorValue.split('\n');
+    if (sig !== mirrorSig) { mirrorSig = sig; mirrorLines = []; heights = []; mirror.replaceChildren(); }
     mirror.style.width = Math.max(40, mirrorWidth - PAD_L * 2) + 'px';
+    const { from, oldTo, newTo } = CW.changed(mirrorLines, next);
     const frag = document.createDocumentFragment();
-    for (const line of mirrorValue.split('\n')) {
+    for (const line of next.slice(from, newTo)) {
       const d = document.createElement('div');
       d.textContent = line === '' ? '​' : line; // una línea vacía también ocupa una fila
       frag.append(d);
     }
-    mirror.replaceChildren(frag);
+    const fresh = [...frag.children];
+    if (oldTo > from) {
+      const gone = document.createRange();
+      gone.setStart(mirror, from); gone.setEnd(mirror, oldTo);
+      gone.deleteContents();
+    }
+    mirror.insertBefore(frag, mirror.childNodes[from] || null);
+    heights = heights.slice(0, from).concat(fresh.map((d) => Math.max(LINE_H, d.getBoundingClientRect().height)), heights.slice(oldTo));
+    mirrorLines = next;
     tops = []; rows = [];
     let y = 0;
-    for (const d of mirror.children) {
-      const h = Math.max(LINE_H, d.getBoundingClientRect().height);
+    for (const h of heights) {
       tops.push(y);
       rows.push(Math.max(1, Math.round(h / LINE_H)));
       y += h;
@@ -475,6 +496,7 @@
     const n = nums ? nums.length : ta.value.split('\n').length;
     // Su `ch` es el de la letra de la interfaz (13 px): crece con la del código.
     gutter.style.width = 'calc(' + Math.max(2, String(nums ? nums[n - 1] : n).length) + 'ch * ' + (P.code_font_size / 13) + ' + ' + (F.canFold(mode) ? 30 : 17) + 'px)';
+    if (win) { win.nums = nums; if (wrapOn) measure(); lastLines = 0; return; }   // los pone paintWindow
     if (!P.line_numbers) { if (wrapOn) measure(); lastLines = 0; return; }
     if (wrapOn) {
       // Cada línea lleva su número en la primera fila y filas en blanco en las que continúa.
@@ -523,8 +545,13 @@
 
   // Repinta los colores y alinea las capas con el desplazamiento del cuadro de texto.
   // El salto final evita que la última línea vacía del texto quede sin altura.
-  function paint() {
-    hlc.innerHTML = (P.coloring ? colorize(ta.value) : window.highlightPlain(ta.value)) + '\n';
+  function paint(typing) {
+    const text = ta.value;
+    if (longText(text)) readWindow(text, typing);
+    else {
+      if (win) { win = null; clearTimeout(colorTimer); colorTimer = null; lastLines = 0; }
+      hlc.innerHTML = colored(text) + '\n';
+    }
     // Las capas de color miden como el cuadro de texto: se les descuenta su barra de desplazamiento.
     if (wrapOn) document.documentElement.style.setProperty('--sbw', (ta.offsetWidth - ta.clientWidth) + 'px');
     lineNumbers();
@@ -532,11 +559,77 @@
     scrollSync();
   }
   function scrollSync() {
-    const move = 'translate(' + -ta.scrollLeft + 'px,' + -ta.scrollTop + 'px)';
-    hlc.style.transform = move;
-    mkc.style.transform = move;
-    fm.style.transform = move;
-    gn.style.transform = ga.style.transform = 'translateY(' + -ta.scrollTop + 'px)';
+    if (win && !inWindow()) paintWindow(); else placeLayers();
+  }
+  function placeLayers() {
+    // Lo pintado de un archivo largo empieza en su primera línea, no en la del texto.
+    const x = -ta.scrollLeft, y = -ta.scrollTop, from = y + (win ? lineTop(win.first) : 0);
+    hlc.style.transform = mkc.style.transform = 'translate(' + x + 'px,' + from + 'px)';
+    fm.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    gn.style.transform = ga.style.transform = 'translateY(' + from + 'px)';
+  }
+
+  // ---------- Archivos largos: solo se pintan las líneas a la vista ----------
+  // Los colores, los números, las flechas y las marcas de un archivo de más de LONG_LINES líneas se
+  // ponen solo en las que se ven y unas pocas más por cada lado; al salir de ellas se pintan otras.
+  const LONG_LINES = 1000, MARGIN = 60, RECOLOR_MS = 250;
+  // Con el archivo corto, null. `lines`: el texto por líneas; `at`: dónde empieza cada una; `colors`: los
+  // de cada línea (`codewin.js`); `sig`: con qué lenguaje se leyeron; `first` y `last`: lo pintado.
+  let win = null;
+  let colorTimer = null;
+  const colored = (text) => (P.coloring ? colorize(text) : window.highlightPlain(text));
+  const lineTop = (i) => (wrapOn ? tops[i] || 0 : i * LINE_H);
+  const perRow = (list, a, b) => {
+    let s = '';
+    for (let i = a; i <= b; i++) s += list[i] + '\n' + (wrapOn ? '\n'.repeat(rows[i] - 1) : '');
+    return s;
+  };
+  function longText(text) {
+    let n = 0;
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) if (++n >= LONG_LINES) return true;
+    return false;
+  }
+  function readWindow(text, typing) {
+    const lines = text.split('\n'), sig = [mode, server, P.coloring].join();
+    // Con el mismo texto valen los colores que hay, salvo que sean los provisionales.
+    let colors = win && !colorTimer && win.sig === sig && win.text === text ? win.colors : null;
+    clearTimeout(colorTimer);
+    colorTimer = null;
+    if (!colors && typing && win && win.sig === sig) {
+      // Al escribir, las líneas tocadas enseguida; el archivo entero, en una pausa.
+      const c = CW.changed(win.lines, lines);
+      if (c.newTo - c.from <= 200) {
+        colors = CW.patch(win.colors, win.lines, lines, colored);
+        colorTimer = setTimeout(() => {
+          colorTimer = null;
+          if (!win || ta.value !== text) return;
+          win.colors = CW.splitHtml(colored(text));
+          paintWindow();
+        }, RECOLOR_MS);
+      }
+    }
+    const at = [];
+    let p = 0;
+    for (const l of lines) { at.push(p); p += l.length + 1; }
+    win = { text, lines, at, sig, colors: colors || CW.splitHtml(colored(text)), first: 0, last: -1, nums: null };
+  }
+  const seen = () => CW.range({ top: ta.scrollTop, height: ta.clientHeight, lineH: LINE_H, count: win.lines.length, margin: MARGIN, tops: wrapOn ? tops : null });
+  function inWindow() {
+    const r = seen();
+    return r.seenFirst >= win.first && r.seenLast <= win.last;
+  }
+  function paintWindow() {
+    const { first, last } = seen();
+    win.first = first; win.last = last;
+    hlc.innerHTML = win.colors.html.slice(first, last + 1).join('\n') + '\n';
+    if (P.line_numbers) {
+      let s = '';
+      for (let i = first; i <= last; i++) s += (win.nums ? win.nums[i] : i + 1) + '\n' + (wrapOn ? '\n'.repeat(rows[i] - 1) : '');
+      gn.textContent = s;
+      ga.textContent = perRow(arrows, first, last);
+    }
+    paintMarks();
+    placeLayers();   // puede empezar en otra línea que antes
   }
   ta.addEventListener('scroll', () => { scrollSync(); followPopup(); });
 
@@ -832,15 +925,29 @@
   // La capa de marcas enseña una sola cosa: lo último entre las coincidencias de Buscar, si las
   // hay, y el elemento elegido en el lienzo; y si no hay nada de eso, la etiqueta pareja.
   function renderMarks() {
+    paintMarks();
+    scrollSync();
+  }
+  function paintMarks() {
     // Las marcas son posiciones del texto entero: se pintan las que se ven.
     const shown = (list) => (doc.folds.length ? list.map((m) => ({ ...m, start: F.nearest(doc, m.start), end: F.nearest(doc, m.end) })) : list);
     const ext = !!extMark && (extNewer || !matches.length);
     mkc.classList.toggle('ext', ext);
-    if (ext) mkc.innerHTML = find.marksHtml(ta.value, shown([extMark]), 0) + '\n';
-    else if (matches.length) mkc.innerHTML = find.marksHtml(ta.value, shown(matches), cur) + '\n';
-    else if (pairMark) mkc.innerHTML = find.marksHtml(ta.value, pairMark, -1, 'pair') + '\n';
+    const put = (list, now, cls) => {
+      let text = ta.value;
+      if (win) {
+        if (win.last < 0 || win.text !== text) return;   // se pintan con las líneas, en paintWindow
+        const a = win.at[win.first], b = win.at[win.last] + win.lines[win.last].length;
+        const part = CW.clip(list, a, b, now);
+        if (!part.marks.length) { mkc.innerHTML = ''; return; }
+        text = text.slice(a, b); list = part.marks; now = part.cur;
+      }
+      mkc.innerHTML = find.marksHtml(text, list, now, cls) + '\n';
+    };
+    if (ext) put(shown([extMark]), 0);
+    else if (matches.length) put(shown(matches), cur);
+    else if (pairMark) put(pairMark, -1, 'pair');
     else mkc.innerHTML = '';
-    scrollSync();
   }
 
   function updateCount() {
@@ -1108,7 +1215,7 @@
     clearExtMark();
     dropPair();
     updatePair();
-    paint();
+    paint(true);
     refindIfOpen();
     clearTimeout(blockTimer);
     blockTimer = setTimeout(readBlocks, 150);
@@ -1467,7 +1574,8 @@
 
   probe.textContent = 'x'.repeat(100);
   // Con el ajuste de línea, al cambiar el ancho de la ventana se vuelven a repartir las líneas.
-  new ResizeObserver(() => { if (wrapOn && mirrorWidth !== ta.clientWidth) paint(); }).observe(ta);
+  // Y al cambiar el alto se ven más líneas de un archivo largo.
+  new ResizeObserver(() => { if (wrapOn && mirrorWidth !== ta.clientWidth) paint(); else if (win) scrollSync(); }).observe(ta);
   // El estado de antes del primer pintado lo deja Rust como `window.__codePrefsInitial`.
   applyPrefs(window.__codePrefsInitial || P);
   paint();

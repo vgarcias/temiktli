@@ -5115,11 +5115,127 @@ async function scenarioDeep(root) {
   } finally { await close(s); }
 }
 
+// Un archivo de miles de líneas: la vista de código solo pinta las que se ven, y teclear no la para.
+async function scenarioLong(root) {
+  console.log('\n● Archivo largo en la vista de código (largo.aspx)');
+  const N = 5000;
+  const row = (i) => `<tr><td>${i}</td><td><b class="n${i}">a</b></td></tr>`;
+  const SRC = '<%@ Page Language="C#" %>\n<!DOCTYPE html>\n<html>\n<head><meta charset="utf-8"><title>L</title></head>\n<body>\n<table>\n'
+    + Array.from({ length: N }, (_, i) => row(i)).join('\n') + '\n</table>\n</body>\n</html>\n';
+  fs.writeFileSync(path.join(root, 'largo.aspx'), SRC);
+  const s = await launch(APP, path.join(root, 'largo.aspx'), root);
+  // Lo pintado: qué líneas son, si su texto es el del cuadro y si están a su altura (sin ajuste de línea).
+  const look = () => s.code.evaluate(() => {
+    const $ = (id) => document.getElementById(id), ta = $('src'), hl = $('hlc');
+    const nums = $('gn').textContent.trim().split(/\s+/).map(Number), all = ta.value.split('\n');
+    const shown = hl.textContent.replace(/\n$/, '').split('\n'), box = ta.getBoundingClientRect(), r = hl.getBoundingClientRect(), g = $('gn').getBoundingClientRect();
+    const wrap = document.body.classList.contains('wrap');
+    return {
+      first: nums[0], count: shown.length,
+      text: shown.every((l, i) => l === all[nums[0] - 1 + i]) && nums.length === shown.length,
+      place: Math.abs(r.top - g.top) < 1.5 && (wrap || Math.abs(r.top - box.top - 8 - ((nums[0] - 1) * 20 - ta.scrollTop)) < 1.5),
+      covers: r.top <= box.top + 9 && (r.bottom >= box.bottom || nums[nums.length - 1] >= all.length - 1),
+    };
+  });
+  const good = async (name, extra = () => true) => {
+    const last = {};
+    const done = await until(async () => { Object.assign(last, await look()); return last.text && last.place && last.covers && last.count < 400 && extra(last); }, 5000);
+    ok(name, !!done, JSON.stringify(last));
+  };
+  const scroll = (y) => s.code.evaluate((t) => { document.getElementById('src').scrollTop = t; }, y);
+  const cls = (needle) => s.code.evaluate((n) => { const e = [...document.querySelectorAll('#hlc span')].find((x) => x.textContent.includes(n)); return e ? e.className : ''; }, needle);
+  const type = async (needle, text) => { await s.code.focus('#src'); await codeCaret(s, needle); await s.code.keyboard.type(text); };
+  try {
+    await until(async () => (await codeText(s)).includes('n4999'), 30000);
+    await good('al abrir se pintan solo las líneas a la vista');
+    await scroll(3000 * 20);
+    await good('al desplazarse se pintan las nuevas, con su número y a su altura', (l) => l.first > 2800 && l.first < 3001);
+    await scroll(1e9);
+    await good('…y hasta el final', (l) => l.first > 4500);
+    await scroll(2000 * 20);
+    await good('…y al volver hacia arriba', (l) => l.first > 1800 && l.first < 2001);
+
+    // Teclear: ni una tecla para el editor.
+    await s.code.focus('#src');
+    await codeCaret(s, '<td>2005</td>');
+    const worst = await s.code.evaluate(async () => {
+      let max = 0;
+      for (let i = 0; i < 5; i++) {
+        const t = performance.now();
+        document.execCommand('insertText', false, 'z');
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        max = Math.max(max, performance.now() - t);
+      }
+      return Math.round(max);
+    });
+    ok('una tecla no para el editor ni medio segundo', worst < 500, worst + ' ms');
+    await good('lo tecleado se ve');
+    // Desplazarse un poco (sin salir de lo pintado) antes de que se relean los colores.
+    await scroll(2000 * 20);
+    await good('(a la vista otra vez)', (l) => l.first > 1800 && l.first < 2001);
+    await s.code.evaluate(() => { document.execCommand('insertText', false, 'z'); setTimeout(() => { document.getElementById('src').scrollTop += 600; }, 60); });
+    await sleep(900);
+    await good('desplazarse justo después de teclear no descoloca los colores');
+    await type('<td>2006</td>', '\n\n');
+    await good('una línea nueva mueve los números y lo de debajo');
+    await type('<tr><td>2008', '<!-- ');
+    ok('abrir un comentario cambia el color de lo que sigue', await until(async () => (await cls('n2010')).includes('c-comment'), 4000), await cls('n2010'));
+    await s.code.keyboard.type('-->');
+    ok('…y cerrarlo lo devuelve', await until(async () => !(await cls('n2010')).includes('c-comment') && (await cls('n2010')) !== '', 4000), await cls('n2010'));
+
+    // Buscar: la coincidencia, marcada y a la vista aunque esté lejos.
+    await s.code.keyboard.press('Control+F');
+    await s.code.fill('#fq', 'class="n4500"');
+    ok('Buscar lleva a una línea lejana y la marca', await until(() => s.code.evaluate(() => {
+      const m = document.querySelector('#mkc mark.cur'), ta = document.getElementById('src').getBoundingClientRect();
+      if (!m || m.textContent !== 'class="n4500"') return false;
+      const r = m.getBoundingClientRect(), span = [...document.querySelectorAll('#hlc span')].find((x) => x.textContent.includes('n4500')).getBoundingClientRect();
+      return r.top > ta.top && r.bottom < ta.bottom && Math.abs(r.top - span.top) < 3;
+    }), 4000));
+    await s.code.press('#fq', 'Escape');
+    await good('…con sus líneas pintadas', (l) => l.first > 4300 && l.first < 4508);
+
+    // Plegar y desplegar por la flecha, con la columna empezada más abajo.
+    await scroll(0);
+    const arrow = (line) => s.code.evaluate((n) => { const g = document.getElementById('ga'); g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientY: document.getElementById('src').getBoundingClientRect().top + 8 + (n - 1) * 20 + 10 - document.getElementById('src').scrollTop })); }, line);
+    ok('(el archivo es de los que se pueden plegar)', (await codeText(s)).length < 300000);
+    {
+      await until(() => s.code.$eval('#ga', (g) => g.textContent.split('\n')[5] === '▾'), 4000);
+      await arrow(6);
+      ok('plegar la tabla con su flecha deja un archivo corto, bien pintado', await until(async () => (await codeText(s)).split('\n').length < 20 && s.code.evaluate(() => document.getElementById('hlc').textContent === document.getElementById('src').value + '\n'), 5000));
+      await arrow(6);
+      ok('…y desplegarla lo devuelve', await until(async () => (await codeText(s)).includes('n4999'), 5000));
+      await good('…con solo lo visible pintado');
+    }
+
+    // Con ajuste de línea cada una mide lo suyo.
+    await type('<td>12</td>', '<i>' + 'palabra '.repeat(60) + '</i>');
+    await s.code.click('#wrap');
+    await until(() => s.code.evaluate(() => document.body.classList.contains('wrap')), 4000);
+    await good('con ajuste de línea, arriba');
+    await scroll(1000 * 20);
+    await good('…y desplazado', (l) => l.first > 700 && l.first < 1001);
+    const level = () => s.code.evaluate(() => { const m = document.getElementById('mirror'), g = document.getElementById('gn'), hl = document.getElementById('hlc'); return Math.abs(hl.getBoundingClientRect().height - g.getBoundingClientRect().height) < 25 && m.children.length === document.getElementById('src').value.split('\n').length; });
+    ok('…con los números junto a sus líneas', await level());
+    await type('<td>1010</td>', 'otra '.repeat(60));
+    await good('…y al alargar una línea');
+    ok('…que empuja a las de debajo', await level());
+    await s.code.click('#wrap');
+    await good('al quitarlo, como antes');
+
+    // Se guarda entero.
+    const want = (await codeText(s));
+    await s.code.focus('#src');
+    await s.code.keyboard.press('Control+S');
+    ok('guardar escribe el archivo entero', await until(() => fs.readFileSync(path.join(root, 'largo.aspx'), 'utf8') === want, 15000));
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)], ['plegar', () => scenarioFold(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)], ['plegar', () => scenarioFold(site)], ['largo', () => scenarioLong(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

@@ -15,6 +15,7 @@
 - los cambios que otro programa hace en los archivos abiertos (`disco`; `focus.ps1` sale de la ventana y vuelve);
 - filas, columnas y celdas combinadas (`celdas`);
 - plegar bloques en la vista de código (`plegar`);
+- un archivo de miles de líneas en la vista de código: solo se pinta lo que se ve (`largo`);
 - elementos de biblioteca (`biblioteca`): crear, bloquear, insertar, actualizar y separar;
 - comandos de la vista de código, con sus atajos y desde Edición → Código;
 - otros tipos de archivo en pestañas (`.js`, `.json`, `.svg`, `.txt`…): abrirlos desde Archivos, su

@@ -87,6 +87,7 @@ const COMPLETE_JS: &str = include_str!("../assets/complete.js");
 const FIND_JS: &str = include_str!("../assets/find.js");
 const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
 const FOLD_JS: &str = include_str!("../assets/fold.js");
+const CODEWIN_JS: &str = include_str!("../assets/codewin.js");
 const DOMTREE_JS: &str = include_str!("../assets/domtree.js");
 /// Los campos por tipo de elemento de Propiedades (`window.propFields`).
 const PROPFIELDS_JS: &str = include_str!("../assets/propfields.js");
@@ -100,6 +101,7 @@ fn code_page(prefs: &Prefs) -> String {
         .replacen("/*FIND_JS*/", FIND_JS, 1)
         .replacen("/*CODEOPS_JS*/", CODEOPS_JS, 1)
         .replacen("/*FOLD_JS*/", FOLD_JS, 1)
+        .replacen("/*CODEWIN_JS*/", CODEWIN_JS, 1)
 }
 
 /// El script que deja las preferencias a mano de la vista de código antes de que se pinte.
@@ -7620,14 +7622,14 @@ pub(crate) mod tests {
     #[test]
     fn code_page_embeds_the_highlighter_without_breaking_out_of_its_script() {
         let page = code_page(&Prefs::default());
-        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/", "/*FOLD_JS*/"] {
+        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/", "/*FOLD_JS*/", "/*CODEWIN_JS*/"] {
             assert!(!page.contains(marker), "{marker} sin sustituir");
         }
         assert!(page.contains("root.highlightHtml") && page.contains("root.htmlComplete"));
-        assert!(page.contains("root.htmlFind") && page.contains("root.codeOps") && page.contains("root.codeFold"));
-        // Siete bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado
-        // y lógica): cualquier otro cierre dentro del JS insertado rompería la página.
-        assert_eq!(page.matches("</script").count(), 7);
+        assert!(page.contains("root.htmlFind") && page.contains("root.codeOps") && page.contains("root.codeFold") && page.contains("root.codeWin"));
+        // Ocho bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado,
+        // líneas a la vista y lógica): cualquier otro cierre dentro del JS insertado rompería la página.
+        assert_eq!(page.matches("</script").count(), 8);
     }
 
     #[test]
