@@ -528,6 +528,7 @@
     "page_title": "Código",
     "wrap": "Ajustar línea",
     "wrap_title": "Parte las líneas largas para que se vean sin desplazarse a los lados",
+    "unfold_title": "Mostrar las líneas ocultas",
     "state_synced": "Sincronizado",
     "state_title": "Los cambios se aplican al lienzo al dejar de escribir",
     "state_typing": "Escribiendo…",

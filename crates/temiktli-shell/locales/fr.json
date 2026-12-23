@@ -528,6 +528,7 @@
     "page_title": "Code",
     "wrap": "Renvoi à la ligne",
     "wrap_title": "Coupe les lignes longues pour les voir sans défilement horizontal",
+    "unfold_title": "Afficher les lignes masquées",
     "state_synced": "Synchronisé",
     "state_title": "Les modifications s'appliquent au canevas quand vous arrêtez d'écrire",
     "state_typing": "Saisie…",

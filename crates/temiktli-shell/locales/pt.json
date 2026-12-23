@@ -528,6 +528,7 @@
     "page_title": "Código",
     "wrap": "Quebrar linha",
     "wrap_title": "Quebra as linhas longas para vê-las sem rolar para os lados",
+    "unfold_title": "Mostrar as linhas ocultas",
     "state_synced": "Sincronizado",
     "state_title": "As alterações aplicam-se à tela quando você para de digitar",
     "state_typing": "Digitando…",

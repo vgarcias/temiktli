@@ -528,6 +528,7 @@
     "page_title": "Code",
     "wrap": "Zeilenumbruch",
     "wrap_title": "Bricht lange Zeilen um, damit sie ohne seitlichen Bildlauf sichtbar sind",
+    "unfold_title": "Verborgene Zeilen anzeigen",
     "state_synced": "Synchron",
     "state_title": "Änderungen werden auf die Arbeitsfläche übernommen, sobald Sie aufhören zu tippen",
     "state_typing": "Eingabe…",

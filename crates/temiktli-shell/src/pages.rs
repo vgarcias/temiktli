@@ -514,6 +514,9 @@ impl App {
         if !self.confirm_close_tab(tab) {
             return;
         }
+        // Antes de cambiar de texto: la vista de código olvida lo que guardaba de ella.
+        let encoded = serde_json::to_string(&tab.encode()).expect("json");
+        eval(&self.code, &format!("window.__code && window.__code.forget({encoded})"));
         match tab {
             tabs::TabId::File(key) => self.close_file(key),
             tabs::TabId::Page(id) => self.close_page(*id),

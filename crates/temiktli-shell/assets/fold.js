@@ -43,6 +43,12 @@
   // La posición `pos` del texto entero en lo visible; null si está oculta.
   const toVisible = (st, pos) => locate(st, pos).pos;
 
+  // Como `toVisible`, pero una oculta queda al final de la primera línea de su bloque.
+  const nearest = (st, pos) => {
+    const hit = locate(st, pos);
+    return hit.fold < 0 ? hit.pos : st.folds[hit.fold].at;
+  };
+
   // El número real (desde 1) de cada línea visible.
   function lineNumbers(st) {
     const out = [];
@@ -163,6 +169,13 @@
     return st.folds.filter((f) => (from <= f.at && f.at < to) || (f.at === to && text.includes('\n'))).map((f) => f.at);
   }
 
+  // `st` con todo lo que hace falta a la vista para cambiar [from, to) del texto entero por `text`.
+  function opened(st, from, to, text = '') {
+    st = reveal(st, from, to);
+    for (let hit; (hit = touches(st, toVisible(st, from), toVisible(st, to), text)).length;) st = unfoldAt(st, hit[0]);
+    return st;
+  }
+
   // El estado tras una edición de lo visible. Si pese a todo desaparece el salto de un pliegue, lo
   // oculto se conserva y se despliega todo.
   function edit(st, visible, caret) {
@@ -276,9 +289,14 @@
     while (h.done.length > MAX_STEPS || (h.chars > MAX_CHARS && h.done.length > 1)) h.chars -= weight(h.done.shift());
   }
 
+  // Lo que se teclee desde ahora no va junto con lo de antes.
+  function seal(h) {
+    if (h.done.length) h.done[h.done.length - 1].sealed = true;
+  }
+
   // ¿Sigue `b` a `a` como parte de lo mismo? Letra tras letra, o borrado tras borrado, sin pausa.
   function together(a, b) {
-    if (b.time - a.time > 1000 || a.ins.includes('\n') || b.ins.includes('\n')) return false;
+    if (a.sealed || b.time - a.time > 1000 || a.ins.includes('\n') || b.ins.includes('\n')) return false;
     if (a.ins.length === 1 && b.ins.length === 1 && !a.del && !b.del) return b.at === a.at + 1;
     return !a.ins && !b.ins && a.del.length === 1 && b.del.length === 1 && (b.at === a.at - 1 || b.at === a.at);
   }
@@ -304,6 +322,7 @@
       if (!more) break;
       r = more;
     }
+    seal(h);
     return r && { text: r.text, sel: r.sel, at: r.at };
   }
   const undo = (h, text) => run(h, text, true);
@@ -329,8 +348,8 @@
   }
 
   root.codeFold = {
-    create, full, toFull, toVisible, lineNumbers, fold, unfoldAt, unfoldAll, reveal, ranges, fromRanges,
-    diff, touches, edit, rebase, canFold, blocks, blockAt, foldAll, history, record, undo, redo, follow, clear,
+    create, full, toFull, toVisible, nearest, opened, lineNumbers, fold, unfoldAt, unfoldAll, reveal, ranges, fromRanges,
+    diff, touches, edit, rebase, canFold, blocks, blockAt, foldAll, history, record, seal, undo, redo, follow, clear,
   };
   if (typeof module !== 'undefined') module.exports = root.codeFold;
 })(typeof window !== 'undefined' ? window : globalThis);

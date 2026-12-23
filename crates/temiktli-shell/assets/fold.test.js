@@ -38,6 +38,12 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   // Posiciones: el final de la primera línea y el principio de la última se ven; lo de en medio, no.
   assert.deepEqual([7, 8, 12, 13].map((p) => F.toVisible(st, p)), [7, null, null, 8]);
   assert.deepEqual([7, 8].map((p) => F.toFull(st, p)), [7, 13]);
+  assert.deepEqual([7, 10, 13].map((p) => F.nearest(st, p)), [7, 7, 8]);
+  // Lo que hay que abrir antes de cambiar un tramo.
+  assert.equal(F.opened(st, 0, 7), st);
+  assert.equal(F.opened(st, 7, 7, '\n').visible, T);
+  assert.equal(F.opened(st, 0, 14).visible, T);
+  assert.equal(F.opened(st, 9, 9).visible, T);
 }
 {
   // Uno dentro de otro: al desplegar el de fuera, el de dentro sigue plegado.
@@ -117,6 +123,17 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   on(); assert.equal(text, 'abcd');
   on(); on(); assert.equal(text, 'XYcde');
   assert.equal(on(), null);
+  {
+    // Deshacer y rehacer, o plegar, cierran el paso: lo que se teclea después va aparte.
+    const g = F.history();
+    F.record(g, '', 'a', 1, [0, 0], [1, 1], 0);
+    F.undo(g, 'a'); F.redo(g, '');
+    F.record(g, 'a', 'ab', 2, [1, 1], [2, 2], 10);
+    F.seal(g);
+    F.record(g, 'ab', 'abc', 3, [2, 2], [3, 3], 20);
+    assert.equal(F.undo(g, 'abc').text, 'ab');
+    assert.equal(F.undo(g, 'ab').text, 'a');
+  }
   // El cuadro deshace por su cuenta: se le sigue.
   assert.equal(F.follow(h, 'XYcde', 'abcd'), true);
   text = 'abcd';

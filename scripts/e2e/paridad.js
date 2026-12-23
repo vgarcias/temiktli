@@ -2374,6 +2374,165 @@ async function scenarioTables(root) {
 }
 
 // Edición → Tabla: insertar y quitar filas y columnas, combinar y dividir celdas.
+async function scenarioFold(root) {
+  console.log('\n● Plegar código (plegar.html y plegar.css)');
+  const file = path.join(root, 'plegar.html'), sheet = path.join(root, 'plegar.css');
+  const LIST = '<ul id="lista">\n  <li>uno</li>\n  <li class="dos">dos</li>\n</ul>';
+  const TABLE = '<table id="t">\n  <tr>\n    <td class="c">celda</td>\n  </tr>\n</table>';
+  const PAGE = `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Plegar</title>\n</head>\n<body>\n<p class="intro">Texto</p>\n${LIST}\n${TABLE}\n<p class="fin">Final</p>\n</body>\n</html>\n`;
+  const CSS = '.uno {\n  color: red;\n}\n.dos {\n  color: blue;\n}\n';
+  const FLIST = '<ul id="lista">\n</ul>', FTABLE = '<table id="t">\n</table>';
+  fs.writeFileSync(file, PAGE);
+  fs.writeFileSync(sheet, CSS);
+  const s = await launch(APP, file, root);
+  const shows = (want) => until(async () => (await codeText(s)) === want, 4000);
+  const numbers = () => s.code.$eval('#gn', (g) => g.textContent.trim().split('\n').join());
+  const key = (k) => s.code.keyboard.press(k);
+  // Pulsa la flecha de la línea visible que empieza por `text`.
+  const arrow = async (text) => {
+    const at = await until(() => s.code.evaluate((n) => {
+      const ga = document.getElementById('ga'), i = document.getElementById('src').value.split('\n').findIndex((l) => l.startsWith(n));
+      if (!ga || i < 0 || !(ga.textContent.split('\n')[i] || '').trim()) return null;
+      const h = parseFloat(getComputedStyle(ga).lineHeight), ta = document.getElementById('src');
+      ta.scrollTop = Math.max(0, i * h - 60);
+      ga.style.transform = 'translateY(' + -ta.scrollTop + 'px)';   // el aviso del desplazamiento llega después
+      const r = ga.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + i * h + h / 2 };
+    }, text), 3000);
+    if (at) await s.code.mouse.click(at.x, at.y);
+    return !!at;
+  };
+  // Lo que de verdad hay: se guarda y se lee el archivo.
+  const saved = async (f, want) => { await key('Control+S'); return until(() => fs.readFileSync(f, 'utf8') === want, 5000); };
+  const setLayoutWrap = async (on) => { if ((await s.code.isChecked('#wrap')) !== on) await s.code.click('#wrap'); };
+  try {
+    await until(async () => (await codeText(s)) === PAGE);
+    await s.code.focus('#src');
+    await arrow('<ul');
+    let now = PAGE.replace(LIST, FLIST);
+    ok('Plegar: la flecha oculta las líneas de en medio', await shows(now), JSON.stringify(await codeText(s)));
+    ok('…los números de línea son los reales', (await numbers()) === '1,2,3,4,5,6,7,8,9,12,13,14,15,16,17,18,19,20,21', await numbers());
+    ok('…y queda una marca junto a la línea', (await s.code.$$('#fm button')).length === 1);
+    await codeCaret(s, 'Texto', 5);
+    await s.code.keyboard.type(' y más');
+    let real = PAGE.replace('Texto', 'Texto y más');
+    now = now.replace('Texto', 'Texto y más');
+    ok('escribir en otra línea no despliega', await shows(now));
+    ok('guardar escribe el texto completo', await saved(file, real), fs.readFileSync(file, 'utf8').slice(100));
+    ok('…y el bloque sigue plegado', await shows(now));
+
+    // Lo que tocaría lo oculto solo despliega.
+    await codeCaret(s, '<ul id="lista">', 15);
+    await key('Delete');
+    ok('Supr al final de la primera línea solo despliega', await shows(real), JSON.stringify(await codeText(s)));
+    await arrow('<ul');
+    await shows(now);
+    await codeCaret(s, '</ul>');
+    await key('Backspace');
+    ok('Retroceso al principio de la última, también', await shows(real), JSON.stringify(await codeText(s)));
+    await arrow('<ul');
+    await codeCaret(s, '<ul id="lista">', 15);
+    await key('Enter');
+    ok('Intro al final de la primera línea, también', await shows(real), JSON.stringify(await codeText(s)));
+    await arrow('<ul');
+    await codeSelect(s, FLIST);
+    await s.code.keyboard.type('x');
+    ok('escribir sobre una selección con lo oculto, también', await shows(real), JSON.stringify(await codeText(s)));
+    ok('…y la selección pasa a incluirlo', (await codePicked(s)) === LIST, await codePicked(s));
+    await arrow('<ul');
+    await codeSelect(s, FLIST);
+    const copied = await s.code.evaluate(() => {
+      const d = new DataTransfer();
+      const e = new ClipboardEvent('copy', { clipboardData: d, cancelable: true, bubbles: true });
+      document.getElementById('src').dispatchEvent(e);
+      return d.getData('text/plain').replace(/\r\n/g, '\n');
+    });
+    ok('copiar incluye lo oculto', copied === LIST, JSON.stringify(copied));
+
+    // Buscar, ir a línea y el lienzo despliegan.
+    await key('Control+F');
+    await s.code.fill('#fq', 'dos</li>');
+    ok('Buscar encuentra lo oculto y lo despliega', await shows(real) && (await codePicked(s)) === 'dos</li>', await codePicked(s));
+    await key('Escape');
+    await arrow('<ul');
+    await shows(now);
+    await key('Control+G');
+    await s.code.fill('#gq', '11');
+    await key('Enter');
+    ok('Ir a línea despliega y llega', await shows(real) && await s.code.evaluate(() => { const t = document.getElementById('src'); return t.value.slice(t.selectionStart).trimStart().startsWith('<li class="dos"'); }));
+    await arrow('<ul');
+    await shows(now);
+    await s.canvas.click('li.dos');
+    ok('elegir en el lienzo un elemento oculto lo despliega', await shows(real));
+    ok('…y lo marca', await until(() => s.code.$eval('#mkc', (m) => [...m.querySelectorAll('mark')].map((x) => x.textContent).join() === '<li class="dos">'), 3000), await s.code.$eval('#mkc', (m) => [...m.querySelectorAll('mark')].map((x) => x.textContent).join()));
+
+    // Un cambio desde el lienzo conserva los demás pliegues.
+    await arrow('<table');
+    ok('plegar otro bloque', await shows(real.replace(TABLE, FTABLE)));
+    await s.canvas.click('li.dos');
+    await s.canvas.keyboard.press('Delete');
+    ok('un cambio desde el lienzo conserva lo que no toca', await until(async () => { const t = await codeText(s); return !t.includes('class="dos"') && t.includes(FTABLE); }, 4000), JSON.stringify(await codeText(s)));
+
+    // Teclas.
+    await s.code.focus('#src');
+    await key('Alt+ArrowRight');
+    await codeCaret(s, 'celda');
+    await codeCaret(s, '<table id="t">', 3);
+    await key('Alt+ArrowRight');
+    ok('Alt+→ despliega el de la línea del cursor', await until(async () => (await codeText(s)).includes(TABLE), 3000));
+    await codeCaret(s, 'celda');
+    await key('Alt+ArrowLeft');
+    ok('Alt+← pliega el bloque del cursor', await until(async () => (await codeText(s)).includes('<table id="t">\n  <tr>\n  </tr>\n</table>'), 3000), JSON.stringify(await codeText(s)));
+    await key('Alt+ArrowLeft');
+    ok('…y otra vez, el de fuera', await until(async () => (await codeText(s)).includes(FTABLE), 3000), JSON.stringify(await codeText(s)));
+
+    // Pestañas y una hoja de estilo, con su deshacer.
+    const pageNow = await codeText(s);
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'plegar.css' })));
+    await shows(CSS);
+    await s.code.focus('#src');
+    await codeCaret(s, 'red', 3);
+    await s.code.keyboard.type('A');
+    await arrow('.dos');
+    const cssA = CSS.replace('red', 'redA'), foldA = cssA.replace('  color: blue;\n', '');
+    ok('en una hoja de estilo se pliega cada regla', await shows(foldA), JSON.stringify(await codeText(s)));
+    await key('Control+Z');
+    ok('Ctrl+Z tras plegar deshace lo escrito antes', await shows(foldA.replace('redA', 'red')), JSON.stringify(await codeText(s)));
+    await key('Control+Y');
+    ok('…y Ctrl+Y lo rehace', await shows(foldA), JSON.stringify(await codeText(s)));
+    await codeCaret(s, 'redA', 4);
+    await s.code.keyboard.type('B');
+    await key('Control+Z');
+    ok('…y también lo escrito después', await shows(foldA), JSON.stringify(await codeText(s)));
+    ok('la hoja se guarda entera', await saved(sheet, cssA), JSON.stringify(fs.readFileSync(sheet, 'utf8')));
+    await showFileTab(s, 'plegar.html').catch(() => showDocTab(s));
+    ok('al volver a la página sigue plegado lo mismo', await shows(pageNow), JSON.stringify(await codeText(s)));
+    await showFileTab(s, 'plegar.css');
+    ok('…y al volver a la hoja, también', await shows(foldA), JSON.stringify(await codeText(s)));
+    await s.code.focus('#src');
+    await key('Control+W');
+    await shows(pageNow);
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'plegar.css' })));
+    ok('una pestaña cerrada y vuelta a abrir empieza sin plegar', await shows(cssA), JSON.stringify(await codeText(s)));
+    await showDocTab(s);
+    await shows(pageNow);
+    await s.code.focus('#src');
+    await codeCaret(s, 'Final', 5);
+    await s.code.keyboard.type('!');
+    await key('Control+Z');
+    ok('Ctrl+Z en la página con algo plegado', await shows(pageNow), JSON.stringify(await codeText(s)));
+    await key('Control+Shift+Z');
+    ok('…y rehacer', await shows(pageNow.replace('Final', 'Final!')), JSON.stringify(await codeText(s)));
+
+    // Con ajuste de línea, y la marca, que despliega.
+    await setLayoutWrap(true);
+    ok('con ajuste de línea los números siguen siendo los reales', (await numbers()).split(',').includes('16') && !(await numbers()).split(',').includes('13'), await numbers());
+    await s.code.click('#fm button');
+    ok('pulsar la marca despliega', await until(async () => (await codeText(s)).includes('<table id="t">\n  <tr>\n'), 3000), JSON.stringify(await codeText(s)));
+    await setLayoutWrap(false);
+  } finally { await close(s); }
+}
+
 async function scenarioCells(root) {
   console.log('\n● Filas, columnas y celdas combinadas (celdas.html e index.html)');
   const file = path.join(root, 'celdas.html');
@@ -4914,7 +5073,7 @@ async function scenarioDeep(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)], ['plegar', () => scenarioFold(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

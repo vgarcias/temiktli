@@ -528,6 +528,7 @@
     "page_title": "Code",
     "wrap": "Wrap lines",
     "wrap_title": "Breaks long lines so they show without scrolling sideways",
+    "unfold_title": "Show the hidden lines",
     "state_synced": "In sync",
     "state_title": "Changes are applied to the canvas when you stop typing",
     "state_typing": "Typing…",

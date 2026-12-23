@@ -86,6 +86,7 @@ const HIGHLIGHT_JS: &str = include_str!("../assets/highlight.js");
 const COMPLETE_JS: &str = include_str!("../assets/complete.js");
 const FIND_JS: &str = include_str!("../assets/find.js");
 const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
+const FOLD_JS: &str = include_str!("../assets/fold.js");
 const DOMTREE_JS: &str = include_str!("../assets/domtree.js");
 /// Los campos por tipo de elemento de Propiedades (`window.propFields`).
 const PROPFIELDS_JS: &str = include_str!("../assets/propfields.js");
@@ -98,6 +99,7 @@ fn code_page(prefs: &Prefs) -> String {
         .replacen("/*COMPLETE_JS*/", COMPLETE_JS, 1)
         .replacen("/*FIND_JS*/", FIND_JS, 1)
         .replacen("/*CODEOPS_JS*/", CODEOPS_JS, 1)
+        .replacen("/*FOLD_JS*/", FOLD_JS, 1)
 }
 
 /// El script que deja las preferencias a mano de la vista de código antes de que se pinte.
@@ -107,7 +109,9 @@ fn code_prefs_init(prefs: &Prefs) -> String {
 
 /// Los comandos de la vista de código, con el nombre que usan sus teclas y el menú Edición →
 /// Código (la lógica está en `codeops.js`).
-const CODE_COMMANDS: [&str; 8] = ["comment", "duplicate", "upper", "lower", "goto", "parent", "child", "balance"];
+const CODE_COMMANDS: [&str; 12] = [
+    "comment", "duplicate", "upper", "lower", "goto", "parent", "child", "balance", "fold", "unfold", "fold_all", "unfold_all",
+];
 
 /// El JS que ejecuta el comando `name` en la vista de código, o `None` si no es uno de los
 /// suyos: lo que llega de una vista no se evalúa sin mirarlo.
@@ -7616,14 +7620,14 @@ pub(crate) mod tests {
     #[test]
     fn code_page_embeds_the_highlighter_without_breaking_out_of_its_script() {
         let page = code_page(&Prefs::default());
-        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/"] {
+        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/", "/*FOLD_JS*/"] {
             assert!(!page.contains(marker), "{marker} sin sustituir");
         }
         assert!(page.contains("root.highlightHtml") && page.contains("root.htmlComplete"));
-        assert!(page.contains("root.htmlFind") && page.contains("root.codeOps"));
-        // Seis bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos y
-        // lógica): cualquier otro cierre dentro del JS insertado rompería la página.
-        assert_eq!(page.matches("</script").count(), 6);
+        assert!(page.contains("root.htmlFind") && page.contains("root.codeOps") && page.contains("root.codeFold"));
+        // Siete bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado
+        // y lógica): cualquier otro cierre dentro del JS insertado rompería la página.
+        assert_eq!(page.matches("</script").count(), 7);
     }
 
     #[test]
@@ -7680,7 +7684,7 @@ pub(crate) mod tests {
         let js = code_command_js("duplicate").expect("comando conocido");
         assert!(js.contains(r#"__code.command("duplicate")"#), "{js}");
         // Los ocho del menú, con el nombre que entiende la vista de código.
-        for name in ["comment", "duplicate", "upper", "lower", "goto", "parent", "child", "balance"] {
+        for name in ["comment", "duplicate", "upper", "lower", "goto", "parent", "child", "balance", "fold", "unfold", "fold_all", "unfold_all"] {
             assert!(code_command_js(name).is_some(), "{name}");
             assert!(CODE_HTML.contains(&format!("'{name}'")), "{name} no está en code.html");
             assert!(POPUP_HTML_SRC.contains(&format!(r#"data-code="{name}""#)), "{name} no está en el menú");

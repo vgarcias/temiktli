@@ -531,6 +531,7 @@
     "page_title": "Kod",
     "wrap": "Zawijaj wiersze",
     "wrap_title": "Łamie długie wiersze, aby były widoczne bez przewijania w bok",
+    "unfold_title": "Pokaż ukryte wiersze",
     "state_synced": "Zsynchronizowano",
     "state_title": "Zmiany są stosowane w obszarze roboczym, gdy przestaniesz pisać",
     "state_typing": "Pisanie…",

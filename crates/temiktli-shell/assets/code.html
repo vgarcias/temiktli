@@ -27,7 +27,7 @@
 
   /* Columna de números de línea + editor */
   .body { display: flex; flex: 1; min-height: 0; background: var(--field); }
-  .mono, #hl, #src, #gn, #mk {
+  .mono, #hl, #src, #gn, #ga, #mk {
     /* Fuentes con nombre propio y la misma lista en el cuadro y en la capa de colores: con
        `ui-monospace` Chromium elegía una fuente distinta en cada una y el cursor se desfasaba. */
     font: var(--code-font, 13px)/var(--code-line, 20px) "Cascadia Mono", Consolas, "Courier New", monospace;
@@ -38,6 +38,18 @@
     color: var(--muted); text-align: right; user-select: none; padding: 8px 8px 0;
   }
   #gn { margin: 0; }
+  /* Las flechas de plegar, a la derecha de los números: una por línea, con su misma altura. */
+  .foldable .gutter { display: flex; justify-content: flex-end; align-items: flex-start; padding-right: 0; }
+  #ga { display: none; flex: none; margin: 0; width: 18px; text-align: center; cursor: pointer; }
+  .foldable #ga { display: block; }
+  #ga:hover { color: var(--fg); }
+  /* La marca «⋯» de cada bloque plegado, tras el final de su primera línea. No es parte del texto. */
+  #fm { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+  #fm button {
+    position: absolute; padding: 0 5px; border: 1px solid var(--line-ctl); border-radius: 4px; cursor: pointer;
+    background: var(--panel); color: var(--muted); font: 12px/14px system-ui, sans-serif;
+  }
+  #fm button:hover { border-color: var(--accent); color: var(--fg); }
   /* Sin números de línea la columna desaparece y el editor ocupa su sitio. */
   body.no-gutter .gutter { display: none; }
 
@@ -154,11 +166,12 @@
   </div>
 </div>
 <div class="body">
-  <div class="gutter" id="gutter" aria-hidden="true"><pre id="gn">1</pre></div>
+  <div class="gutter" id="gutter" aria-hidden="true"><pre id="gn">1</pre><pre id="ga"></pre></div>
   <div class="editor">
     <pre id="mk" aria-hidden="true"><code id="mkc"></code></pre>
     <pre id="hl" aria-hidden="true"><code id="hlc"></code></pre>
     <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
+    <div id="fm" aria-hidden="true"></div>
     <span id="probe" class="mono"></span>
     <div id="mirror" class="mono" aria-hidden="true"></div>
     <div id="ac" role="listbox" hidden></div>
@@ -178,13 +191,16 @@
 /*CODEOPS_JS*/
 </script>
 <script>
+/*FOLD_JS*/
+</script>
+<script>
 (function () {
   const { t, tn } = window.__i18n;
   window.__i18n.apply(document);
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const $ = (id) => document.getElementById(id);
   const ta = $('src'), state = $('state'), hlc = $('hlc'), gn = $('gn'), gutter = $('gutter');
-  const ac = $('ac'), probe = $('probe'), mkc = $('mkc'), mirror = $('mirror'), wrapBox = $('wrap');
+  const ac = $('ac'), probe = $('probe'), mkc = $('mkc'), mirror = $('mirror'), wrapBox = $('wrap'), ga = $('ga'), fm = $('fm');
   ta.setAttribute('aria-label', t('code.editor_label'));
   // Los botones de un solo signo (Aa, ↑, ×) y los campos se nombran con su descripción.
   document.querySelectorAll('button[title]').forEach((b) => { if (b.textContent.trim().length <= 2) b.setAttribute('aria-label', b.title); });
@@ -204,6 +220,173 @@
   // La pestaña (`p:<id>` o `f:<ruta>`) a la que pertenece el texto del cuadro: la que Rust dio con
   // él en `set`. Lo escrito vuelve con ella; si entretanto se cambió de pestaña, Rust lo ignora.
   let textTab = '';
+
+  // ---------- Bloques plegados ----------
+  // El cuadro enseña lo visible (`doc.visible`); el texto de verdad, el que se manda y se guarda, es
+  // `whole`. Las posiciones de Rust, de Buscar y de los comandos son del texto entero; las del cuadro, de
+  // lo visible. La cuenta está en fold.js.
+  const F = window.codeFold;
+  let doc = F.create(''), whole = '';
+  // El deshacer propio. Apunta siempre, y manda desde el primer pliegue de la pestaña (`own`): plegar
+  // cambia el valor del cuadro y vacía el suyo.
+  let hist = F.history(), own = false;
+  let selBefore = null;      // la selección de antes de la edición en curso, en el texto entero
+  let blockList = [];        // lo que se puede plegar, según la última lectura
+  let blockTimer = null;
+  const kept = new Map();    // lo mismo, de las pestañas que no se ven: { doc, hist, own }
+  let closed = false;        // la pestaña del cuadro ya se cerró: de ella no se guarda nada
+
+  const fullSel = () => [F.toFull(doc, ta.selectionStart), F.toFull(doc, ta.selectionEnd)];
+  const selectFull = (a, b) => ta.setSelectionRange(F.nearest(doc, a), F.nearest(doc, b));
+
+  // Enseña `next`: el mismo texto con otros pliegues. La selección y el desplazamiento se conservan.
+  function setDoc(next) {
+    if (next === doc) return;
+    const [a, b] = fullSel(), top = ta.scrollTop, left = ta.scrollLeft;
+    doc = next;
+    own = true;
+    F.seal(hist);
+    ta.value = doc.visible;
+    selectFull(a, b);
+    ta.scrollTop = top; ta.scrollLeft = left;
+    autoPairs = [];
+    pairLen = doc.visible.length;
+    pairMark = null;
+    hidePopup();
+    lastLines = 0;
+    paint();
+    renderMarks();
+    updatePair();
+  }
+  const revealFull = (...positions) => setDoc(F.reveal(doc, ...positions));
+
+  // Antes de cambiar [a, b) de lo visible por `text`: si estropearía algo oculto, lo despliega, y ese
+  // cambio no se hace (quien lo pidió ve qué iba a cambiar).
+  function guard(a, b, text) {
+    if (!F.touches(doc, a, b, text).length) return false;
+    setDoc(F.opened(doc, F.toFull(doc, a), F.toFull(doc, b), text));
+    return true;
+  }
+
+  // El cuadro ha cambiado: lo mismo en el texto entero, y apuntado para deshacer.
+  function syncDoc(inputType) {
+    const native = /^history/.test(inputType || '');
+    const caret = native ? undefined : ta.selectionStart;
+    const before = whole;
+    doc = doc.folds.length ? F.edit(doc, ta.value, caret) : F.create(ta.value);
+    whole = F.full(doc);
+    if (doc.visible !== ta.value) {   // se ha tocado algo oculto pese a todo: se conserva y se enseña
+      const at = ta.selectionStart;
+      ta.value = doc.visible;
+      caretAt(at);
+      own = true;
+      lastLines = 0;
+    }
+    const after = F.toFull(doc, ta.selectionStart), was = selBefore || [after, after];
+    selBefore = null;
+    if (!own && whole.length > ops.PAIR_LIMIT) F.clear(hist);
+    else if (!native || !F.follow(hist, before, whole)) F.record(hist, before, whole, native ? undefined : after, was, [after, after], Date.now());
+  }
+
+  function ownUndo(back) {
+    const r = back ? F.undo(hist, whole) : F.redo(hist, whole);
+    if (!r) return;
+    doc = F.reveal(F.rebase(doc, r.text), r.sel[0], r.sel[1]);
+    whole = r.text;
+    ta.value = doc.visible;
+    selectFull(r.sel[0], r.sel[1]);
+    autoPairs = [];
+    pairLen = doc.visible.length;
+    lastLines = 0;
+    hidePopup();
+    textChanged();
+    bringIntoView(ta.selectionStart);
+  }
+
+  function readBlocks() {
+    clearTimeout(blockTimer);
+    blockList = F.blocks(whole, mode);
+    foldMarks();
+  }
+
+  // Las flechas junto a los números y las marcas junto a los bloques plegados.
+  function foldMarks() {
+    document.body.classList.toggle('foldable', F.canFold(mode));
+    const lines = doc.visible.split('\n');
+    const nums = doc.folds.length ? F.lineNumbers(doc) : null;
+    const starts = new Set(blockList.map((b) => b.first + 1));
+    const marks = document.createDocumentFragment();
+    let s = '', at = 0, k = 0;
+    lines.forEach((line, i) => {
+      const end = at + line.length, folded = k < doc.folds.length && doc.folds[k].at === end;
+      s += (folded ? '▸' : starts.has(nums ? nums[i] : i + 1) ? '▾' : ' ') + '\n' + (wrapOn ? '\n'.repeat(rows[i] - 1) : '');
+      if (folded) {
+        const b = document.createElement('button');
+        const p = lineEnd(line, i);
+        b.type = 'button';
+        b.tabIndex = -1;
+        b.textContent = '⋯';
+        b.title = t('code.unfold_title');
+        b.style.left = p.x + 6 + 'px';
+        b.style.top = p.y + (LINE_H - 16) / 2 + 'px';
+        b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', () => { ta.focus({ preventScroll: true }); setDoc(F.unfoldAt(doc, end)); });
+        marks.append(b);
+        k++;
+      }
+      at = end + 1;
+    });
+    ga.textContent = s;
+    fm.replaceChildren(marks);
+  }
+  // Dónde acaba la línea visible `i`, en coordenadas del contenido.
+  function lineEnd(line, i) {
+    const d = wrapOn && line && mirror.children[i];
+    if (d) {
+      const range = document.createRange();
+      range.setStart(d.firstChild, line.length - 1);
+      range.setEnd(d.firstChild, line.length);
+      const r = range.getBoundingClientRect(), box = d.getBoundingClientRect();
+      return { x: PAD_L + r.right - box.left, y: PAD_T + tops[i] + r.top - box.top };
+    }
+    let col = 0;
+    for (const ch of line) col += ch === '\t' ? TAB - (col % TAB) : 1;
+    return { x: PAD_L + col * charW(), y: PAD_T + (wrapOn ? tops[i] : i * LINE_H) };
+  }
+
+  ga.addEventListener('mousedown', (e) => e.preventDefault());
+  ga.addEventListener('click', (e) => {
+    const y = e.clientY - ga.getBoundingClientRect().top;
+    let i = Math.floor(y / LINE_H);
+    if (wrapOn) { i = tops.length - 1; while (i > 0 && tops[i] > y) i--; }
+    const end = doc.visible.split('\n').slice(0, i + 1).join('\n').length;
+    ta.focus({ preventScroll: true });
+    if (doc.folds.some((f) => f.at === end)) { setDoc(F.unfoldAt(doc, end)); return; }
+    const first = F.lineNumbers(doc)[i] - 1, b = F.blocks(whole, mode).find((x) => x.first === first);
+    if (b) setDoc(F.fold(doc, b.first, b.last));
+  });
+
+  // Los comandos de plegar, sobre la línea del cursor.
+  function foldCommand(name) {
+    if (name === 'fold_all') setDoc(F.foldAll(doc, mode));
+    else if (name === 'unfold_all') setDoc(F.unfoldAll(doc));
+    else if (name === 'unfold') {
+      const from = doc.visible.lastIndexOf('\n', ta.selectionStart - 1) + 1, to = doc.visible.indexOf('\n', ta.selectionStart);
+      // El que empieza en esta línea o, si no, el que acaba en ella.
+      const f = doc.folds.find((x) => x.at === (to < 0 ? doc.visible.length : to)) || doc.folds.find((x) => x.at === from - 1);
+      if (f) setDoc(F.unfoldAt(doc, f.at));
+    } else {
+      // El bloque más pequeño que la contiene; si ya está plegado, el que lo rodea.
+      const line = ops.lineCount(whole.slice(0, fullSel()[0])) - 1;
+      const around = F.blocks(whole, mode).filter((b) => b.first <= line && line <= b.last).sort((p, q) => (p.last - p.first) - (q.last - q.first));
+      for (const b of around) {
+        const next = F.fold(doc, b.first, b.last);
+        if (next !== doc) { setDoc(next); break; }
+      }
+    }
+    bringIntoView(ta.selectionStart);
+  }
+
   const complOpts = () => ({ css: mode === 'css' });
   // ¿Tiene etiquetas el lenguaje de la pestaña? (padre, hija y pareja valen en HTML y en XML.)
   const tagged = () => mode === 'html' || mode === 'xml';
@@ -276,23 +459,24 @@
   }
 
   function lineNumbers() {
-    const n = ta.value.split('\n').length;
+    const nums = doc.folds.length ? F.lineNumbers(doc) : null;
+    const n = nums ? nums.length : ta.value.split('\n').length;
     // Su `ch` es el de la letra de la interfaz (13 px): crece con la del código.
-    gutter.style.width = 'calc(' + Math.max(2, String(n).length) + 'ch * ' + (P.code_font_size / 13) + ' + 17px)';
+    gutter.style.width = 'calc(' + Math.max(2, String(nums ? nums[n - 1] : n).length) + 'ch * ' + (P.code_font_size / 13) + ' + ' + (F.canFold(mode) ? 30 : 17) + 'px)';
     if (!P.line_numbers) { if (wrapOn) measure(); lastLines = 0; return; }
     if (wrapOn) {
       // Cada línea lleva su número en la primera fila y filas en blanco en las que continúa.
       measure();
       let s = '';
-      for (let i = 0; i < n; i++) s += (i + 1) + '\n' + '\n'.repeat(rows[i] - 1);
+      for (let i = 0; i < n; i++) s += (nums ? nums[i] : i + 1) + '\n' + '\n'.repeat(rows[i] - 1);
       gn.textContent = s;
       lastLines = 0;
       return;
     }
-    if (n === lastLines) return;
-    lastLines = n;
+    if (!nums && n === lastLines) return;
+    lastLines = nums ? 0 : n;
     let s = '';
-    for (let i = 1; i <= n; i++) s += i + '\n';
+    for (let i = 1; i <= n; i++) s += (nums ? nums[i - 1] : i) + '\n';
     gn.textContent = s;
   }
 
@@ -332,13 +516,15 @@
     // Las capas de color miden como el cuadro de texto: se les descuenta su barra de desplazamiento.
     if (wrapOn) document.documentElement.style.setProperty('--sbw', (ta.offsetWidth - ta.clientWidth) + 'px');
     lineNumbers();
+    foldMarks();
     scrollSync();
   }
   function scrollSync() {
     const move = 'translate(' + -ta.scrollLeft + 'px,' + -ta.scrollTop + 'px)';
     hlc.style.transform = move;
     mkc.style.transform = move;
-    gn.style.transform = 'translateY(' + -ta.scrollTop + 'px)';
+    fm.style.transform = move;
+    gn.style.transform = ga.style.transform = 'translateY(' + -ta.scrollTop + 'px)';
   }
   ta.addEventListener('scroll', () => { scrollSync(); followPopup(); });
 
@@ -350,16 +536,17 @@
   function flush() {
     clearTimeout(timer);
     timer = null;
-    if (ta.value === applied) { setState(t('code.state_synced'), false); return; }
-    applied = ta.value;
+    if (whole === applied) { setState(t('code.state_synced'), false); return; }
+    applied = whole;
     // Lo que no es una página (una hoja, un .js…) es texto aparte.
-    if (textTab.startsWith('f:')) send({ type: 'SetFileText', tab: textTab, text: ta.value });
-    else send({ type: 'SetSource', html: ta.value, tab: textTab });
+    if (textTab.startsWith('f:')) send({ type: 'SetFileText', tab: textTab, text: whole });
+    else send({ type: 'SetSource', html: whole, tab: textTab });
     setState(t('code.state_applied'), false);
   }
 
   // Inserta texto en el cursor conservando el deshacer nativo del cuadro de texto.
   function insert(text) {
+    selBefore = fullSel();
     if (document.execCommand('insertText', false, text)) return;
     ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
     ta.dispatchEvent(new Event('input'));
@@ -439,6 +626,7 @@
 
   function accept(it) {
     const end = ta.selectionStart;
+    if (guard(acFrom, end, it.insert)) return;
     suppress = true;
     ta.setSelectionRange(acFrom, end);
     insert(it.insert);
@@ -463,6 +651,7 @@
   // sobre las líneas enteras; el cambio pasa por `insert`, así que se deshace con Ctrl+Z.
   function indentLines(outdent) {
     const text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    if (guard(a, b, '')) return;
     if (!outdent && a === b) { insert(UNIT); return; }
     const start = text.lastIndexOf('\n', a - 1) + 1;
     let end = text.indexOf('\n', b > a && text[b - 1] === '\n' ? b - 1 : b);
@@ -471,6 +660,7 @@
     const out = lines.map((l) => (outdent ? l.replace(OUTDENT, '') : l && UNIT + l));
     const next = out.join('\n');
     if (next === text.slice(start, end)) return;
+    if (guard(start, end, next)) return;
     const first = out[0].length - lines[0].length;
     suppress = true;
     ta.setSelectionRange(start, end);
@@ -498,6 +688,7 @@
     pendingTab = null;
     if (!p || ta.value !== p.value || ta.selectionStart !== p.pos || ta.selectionEnd !== p.pos) return;
     if (!r) { indentLines(false); return; }
+    if (guard(r.start, p.pos, r.text)) return;
     suppress = true;
     ta.setSelectionRange(r.start, p.pos);
     insert(r.text);
@@ -514,6 +705,7 @@
     const opener = text[pos - 1];
     const between = (opener === '>' && text.startsWith('</', pos)) || (opener === '{' && text[pos] === '}');
     e.preventDefault();
+    if (guard(pos, pos, '\n')) return;
     if (between) {
       insert('\n' + indent + UNIT + '\n' + indent);
       caretAt(pos + 1 + indent.length + UNIT.length);
@@ -628,10 +820,12 @@
   // La capa de marcas enseña una sola cosa: lo último entre las coincidencias de Buscar, si las
   // hay, y el elemento elegido en el lienzo; y si no hay nada de eso, la etiqueta pareja.
   function renderMarks() {
+    // Las marcas son posiciones del texto entero: se pintan las que se ven.
+    const shown = (list) => (doc.folds.length ? list.map((m) => ({ ...m, start: F.nearest(doc, m.start), end: F.nearest(doc, m.end) })) : list);
     const ext = !!extMark && (extNewer || !matches.length);
     mkc.classList.toggle('ext', ext);
-    if (ext) mkc.innerHTML = find.marksHtml(ta.value, [extMark], 0) + '\n';
-    else if (matches.length) mkc.innerHTML = find.marksHtml(ta.value, matches, cur) + '\n';
+    if (ext) mkc.innerHTML = find.marksHtml(ta.value, shown([extMark]), 0) + '\n';
+    else if (matches.length) mkc.innerHTML = find.marksHtml(ta.value, shown(matches), cur) + '\n';
     else if (pairMark) mkc.innerHTML = find.marksHtml(ta.value, pairMark, -1, 'pair') + '\n';
     else mkc.innerHTML = '';
     scrollSync();
@@ -650,10 +844,10 @@
   function runFind() {
     extNewer = false;
     const re = currentRegex();
-    const r = find.findAll(ta.value, re);
+    const r = find.findAll(whole, re);
     matches = r.matches;
     truncated = r.truncated;
-    cur = matches.length ? find.stepFrom(matches, ta.selectionStart, 1) : -1;
+    cur = matches.length ? find.stepFrom(matches, fullSel()[0], 1) : -1;
     renderMarks();
     updateCount();
   }
@@ -677,14 +871,15 @@
   function reveal(i) {
     const m = matches[i];
     if (!m) return;
-    ta.setSelectionRange(m.start, m.end);
-    bringIntoView(m.start);
+    revealFull(m.start, m.end);
+    selectFull(m.start, m.end);
+    bringIntoView(ta.selectionStart);
   }
 
   function step(dir) {
     if (!matches.length) runFind();
     if (!matches.length) return;
-    const pos = cur >= 0 ? (dir > 0 ? matches[cur].end : matches[cur].start) : ta.selectionStart;
+    const pos = cur >= 0 ? (dir > 0 ? matches[cur].end : matches[cur].start) : fullSel()[0];
     cur = find.stepFrom(matches, pos, dir);
     extNewer = false;
     renderMarks();
@@ -697,7 +892,8 @@
   function editText(selStart, selEnd, text) {
     const back = document.activeElement;
     ta.focus();
-    ta.setSelectionRange(selStart, selEnd);
+    setDoc(F.opened(doc, selStart, selEnd, text));
+    selectFull(selStart, selEnd);
     suppress = true;
     insert(text);
     suppress = false;
@@ -708,7 +904,7 @@
     if (cur < 0) { step(1); return; }
     const re = currentRegex();
     const m = matches[cur];
-    const text = re && find.replacementAt(ta.value, m.start, re, fr.value, fopt.regex);
+    const text = re && find.replacementAt(whole, m.start, re, fr.value, fopt.regex);
     if (text === null || text === undefined || text === false) return;
     editText(m.start, m.end, text); // el evento «input» vuelve a buscar y deja `cur` en la siguiente
     if (matches.length) reveal(cur);
@@ -717,10 +913,10 @@
   function replaceEverything() {
     const re = currentRegex();
     if (!re) return;
-    const result = find.replaceAll(ta.value, re, fr.value, fopt.regex);
+    const result = find.replaceAll(whole, re, fr.value, fopt.regex);
     if (!result.count) { updateCount(); return; }
     const top = ta.scrollTop, left = ta.scrollLeft;
-    editText(0, ta.value.length, result.text);
+    editText(0, whole.length, result.text);
     ta.setSelectionRange(0, 0);
     ta.scrollTop = top; ta.scrollLeft = left;
     scrollSync();
@@ -732,7 +928,7 @@
     gbar.hidden = true;   // Buscar e Ir a línea no conviven
     fbar.hidden = false;
     $('freplace').hidden = !withReplace;
-    const picked = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    const picked = whole.slice(...fullSel());
     if (picked && !picked.includes('\n')) fq.value = picked;
     runFind();
     (withReplace && fq.value ? fr : fq).focus();
@@ -782,21 +978,29 @@
 
   // Aplica un cambio de codeops.js de una vez: un solo Ctrl+Z lo deshace.
   function applyEdit(edit) {
+    const next = F.opened(doc, edit.start, edit.end, edit.text);
+    if (next !== doc) { setDoc(next); return; }   // primero se ve lo que va a cambiar
     suppress = true;
-    ta.setSelectionRange(edit.start, edit.end);
+    selectFull(edit.start, edit.end);
+    selBefore = [edit.start, edit.end];
     if (edit.text) insert(edit.text);
     else if (!document.execCommand('delete')) {
-      ta.setRangeText('', edit.start, edit.end, 'end');
+      ta.setRangeText('', ta.selectionStart, ta.selectionEnd, 'end');
       ta.dispatchEvent(new Event('input'));
     }
     suppress = false;
-    ta.setSelectionRange(edit.selStart, edit.selEnd);
+    selectFull(edit.selStart, edit.selEnd);
   }
+
+  const FOLD_COMMANDS = new Set(['fold', 'unfold', 'fold_all', 'unfold_all']);
+  // En macOS, Opción+← y → mueven el cursor por palabras.
+  const MAC = /Mac/.test(navigator.platform);
 
   // Ejecuta un comando por su nombre (el mismo que usan el menú y Rust) sobre la selección.
   function runCommand(name) {
     if (name === 'goto') { openGoto(); return; }
-    const text = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    if (FOLD_COMMANDS.has(name)) { hidePopup(); foldCommand(name); return; }
+    const text = whole, [a, b] = fullSel();
     let r = null;
     if (name === 'comment') r = ops.toggleComment(text, a, b, mode);
     else if (name === 'duplicate') r = ops.duplicateLines(text, a, b);
@@ -808,8 +1012,9 @@
     if (!r) return;
     if (r.error) { send({ type: 'CodeNotice', notice: 'comment_' + r.error }); return; }
     if (r.text === undefined) {
-      ta.setSelectionRange(r.selStart, r.selEnd);
-      bringIntoView(r.selStart);
+      revealFull(r.selStart, r.selEnd);
+      selectFull(r.selStart, r.selEnd);
+      bringIntoView(ta.selectionStart);
     } else applyEdit(r);
   }
 
@@ -820,6 +1025,8 @@
     const mod = e.ctrlKey || e.metaKey;
     if (e.altKey) {
       if (mod || e.shiftKey) return null;
+      if (!MAC && e.key === 'ArrowLeft') return 'fold';
+      if (!MAC && e.key === 'ArrowRight') return 'unfold';
       return e.key === 'ArrowUp' ? 'parent' : e.key === 'ArrowDown' ? 'child' : null;
     }
     if (!mod) return null;
@@ -855,7 +1062,7 @@
   function openGoto() {
     if (!fbar.hidden) hideFind();
     gbar.hidden = false;
-    $('gcount').textContent = '1–' + ops.lineCount(ta.value);
+    $('gcount').textContent = '1–' + ops.lineCount(whole);
     gq.value = '';
     gq.focus();
   }
@@ -871,11 +1078,12 @@
     if (e.key === 'Escape') { e.preventDefault(); closeGoto(); }
     else if (e.key === 'Enter') {
       e.preventDefault();
-      const pos = ops.gotoTarget(ta.value, gq.value);
+      const pos = ops.gotoTarget(whole, gq.value);
       if (pos === null) return;   // no es un número: la barra espera
       closeGoto();
-      caretAt(pos);
-      bringIntoView(pos);
+      revealFull(pos);
+      selectFull(pos, pos);
+      bringIntoView(ta.selectionStart);
       reportCursor();
     }
     else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
@@ -884,16 +1092,62 @@
   });
 
   // ---------- Eventos del editor ----------
-  ta.addEventListener('input', (e) => {
-    trackPairs();
+  // El texto ha cambiado desde aquí: se repinta y, al dejar de escribir, se manda.
+  function textChanged() {
     clearExtMark();
     dropPair();
     updatePair();
     paint();
     refindIfOpen();
+    clearTimeout(blockTimer);
+    blockTimer = setTimeout(readBlocks, 150);
     setState(t('code.state_typing'), true);
     clearTimeout(timer);
     timer = setTimeout(flush, DELAY_MS);
+  }
+
+  // Lo que va a quitar una tecla de borrar sin selección. Las que quitan más de un carácter pueden
+  // llevarse también los espacios y el salto de al lado: se cuentan todos.
+  function doomed(type, a) {
+    const text = ta.value;
+    if (type === 'deleteContentBackward') return [Math.max(0, a - 1), a];
+    if (type === 'deleteContentForward') return [a, Math.min(text.length, a + 1)];
+    if (!/^delete/.test(type)) return [a, a];
+    let from = a, to = a;
+    if (/Forward$/.test(type)) {
+      while (to < text.length && !/\s/.test(text[to])) to++;
+      while (to < text.length && /\s/.test(text[to])) to++;
+    } else while (from > 0 && /\s/.test(text[from - 1])) from--;
+    return [from, to];
+  }
+  ta.addEventListener('beforeinput', (e) => {
+    const type = e.inputType || '';
+    if (/^history/.test(type)) {
+      if (own) { e.preventDefault(); ownUndo(type === 'historyUndo'); }
+      return;
+    }
+    let a = ta.selectionStart, b = ta.selectionEnd;
+    selBefore = fullSel();
+    if (a === b) [a, b] = doomed(type, a);
+    const text = e.data || (/^insert(LineBreak|Paragraph|FromPaste|FromDrop)$/.test(type) ? '\n' : '');
+    if (guard(a, b, text)) { e.preventDefault(); selBefore = null; }
+  });
+  // Copiar lleva también lo oculto. Cortar o arrastrar algo oculto, primero lo enseña.
+  ta.addEventListener('copy', (e) => {
+    const a = ta.selectionStart, b = ta.selectionEnd;
+    if (!e.clipboardData || !F.touches(doc, a, b).length) return;
+    e.preventDefault();
+    const text = whole.slice(...fullSel());
+    e.clipboardData.setData('text/plain', /Win/.test(navigator.platform) ? text.replace(/\n/g, '\r\n') : text);
+  });
+  for (const type of ['cut', 'dragstart']) {
+    ta.addEventListener(type, (e) => { if (guard(ta.selectionStart, ta.selectionEnd, '')) e.preventDefault(); });
+  }
+
+  ta.addEventListener('input', (e) => {
+    trackPairs();
+    syncDoc(e.inputType);
+    textChanged();
     if (suppress) return;
     if (e.inputType === 'insertText' && e.data === '>') autoClose();
     else if (e.inputType === 'insertText' && e.data === '/' && ta.value[ta.selectionStart - 2] === '<') closeAfterSlash();
@@ -911,8 +1165,8 @@
   function reportCursor() {
     clearTimeout(cursorTimer);
     cursorTimer = setTimeout(() => {
-      if (!textTab.startsWith('p:') || ta.value !== applied || ta.selectionStart !== ta.selectionEnd) return;
-      send({ type: 'CursorAt', offset: ta.selectionStart });
+      if (!textTab.startsWith('p:') || whole !== applied || ta.selectionStart !== ta.selectionEnd) return;
+      send({ type: 'CursorAt', offset: fullSel()[0] });
     }, 120);
   }
   // Desplazamiento y cursor de una página: Rust los guarda (sin mirarlos) y los devuelve con su
@@ -929,7 +1183,7 @@
   ta.addEventListener('select', reportView);
   ta.addEventListener('keyup', reportView);
   ta.addEventListener('mouseup', reportView);
-  const currentView = () => JSON.stringify({ t: ta.scrollTop, l: ta.scrollLeft, s: ta.selectionStart, e: ta.selectionEnd });
+  const currentView = () => JSON.stringify({ t: ta.scrollTop, l: ta.scrollLeft, s: fullSel()[0], e: fullSel()[1] });
   // El sitio en que se dejó cada pestaña, página o archivo, para volver a él. Manda sobre el que
   // devuelve Rust, que va con el retraso de `reportView`.
   const leftAt = new Map();
@@ -938,8 +1192,8 @@
     let v = null;
     try { v = JSON.parse(view); } catch (_) { return; }
     if (!v || typeof v !== 'object') return;
-    const n = ta.value.length, num = (x) => Math.max(0, Number(x) || 0);
-    ta.setSelectionRange(Math.min(num(v.s), n), Math.min(num(v.e), n));
+    const n = whole.length, num = (x) => Math.max(0, Number(x) || 0);
+    selectFull(Math.min(num(v.s), n), Math.min(num(v.e), n));
     ta.scrollTop = num(v.t);
     ta.scrollLeft = num(v.l);
     scrollSync();
@@ -984,6 +1238,11 @@
     // Los comandos de código van antes que la lista de sugerencias: Alt+flecha usa sus flechas.
     const command = codeKey(e);
     if (command) { e.preventDefault(); runCommand(command); return; }
+    if (own && mod && !e.altKey && (e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 'y' && !e.shiftKey))) {
+      e.preventDefault();
+      ownUndo(e.key.toLowerCase() === 'z' && !e.shiftKey);
+      return;
+    }
     if (!ac.hidden) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -1024,16 +1283,17 @@
   window.__code = {
     // Marca (sin enfocar) la etiqueta del elemento elegido en el lienzo y la trae a la vista.
     show(line, col, len) {
-      const lines = ta.value.split('\n');
+      const lines = whole.split('\n');
       // Solo se llama por un clic en el lienzo, nunca mientras se escribe aquí: no hay que
       // mirar el foco (`activeElement` sigue siendo el cuadro aunque el foco esté fuera).
       if (line >= lines.length) return;
       let start = 0;
       for (let i = 0; i < line; i++) start += lines[i].length + 1;
-      start = Math.min(start + col, ta.value.length);
-      extMark = { start, end: Math.min(start + len, ta.value.length) };
+      start = Math.min(start + col, whole.length);
+      extMark = { start, end: Math.min(start + len, whole.length) };
       extNewer = true;
-      const { x, y } = locate(start);
+      revealFull(extMark.start, extMark.end);
+      const { x, y } = locate(F.nearest(doc, start));
       if (y < ta.scrollTop || y > ta.scrollTop + ta.clientHeight - LINE_H * 3) {
         ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
       }
@@ -1045,15 +1305,16 @@
     },
     // Selecciona `len` caracteres desde la línea y columna (desde 0) y los trae a la vista.
     goto(line, col, len) {
-      const lines = ta.value.split('\n');
+      const lines = whole.split('\n');
       if (line >= lines.length) return;
       let start = 0;
       for (let i = 0; i < line; i++) start += lines[i].length + 1;
-      start = Math.min(start + col, ta.value.length);
-      const end = Math.min(start + len, ta.value.length);
+      start = Math.min(start + col, whole.length);
+      const end = Math.min(start + len, whole.length);
       ta.focus();
-      ta.setSelectionRange(start, end);
-      const { x, y } = locate(start);
+      revealFull(start, end);
+      selectFull(start, end);
+      const { x, y } = locate(ta.selectionStart);
       ta.scrollTop = Math.max(0, y - ta.clientHeight / 3);
       ta.scrollLeft = wrapOn || x < ta.clientWidth - 80 ? 0 : Math.max(0, x - ta.clientWidth / 3);
       scrollSync();
@@ -1067,19 +1328,22 @@
     // solo paso del deshacer, y lo escrito llega a Rust en seguida.
     insertPiece(piece) {
       ta.focus();
-      const e = ops.pieceEdit(ta.value, ta.selectionStart, ta.selectionEnd, piece);
+      // Si va a sustituir algo oculto, primero se ve.
+      if (piece.after === '' && guard(ta.selectionStart, ta.selectionEnd, '')) return;
+      const e = ops.pieceEdit(whole, ...fullSel(), piece);
       hidePopup();
+      setDoc(F.opened(doc, e.start, e.end, e.text));
       suppress = true;
-      ta.setSelectionRange(e.start, e.end);
+      selectFull(e.start, e.end);
       insert(e.text);
       suppress = false;
-      caretAt(e.caret);
-      bringIntoView(e.caret);
+      selectFull(e.caret, e.caret);
+      bringIntoView(ta.selectionStart);
       flush();
       if (piece.name) send({ type: 'PieceInserted', name: piece.name });
     },
     // «Nuevo fragmento» con el foco en el código: Rust pide lo seleccionado (sin mover el foco).
-    selectedText() { send({ type: 'DraftText', text: ta.value.slice(ta.selectionStart, ta.selectionEnd) }); },
+    selectedText() { send({ type: 'DraftText', text: whole.slice(...fullSel()) }); },
     // Un comando de código pedido desde el menú: actúa sobre la selección del cuadro de texto.
     command(name) { ta.focus(); runCommand(name); },
     // `kind` es el lenguaje del búfer activo ('html', 'css', 'js', 'json', 'xml', 'cs', 'vb' o
@@ -1092,9 +1356,13 @@
       if (typing && !force) return;
       // Llega el texto de otra pestaña: lo tecleado en esta que aún no se envió sale antes.
       if (timer && typeof tab === 'string' && tab !== textTab) flush();
-      const moved = typeof tab === 'string' && tab !== textTab;
+      const moved = typeof tab === 'string' && (tab !== textTab || closed);
       if (moved) {
-        leftAt.set(textTab, currentView());
+        if (!closed) {
+          leftAt.set(textTab, currentView());
+          kept.set(textTab, { doc, hist, own });
+        }
+        closed = false;
         textTab = tab;
         view = leftAt.get(tab) || view;
       }
@@ -1102,8 +1370,8 @@
         if (kind !== mode) { mode = kind; lastLines = 0; }
         server = kind === 'html' && srv === true;
       }
-      if (ta.value === text) {
-        paint(); refindIfOpen(); applied = text; setState(t('code.state_synced'), false);
+      if (!moved && whole === text) {
+        readBlocks(); paint(); refindIfOpen(); applied = text; setState(t('code.state_synced'), false);
         if (view) restoreView(view);
         return;
       }
@@ -1113,15 +1381,24 @@
       autoPairs = [];
       // En la misma pestaña, el cursor sigue tras el mismo carácter que no es espacio (Indentar y
       // Reducir solo cambian los espacios: queda en la misma pieza).
-      const solid = moved ? -1 : ta.value.slice(0, ta.selectionStart).replace(/\s/g, '').length;
-      ta.value = text;
+      const solid = moved ? -1 : whole.slice(0, fullSel()[0]).replace(/\s/g, '').length;
+      // Siguen plegados los bloques que el cambio no toca; lo apuntado para deshacer ya no vale.
+      const old = moved ? kept.get(tab) : { doc, hist, own };
+      if (old && F.full(old.doc) !== text) F.clear(old.hist);
+      doc = old ? F.rebase(old.doc, text) : F.create(text);
+      hist = old ? old.hist : F.history();
+      own = !!old && old.own;
+      whole = text;
+      lastLines = 0;
+      if (ta.value !== doc.visible) ta.value = doc.visible;
       if (solid >= 0) {
         let at = 0;
         for (let seen = 0; at < text.length && seen < solid; at++) if (!/\s/.test(text[at])) seen++;
-        ta.setSelectionRange(at, at);
+        selectFull(at, at);
       }
-      pairLen = text.length;
+      pairLen = doc.visible.length;
       ta.scrollTop = top; ta.scrollLeft = left;
+      readBlocks();
       paint();
       if (view) restoreView(view);
       dropPair();
@@ -1130,6 +1407,12 @@
       hidePopup();
       applied = text;
       setState(t('code.state_synced'), false);
+    },
+    // Se ha cerrado una pestaña: si se vuelve a abrir, empieza de cero.
+    forget(tab) {
+      leftAt.delete(tab);
+      kept.delete(tab);
+      if (tab === textTab) closed = true;
     },
   };
 

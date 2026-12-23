@@ -528,6 +528,7 @@
     "page_title": "Codice",
     "wrap": "A capo automatico",
     "wrap_title": "Spezza le righe lunghe per vederle senza scorrere lateralmente",
+    "unfold_title": "Mostra le righe nascoste",
     "state_synced": "Sincronizzato",
     "state_title": "Le modifiche si applicano all'area di lavoro quando smetti di scrivere",
     "state_typing": "Scrittura…",
