@@ -1433,7 +1433,7 @@ async function scenarioCode(root) {
     await editMenu();
     await s.popup.click('#i-code', { timeout: 3000 }).catch(() => {});
     const kbds = await s.popup.$$eval('#sub-code:not([hidden]) kbd', (ks) => ks.map((k) => k.textContent.trim()));
-    ok('Edición → Código: ocho comandos, cada uno con su atajo', kbds.length === 8 && kbds.every(Boolean), kbds.join(' · '));
+    ok('Edición → Código: diez comandos con su atajo', kbds.length === 10 && kbds.every(Boolean), kbds.join(' · '));
     ok('…con etiqueta padre e hija disponibles en un HTML', await s.popup.evaluate(() => ['c-parent', 'c-child'].every((id) => document.getElementById(id) && !document.getElementById(id).disabled)));
     await s.popup.click('#c-duplicate', { timeout: 3000 }).catch(() => {});
     ok('Edición → Código → Duplicar línea duplica la del cursor', await until(async () => count(await codeText(s), H1) === 2, 3000));
@@ -2524,10 +2524,32 @@ async function scenarioFold(root) {
     await key('Control+Shift+Z');
     ok('…y rehacer', await shows(pageNow.replace('Final', 'Final!')), JSON.stringify(await codeText(s)));
 
+    // El menú.
+    const menu = async (id) => {
+      await sleep(500);   // un menú recién cerrado no se reabre al instante
+      await openMenu(s, 'edit');
+      await s.popup.waitForSelector('#m-edit:not([hidden])');
+      await s.popup.click('#i-code');
+      if (id) await s.popup.click(`#sub-code:not([hidden]) #${id}`, { timeout: 3000 });
+    };
+    await menu('c-unfold-all');
+    const whole = pageNow.replace(FTABLE, TABLE).replace('Final', 'Final!');
+    ok('Edición → Código → Desplegar todo', await shows(whole), JSON.stringify(await codeText(s)));
+    await menu('c-fold-all');
+    ok('…y Plegar todo pliega los bloques de fuera', await shows(whole.replace(TABLE, FTABLE).replace('  <li>uno</li>\n', '')), JSON.stringify(await codeText(s)));
+    fs.writeFileSync(path.join(root, 'plegar.txt'), 'a {\n\n\n}\n');
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'plegar.txt' })));
+    await shows('a {\n\n\n}\n');
+    await menu();
+    ok('…y en un archivo de texto están apagadas', await until(() => s.popup.evaluate(() => ['c-fold', 'c-unfold', 'c-fold-all', 'c-unfold-all'].every((id) => document.getElementById(id).disabled)), 3000));
+    await s.popup.keyboard.press('Escape');
+    await showDocTab(s);
+    await until(async () => (await codeText(s)).includes('intro'));
+
     // Con ajuste de línea, y la marca, que despliega.
     await setLayoutWrap(true);
     ok('con ajuste de línea los números siguen siendo los reales', (await numbers()).split(',').includes('16') && !(await numbers()).split(',').includes('13'), await numbers());
-    await s.code.click('#fm button');
+    await s.code.click('#fm button >> nth=1');
     ok('pulsar la marca despliega', await until(async () => (await codeText(s)).includes('<table id="t">\n  <tr>\n'), 3000), JSON.stringify(await codeText(s)));
     await setLayoutWrap(false);
   } finally { await close(s); }

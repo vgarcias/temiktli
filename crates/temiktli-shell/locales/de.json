@@ -53,7 +53,11 @@
       "goto": "Gehe zu Zeile…",
       "parent": "Übergeordnetes Tag auswählen",
       "child": "Untergeordnetes Tag auswählen",
-      "balance": "Klammerpaar auswählen"
+      "balance": "Klammerpaar auswählen",
+      "fold": "Block einklappen",
+      "unfold": "Block ausklappen",
+      "fold_all": "Alles einklappen",
+      "unfold_all": "Alles ausklappen"
     },
     "start": {
       "new": "Neu",

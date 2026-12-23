@@ -273,6 +273,11 @@
     <button class="item" data-code="parent" id="c-parent"><span class="grow" data-i18n="menu.code.parent"></span><kbd>Alt+↑</kbd></button>
     <button class="item" data-code="child" id="c-child"><span class="grow" data-i18n="menu.code.child"></span><kbd>Alt+↓</kbd></button>
     <button class="item" data-code="balance" id="c-balance"><span class="grow" data-i18n="menu.code.balance"></span><kbd>Ctrl+M</kbd></button>
+    <div class="rule"></div>
+    <button class="item" data-code="fold" id="c-fold"><span class="grow" data-i18n="menu.code.fold"></span><kbd class="nomac">Alt+←</kbd></button>
+    <button class="item" data-code="unfold" id="c-unfold"><span class="grow" data-i18n="menu.code.unfold"></span><kbd class="nomac">Alt+→</kbd></button>
+    <button class="item" data-code="fold_all" id="c-fold-all"><span class="grow" data-i18n="menu.code.fold_all"></span></button>
+    <button class="item" data-code="unfold_all" id="c-unfold-all"><span class="grow" data-i18n="menu.code.unfold_all"></span></button>
   </div>
 </div>
 
@@ -375,6 +380,7 @@
 
   // Los atajos se escriben con el nombre de las teclas en el idioma activo y, en un Mac, con sus símbolos.
   const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  if (MAC) document.querySelectorAll('.nomac').forEach((k) => k.remove());
   const CTRL = t('keys.ctrl'), SHIFT = t('keys.shift');
   const keys = (text) => {
     text = text.split('Ctrl+').join(CTRL + '+');
@@ -467,6 +473,9 @@
     $('i-code').disabled = !state.code_open;
     if (!state.code_open && !$('sub-code').hidden) showSub('m-edit', null);
     $('c-parent').disabled = $('c-child').disabled = state.active_lang !== 'html' && state.active_lang !== 'xml';
+    // Los lenguajes que se pliegan (`canFold` de fold.js).
+    const folds = ['html', 'xml', 'css', 'js', 'json'].includes(state.active_lang);
+    for (const id of ['c-fold', 'c-unfold', 'c-fold-all', 'c-unfold-all']) $(id).disabled = !folds;
     // Indentar y Reducir saben de HTML, CSS (y LESS y SCSS) y JSON.
     const canFormat = FORMATTABLE.includes(state.active_lang);
     for (const [id, title] of [['indenthtml', 'menu.review.indent_title'], ['minifyhtml', 'menu.review.minify_title']]) {
@@ -1396,6 +1405,8 @@
       [t('menu.code.comment'), 'Ctrl+/'], [t('menu.code.duplicate'), 'Ctrl+D'],
       [t('menu.code.upper'), t('keys.to_upper')], [t('menu.code.lower'), 'Ctrl+U'], [t('menu.code.goto'), 'Ctrl+G'],
       [t('menu.code.parent'), 'Alt+↑'], [t('menu.code.child'), 'Alt+↓'], [t('menu.code.balance'), 'Ctrl+M'],
+      // En macOS esas teclas mueven el cursor por palabras: allí se pliega con el menú y las flechas.
+      ...(MAC ? [] : [[t('menu.code.fold'), 'Alt+←'], [t('menu.code.unfold'), 'Alt+→']]),
     ]);
     group(t('panel.files.title'), [[t('panel.files.rename'), 'F2'], [t('panel.files.delete'), t('keys.delete')]]);
     // Las teclas F de los paneles (la regla, `fkeys.js`).

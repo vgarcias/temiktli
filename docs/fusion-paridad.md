@@ -676,7 +676,7 @@ línea y ajuste de líneas.
 | Plantillas: aplicar una plantilla a una página existente | Sí (Fase 33): Archivo → Aplicar plantilla…, con todo el `<body>` a la región elegida y aviso de lo que se pierde (`apply.rs`). Sin repartir por bloques ni aplicar a varias páginas a la vez | ✅ Hecho |
 | Plantillas anidadas (una plantilla hecha desde otra) y exportar el sitio sin marcas de plantilla | No | Opcional |
 | Tablas: combinar y dividir celdas, insertar y quitar columnas | Sí (Fase 34): Edición → Tabla, sobre la celda seleccionada (`table.rs`). Se combina con la vecina, repitiendo; sin seleccionar varias celdas a la vez | ✅ Hecho |
-| Plegar bloques en la vista de código | No | Migrar |
+| Plegar bloques en la vista de código | Sí (Fase 35): flechas junto a los números, Edición → Código y Alt+← / Alt+→ (`fold.js`). HTML, XML, CSS, JS y JSON; no en C#, VB ni PHP, ni los bloques de dentro de un `<style>` o un `<script>` | ✅ Hecho |
 | Revisar todo el sitio (atributos `alt` que faltan, títulos vacíos, etiquetas vacías…) | Por página (Revisión) y enlaces del sitio | Migrar: la revisión de página sobre todas las del sitio, en el formato de «Enlaces del sitio» |
 | Pegado especial: solo texto, o con estructura | Pegar copia elementos del propio lienzo | Opcional |
 | Ver en el lienzo el contenido de las inclusiones de servidor (`<!--#include -->`, `include` de PHP) | No: el lienzo no las resuelve | Opcional |

@@ -53,7 +53,11 @@
       "goto": "Vai alla riga…",
       "parent": "Seleziona il tag padre",
       "child": "Seleziona il tag figlio",
-      "balance": "Seleziona la coppia di parentesi"
+      "balance": "Seleziona la coppia di parentesi",
+      "fold": "Comprimi blocco",
+      "unfold": "Espandi blocco",
+      "fold_all": "Comprimi tutto",
+      "unfold_all": "Espandi tutto"
     },
     "start": {
       "new": "Nuovo",

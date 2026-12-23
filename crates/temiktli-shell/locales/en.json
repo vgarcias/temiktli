@@ -53,7 +53,11 @@
       "goto": "Go to line…",
       "parent": "Select parent tag",
       "child": "Select child tag",
-      "balance": "Balance braces"
+      "balance": "Balance braces",
+      "fold": "Fold block",
+      "unfold": "Unfold block",
+      "fold_all": "Fold all",
+      "unfold_all": "Unfold all"
     },
     "start": {
       "new": "New",

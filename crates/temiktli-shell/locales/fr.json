@@ -53,7 +53,11 @@
       "goto": "Aller à la ligne…",
       "parent": "Sélectionner la balise parente",
       "child": "Sélectionner la balise enfant",
-      "balance": "Équilibrer les accolades"
+      "balance": "Équilibrer les accolades",
+      "fold": "Replier le bloc",
+      "unfold": "Déplier le bloc",
+      "fold_all": "Tout replier",
+      "unfold_all": "Tout déplier"
     },
     "start": {
       "new": "Nouveau",

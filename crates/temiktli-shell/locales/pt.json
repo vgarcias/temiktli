@@ -53,7 +53,11 @@
       "goto": "Ir para a linha…",
       "parent": "Selecionar a tag pai",
       "child": "Selecionar a tag filha",
-      "balance": "Equilibrar chaves"
+      "balance": "Equilibrar chaves",
+      "fold": "Recolher bloco",
+      "unfold": "Expandir bloco",
+      "fold_all": "Recolher tudo",
+      "unfold_all": "Expandir tudo"
     },
     "start": {
       "new": "Novo",
