@@ -462,7 +462,7 @@
     "files": {
       "open_code": "Abrir no código",
       "open_code_title": "Abre o arquivo como texto em uma aba da visualização de código",
-      "locate": "Abre o arquivo como texto em uma aba da vista de código",
+      "locate": "Mostrar o documento na árvore",
       "unsupported": "O Temiktli não abre este tipo de arquivo",
       "title": "Arquivos",
       "no_folder": "Salve o documento para ver os arquivos da sua pasta.",
