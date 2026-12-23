@@ -77,7 +77,8 @@
   let scrollTimer = null;
   window.addEventListener('scroll', () => {
     clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(() => send({ type: 'CanvasScroll', y: window.scrollY }), 150);
+    // Al parar, la pestaña se recoloca: en una tabla depende de lo que se ve de ella.
+    scrollTimer = setTimeout(() => { send({ type: 'CanvasScroll', y: window.scrollY }); highlight(); }, 150);
   }, { passive: true });
 
   // ---------- Selección visual ----------
@@ -208,6 +209,21 @@
     label.style.top = inside ? '0' : 'auto';
     label.style.left = inside ? '0' : '-2px';
     label.style.marginBottom = inside ? '0' : '2px';
+    // Encima de una celda o una fila taparía la de arriba (en una fila baja, entera): va encima de la
+    // tabla y, si ahí no hay página, debajo. Con la tabla empezada más arriba de lo que se ve, se queda.
+    const table = /^(TD|TH|TR)$/.test(box.el.tagName) && box.el.closest('table');
+    const outer = table && table.getBoundingClientRect();
+    if (outer && outer.top >= 22) {
+      label.style.bottom = 'calc(100% + ' + (r.top - outer.top) + 'px)';
+      label.style.top = 'auto';
+      label.style.left = '-2px';
+      label.style.marginBottom = '2px';
+    } else if (outer && outer.top + window.scrollY < 22) {
+      label.style.bottom = 'auto';
+      label.style.top = 'calc(100% + ' + (outer.bottom - r.bottom + 2) + 'px)';
+      label.style.left = '-2px';
+      label.style.marginBottom = '0';
+    }
     label.textContent = box.el === el ? describe(el) : t('canvas.no_box', { element: describe(el), container: describe(box.el) });
   }
 

@@ -67,4 +67,40 @@ assert.equal(root.style['background-color'], '#fff', 'el lienzo se queda sin fon
 // repone el texto de la vista de código (se perdería lo que se está escribiendo).
 assert.ok(!sent.some((m) => m.type === 'Ready'), 'el lienzo manda Ready');
 
+// 4. En una celda o una fila, la pestaña azul se pone fuera de la tabla: encima de la celda taparía
+// la de arriba, que en una fila baja ya no se podría pulsar.
+const made = [];
+document.createElement = (tag) => {
+  const el = { tag, style: {}, setAttribute: noop, appendChild: noop, addEventListener: noop, isConnected: true };
+  made.push(el);
+  return el;
+};
+const box = (top, height) => ({ top, bottom: top + height, left: 0, width: 40, height });
+const tableBox = box(100, 60);
+const element = (tagName, rect) => ({
+  tagName, id: '', parentElement: null, getAttribute: () => null,
+  getBoundingClientRect: () => rect, closest: (s) => (s === 'table' ? { getBoundingClientRect: () => tableBox } : null),
+});
+let picked = element('TD', box(130, 20));
+document.querySelector = () => picked;
+const show = () => { window.__tk.apply({ type: 'Highlight', id: 1 }); return made.find((e) => e.tag === 'span').style; };
+assert.equal(show().bottom, 'calc(100% + 30px)', 'la pestaña de una celda no sube hasta encima de la tabla');
+picked = element('TR', box(130, 20));
+assert.equal(show().bottom, 'calc(100% + 30px)', 'la pestaña de una fila tapa la de encima');
+// Sin sitio encima de la tabla (está en lo alto de la página): debajo de ella.
+Object.assign(tableBox, box(8, 60));
+picked = element('TD', box(30, 20));
+assert.equal(show().top, 'calc(100% + 20px)', 'la pestaña no baja hasta debajo de la tabla');
+assert.equal(show().bottom, 'auto');
+// Con la tabla empezada más arriba de lo que se ve, se queda junto a la celda: si no, no se vería.
+window.scrollY = 500;
+Object.assign(tableBox, box(-300, 600));
+picked = element('TD', box(130, 20));
+assert.equal(show().bottom, '100%');
+// Lo que no es celda ni fila, como siempre.
+window.scrollY = 0;
+Object.assign(tableBox, box(100, 60));
+picked = element('P', box(130, 20));
+assert.equal(show().bottom, '100%');
+
 console.log('editor-inject: ok');

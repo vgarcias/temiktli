@@ -2623,10 +2623,8 @@ async function scenarioCells(root) {
   const table = async () => ((await codeText(s)).match(/<table>[^]*<\/table>/) || [''])[0];
   const is = (want) => until(async () => (await table()) === want, 5000);
   const pick = async (text) => {
-    // Tras una orden el lienzo se recarga: la celda se vuelve a buscar hasta que se deja pulsar. El asa
-    // de la selección tapa la celda de encima en una tabla tan baja: antes se selecciona el párrafo.
+    // Tras una orden el lienzo se recarga: la celda se vuelve a buscar hasta que se deja pulsar.
     const click = async () => {
-      await s.canvas.click('p.intro', { timeout: 1000 });
       for (const td of await s.canvas.$$('td')) if ((await td.textContent()) === text) { await td.click({ timeout: 1000 }); return true; }
       return false;
     };
@@ -2650,6 +2648,10 @@ async function scenarioCells(root) {
     await until(() => s.canvas.$('#b'));
     await s.canvas.click('p.intro');
     ok('Tabla: apagada con un párrafo seleccionado', await until(() => s.popup.$eval('#i-table', (b) => b.disabled && !!b.title), 3000));
+    // La pestaña de la selección no tapa la celda de encima: con la de abajo seleccionada, se pulsa.
+    await pick('c');
+    await s.canvas.click('td:has-text("a")', { timeout: 2000 }).catch(() => {});
+    ok('con la celda de abajo seleccionada se puede pulsar la de encima', await until(async () => (await offered()).startsWith('RowAbove') && (await offered()).includes('MergeDown'), 3000), await offered());
     await pick('a');
     ok('…y con una celda ofrece lo que se puede hacer con ella', await until(async () => (await offered()) === 'RowAbove,RowBelow,ColumnLeft,ColumnRight,DeleteRow,DeleteColumn,MergeRight,MergeDown', 3000), await offered());
     await run('ColumnRight');
