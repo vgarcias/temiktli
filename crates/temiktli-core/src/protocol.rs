@@ -339,6 +339,13 @@ pub enum FromWebview {
     /// archivos que no existen y páginas a las que nadie enlaza. Rust responde con
     /// `__popup.links(…)` (o `null` si el documento aún no tiene carpeta).
     CheckLinks,
+    /// Revisa las páginas y plantillas de la carpeta del documento (sin el contraste); se
+    /// responde con `__popup.siteReview(…)` (o `null` si el documento aún no tiene carpeta).
+    ReviewSite,
+    /// El resultado de `ReviewSite`, ya en JSON, que llega del hilo que lo calcula. `run` dice
+    /// de qué petición es: solo vale la última. No lo puede mandar un webview.
+    #[serde(skip)]
+    SiteReviewed { run: u64, json: String },
     /// Aplica un reemplazo calculado en el panel sobre varios archivos. `count` es el total
     /// de coincidencias (para confirmarlo con el usuario).
     ReplaceInSite { count: usize, files: Vec<SiteEdit> },

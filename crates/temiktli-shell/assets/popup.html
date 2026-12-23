@@ -172,6 +172,7 @@
   .issue.warning .ic { color: var(--warn); }
   .issue.info .ic { color: var(--accent); }
   .issue .msg { font-size: 12px; line-height: 1.35; }
+  .sitepage { font-size: 12px; font-weight: 600; margin: 10px 0 2px; overflow-wrap: anywhere; }
   .issue .tag { color: var(--muted); font: 11px ui-monospace, Consolas, monospace; display: block; }
 </style>
 </head>
@@ -353,6 +354,7 @@
   <div id="rlist" class="issues"></div>
   <h2 class="second" data-i18n="menu.review.links_title"></h2>
   <button id="checklinks" data-i18n="menu.review.links_run" data-i18n-title="menu.review.links_run_title"></button>
+  <button id="checksite" data-i18n="menu.review.site_run" data-i18n-title="menu.review.site_run_title"></button>
   <div id="lsummary" class="empty" role="status"></div>
   <div id="llist" class="issues"></div>
 </div>
@@ -1376,6 +1378,34 @@
       () => send({ type: 'OpenPath', path: p }))));
   }
 
+  // ---------- Revisión: todo el sitio ----------
+  // Las reglas de «Revisar documento» sobre cada página y plantilla, sin el contraste. Rust lo
+  // calcula aparte y manda el resultado cuando acaba; se enseña donde el de los enlaces.
+  $('checksite').addEventListener('click', () => {
+    $('llist').replaceChildren();
+    $('lsummary').textContent = t('menu.review.reviewing');
+    send({ type: 'ReviewSite' });
+  });
+  function renderSite(r) {
+    const list = $('llist'), summary = $('lsummary');
+    list.replaceChildren();
+    summary.className = 'empty';
+    if (!r) { summary.textContent = t('menu.review.site_no_folder'); return; }
+    const parts = [r.pages.length ? r.summary : t('menu.review.site_ok')];
+    if (r.pages.length) parts.push(tn('menu.review.site_pages', r.pages.length));
+    if (r.clean) parts.push(tn('menu.review.site_clean', r.clean));
+    if (r.omitted) parts.push(tn('menu.review.site_omitted', r.omitted));
+    summary.textContent = parts.join(' · ');
+    summary.append(el('div', { className: 'note', textContent: t('menu.review.site_contrast') }));
+    if (r.unread.length) summary.append(el('div', { className: 'note', textContent: t('menu.review.site_unread', { files: r.unread.join(', ') }) }));
+    r.pages.forEach((p) => {
+      list.append(el('div', { className: 'sitepage', textContent: p.file + ' — ' + p.summary }));
+      if (p.note) list.append(el('div', { className: 'note', textContent: p.note }));
+      p.issues.forEach((i) => list.append(linkRow(i.severity, i.message, p.file + ':' + (i.line + 1),
+        () => send({ type: 'GoTo', path: p.file, line: i.line, col: i.col, len: 0 }))));
+    });
+  }
+
 
   // ---------- Ayuda: los atajos de teclado, agrupados por dónde actúan ----------
   (function buildHelp() {
@@ -1559,6 +1589,7 @@
       renderSearch();
     },
     links(report) { renderLinks(report); },
+    siteReview(report) { renderSite(report); },
   };
 
   // Con el teclado: flechas arriba y abajo recorren las órdenes, derecha entra en un submenú,

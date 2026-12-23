@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::encoding;
 use crate::relink;
 use crate::site;
-use temiktli_core::t;
+use temiktli_core::{Category, Dialect, Document, ReviewCounts, Severity, t};
 
 /// Un archivo del sitio que enlaza al elemento afectado, y cuántas veces.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -514,6 +514,111 @@ pub fn check_site_links(root: &Path, open: &[(String, String)]) -> LinkReport {
     check_links(&entries, &mut read, &exists)
 }
 
+// ---------- Revisar todo el sitio ----------
+
+/// Un aviso de una página del sitio. `line` y `col` (desde 0, `col` en unidades UTF-16) son los
+/// que espera `GoTo`; los avisos de todo el documento van a su principio.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SiteIssue {
+    pub severity: Severity,
+    pub category: Category,
+    pub rule: String,
+    pub message: String,
+    pub line: usize,
+    pub col: usize,
+}
+
+/// Los avisos de una página. `summary` es su recuento; `note`, por qué no se comprobaron las
+/// etiquetas mal cerradas, si no se comprobaron.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PageIssues {
+    pub file: String,
+    pub summary: String,
+    pub note: Option<String>,
+    pub issues: Vec<SiteIssue>,
+}
+
+/// Resultado de revisar las páginas y plantillas del sitio (sin el contraste, que necesita el
+/// lienzo).
+#[derive(Debug, Default, Clone, serde::Serialize)]
+pub struct SiteReview {
+    /// Solo las páginas con avisos.
+    pub pages: Vec<PageIssues>,
+    pub clean: usize,
+    /// Las que no se pudieron leer, pesan demasiado o anidan demasiado.
+    pub unread: Vec<String>,
+    pub counts: ReviewCounts,
+    pub summary: String,
+    /// Avisos contados que no se listan.
+    pub omitted: usize,
+}
+
+/// Máximo de avisos que se listan entre todas las páginas: con más, el menú tarda en pintarlos.
+const MAX_SITE_ISSUES: usize = 1000;
+
+/// Revisa las páginas y plantillas de la carpeta `root` (no los elementos de biblioteca, que
+/// son trozos de página). Las de `open` (ruta del sitio y texto) se leen de ahí, con sus
+/// cambios sin guardar. No escribe nada.
+pub fn review_site(root: &Path, open: &[(String, String)]) -> SiteReview {
+    let mut entries = Vec::new();
+    walk_all(root, "", &mut entries);
+    let mut report = SiteReview::default();
+    let mut listed = 0;
+    for (rel, is_dir) in entries {
+        if is_dir || relink::kind_of(&rel) != Some(relink::Kind::Html) || crate::is_library_item(Path::new(&rel)) {
+            continue;
+        }
+        let text = match open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(&rel)) {
+            Some((_, text)) => Some(text.clone()),
+            None => std::fs::metadata(root.join(&rel))
+                .ok()
+                .filter(|m| m.len() <= MAX_CHECKED_FILE)
+                .and_then(|_| read_text(&root.join(&rel))),
+        };
+        let Some((text, doc)) = text
+            .map(|t| {
+                let doc = Document::parse_in(&t, Dialect::of_path(&rel));
+                (t, doc)
+            })
+            .filter(|(_, doc)| !doc.too_deep())
+        else {
+            report.unread.push(rel);
+            continue;
+        };
+        let review = doc.review(None);
+        if review.issues.is_empty() {
+            report.clean += 1;
+            continue;
+        }
+        let counts = ReviewCounts::of(&review.issues);
+        report.counts.errors += counts.errors;
+        report.counts.warnings += counts.warnings;
+        report.counts.infos += counts.infos;
+        let take = review.issues.len().min(MAX_SITE_ISSUES - listed);
+        listed += take;
+        report.omitted += review.issues.len() - take;
+        let issues = review
+            .issues
+            .into_iter()
+            .take(take)
+            .map(|i| {
+                let (line, col) = match (i.pos, i.line) {
+                    (Some(pos), _) => {
+                        let before = &text[..pos];
+                        let start = before.rfind('\n').map_or(0, |p| p + 1);
+                        (before.matches('\n').count(), before[start..].encode_utf16().count())
+                    }
+                    (None, line) => (line.map_or(0, |l| l.saturating_sub(1)), 0),
+                };
+                SiteIssue { severity: i.severity, category: i.category, rule: i.rule, message: i.message, line, col }
+            })
+            .collect();
+        report.pages.push(PageIssues { file: rel, summary: counts.describe(), note: review.tags.note(), issues });
+    }
+    report.summary = report.counts.describe();
+    report
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,6 +860,64 @@ mod tests {
         let fixed = check_site_links(&root, &open);
         assert!(fixed.broken.is_empty());
         assert_eq!(fixed.checked, 2); // index.html y css/main.css
+    }
+
+    #[test]
+    fn review_site_groups_the_issues_of_every_page_and_template() {
+        let root = site("reviewsite");
+        for dir in ["Templates", "Library"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let page = |body: &str| {
+            format!("<!DOCTYPE html>\r\n<html lang=\"es\">\r\n<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>P</title></head>\r\n<body><main><h1>P</h1>\r\n{body}\r\n</main></body>\r\n</html>\r\n")
+        };
+        fs::write(root.join("index.html"), page("<p>ñ<img src=\"img/a.png\"></p>")).unwrap();
+        fs::write(root.join("bien.html"), page("<p>bien</p>")).unwrap();
+        fs::write(root.join("Templates/base.dwt"), page("<img src=\"../img/a.png\">")).unwrap();
+        // Un elemento de biblioteca no es una página.
+        fs::write(root.join("Library/pie.lbi"), "<img src=\"../img/a.png\">").unwrap();
+        // Windows-1252: el aviso cita el identificador, que tiene que leerse bien.
+        let mut latin = page("<p id=\"a?o\">x</p><p id=\"a?o\">y</p>").replace("utf-8", "windows-1252").into_bytes();
+        for b in &mut latin {
+            if *b == b'?' {
+                *b = 0xf1;
+            }
+        }
+        fs::write(root.join("latin.html"), latin).unwrap();
+        fs::write(root.join("enorme.html"), "x".repeat(MAX_CHECKED_FILE as usize + 1)).unwrap();
+        fs::write(root.join("hondo.html"), "<div>".repeat(temiktli_core::MAX_PAGE_DEPTH + 10)).unwrap();
+
+        let r = review_site(&root, &[]);
+        let files: Vec<&str> = r.pages.iter().map(|p| p.file.as_str()).collect();
+        assert_eq!(files, ["Templates/base.dwt", "index.html", "latin.html"], "{:?}", r.pages);
+        assert_eq!(r.clean, 1);
+        assert_eq!(r.unread, ["enorme.html", "hondo.html"]);
+        assert_eq!((r.counts.total(), r.omitted), (3, 0), "{:?}", r.pages);
+        let img = &r.pages[1].issues[0];
+        assert_eq!((img.rule.as_str(), img.line, img.col), ("img-alt", 4, 4));
+        assert!(r.pages[2].issues[0].message.contains("año"), "{}", r.pages[2].issues[0].message);
+        assert_eq!(r.pages[2].issues[0].line, 4);
+
+        // Lo abierto cuenta con sus cambios sin guardar, y nada se escribe.
+        let before = fs::read(root.join("index.html")).unwrap();
+        let open = [("index.html".to_string(), page("<p>arreglado</p>"))];
+        let r = review_site(&root, &open);
+        assert_eq!((r.pages.len(), r.clean), (2, 2));
+        assert_eq!(fs::read(root.join("index.html")).unwrap(), before);
+    }
+
+    #[test]
+    fn review_site_lists_at_most_a_bounded_number_of_issues_but_counts_them_all() {
+        let root = site("reviewmany");
+        let imgs = "<img src=\"img/a.png\">".repeat(400);
+        for i in 0..4 {
+            fs::write(root.join(format!("p{i}.html")), format!("<!DOCTYPE html><html lang=\"es\"><body>{imgs}")).unwrap();
+        }
+        let r = review_site(&root, &[]);
+        let listed: usize = r.pages.iter().map(|p| p.issues.len()).sum();
+        assert_eq!(listed, MAX_SITE_ISSUES);
+        assert_eq!(r.omitted, r.counts.total() - listed);
+        assert_eq!(r.pages.len(), 4, "cada página con avisos se nombra");
     }
 
     #[test]

@@ -5304,11 +5304,72 @@ async function scenarioLong(root) {
   } finally { await close(s); }
 }
 
+async function scenarioReviewSite(root) {
+  console.log('\n● Revisar todo el sitio');
+  const w = (rel, text) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
+  const page = (body, charset = 'utf-8') => `<!DOCTYPE html>\r\n<html lang="es">\r\n<head><meta charset="${charset}"><meta name="viewport" content="width=device-width, initial-scale=1"><title>P</title></head>\r\n<body><main><h1>P</h1>\r\n${body}\r\n</main></body>\r\n</html>\r\n`;
+  w('sinalt.html', page('<p>uno</p>\r\n<img src="img/a.png">'));
+  w('limpia.html', page('<p>bien</p>'));
+  w('latin.html', Buffer.from(page('<p id="año">x</p><p id="año">y</p>', 'windows-1252'), 'latin1'));
+  w('enorme.html', 'x'.repeat(2000001));
+  w('Library/pie.lbi', '<img src="../img/a.png">\n');
+  // Un sitio de cientos de páginas.
+  for (let i = 0; i < 300; i++) w(`muchas/p${i}.html`, page('<p>bien</p>'.repeat(200)));
+  const files = () => ['sinalt.html', 'latin.html', 'normal.html', 'Templates/base.dwt'].map((f) => fs.readFileSync(path.join(root, f)).toString('base64')).join();
+  const before = files();
+  const s = await launch(APP, path.join(root, 'normal.html'), root);
+  const groups = () => s.popup.$$eval('#llist .sitepage', (g) => g.map((x) => x.textContent));
+  const rows = () => s.popup.$$eval('#llist .issue', (r) => r.map((x) => x.innerText.replace(/\s+/g, ' ')));
+  const summary = () => s.popup.textContent('#lsummary');
+  try {
+    await until(() => s.canvas.$('h1'), 5000);
+    // Un cambio sin guardar en la página abierta: una imagen sin texto alternativo.
+    await s.code.evaluate(() => {
+      const ta = document.getElementById('src');
+      const at = ta.value.indexOf('<footer>');
+      ta.focus();
+      ta.setSelectionRange(at, at);
+    });
+    await s.code.keyboard.insertText('<img src="img/sin-guardar.png">');
+    await until(() => s.canvas.$('img[src="img/sin-guardar.png"]'), 5000);
+    await openMenu(s, 'review');
+    await s.popup.waitForSelector('#m-review:not([hidden])');
+    const start = Date.now();
+    await s.popup.click('#checksite');
+    // Mientras revisa, la ventana atiende: cerrar el menú y elegir en el lienzo pasan por ella.
+    await s.popup.keyboard.press('Escape');
+    await s.canvas.click('h1');
+    const picked = await until(async () => (await currentCrumb(s)).startsWith('h1'), 4000, 50);
+    ok('la ventana sigue respondiendo mientras revisa', picked && /Revisando/.test(await summary()), await summary());
+    // Si el menú aún contaba como abierto, el primer clic lo cierra.
+    for (let i = 0; i < 2; i++) {
+      await openMenu(s, 'review');
+      if (await s.popup.waitForSelector('#m-review:not([hidden])', { timeout: 1500 }).catch(() => null)) break;
+    }
+    const done = await until(async () => (await groups()).length > 0, 30000, 50);
+    console.log(`  medida: revisar el sitio (${Date.now() - start} ms)`);
+    const g = await groups();
+    const r = await rows();
+    const sum = await summary();
+    ok('agrupa por página, con recuento', done && g.some((x) => /^sinalt\.html — 1 error/.test(x)), g.join(' | '));
+    ok('incluye las plantillas y no los elementos de biblioteca', g.some((x) => x.startsWith('Templates/base.dwt')) && !g.some((x) => x.includes('pie.lbi')), g.join(' | '));
+    ok('usa el texto sin guardar de la página abierta', r.some((x) => /\balt\b.*normal\.html:\d/.test(x)), r.join(' | '));
+    ok('lee cada archivo en su codificación', r.some((x) => x.includes('año') && x.includes('latin.html')), r.join(' | '));
+    ok('nombra el archivo que no se puede leer', sum.includes('enorme.html'), sum);
+    ok('las páginas sin avisos solo se cuentan', /\d+ páginas sin avisos/.test(sum) && !g.some((x) => x.includes('limpia.html') || x.includes('muchas/')), sum);
+    ok('dice que el contraste no se incluye', sum.includes('contraste'), sum);
+    ok('no modifica nada', files() === before);
+    await s.popup.click('#llist .issue:has-text("sinalt.html:6") .go', { timeout: 3000 });
+    const at = () => s.code.$eval('#src', (t) => [t.value.slice(0, t.selectionStart).split('\n').length, t.value.slice(t.selectionStart, t.selectionStart + 4)].join(' '));
+    ok('al pulsar un aviso se abre la página en su línea', await until(async () => (await at()) === '6 <img', 5000), await at());
+  } finally { await close(s); }
+}
+
 (async () => {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['reemplazar-codificación', () => scenarioReplaceEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)], ['plegar', () => scenarioFold(site)], ['largo', () => scenarioLong(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['reemplazar-codificación', () => scenarioReplaceEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)], ['plegar', () => scenarioFold(site)], ['largo', () => scenarioLong(site)], ['revisar-sitio', () => scenarioReviewSite(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);

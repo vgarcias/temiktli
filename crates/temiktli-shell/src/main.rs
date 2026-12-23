@@ -1548,6 +1548,10 @@ struct App {
     /// reciba (al volver a una página).
     code_view_restore: Option<String>,
     status: String,
+    /// El bucle de eventos, para lo que se calcula en otro hilo (`review_site`).
+    proxy: EventLoopProxy<FromWebview>,
+    /// La última revisión del sitio pedida: el resultado de una anterior ya no se enseña.
+    site_review_run: u64,
     /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
     status_seq: u64,
     shared: SharedRef,
@@ -3224,6 +3228,8 @@ impl App {
     /// Comprueba los enlaces de la carpeta del sitio y envía el informe al menú Revisión. El
     /// documento y las pestañas abiertas cuentan con sus cambios sin guardar.
     fn check_links(&mut self) {
+        // Una revisión del sitio en marcha no debe pisar después esta lista.
+        self.site_review_run += 1;
         let report = self.site_root().map(|root| {
             let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
             open.extend(self.open_buffers(&root));
@@ -3231,6 +3237,40 @@ impl App {
         });
         let json = serde_json::to_string(&report).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.links({json})"));
+    }
+
+    /// Revisa las páginas y plantillas del sitio en otro hilo, para no parar la ventana; el
+    /// resultado vuelve como `SiteReviewed`. Las abiertas cuentan con sus cambios sin guardar.
+    fn review_site(&mut self) {
+        self.site_review_run += 1;
+        let run = self.site_review_run;
+        let Some(root) = self.site_root() else {
+            self.show_site_review("null");
+            return;
+        };
+        let mut open: Vec<(String, String)> = self
+            .page_rels(&root)
+            .into_iter()
+            .filter_map(|(id, rel)| {
+                let page = self.all_pages().find(|p| p.id == id).filter(|p| p.dirty)?;
+                Some((rel, page.doc.to_saved_html().html))
+            })
+            .collect();
+        open.extend(self.text_files.iter().filter(|c| c.dirty()).filter_map(|c| Some((buffer_rel(&root, c)?, c.text.clone()))));
+        let proxy = self.proxy.clone();
+        // La pila de la ventana principal (ver `build.rs`): revisar recorre el árbol entero.
+        let spawned = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
+            let json = serde_json::to_string(&fileops::review_site(&root, &open)).expect("json");
+            let _ = proxy.send_event(FromWebview::SiteReviewed { run, json });
+        });
+        if let Err(e) = spawned {
+            self.status = format!("⚠ {e}");
+            self.show_site_review("null");
+        }
+    }
+
+    fn show_site_review(&self, json: &str) {
+        eval(&self.popup, &format!("window.__popup && window.__popup.siteReview({json})"));
     }
 
     // ---------- Recursos del sitio ----------
@@ -5500,6 +5540,12 @@ impl App {
             FromWebview::SearchSite { open: false } => self.search_site(),
             FromWebview::SearchSite { open: true } => self.search_tabs(),
             FromWebview::CheckLinks => self.check_links(),
+            FromWebview::ReviewSite => self.review_site(),
+            FromWebview::SiteReviewed { run, json } => {
+                if run == self.site_review_run {
+                    self.show_site_review(&json);
+                }
+            }
             FromWebview::ListAssets => self.list_assets(),
             FromWebview::SetStylesMode { all } => self.styles_all = all,
             FromWebview::AddRule { style, file, selector, context } => {
@@ -11032,6 +11078,8 @@ fn run() -> wry::Result<()> {
         next_page_id: 1,
         code_view_restore: None,
         status,
+        proxy: event_loop.create_proxy(),
+        site_review_run: 0,
         status_seq: 0,
         shared,
         load_version: 0,
