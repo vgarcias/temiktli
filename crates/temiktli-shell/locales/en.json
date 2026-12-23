@@ -779,6 +779,23 @@
     "empty": "there is nothing to format",
     "too_deep": "line {line} nests too many levels"
   },
+  "recovery": {
+    "menu": "Recover work…",
+    "title": "Recover your work",
+    "intro": "Temiktli closed unexpectedly and this was left unsaved. If you close the list, the copies are kept.",
+    "restore": "Recover",
+    "discard": "Discard",
+    "discard_confirm": "Click again to delete the copies",
+    "untitled": "Not saved to any file",
+    "changed": "The file changed afterwards",
+    "gone": "The file no longer exists",
+    "restored": "Recovered: {n}. Not saved yet.",
+    "discarded": "Copies discarded.",
+    "changed_list": "⚠ Changed on disk after the copy: {list}.",
+    "gone_list": "⚠ No longer on disk: {list}. Saving creates them again.",
+    "failed": "⚠ Could not recover (the copy is kept): {list}"
+  },
+
   "status": {
     "indent_failed": "Could not indent: {what}",
     "minify_failed": "Could not minify: {what}",

@@ -56,6 +56,12 @@
   .sublist .item.on::before, #panel-toggle.on::before, #codefirst-toggle.on::before { width: 9px; height: 5px; margin: 0 3px 3px 0; border: solid var(--accent);
                               border-width: 0 0 1.75px 1.75px; transform: rotate(-45deg); }
   .rule { height: 1px; background: var(--line); margin: 4px 6px; }
+  /* Recuperar el trabajo: como la pantalla de inicio. */
+  #m-recovery { overflow: hidden auto; scrollbar-width: thin; }
+  #recovery-list { width: 440px; padding-right: 12px; }
+  .recovery-intro { color: var(--muted); padding: 0 10px 8px 22px; }
+  .recovery-row { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 4px 10px 4px 22px; }
+  .recovery-where { grid-column: 1 / -1; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Pantalla de inicio */
   /* No tiene submenús: si no cabe en la ventana (muchos recientes, ventana baja) se desplaza. A la
      derecha de la lista queda sitio para la barra, así que no tapa nada cuando aparece. */
@@ -185,6 +191,7 @@
     <button class="item" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span><kbd>Ctrl+S</kbd></button>
     <button class="item" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span><kbd data-i18n="keys.save_as"></kbd></button>
     <button class="item" data-msg="SaveAll"><span class="grow" data-i18n="menu.file.save_all"></span><kbd data-i18n="keys.save_all"></kbd></button>
+    <button class="item" id="i-recover" hidden><span class="grow" data-i18n="recovery.menu"></span></button>
     <button class="item" data-msg="Revert" data-i18n-title="menu.file.revert_title"><span class="grow" data-i18n="menu.file.revert"></span></button>
     <button class="item" data-msg="ConvertToUtf8" id="i-utf8" data-i18n-title="menu.file.to_utf8_title"><span class="grow" data-i18n="menu.file.to_utf8"></span></button>
     <button class="item" data-msg="PreviewInBrowser" id="i-preview"><span class="grow" data-i18n="menu.file.preview"></span><kbd>F12</kbd></button>
@@ -219,6 +226,11 @@
      (ver `renderStart`). -->
 <div class="menu compact" id="m-start" hidden>
   <div class="list" id="start-list"></div>
+</div>
+
+<!-- Trabajo sin guardar de un cierre inesperado (`recovery.rs`): la lista la manda Rust. -->
+<div class="menu compact" id="m-recovery" hidden>
+  <div class="list" id="recovery-list"></div>
 </div>
 
 <div class="menu compact" id="m-edit" hidden>
@@ -1454,7 +1466,7 @@
   })();
 
   // ---------- Abrir, medir y cerrar ----------
-  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help', 'start'];
+  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help', 'start', 'recovery'];
 
   // Los menús de órdenes miden lo que necesitan (con el submenú abierto, si lo hay) y se
   // lo dicen a Rust para que ajuste la ventana. Buscar y Revisión tienen tamaño fijo.
@@ -1487,7 +1499,38 @@
     send({ type: 'MenuSize', width: Math.ceil(width), height: Math.ceil(height) });
   }
 
+  // ---------- Recuperar el trabajo ----------
+  function renderRecovery(list) {
+    $('i-recover').hidden = !list.length;
+    const box = $('recovery-list');
+    box.textContent = '';
+    box.setAttribute('aria-label', t('recovery.title'));
+    box.append(el('div', { className: 'start-title', textContent: t('recovery.title') }),
+      el('div', { className: 'recovery-intro', textContent: t('recovery.intro') }));
+    list.forEach((e) => box.append(el('div', { className: 'recovery-row', title: e.folder },
+      el('strong', { textContent: e.name }),
+      el('span', { textContent: new Date(e.at * 1000).toLocaleString(document.documentElement.lang, { dateStyle: 'short', timeStyle: 'short' }) }),
+      el('span', { className: 'recovery-where', textContent: e.note ? e.folder + ' · ⚠ ' + e.note : e.folder }))));
+    const order = (op) => send({ type: 'Tool', tool: 'recovery', msg: { op } });
+    const button = (id, label) => el('button', { id, className: 'item' }, el('span', { className: 'grow', textContent: label }));
+    const restore = button('recovery-restore', t('recovery.restore'));
+    restore.addEventListener('click', () => order('restore'));
+    // Descartar borra: pide una segunda pulsación.
+    const discard = button('recovery-discard', t('recovery.discard'));
+    let armed = false;
+    discard.addEventListener('click', () => {
+      if (armed) { order('discard'); return; }
+      armed = true;
+      discard.querySelector('.grow').textContent = t('recovery.discard_confirm');
+      report();
+    });
+    box.append(el('div', { className: 'rule' }), restore, discard);
+    roles(box);
+  }
+  $('i-recover').addEventListener('click', () => send({ type: 'OpenMenu', name: 'recovery', x: 0 }));
+
   window.__popup = {
+    recovery: renderRecovery,
     open(name) {
       current = name;
       disarmBackups();

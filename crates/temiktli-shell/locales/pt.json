@@ -779,6 +779,23 @@
     "empty": "não há nada para formatar",
     "too_deep": "a linha {line} aninha níveis demais"
   },
+  "recovery": {
+    "menu": "Recuperar trabalho…",
+    "title": "Recuperar o trabalho",
+    "intro": "O Temiktli fechou inesperadamente e isto ficou por guardar. Se fechar a lista, as cópias são mantidas.",
+    "restore": "Recuperar",
+    "discard": "Descartar",
+    "discard_confirm": "Clique novamente para apagar as cópias",
+    "untitled": "Não guardado em nenhum ficheiro",
+    "changed": "O ficheiro mudou depois",
+    "gone": "O ficheiro já não existe",
+    "restored": "Recuperados: {n}. Ainda não guardados.",
+    "discarded": "Cópias descartadas.",
+    "changed_list": "⚠ Alterados no disco depois da cópia: {list}.",
+    "gone_list": "⚠ Já não estão no disco: {list}. Guardar volta a criá-los.",
+    "failed": "⚠ Não foi possível recuperar (a cópia é mantida): {list}"
+  },
+
   "status": {
     "indent_failed": "Não foi possível indentar: {what}",
     "minify_failed": "Não foi possível reduzir: {what}",

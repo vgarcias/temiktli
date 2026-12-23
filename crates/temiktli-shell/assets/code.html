@@ -209,6 +209,8 @@
   document.querySelectorAll('button[title]').forEach((b) => { if (b.textContent.trim().length <= 2) b.setAttribute('aria-label', b.title); });
   document.querySelectorAll('input[placeholder]').forEach((i) => i.setAttribute('aria-label', i.placeholder));
   const DELAY_MS = 600;
+  const MAX_WAIT_MS = 3000;
+  let typingSince = 0;
   // Medidas del editor: deben coincidir con el CSS (padding y line-height).
   const PAD_L = 10, PAD_T = 8;
   let LINE_H = 20;      // sigue a la letra (code_font_size × 20/13)
@@ -642,6 +644,7 @@
   function flush() {
     clearTimeout(timer);
     timer = null;
+    typingSince = 0;
     if (whole === applied) { setState(t('code.state_synced'), false); return; }
     applied = whole;
     // Lo que no es una página (una hoja, un .js…) es texto aparte.
@@ -1234,7 +1237,9 @@
     blockTimer = setTimeout(readBlocks, 150);
     setState(t('code.state_typing'), true);
     clearTimeout(timer);
-    timer = setTimeout(flush, DELAY_MS);
+    // Escribiendo sin parar, se manda cada `MAX_WAIT_MS`: lo necesita la copia de recuperación.
+    typingSince = typingSince || Date.now();
+    timer = setTimeout(flush, Math.max(0, Math.min(DELAY_MS, typingSince + MAX_WAIT_MS - Date.now())));
   }
 
   // Lo que va a quitar una tecla de borrar sin selección. Las que quitan más de un carácter pueden

@@ -779,6 +779,23 @@
     "empty": "non c’è nulla da formattare",
     "too_deep": "la riga {line} annida troppi livelli"
   },
+  "recovery": {
+    "menu": "Recupera il lavoro…",
+    "title": "Recupera il lavoro",
+    "intro": "Temiktli si è chiuso in modo imprevisto e questo non era salvato. Se chiudi l’elenco, le copie restano.",
+    "restore": "Recupera",
+    "discard": "Scarta",
+    "discard_confirm": "Premi di nuovo per eliminare le copie",
+    "untitled": "Non salvato in alcun file",
+    "changed": "Il file è cambiato in seguito",
+    "gone": "Il file non esiste più",
+    "restored": "Recuperati: {n}. Non ancora salvati.",
+    "discarded": "Copie scartate.",
+    "changed_list": "⚠ Modificati sul disco dopo la copia: {list}.",
+    "gone_list": "⚠ Non più sul disco: {list}. Salvando vengono ricreati.",
+    "failed": "⚠ Impossibile recuperare (la copia resta): {list}"
+  },
+
   "status": {
     "indent_failed": "Impossibile indentare: {what}",
     "minify_failed": "Impossibile ridurre: {what}",

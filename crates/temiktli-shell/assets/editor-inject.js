@@ -576,10 +576,23 @@
     sel.removeAllRanges();
     sel.addRange(range);
     el.addEventListener('blur', commitEdit, { once: true });
+    el.addEventListener('input', noteDraft);
+  }
+
+  // Lo escrito aún no es un cambio, pero se copia por si la aplicación se cierra: como mucho una
+  // vez por segundo.
+  let draftTimer = null;
+  function noteDraft() {
+    if (draftTimer) return;
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      if (editing) send({ type: 'EditDraft', id: idOf(editing.el), text: editing.el.textContent });
+    }, 1000);
   }
 
   function endEdit() {
     const { el } = editing;
+    el.removeEventListener('input', noteDraft);
     el.removeAttribute('contenteditable');
     editing = null;
   }
@@ -599,6 +612,7 @@
     el.removeEventListener('blur', commitEdit);
     el.textContent = original;
     endEdit();
+    send({ type: 'EditDraft', id: idOf(el), text: original });
     highlight();
   }
 

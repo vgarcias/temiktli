@@ -26,6 +26,11 @@ impl DiskMark {
         DiskMark { modified, len: bytes.len() as u64, hash: hasher.finish() }
     }
 
+    /// Largo y huella del contenido, para apuntarlos fuera.
+    pub(crate) fn parts(&self) -> (u64, u64) {
+        (self.len, self.hash)
+    }
+
     /// ¿Es el mismo contenido, aunque la fecha sea otra?
     pub(crate) fn same_content(&self, other: &DiskMark) -> bool {
         self.len == other.len && self.hash == other.hash
@@ -97,6 +102,13 @@ impl DiskState {
             Err(e) if e.kind() == ErrorKind::NotFound => missing(&self.known),
             Err(e) => DiskChange::Unreadable(e.to_string()),
         }
+    }
+
+    /// El archivo tiene una versión, `mark`, que no es de la que parte lo de aquí: guardar la
+    /// preguntará; volver a la ventana, no.
+    pub(crate) fn unaccepted(&mut self, mark: DiskMark) {
+        self.settle(None);
+        self.asked = Some(mark);
     }
 
     /// ¿Se preguntó ya por la versión `mark`?

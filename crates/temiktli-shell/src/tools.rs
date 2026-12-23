@@ -69,10 +69,11 @@ impl App {
         Ok(())
     }
 
-    #[allow(clippy::single_match)] // Una rama por herramienta: la parte 2 trae las demás.
     pub(crate) fn tool_msg(&mut self, tool: &str, msg: Value) {
         match tool {
             DIFF => self.diff_msg(msg),
+            // La lista de trabajo por recuperar no tiene ventana: es un menú.
+            recovery::TOOL => self.recovery_msg(msg),
             _ => {}
         }
     }

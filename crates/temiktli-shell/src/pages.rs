@@ -55,7 +55,7 @@ pub(crate) fn fate_on_delete(rel: &str, gone: &str, is_dir: bool) -> PageFate {
 
 /// La raíz de sitio con la que se guarda en la sesión un archivo de código: la de la primera
 /// página abierta de `roots` que lo contiene (por `site::file_key`) o, si ninguna, su carpeta.
-fn session_file_root(file: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
+pub(crate) fn session_file_root(file: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
     let key = site::file_key(file);
     roots.iter().find(|root| key.starts_with(site::file_key(root))).cloned().or_else(|| file.parent().map(Path::to_path_buf))
 }
@@ -336,7 +336,7 @@ pub(crate) fn canvas_message_fate(msg: &FromWebview, v: u32, current: u32, since
     match msg {
         M::EditText { .. } if !same_page => CanvasFate::LateText,
         M::Select { .. } if same_page => CanvasFate::LatePick,
-        M::EditText { .. } | M::Select { .. } | M::MoveElement { .. } | M::DragOver { .. } | M::DragEnd | M::Contrast { .. } | M::Matches { .. } => {
+        M::EditDraft { .. } | M::EditText { .. } | M::Select { .. } | M::MoveElement { .. } | M::DragOver { .. } | M::DragEnd | M::Contrast { .. } | M::Matches { .. } => {
             CanvasFate::Drop
         }
         M::CanvasScroll { .. } => CanvasFate::Drop,
@@ -587,7 +587,7 @@ impl App {
         page
     }
 
-    fn take_page_id(&mut self) -> PageId {
+    pub(crate) fn take_page_id(&mut self) -> PageId {
         self.next_page_id += 1;
         self.next_page_id - 1
     }
@@ -697,7 +697,7 @@ impl App {
 
     /// `page` pasa a ser la activa, en una pestaña nueva al final de la fila. La que había queda
     /// inactiva (la de relleno, en cambio, desaparece: `retired_filler`).
-    fn push_page(&mut self, page: Page) {
+    pub(crate) fn push_page(&mut self, page: Page) {
         let id = page.id;
         self.leave_page();
         let old = std::mem::replace(&mut self.page, page);
@@ -735,7 +735,7 @@ impl App {
     }
 
     /// La página de `self.page` acaba de llegar al lienzo: todas las vistas pasan a ella.
-    fn enter_page(&mut self) {
+    pub(crate) fn enter_page(&mut self) {
         self.active_file = None;
         if !self.page.filler {
             self.tabs.activate(&tabs::TabId::Page(self.page.id));

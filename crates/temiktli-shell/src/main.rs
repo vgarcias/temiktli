@@ -16,6 +16,7 @@ mod filekind;
 mod fileops;
 mod pages;
 mod pieces;
+mod recovery;
 mod recent;
 mod relink;
 mod sass;
@@ -1548,6 +1549,8 @@ fn is_library_item(path: &Path) -> bool {
 }
 
 struct App {
+    /// Las copias de lo que está sin guardar, y lo que dejaron otros.
+    recovery: recovery::Recovery,
     /// La ventana principal, dueña de las preguntas que no dejan seguir escribiendo detrás.
     window: std::rc::Rc<Window>,
     /// La página activa (la que muestra el lienzo).
@@ -4024,6 +4027,10 @@ impl App {
             let folder = serde_json::to_string(&folder).expect("json");
             eval(&self.popup, &format!("window.__popup && window.__popup.backups({n}, {folder})"));
         }
+        if name == "file" || name == recovery::TOOL {
+            let list = self.recovery_list();
+            eval(&self.popup, &format!("window.__popup && window.__popup.recovery({list})"));
+        }
         // El alto disponible va antes que el menú: sus submenús se colocan con él.
         if let Some(room) = self.popup_room {
             eval(&self.popup, &format!("window.__popup && window.__popup.room({room})"));
@@ -5494,6 +5501,11 @@ impl App {
             }
             _ => {}
         }
+        // Lo que se está escribiendo en el lienzo: solo se anota, para la copia.
+        if let FromWebview::EditDraft { id, text } = msg {
+            self.recovery_draft(id, text);
+            return;
+        }
         let is_matches = matches!(msg, FromWebview::Matches { .. });
         // Lo único que escribe el usuario en la vista de código; todo lo demás viene de fuera.
         let from_code = matches!(msg, FromWebview::SetSource { .. } | FromWebview::SetFileText { .. });
@@ -5542,7 +5554,11 @@ impl App {
                 }
             }
             FromWebview::MenusReady => {
-                if std::mem::take(&mut self.start_pending) {
+                // Antes que la pantalla de inicio: lo que quedó de un cierre inesperado.
+                let start = std::mem::take(&mut self.start_pending);
+                if self.recovery.has_pending() {
+                    self.open_menu(recovery::TOOL.to_string(), 0.0);
+                } else if start {
                     self.open_menu(START_MENU.to_string(), 0.0);
                 }
             }
@@ -5820,6 +5836,7 @@ impl App {
             FromWebview::OpenTool { tool } => self.open_tool(&tool),
             FromWebview::CloseTool { tool } => self.close_tool(&tool),
             FromWebview::Tool { tool, msg } => self.tool_msg(&tool, msg),
+            FromWebview::EditDraft { .. } => {} // Atendido antes.
             FromWebview::ToolDone { tool, run, msg } => self.tool_done(&tool, run, msg),
             FromWebview::LegacyPrefs { wrap, auto_review } => {
                 if merge_legacy(&mut self.prefs, wrap, auto_review) {
@@ -6016,6 +6033,7 @@ impl App {
         self.adopt_filler();
         self.sync_tab_row();
         self.save_session();
+        self.recovery_prune();
         self.push_locks();
         self.push_tabs();
         self.push_linked();
@@ -10444,7 +10462,7 @@ fn popup_px(size: (u32, u32), scale: f64, ui: f64, name: &str, x_css: f64, measu
     // El menú vive en una vista con zoom `ui`: sus medidas en CSS son lógicas de esa vista.
     let scale = scale * ui;
     let (w_css, h_css) = measured.unwrap_or(match name {
-        START_MENU => (420.0, 300.0),
+        START_MENU | recovery::TOOL => (420.0, 300.0),
         // Una entrada más (Preferencias…) que antes: el propio menú da luego su tamaño exacto.
         "file" => (240.0, 150.0),
         "edit" => (260.0, 150.0),
@@ -10457,7 +10475,7 @@ fn popup_px(size: (u32, u32), scale: f64, ui: f64, name: &str, x_css: f64, measu
     let bar = menu_row_px(scale);
     let w = ((w_css * scale) as u32).min(size.0);
     let h = ((h_css * scale) as u32).min(size.1.saturating_sub(bar));
-    if name == START_MENU {
+    if name == START_MENU || name == recovery::TOOL {
         let free = size.1.saturating_sub(bar).saturating_sub(h);
         return (((size.0 - w) / 2) as i32, (bar + free / 3) as i32, w, h);
     }
@@ -11220,6 +11238,7 @@ fn run() -> wry::Result<()> {
         tools: Vec::new(),
         want_tools: Vec::new(),
         diff: Default::default(),
+        recovery: recovery::Recovery::start(),
         prefs_save_warned: false,
         pending_focus: None,
         zoom_save_due: None,
@@ -11247,8 +11266,11 @@ fn run() -> wry::Result<()> {
             // Al despertar el bucle, por la hora del zoom pendiente o por cualquier otra cosa: si
             // ya pasó su hora, se guarda (un despertar a destiempo no lo deja esperando).
             Event::NewEvents(_) => app.flush_zoom_save(Instant::now()),
+            // Con el bucle ya sin eventos: copiar lo que cambió, si toca.
+            Event::MainEventsCleared => app.recovery_tick(Instant::now()),
             Event::UserEvent(msg) => {
                 app.handle(msg);
+                app.recovery.note(Instant::now());
                 if app.prefs_view.is_none() {
                     prefs_window = None;
                     app.forget_prefs_window();
@@ -11296,6 +11318,7 @@ fn run() -> wry::Result<()> {
                     // que se quedan abiertas para la próxima vez.
                     app.flush_zoom_save_now();
                     app.save_session();
+                    app.recovery.shutdown();
                     *flow = ControlFlow::Exit;
                 } else {
                     // No se sale: lo que sí se guardó, y el aviso de lo que no, se ven.
@@ -11309,8 +11332,9 @@ fn run() -> wry::Result<()> {
             }
             _ => {}
         }
-        // Con un zoom pendiente, el bucle despierta a su hora aunque no llegue nada más.
-        if let (Some(due), ControlFlow::Wait) = (app.zoom_save_due, *flow) {
+        // Con un zoom o una copia pendientes, el bucle despierta a su hora aunque no llegue nada más.
+        let due = app.zoom_save_due.into_iter().chain(app.recovery.due()).min();
+        if let (Some(due), ControlFlow::Wait) = (due, *flow) {
             *flow = ControlFlow::WaitUntil(due);
         }
     });

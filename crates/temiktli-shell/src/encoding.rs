@@ -37,6 +37,15 @@ impl FileEncoding {
     /// UTF-8 con BOM.
     pub const UTF8_BOM: FileEncoding = FileEncoding { bom: true, ..FileEncoding::UTF8 };
 
+    /// La de `name()` y `has_bom()`, para leer lo que se apuntó; `None` si no se conoce.
+    pub fn from_parts(name: &str, bom: bool) -> Option<FileEncoding> {
+        Encoding::for_label(name.as_bytes()).map(|encoding| FileEncoding { encoding, bom })
+    }
+
+    pub fn has_bom(self) -> bool {
+        self.bom
+    }
+
     /// Su nombre para enseñarlo; `None` si es UTF-8.
     pub fn label(self) -> Option<&'static str> {
         (self.encoding != UTF_8).then(|| self.name())

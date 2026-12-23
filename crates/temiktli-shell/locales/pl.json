@@ -796,6 +796,23 @@
     "empty": "nie ma czego formatować",
     "too_deep": "wiersz {line} ma zbyt wiele poziomów zagnieżdżenia"
   },
+  "recovery": {
+    "menu": "Odzyskaj pracę…",
+    "title": "Odzyskaj pracę",
+    "intro": "Temiktli zamknął się nieoczekiwanie i to pozostało niezapisane. Jeśli zamkniesz listę, kopie zostaną zachowane.",
+    "restore": "Odzyskaj",
+    "discard": "Odrzuć",
+    "discard_confirm": "Kliknij ponownie, aby usunąć kopie",
+    "untitled": "Niezapisane w żadnym pliku",
+    "changed": "Plik zmienił się później",
+    "gone": "Plik już nie istnieje",
+    "restored": "Odzyskano: {n}. Jeszcze niezapisane.",
+    "discarded": "Kopie odrzucone.",
+    "changed_list": "⚠ Zmienione na dysku po wykonaniu kopii: {list}.",
+    "gone_list": "⚠ Nie ma ich już na dysku: {list}. Zapisanie utworzy je ponownie.",
+    "failed": "⚠ Nie udało się odzyskać (kopia została zachowana): {list}"
+  },
+
   "status": {
     "indent_failed": "Nie udało się wciąć: {what}",
     "minify_failed": "Nie udało się zmniejszyć: {what}",

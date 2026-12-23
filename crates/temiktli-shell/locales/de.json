@@ -779,6 +779,23 @@
     "empty": "es gibt nichts zu formatieren",
     "too_deep": "Zeile {line} ist zu tief verschachtelt"
   },
+  "recovery": {
+    "menu": "Arbeit wiederherstellen…",
+    "title": "Arbeit wiederherstellen",
+    "intro": "Temiktli wurde unerwartet beendet und dies blieb ungespeichert. Wenn Sie die Liste schließen, bleiben die Kopien erhalten.",
+    "restore": "Wiederherstellen",
+    "discard": "Verwerfen",
+    "discard_confirm": "Erneut klicken, um die Kopien zu löschen",
+    "untitled": "In keiner Datei gespeichert",
+    "changed": "Die Datei wurde danach geändert",
+    "gone": "Die Datei ist nicht mehr vorhanden",
+    "restored": "Wiederhergestellt: {n}. Noch nicht gespeichert.",
+    "discarded": "Kopien verworfen.",
+    "changed_list": "⚠ Nach der Kopie auf dem Datenträger geändert: {list}.",
+    "gone_list": "⚠ Nicht mehr auf dem Datenträger: {list}. Speichern legt sie neu an.",
+    "failed": "⚠ Nicht wiederhergestellt (die Kopie bleibt erhalten): {list}"
+  },
+
   "status": {
     "indent_failed": "Einrücken nicht möglich: {what}",
     "minify_failed": "Verkleinern nicht möglich: {what}",

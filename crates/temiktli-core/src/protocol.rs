@@ -120,6 +120,9 @@ pub enum FromWebview {
     NewDocument { layout: String },
     /// Abre el archivo reciente número `index` de la lista enviada en `PanelState::recent`.
     OpenRecent { index: usize },
+    /// Del lienzo, mientras se escribe en el elemento `id` y antes de dar el texto por hecho: solo
+    /// para la copia de recuperación.
+    EditDraft { id: NodeId, text: String },
     /// Vacía la lista de archivos recientes.
     ClearRecent,
     /// Ancho del lienzo en píxeles lógicos para probar diseño responsivo; `None` = todo el espacio.
