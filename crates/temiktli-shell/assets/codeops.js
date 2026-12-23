@@ -423,7 +423,7 @@
 
   root.codeOps = {
     pairFor, lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
-    PAIR_LIMIT, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
+    PAIR_LIMIT, scan, elements, walkCode, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
   };
   if (typeof module !== 'undefined') module.exports = root.codeOps;
 })(typeof window !== 'undefined' ? window : globalThis);

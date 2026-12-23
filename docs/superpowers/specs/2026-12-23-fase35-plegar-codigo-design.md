@@ -45,9 +45,10 @@ que van detrás. Red de seguridad: si aun así desaparece el salto de un bloque 
 se conserva y se despliega todo. Lo que sale de la vista hacia Rust es siempre el texto entero.
 
 ## Deshacer
-Plegar o desplegar cambia el valor del cuadro y vacía su deshacer propio. Si está vacío, Ctrl+Z (y Ctrl+Y)
-pasan a la aplicación, que tiene lo escrito en pasos mayores. **Sin comprobar:** que se pueda saber si está
-vacío y que el deshacer de la aplicación valga para una pestaña CSS o JS. Si falla, se para y se decide.
+Comprobado en la aplicación: plegar o desplegar cambia el valor del cuadro y vacía su deshacer propio, y el de
+la aplicación no registra lo escrito en un CSS o un JS. Por eso la vista lleva el suyo (decisión del usuario):
+apunta cada cambio del texto entero, por pestaña, y se hace cargo de Ctrl+Z y Ctrl+Y desde el primer pliegue de
+esa pestaña. Sin plegar nada, sigue el del cuadro. Un cambio desde fuera (lienzo, recarga) lo vacía, como hoy.
 
 ## No entra
 Plegar una selección cualquiera, recordar lo plegado entre sesiones, niveles («plegar nivel 2»).

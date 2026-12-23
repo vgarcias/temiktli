@@ -34,6 +34,7 @@
 - `edit(state, newVisible) -> state` (con la red de seguridad), `touches(state, from, to) -> [at]`.
 - `rebase(state, newFull) -> state`: conserva los pliegues fuera de lo cambiado.
 - `lineNumbers(state) -> [n]`: el número real de cada línea visible.
+- Deshacer (texto entero): `history()`, `record(h, before, after, caret, selBefore, selAfter, now)`, `undo(h, text)` y `redo(h, text)` → `{ text, sel, at } | null` (juntan lo tecleado seguido), `follow(h, before, after)` (el deshacer del cuadro, mientras manda él).
 - [ ] **Step 1: pruebas que fallan**, una por función, y estas: `blocks` en HTML (anidados, `<br>`, comentario, `<style>`, `<% %>`, sin cerrar), CSS, JS (llaves en cadenas, comentarios y plantillas) y JSON; bloque de dos líneas → no; plegar uno que contiene otro plegado y desplegarlo conserva el de dentro.
 - [ ] **Step 2: prueba aleatoria** con semilla fija: 20 000 pasos de plegar, desplegar, editar y `rebase`; tras cada uno, `full(state)` es igual al texto llevado aparte, y `toVisible(toFull(p)) === p`.
 - [ ] **Step 3:** ver que fallan, implementar, ver que pasan. Commit `código: módulo para plegar bloques`.
@@ -41,7 +42,7 @@
 ### Task 3: La vista de código
 **Files:** Modify `assets/code.html`, `src/main.rs` (`FOLD_JS`, `CODE_COMMANDS`: `fold`, `unfold`, `fold_all`, `unfold_all`; prueba de los bloques `<script>`), `scripts/e2e/paridad.js` (escenario `plegar`).
 **Consumes:** todo lo de la tarea 2.
-- [ ] **Step 1: escenario `plegar` que falla:** plegar con la flecha oculta las líneas de en medio y los números saltan; escribir en otra línea, guardar, y el archivo tiene todo; Supr al final de la primera línea solo despliega; copiar incluye lo oculto; Buscar e Ir a línea despliegan; elegir en el lienzo un elemento oculto lo despliega; un cambio desde el lienzo conserva otro bloque plegado; cambiar de pestaña y volver conserva lo plegado; Ctrl+Z tras plegar; Alt+← y Alt+→; con ajuste de línea; en un CSS.
+- [ ] **Step 1: escenario `plegar` que falla:** plegar con la flecha oculta las líneas de en medio y los números saltan; escribir en otra línea, guardar, y el archivo tiene todo; Supr al final de la primera línea solo despliega; copiar incluye lo oculto; Buscar e Ir a línea despliegan; elegir en el lienzo un elemento oculto lo despliega; un cambio desde el lienzo conserva otro bloque plegado; cambiar de pestaña y volver conserva lo plegado; Ctrl+Z y Ctrl+Y tras plegar recuperan lo escrito antes y después, en la página y en un CSS; Alt+← y Alt+→; con ajuste de línea; en un CSS.
 - [ ] **Step 2:** implementar. Con el texto entero: `flush`, `applied`, `set`, `show`, `goto`, `lineCount`, `CursorAt`, Buscar, `balance`/`parent`/`child`, `selectedText`. Con el visible: pintar, sugerencias, pareja, sangría, abreviaturas. Las ediciones propias (`applyEdit`, `editText`, `indentLines`, `insertPiece`, `accept`) miran antes `touches`; las del usuario, en `beforeinput`.
 - [ ] **Step 3:** las flechas, en su propia columna; los bloques se buscan 150 ms después de la última edición.
 - [ ] **Step 4:** `plegar,código,preferencias,buscar,teclas,pestañas,disco` en verde. Commit `código: plegar y desplegar bloques`.

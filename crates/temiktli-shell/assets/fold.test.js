@@ -1,0 +1,176 @@
+// Pruebas de plegar bloques. Ejecutar con: node crates/temiktli-shell/assets/fold.test.js
+'use strict';
+const assert = require('node:assert/strict');
+const F = require('./fold.js');
+
+const lines = (text, mode) => F.blocks(text, mode).map((b) => [b.first, b.last]);
+
+// --- Qué se pliega ---
+assert.deepEqual(lines('<div>\n<ul>\n<li>a\n</ul>\n<br>\n</div>', 'html'), [[0, 5], [1, 3]]);
+assert.deepEqual(lines('<p>\n</p>', 'html'), []);                       // dos líneas: nada que ocultar
+assert.deepEqual(lines('<p>\n<b>\nsin cerrar', 'html'), []);
+assert.deepEqual(lines('<!--\n<div>\n-->\n<style>\na {\n}\n</style>', 'html'), [[0, 2], [3, 6]]);
+assert.deepEqual(lines('<div><p>\na\n</p>\n</div>', 'html'), [[0, 3]]); // misma línea: el de fuera
+assert.deepEqual(lines('<div>\n<% if (x) { %>\n<b>a</b>\n<% } %>\n</div>', 'html'), [[0, 4]]);
+assert.deepEqual(lines('<a>\n<b/>\n</a>', 'xml'), [[0, 2]]);
+assert.deepEqual(lines('a {\n  color: red;\n}\n@media x {\n  b {\n    c: "}";\n  }\n}', 'css'), [[0, 2], [3, 7], [4, 6]]);
+assert.deepEqual(lines('f(() => {\n  // }\n  x = `}`;\n});', 'js'), [[0, 3]]);
+assert.deepEqual(lines('{\n "a": [\n  1\n ]\n}', 'json'), [[0, 4], [1, 3]]);
+for (const mode of ['cs', 'vb', 'php', 'text']) assert.deepEqual(lines('{\n\n}', mode), [], mode);
+assert.deepEqual(lines('<p>\n' + ' '.repeat(300001) + '\n</p>', 'html'), []);
+{
+  const list = F.blocks('<div>\n<ul>\n<li>a\n</ul>\n<br>\n</div>', 'html');
+  assert.deepEqual([F.blockAt(list, 2).first, F.blockAt(list, 4).first, F.blockAt(list, 9)], [1, 0, null]);
+}
+
+// --- Plegar y desplegar ---
+const T = 'uno\ndos\ntres\ncuatro\ncinco';
+{
+  const st = F.fold(F.create(T), 1, 3);
+  assert.equal(st.visible, 'uno\ndos\ncuatro\ncinco');
+  assert.equal(F.full(st), T);
+  assert.deepEqual(F.lineNumbers(st), [1, 2, 4, 5]);
+  assert.equal(F.unfoldAt(st, 7).visible, T);
+  assert.equal(F.unfoldAt(st, 3), st);
+  assert.equal(F.fold(st, 1, 3), st);                    // ya plegada
+  assert.equal(F.fold(F.create(T), 1, 2).folds.length, 0);
+  assert.equal(F.fold(F.create(T), 3, 9).folds.length, 0);
+  // Posiciones: el final de la primera línea y el principio de la última se ven; lo de en medio, no.
+  assert.deepEqual([7, 8, 12, 13].map((p) => F.toVisible(st, p)), [7, null, null, 8]);
+  assert.deepEqual([7, 8].map((p) => F.toFull(st, p)), [7, 13]);
+}
+{
+  // Uno dentro de otro: al desplegar el de fuera, el de dentro sigue plegado.
+  const text = '<a>\n<b>\n1\n2\n</b>\n3\n</a>\nfin';
+  const inner = F.fold(F.create(text), 1, 4), outer = F.fold(inner, 0, 6);
+  assert.equal(outer.visible, '<a>\n</a>\nfin');
+  assert.equal(F.full(outer), text);
+  assert.deepEqual(F.lineNumbers(outer), [1, 7, 8]);
+  assert.equal(F.unfoldAt(outer, 3).visible, inner.visible);
+  assert.equal(F.reveal(outer, text.indexOf('3')).visible, inner.visible);
+  assert.equal(F.reveal(outer, text.indexOf('2')).visible, text);
+  assert.equal(F.reveal(outer, text.length), outer);
+  assert.deepEqual(F.fromRanges(text, F.ranges(outer)), outer);
+  assert.equal(F.unfoldAll(outer).visible, text);
+  assert.equal(F.fromRanges(text, [[1, 5], 'x', [3, 900], null]).visible, text);
+  // Dos bloques que acaban en la misma línea.
+  const same = 'a{\nb{\n1\n}}\nz', both = F.fold(F.fold(F.create(same), 1, 3), 0, 3);
+  assert.equal(both.visible, 'a{\n}}\nz');
+  assert.equal(F.full(both), same);
+}
+{
+  const page = '<html>\n<body>\n<div>\n1\n</div>\n<ul>\n<li>\n2\n</li>\n</ul>\n</body>\n</html>';
+  const st = F.foldAll(F.create(page), 'html');
+  assert.equal(st.visible, '<html>\n<body>\n<div>\n</div>\n<ul>\n</ul>\n</body>\n</html>');
+  assert.equal(F.full(st), page);
+  assert.equal(F.foldAll(st, 'html').visible, st.visible);
+}
+
+// --- Ediciones ---
+{
+  const st = F.fold(F.create(T), 1, 3), at = 7;
+  const put = (from, to, text) => F.edit(st, st.visible.slice(0, from) + text + st.visible.slice(to), from + text.length);
+  assert.equal(F.full(put(0, 0, 'X')), 'X' + T);
+  assert.equal(F.full(put(at, at, 'X')), T.replace('dos', 'dosX'));      // al final de la primera línea
+  assert.equal(put(at, at, 'X').visible, 'uno\ndosX\ncuatro\ncinco');
+  assert.equal(F.full(put(at + 1, at + 1, 'X')), T.replace('cuatro', 'Xcuatro'));
+  assert.equal(F.full(put(4, at, '')), T.replace('dos', ''));
+  // El cursor dice cuál de dos saltos iguales es el nuevo.
+  assert.equal(F.full(put(at + 1, at + 1, '\n')), T.replace('cuatro', '\ncuatro'));
+  assert.deepEqual(F.touches(st, 0, 3), []);
+  assert.deepEqual(F.touches(st, at, at, 'a'), []);
+  assert.deepEqual([F.touches(st, at, at, '\n'), F.touches(st, at, at + 1), F.touches(st, 0, 12)], [[7], [7], [7]]);
+  assert.deepEqual(F.touches(st, at + 1, at + 3), []);
+  // Red de seguridad: si se borra igualmente, lo oculto no se pierde.
+  const cut = put(0, 12, '');
+  assert.equal(cut.folds.length, 0);
+  assert.ok(F.full(cut).includes('\ntres') && F.full(cut).endsWith('ro\ncinco'), F.full(cut));
+}
+{
+  // Cambios desde fuera: sigue plegado lo que no tocan.
+  const st = F.fold(F.create(T), 1, 3);
+  assert.equal(F.rebase(st, 'antes\n' + T).visible, 'antes\nuno\ndos\ncuatro\ncinco');
+  assert.equal(F.rebase(st, T + '!').visible, st.visible + '!');
+  assert.equal(F.rebase(st, T.replace('tres', 'TRES')).visible, T.replace('tres', 'TRES'));
+  assert.equal(F.rebase(st, T), st);
+  assert.equal(F.rebase(st, '').visible, '');
+}
+
+// --- Deshacer ---
+{
+  const h = F.history();
+  let text = 'ab', now = 0;
+  const type = (at, del, ins, gap = 100) => {
+    const after = text.slice(0, at) + ins + text.slice(at + del);
+    now += gap;
+    F.record(h, text, after, at + ins.length, [at, at + del], [at + ins.length, at + ins.length], now);
+    text = after;
+  };
+  type(2, 0, 'c'); type(3, 0, 'd'); type(4, 0, 'e', 5000); type(0, 2, 'XY');
+  const back = () => { const r = F.undo(h, text); if (r) text = r.text; return r; };
+  const on = () => { const r = F.redo(h, text); if (r) text = r.text; return r; };
+  assert.deepEqual(back().sel, [0, 2]);
+  assert.equal(text, 'abcde');
+  back(); assert.equal(text, 'abcd');       // hubo una pausa
+  back(); assert.equal(text, 'ab');         // lo tecleado seguido va junto
+  assert.equal(back(), null);
+  on(); assert.equal(text, 'abcd');
+  on(); on(); assert.equal(text, 'XYcde');
+  assert.equal(on(), null);
+  // El cuadro deshace por su cuenta: se le sigue.
+  assert.equal(F.follow(h, 'XYcde', 'abcd'), true);
+  text = 'abcd';
+  on(); assert.equal(text, 'abcde');
+  assert.equal(F.follow(h, text, 'otra cosa'), false);
+  // Otro texto del que se apuntó: no se aplica nada.
+  assert.equal(F.undo(h, 'zzzzzzz'), null);
+  assert.equal(h.done.length, 0);
+}
+
+// --- Al azar: el texto entero es siempre el que se lleva aparte ---
+{
+  let seed = 20261223;
+  const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 4294967296) * n); };
+  const word = () => Array.from({ length: rnd(5) }, () => 'a\n{}\n b'[rnd(7)]).join('');
+  let folded = 0, undone = 0;
+  for (let round = 0; round < 40; round++) {
+    let model = 'a {\nb\n{\nc\n}\n\n\n}\nd\n{\ne\nf\n}\n'.repeat(3), st = F.create(model);
+    const h = F.history(), past = [model];
+    for (let i = 0; i < 500; i++) {
+      const k = rnd(12);
+      if (k < 3) {
+        const list = F.blocks(model, 'css'), b = list[rnd(list.length)], n = F.lineNumbers(st).length;
+        st = b && rnd(3) ? F.fold(st, b.first, b.last) : F.fold(st, rnd(n), rnd(n) + 2);
+      } else if (k === 3 && st.folds.length) st = F.unfoldAt(st, st.folds[rnd(st.folds.length)].at);
+      else if (k === 4) st = F.reveal(st, rnd(model.length + 1));
+      else if (k === 5) {
+        const a = rnd(model.length + 1), b = Math.min(model.length, a + rnd(4));
+        model = model.slice(0, a) + word() + model.slice(b);
+        st = F.rebase(st, model);
+        F.clear(h); past.length = 0; past.push(model);
+      } else if (k === 6 && h.done.length) {
+        const r = F.undo(h, model);
+        while (past[past.length - 1] !== r.text) { past.pop(); assert.ok(past.length, 'deshacer lleva a un texto que existió'); }
+        model = r.text; st = F.rebase(st, model); h.undone = [];
+        undone++;
+      } else {
+        const v = st.visible, a = rnd(v.length + 1), b = Math.min(v.length, a + rnd(4)), w = word();
+        if (F.touches(st, a, b, w).length) continue;
+        const fa = F.toFull(st, a), fb = F.toFull(st, b), before = model;
+        model = model.slice(0, fa) + w + model.slice(a === b ? fa : fb);
+        st = F.edit(st, v.slice(0, a) + w + v.slice(b), a + w.length);
+        F.record(h, before, model, fa + w.length, [fa, fb], [fa, fa], i * 400);
+        past.push(model);
+      }
+      assert.equal(F.full(st), model, `vuelta ${round}, paso ${i}, orden ${k}`);
+      if (st.folds.length) folded++;
+      const p = rnd(st.visible.length + 1);
+      assert.equal(F.toVisible(st, F.toFull(st, p)), p);
+      assert.equal(F.lineNumbers(st).length, st.visible.split('\n').length);
+      assert.deepEqual(F.fromRanges(model, F.ranges(st)), st);
+    }
+  }
+  assert.ok(folded > 8000 && undone > 500, `${folded} ${undone}`);
+}
+
+console.log('fold: ok');

@@ -1,0 +1,336 @@
+// Plegar bloques en la vista de código. El cuadro de texto enseña solo lo visible; aquí se guarda lo
+// oculto, se traducen las posiciones y se lleva el deshacer del texto entero. No toca el DOM.
+//
+// Un estado es { visible, folds: [{ at, inner }] }, y no se modifica: cada orden devuelve otro. `at` es
+// dónde acaba la primera línea del bloque en `visible` (justo antes de su salto) e `inner`, otro
+// estado: lo oculto, que empieza por salto y puede tener sus propios pliegues.
+(function (root) {
+  'use strict';
+  const ops = root.codeOps || require('./codeops.js');
+
+  const create = (text) => ({ visible: text, folds: [] });
+
+  function full(st) {
+    let out = '', from = 0;
+    for (const f of st.folds) {
+      out += st.visible.slice(from, f.at) + full(f.inner);
+      from = f.at;
+    }
+    return out + st.visible.slice(from);
+  }
+  const size = (st) => st.folds.reduce((n, f) => n + size(f.inner), st.visible.length);
+
+  // ---------- Posiciones ----------
+
+  // La posición `pos` de lo visible, en el texto entero.
+  function toFull(st, pos) {
+    let out = pos;
+    for (const f of st.folds) if (f.at < pos) out += size(f.inner);
+    return out;
+  }
+
+  // El pliegue (su índice) que oculta la posición `pos` del texto entero, y dónde queda si se ve.
+  function locate(st, pos) {
+    let gone = 0;
+    for (let i = 0; i < st.folds.length; i++) {
+      const start = st.folds[i].at + gone, len = size(st.folds[i].inner);
+      if (pos <= start) break;
+      if (pos <= start + len) return { fold: i, pos: null };
+      gone += len;
+    }
+    return { fold: -1, pos: pos - gone };
+  }
+  // La posición `pos` del texto entero en lo visible; null si está oculta.
+  const toVisible = (st, pos) => locate(st, pos).pos;
+
+  // El número real (desde 1) de cada línea visible.
+  function lineNumbers(st) {
+    const out = [];
+    let n = 1, k = 0;
+    const text = st.visible;
+    for (let i = 0; i >= 0;) {
+      out.push(n++);
+      const end = text.indexOf('\n', i);
+      while (k < st.folds.length && (end < 0 || st.folds[k].at <= end)) n += ops.lineCount(full(st.folds[k++].inner)) - 1;
+      i = end < 0 ? -1 : end + 1;
+    }
+    return out;
+  }
+
+  // ---------- Plegar y desplegar ----------
+
+  // Oculta [a, b) de lo visible, con los pliegues que haya dentro (también uno que acabe en `b`).
+  function hide(st, a, b) {
+    const inside = (f) => a < f.at && f.at <= b;
+    const inner = { visible: st.visible.slice(a, b), folds: st.folds.filter(inside).map((f) => ({ at: f.at - a, inner: f.inner })) };
+    return {
+      visible: st.visible.slice(0, a) + st.visible.slice(b),
+      folds: [
+        ...st.folds.filter((f) => f.at < a),
+        { at: a, inner },
+        ...st.folds.filter((f) => f.at > b).map((f) => ({ at: f.at - (b - a), inner: f.inner })),
+      ],
+    };
+  }
+
+  // Dónde empieza la línea `n` (desde 0) de `text`; -1 si no existe.
+  function lineStart(text, n) {
+    let i = 0;
+    for (; n > 0; n--) {
+      i = text.indexOf('\n', i) + 1;
+      if (i === 0) return -1;
+    }
+    return i;
+  }
+
+  // Pliega las líneas `first`…`last` (desde 0) del texto entero: esas dos quedan a la vista. Sin cambios
+  // si no hay nada en medio, si alguna de las dos está oculta o si la primera ya está plegada.
+  function fold(st, first, last) {
+    if (last - first < 2) return st;
+    const text = full(st), start = lineStart(text, last);
+    if (start < 0) return st;
+    const a = toVisible(st, text.indexOf('\n', lineStart(text, first))), next = toVisible(st, start);
+    if (a === null || next === null || next - 1 <= a || st.folds.some((f) => f.at === a)) return st;
+    return hide(st, a, next - 1);
+  }
+
+  // Vuelve a enseñar lo que oculta el pliegue de `at`, con los de dentro aún plegados.
+  function unfoldAt(st, at) {
+    const f = st.folds.find((x) => x.at === at);
+    if (!f) return st;
+    const len = f.inner.visible.length;
+    return {
+      visible: st.visible.slice(0, at) + f.inner.visible + st.visible.slice(at),
+      folds: [
+        ...st.folds.filter((x) => x.at < at),
+        ...f.inner.folds.map((x) => ({ at: x.at + at, inner: x.inner })),
+        ...st.folds.filter((x) => x.at > at).map((x) => ({ at: x.at + len, inner: x.inner })),
+      ],
+    };
+  }
+  const unfoldAll = (st) => (st.folds.length ? create(full(st)) : st);
+
+  // Despliega lo que haga falta para que se vean estas posiciones del texto entero.
+  function reveal(st, ...positions) {
+    for (const pos of positions) {
+      for (let hit = locate(st, pos); hit.fold >= 0; hit = locate(st, pos)) st = unfoldAt(st, st.folds[hit.fold].at);
+    }
+    return st;
+  }
+
+  // Los pliegues como tramos [inicio, fin) del texto entero, los de dentro antes que el suyo.
+  function ranges(st, base = 0) {
+    const out = [];
+    let gone = base;
+    for (const f of st.folds) {
+      const start = f.at + gone, len = size(f.inner);
+      out.push(...ranges(f.inner, start), [start, start + len]);
+      gone += len;
+    }
+    return out;
+  }
+  // Lo contrario: `text` con esos tramos plegados. Los que ya no caen entre dos saltos se olvidan.
+  function fromRanges(text, list) {
+    let st = create(text);
+    if (!Array.isArray(list)) return st;
+    for (const r of list) {
+      if (!Array.isArray(r) || !(r[0] >= 0 && r[0] < r[1]) || text[r[0]] !== '\n' || text[r[1]] !== '\n') continue;
+      const a = toVisible(st, r[0]), next = toVisible(st, r[1] + 1);
+      if (a === null || next === null || next - 1 <= a || st.folds.some((f) => f.at === a)) continue;
+      st = hide(st, a, next - 1);
+    }
+    return st;
+  }
+
+  // ---------- Ediciones ----------
+
+  // El tramo que cambia de `before` a `after`: { from, to, text }. `caret`, si se sabe, es dónde acaba
+  // lo escrito: entre caracteres iguales dice cuál es el nuevo.
+  function diff(before, after, caret) {
+    const known = caret !== undefined;
+    const most = Math.min(before.length, after.length);
+    let p = 0, s = 0;
+    if (!known) while (p < most && before[p] === after[p]) p++;
+    const end = Math.min(most - p, known ? after.length - caret : most);
+    while (s < end && before[before.length - 1 - s] === after[after.length - 1 - s]) s++;
+    if (known) while (p < most - s && before[p] === after[p]) p++;
+    return { from: p, to: before.length - s, text: after.slice(p, after.length - s) };
+  }
+
+  // Los pliegues que estropearía cambiar [from, to) de lo visible por `text`: los que pierden el salto
+  // de su primera línea, o a los que se la parte justo por el final.
+  function touches(st, from, to, text = '') {
+    return st.folds.filter((f) => (from <= f.at && f.at < to) || (f.at === to && text.includes('\n'))).map((f) => f.at);
+  }
+
+  // El estado tras una edición de lo visible. Si pese a todo desaparece el salto de un pliegue, lo
+  // oculto se conserva y se despliega todo.
+  function edit(st, visible, caret) {
+    const d = diff(st.visible, visible, caret);
+    const cut = (f) => d.from <= f.at && f.at < d.to;
+    if (st.folds.some(cut)) {
+      const kept = st.folds.filter(cut).map((f) => full(f.inner)).join('');
+      const rest = edit({ visible: st.visible, folds: st.folds.filter((f) => !cut(f)) }, visible, caret);
+      const at = toFull(rest, d.from + d.text.length), text = full(rest);
+      return create(text.slice(0, at) + kept + text.slice(at));
+    }
+    const shift = d.text.length - (d.to - d.from);
+    return { visible, folds: st.folds.map((f) => (f.at < d.to ? f : { at: f.at + shift, inner: f.inner })) };
+  }
+
+  // El texto entero ha cambiado desde fuera: siguen plegados los bloques que el cambio no toca.
+  function rebase(st, text) {
+    if (!st.folds.length) return create(text);
+    const before = full(st);
+    if (before === text) return st;
+    const d = diff(before, text), shift = d.text.length - (d.to - d.from);
+    const list = [];
+    for (const [a, b] of ranges(st)) {
+      if (b < d.from) list.push([a, b]);
+      else if (a >= d.to) list.push([a + shift, b + shift]);
+    }
+    return fromRanges(text, list);
+  }
+
+  // ---------- Qué se puede plegar ----------
+
+  const BRACES = { css: 'css', js: 'js', json: 'js' };
+  const TAGGED = new Set(['html', 'xml']);
+  const canFold = (mode) => TAGGED.has(mode) || Object.prototype.hasOwnProperty.call(BRACES, mode);
+
+  // Los bloques de tres líneas o más: { first, last, name } (líneas desde 0), por orden. Si dos empiezan
+  // en la misma línea, el que acaba más tarde. `name` es la etiqueta, o vacío.
+  function blocks(text, mode) {
+    if (!canFold(mode) || text.length > ops.PAIR_LIMIT) return [];
+    const found = [];
+    if (TAGGED.has(mode)) {
+      for (const el of ops.elements(text)) if (el.close) found.push([el.start, el.end - 1, el.open.name]);
+      for (const c of ops.scan(text).comments) if (c.closed) found.push([c.start, c.end - 1, '']);
+    } else {
+      const open = [];
+      ops.walkCode(text, 0, text.length, BRACES[mode], (a, b, closed) => { if (closed) found.push([a, b - 1, '']); }, (i, c) => {
+        if (c === '{' || c === '[') { open.push([c, i]); return; }
+        if (c !== '}' && c !== ']') return;
+        const want = c === '}' ? '{' : '[';
+        let k = open.length - 1;
+        while (k >= 0 && open[k][0] !== want) k--;
+        if (k < 0) return;
+        found.push([open[k][1], i, '']);
+        open.length = k;
+      });
+    }
+    const starts = [0];
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+    const lineOf = (pos) => {
+      let lo = 0, hi = starts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (starts[mid] <= pos) lo = mid; else hi = mid - 1;
+      }
+      return lo;
+    };
+    const byLine = new Map();
+    for (const [a, b, name] of found) {
+      const first = lineOf(a), last = lineOf(b), old = byLine.get(first);
+      if (last - first >= 2 && (!old || old.last < last)) byLine.set(first, { first, last, name });
+    }
+    return [...byLine.values()].sort((x, y) => x.first - y.first);
+  }
+
+  // El bloque más pequeño que contiene la línea `line`.
+  function blockAt(list, line) {
+    let best = null;
+    for (const b of list) if (b.first <= line && line <= b.last && (!best || b.last - b.first < best.last - best.first)) best = b;
+    return best;
+  }
+
+  // «Plegar todo»: los bloques de fuera, sin contar la página misma.
+  const PAGE = new Set(['html', 'head', 'body']);
+  function foldAll(st, mode) {
+    let end = -1;
+    for (const b of blocks(full(st), mode)) {
+      if (PAGE.has(b.name) || b.first < end) continue;
+      const next = fold(st, b.first, b.last);
+      if (next !== st || b.last > end) end = b.last;
+      st = next;
+    }
+    return st;
+  }
+
+  // ---------- Deshacer ----------
+  // Los cambios del texto entero, uno por pulsación: { at, del, ins, before, after, time }, con la
+  // selección de antes y de después. Al deshacer, lo tecleado seguido va junto.
+
+  const MAX_STEPS = 5000, MAX_CHARS = 8000000;
+  const history = () => ({ done: [], undone: [], chars: 0 });
+  const weight = (s) => s.del.length + s.ins.length;
+
+  function clear(h) { h.done = []; h.undone = []; h.chars = 0; }
+
+  function record(h, before, after, caret, selBefore, selAfter, now) {
+    if (before === after) return;
+    const d = diff(before, after, caret);
+    h.undone = [];
+    h.done.push({ at: d.from, del: before.slice(d.from, d.to), ins: d.text, before: selBefore, after: selAfter, time: now });
+    h.chars += weight(h.done[h.done.length - 1]);
+    while (h.done.length > MAX_STEPS || (h.chars > MAX_CHARS && h.done.length > 1)) h.chars -= weight(h.done.shift());
+  }
+
+  // ¿Sigue `b` a `a` como parte de lo mismo? Letra tras letra, o borrado tras borrado, sin pausa.
+  function together(a, b) {
+    if (b.time - a.time > 1000 || a.ins.includes('\n') || b.ins.includes('\n')) return false;
+    if (a.ins.length === 1 && b.ins.length === 1 && !a.del && !b.del) return b.at === a.at + 1;
+    return !a.ins && !b.ins && a.del.length === 1 && b.del.length === 1 && (b.at === a.at - 1 || b.at === a.at);
+  }
+
+  // Un paso atrás (o adelante) sobre `text`. null si no hay, o si el texto no es el que se apuntó:
+  // entonces lo apuntado no vale y se olvida.
+  function move(h, text, back) {
+    const from = back ? h.done : h.undone, to = back ? h.undone : h.done;
+    const s = from[from.length - 1];
+    if (!s) return null;
+    const [now, then] = back ? [s.ins, s.del] : [s.del, s.ins];
+    if (text.slice(s.at, s.at + now.length) !== now) { clear(h); return null; }
+    from.pop();
+    to.push(s);
+    return { text: text.slice(0, s.at) + then + text.slice(s.at + now.length), sel: back ? s.before : s.after, at: s.at, step: s };
+  }
+  function run(h, text, back) {
+    let r = move(h, text, back);
+    while (r) {
+      const from = back ? h.done : h.undone, next = from[from.length - 1];
+      if (!next || !(back ? together(next, r.step) : together(r.step, next))) break;
+      const more = move(h, r.text, back);
+      if (!more) break;
+      r = more;
+    }
+    return r && { text: r.text, sel: r.sel, at: r.at };
+  }
+  const undo = (h, text) => run(h, text, true);
+  const redo = (h, text) => run(h, text, false);
+
+  // El cuadro ha deshecho o rehecho por su cuenta, de `before` a `after`: se busca el mismo punto entre
+  // lo apuntado. Si no está, false, y se apunta como un cambio más.
+  function follow(h, before, after) {
+    for (const back of [true, false]) {
+      const list = back ? h.done : h.undone;
+      let text = before, n = 0;
+      for (let i = list.length - 1; i >= 0 && n < 500; i--) {
+        const s = list[i], [now, then] = back ? [s.ins, s.del] : [s.del, s.ins];
+        if (text.slice(s.at, s.at + now.length) !== now) break;
+        text = text.slice(0, s.at) + then + text.slice(s.at + now.length);
+        n++;
+        if (text !== after) continue;
+        for (; n > 0; n--) (back ? h.undone : h.done).push(list.pop());
+        return true;
+      }
+    }
+    return false;
+  }
+
+  root.codeFold = {
+    create, full, toFull, toVisible, lineNumbers, fold, unfoldAt, unfoldAll, reveal, ranges, fromRanges,
+    diff, touches, edit, rebase, canFold, blocks, blockAt, foldAll, history, record, undo, redo, follow, clear,
+  };
+  if (typeof module !== 'undefined') module.exports = root.codeFold;
+})(typeof window !== 'undefined' ? window : globalThis);
