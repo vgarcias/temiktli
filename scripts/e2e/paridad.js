@@ -5035,6 +5035,79 @@ async function scenarioEncoding(root) {
   } finally { await close(s); }
 }
 
+// «Reemplazar en el sitio» con archivos que no son UTF-8: cada uno se guarda en la suya y, si algo no
+// cabe en ella, queda como estaba en disco. Se comparan los bytes de antes y después.
+async function scenarioReplaceEncoding(root) {
+  console.log('\n● Reemplazar en el sitio con Windows-1252 y UTF-16 (vieja.html)');
+  const file = (rel) => path.join(root, rel);
+  const w1252 = (text) => Buffer.from(text.replace(/€/g, '\x80'), 'latin1');
+  const le = (text) => Buffer.from('\ufeff' + text, 'utf16le');
+  const be = (text) => le(text).swap16();
+  const page = (cs) => `<!DOCTYPE html>\r\n<html lang="es"><head><meta charset="${cs}"><title>Año</title></head>\r\n<body><h1>Niño</h1><p>café ZQMARCA 5 €</p></body></html>\r\n`;
+  // [archivo, cómo se escribe, texto]
+  const files = [
+    ['vieja.html', w1252, page('iso-8859-1')],
+    ['cerrada1252.html', w1252, page('iso-8859-1')],
+    ['Vieja.aspx', w1252, '<%@ Page Language="C#" %>\r\n<html><head><title>T</title></head><body><h1>Señal</h1><p>ZQMARCA 5 €</p></body></html>\r\n'],
+    ['css/vieja.css', w1252, '/* año ZQMARCA */\r\n#x::after { content: "»"; }\r\n'],
+    ['ancha.html', le, page('utf-16')],
+    ['js/ancha.js', be, '// señal ZQMARCA\r\nvar a = 1;\r\n'],
+  ];
+  for (const [rel, enc, text] of files) fs.writeFileSync(file(rel), enc(text));
+  // Sin la marca: no se toca.
+  const untouched = w1252(page('iso-8859-1').replace('ZQMARCA', 'otra'));
+  fs.writeFileSync(file('otra.html'), untouched);
+  const s = await launch(APP, file('vieja.html'), root);
+  const status = () => s.toolbar.$eval('#status span', (e) => e.parentElement.title);
+  const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
+  const dirtyTabs = async () => (await codeTabs(s)).filter((t) => t.includes('●'));
+  const differing = (expected) => files.filter(([rel, enc, text]) => !fs.readFileSync(file(rel)).equals(enc(expected(enc, text)))).map(([rel]) => rel);
+  // Busca `from`, pide reemplazarlo por `to` y contesta la pregunta nativa (6 = Sí, 7 = No).
+  const replaceAll = async (from, to, button) => {
+    if (await s.popup.$('#m-search:not([hidden])')) await s.popup.keyboard.press('Escape');
+    await sleep(500);
+    await openMenu(s, 'search');
+    await s.popup.waitForSelector('#m-search:not([hidden])');
+    await s.popup.fill('#sq', '');
+    await s.popup.fill('#sq', from);
+    const found = await until(async () => (await s.popup.$$('#sresults .rf')).length === files.length, 6000);
+    await s.popup.fill('#sr', to);
+    const answer = answerDialog(s.app.pid, { button });
+    await s.popup.click('#srall');
+    return { found, answer: await answer };
+  };
+  try {
+    await until(async () => (await codeText(s)).includes('ZQMARCA'), 5000);
+    const no = await replaceAll('ZQMARCA', 'x', '7');
+    ok('la búsqueda encuentra el texto en los seis archivos, también en UTF-16', no.found, await s.popup.textContent('#sresults'));
+    ok('contestando No no cambia nada', await until(async () => /cancel/i.test(await status()), 4000) && (await dirtyTabs()).length === 0, no.answer + ' · ' + await status());
+
+    // Lo que cabe: cada archivo en su codificación, con solo eso cambiado.
+    const first = (_, text) => text.replace('ZQMARCA', 'año €');
+    const yes = await replaceAll('ZQMARCA', 'año €', '6');
+    await until(async () => (await dirtyTabs()).length === files.length, 6000);
+    ok('contestando Sí los seis quedan con cambios, sin escribir nada', (await dirtyTabs()).length === files.length && differing((_, t) => t).length === 0, yes.answer + ' · ' + (await dirtyTabs()).join(' | '));
+    await post({ type: 'SaveAll' });
+    await until(() => differing(first).length === 0, 6000);
+    ok('al guardar todo, cada uno sigue en su codificación y solo cambia lo reemplazado', differing(first).length === 0, differing(first).join(', ') || await status());
+    await until(async () => (await dirtyTabs()).length === 0, 4000);
+
+    // Lo que no cabe en Windows-1252: los de UTF-16 se guardan; los demás quedan intactos.
+    const second = (enc, text) => (enc === w1252 ? first(enc, text) : text.replace('ZQMARCA', '😀 →'));
+    const wide = await replaceAll('año €', '😀 →', '6');
+    await until(async () => (await dirtyTabs()).length === files.length, 6000);
+    await post({ type: 'SaveAll' });
+    await until(async () => (await dirtyTabs()).length === 4 && differing(second).length === 0, 6000);
+    ok('con un emoji, los UTF-16 se guardan y los Windows-1252 quedan intactos en disco', differing(second).length === 0, wide.answer + ' · ' + differing(second).join(', '));
+    const left = await dirtyTabs();
+    const names = ['vieja.html', 'cerrada1252.html', 'Vieja.aspx', 'vieja.css'];
+    ok('…que siguen con cambios', left.length === 4 && names.every((n) => left.some((t) => t.includes(n))), left.join(' | '));
+    const said = await status();
+    ok('…y el aviso nombra cada uno, el carácter y su codificación', names.every((n) => said.includes(n)) && said.includes('😀') && said.includes('windows-1252'), said);
+    ok('un archivo sin coincidencias no se toca', fs.readFileSync(file('otra.html')).equals(untouched));
+  } finally { await close(s); }
+}
+
 async function scenarioFormat(root) {
   console.log('\n● Indentar y Reducir en pestañas de CSS y JSON, y en los <style> (normal.html)');
   const w = (rel, data) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); };
@@ -5235,7 +5308,7 @@ async function scenarioLong(root) {
   fs.mkdirSync(WORK, { recursive: true });
   makeApp();
   const site = path.join(WORK, 'sitio');
-  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)], ['plegar', () => scenarioFold(site)], ['largo', () => scenarioLong(site)]]) {
+  for (const [name, run] of [['página', () => scenarioPage(site)], ['plantilla', () => scenarioTemplate(site)], ['separar', () => scenarioDetach(site)], ['aplicar', () => scenarioApply(site)], ['celdas', () => scenarioCells(site)], ['subcarpeta', () => scenarioSubfolder(site)], ['bloqueo', () => scenarioLocked(site)], ['plantilla-logica', () => scenarioTemplateLogic(site)], ['diálogos', () => scenarioDialogs(site)], ['portable', () => scenarioPortable(site)], ['recientes', () => scenarioRecent(site)], ['revertir', () => scenarioRevert(site)], ['disco', () => scenarioDisk(site)], ['biblioteca', () => scenarioLibrary(site)], ['código', () => scenarioCode(site)], ['tipos', () => scenarioTypes(site)], ['copias', () => scenarioBackups(site)], ['fines', () => scenarioEol(site)], ['tablas', () => scenarioTables(site)], ['propiedades', () => scenarioProps(site)], ['propiedades-tipo', () => scenarioPropsTypes(site)], ['externalizar', () => scenarioExternalize(site)], ['vista', () => scenarioPreview(site)], ['insertar', () => scenarioInsert(site)], ['arbol-dom', () => scenarioDomTree(site)], ['arbol-arrastre', () => scenarioDomDrag(site)], ['historial', () => scenarioHistory(site)], ['servidor', () => scenarioServer(site)], ['preferencias', () => scenarioPreferences(site)], ['teclas', () => scenarioFKeys(site)], ['zoom', () => scenarioZoom(site)], ['escala', () => scenarioScale(site)], ['pestañas', () => scenarioTabs(site)], ['selección', () => scenarioPick(site)], ['contraste', () => scenarioContrast(site)], ['buscar', () => scenarioSearchTabs(site)], ['codificación', () => scenarioEncoding(site)], ['reemplazar-codificación', () => scenarioReplaceEncoding(site)], ['etiquetas', () => scenarioTags(site)], ['formatear', () => scenarioFormat(site)], ['anidado', () => scenarioDeep(site)], ['plegar', () => scenarioFold(site)], ['largo', () => scenarioLong(site)]]) {
     // E2E_ONLY=subcarpeta (o varios separados por comas) ejecuta solo esos escenarios.
     if (process.env.E2E_ONLY && !process.env.E2E_ONLY.split(',').includes(name)) continue;
     makeSite(site);
