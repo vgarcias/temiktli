@@ -733,7 +733,39 @@
 
   "tool": {
     "diff": {
-      "title": "Vergleichen"
+      "title": "Vergleichen",
+      "left": "Links",
+      "right": "Rechts",
+      "ignore_space": "Unterschiede bei Leerzeichen ignorieren",
+      "ignore_eol": "Zeilenenden ignorieren",
+      "refresh": "Aktualisieren",
+      "prev": "Zurück",
+      "next": "Weiter",
+      "group_given": "Texte",
+      "group_tabs": "Tabs",
+      "group_disk": "Auf der Festplatte",
+      "group_site": "Dateien der Website",
+      "saved": "{name}: gespeicherter Stand",
+      "copy": "{name}: Kopie des Originals",
+      "busy": "Wird verglichen…",
+      "identical": "Die Texte sind identisch.",
+      "equal_ignoring": "Keine Unterschiede außer den ignorierten.",
+      "summary": "Unterschiede: {blocks}. Zeilen geändert: {changed}, entfernt: {removed}, hinzugefügt: {added}.",
+      "approximate": "Der Vergleich dauerte zu lange: Das Ergebnis ist ungefähr.",
+      "too_big": "{name}: größer als 5 MB, wird nicht verglichen.",
+      "too_many_lines": "{name}: zu viele Zeilen, wird nicht verglichen.",
+      "binary": "{name}: keine Textdatei, wird nicht verglichen.",
+      "unreadable": "{name}: konnte nicht gelesen werden ({error}).",
+      "gone": "nicht mehr vorhanden",
+      "stale_changed": "{name} wurde nach dem Vergleich geändert: „Aktualisieren“ drücken.",
+      "stale_closed": "{name} wurde geschlossen: Der letzte Inhalt wird verglichen.",
+      "not_transferable": "{name}: Die Änderungen lassen sich nicht in den Text der Serverseite übernehmen und erscheinen hier nicht.",
+      "view_label": "Zeilenweiser Vergleich",
+      "row_changed": "Geändert",
+      "row_removed": "Entfernt",
+      "row_added": "Hinzugefügt",
+      "eol_none": "ohne Zeilenende",
+      "position": "Unterschied {n} von {total}. Links, Zeile {left}: {before}. Rechts, Zeile {right}: {after}."
     }
   },
   "format": {

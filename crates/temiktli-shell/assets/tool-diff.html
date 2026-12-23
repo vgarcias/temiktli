@@ -6,15 +6,240 @@
 <title data-i18n="tool.diff.title"></title>
 <style>/*THEME_CSS*/</style>
 <style>/*TOOL_CSS*/</style>
+<style>
+  .side { display: flex; align-items: center; gap: 6px; flex: 1 1 220px; min-width: 0; }
+  .side select { flex: 1; min-width: 0; }
+  label.check { display: flex; align-items: center; gap: 4px; }
+  #summary { min-height: 18px; }
+  main { overflow: hidden; display: flex; flex-direction: column; }
+  #view { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; background: var(--field);
+          font: 12px/18px ui-monospace, Consolas, monospace; }
+  #view:focus-visible { outline-offset: -2px; }
+  #rows { position: relative; }
+  .row { position: absolute; left: 0; right: 0; height: 18px; display: grid;
+         grid-template-columns: var(--gutter) 2ch minmax(0, 1fr) var(--gutter) 2ch minmax(0, 1fr); }
+  .num { text-align: right; padding-right: 4px; color: var(--muted); user-select: none; overflow: hidden; }
+  .sign { text-align: center; font-weight: 700; user-select: none; }
+  .text { overflow: hidden; white-space: pre; tab-size: 4; min-width: 0; position: relative; }
+  .text > span.line { display: inline-block; transform: translateX(var(--x, 0)); }
+  .num.right { border-left: 1px solid var(--line-ctl); }
+  /* El color nunca va solo: cada tipo lleva su signo, y lo cambiado dentro de la línea, subrayado. */
+  .removed { background: color-mix(in srgb, var(--danger) 14%, var(--field)); }
+  .added { background: color-mix(in srgb, var(--ok) 16%, var(--field)); }
+  .changed { background: color-mix(in srgb, var(--warn) 14%, var(--field)); }
+  .none { background: var(--bg); }
+  mark { color: inherit; background: color-mix(in srgb, var(--warn) 30%, transparent);
+         text-decoration: underline 2px; text-underline-offset: 2px; }
+  .cut, .eol { color: var(--muted); }
+  .eol { border: 1px solid var(--line-ctl); border-radius: 3px; margin-left: 6px; padding: 0 3px; font-size: 10px; line-height: 14px; }
+  .row.current .num { background: var(--accent); color: var(--on-accent); }
+  #hbar { overflow-x: auto; overflow-y: hidden; height: 16px; flex: none; }
+  #hfill { height: 1px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #ch { position: absolute; visibility: hidden; white-space: pre; font: 12px/18px ui-monospace, Consolas, monospace; }
+</style>
 </head>
 <body data-tool="diff">
-<main></main>
+<div class="bar">
+  <label class="side"><span data-i18n="tool.diff.left"></span><select id="left"></select></label>
+  <label class="side"><span data-i18n="tool.diff.right"></span><select id="right"></select></label>
+</div>
+<div class="bar">
+  <label class="check"><input type="checkbox" id="space"><span data-i18n="tool.diff.ignore_space"></span></label>
+  <label class="check"><input type="checkbox" id="eol"><span data-i18n="tool.diff.ignore_eol"></span></label>
+  <span class="grow"></span>
+  <button class="btn" id="refresh" data-i18n="tool.diff.refresh" title="F5"></button>
+  <button class="btn" id="prev" data-i18n="tool.diff.prev" title="Shift+F7" aria-keyshortcuts="Shift+F7 Alt+ArrowUp"></button>
+  <button class="btn" id="next" data-i18n="tool.diff.next" title="F7" aria-keyshortcuts="F7 Alt+ArrowDown"></button>
+</div>
+<div class="bar"><span id="summary" role="status"></span></div>
+<main>
+  <div id="view" role="table" tabindex="0"><div id="rows" role="rowgroup"></div></div>
+  <div id="hbar" tabindex="-1" aria-hidden="true"><div id="hfill"></div></div>
+</main>
 <div id="notice" role="status"></div>
+<span id="ch" aria-hidden="true">0000000000</span>
 <script>/*TOOL_JS*/</script>
+<script>/*DIFFVIEW_JS*/</script>
 <script>
 (function () {
   'use strict';
-  window.__tool = { update(data) { document.getElementById('notice').textContent = (data && data.notice) || ''; } };
+  const { t } = window.__i18n;
+  const V = window.__diffview;
+  const $ = (id) => document.getElementById(id);
+  const view = $('view'), body = $('rows'), hbar = $('hbar');
+  const ROW = 18, KINDS = ['', 'changed', 'removed', 'added'], SIGNS = ['', '~', '−', '+'];
+  const SPOKEN = ['', t('tool.diff.row_changed'), t('tool.diff.row_removed'), t('tool.diff.row_added')];
+  let rows = [], blocks = [], current = -1, result = null, listed = '', stale = '', pending = false;
+
+  view.setAttribute('aria-label', t('tool.diff.view_label'));
+
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+
+  // Todo el contenido comparado es ajeno: solo entra como texto.
+  function side(row, at, data, right) {
+    const kind = row[0], [number, segs, eol] = data;
+    const cls = number ? KINDS[kind] : (kind ? 'none' : '');
+    const num = el('span', `num ${right ? 'right ' : ''}${cls}`, number || '');
+    num.setAttribute('role', 'cell');
+    const sign = el('span', `sign ${cls}`, number ? SIGNS[kind] : '');
+    sign.setAttribute('aria-hidden', 'true');
+    const text = el('span', `text ${cls}`);
+    text.setAttribute('role', 'cell');
+    if (number && kind) text.append(el('span', 'sr', SPOKEN[kind] + ': '));
+    const line = el('span', 'line');
+    for (const [seg, part] of segs) {
+      if (seg === 0) line.append(part);
+      else if (seg === 1) line.append(el('mark', '', part));
+      else line.append(el('span', 'cut', ' ⋯ '));
+    }
+    if (eol) line.append(el('span', 'eol', eol));
+    text.append(line);
+    at.append(num, sign, text);
+  }
+
+  function paint() {
+    pending = false;
+    const [first, last] = V.visible(view.scrollTop, view.clientHeight, ROW, rows.length, 20);
+    const block = current >= 0 ? blocks[current] : null;
+    const out = document.createDocumentFragment();
+    for (let i = first; i < last; i++) {
+      const at = el('div', 'row' + (block && i >= block[0] && i <= block[1] ? ' current' : ''));
+      at.style.top = i * ROW + 'px';
+      at.setAttribute('role', 'row');
+      at.setAttribute('aria-rowindex', i + 1);
+      side(rows[i], at, rows[i][1], false);
+      side(rows[i], at, rows[i][2], true);
+      out.append(at);
+    }
+    body.replaceChildren(out);
+  }
+  const later = () => { if (!pending) { pending = true; requestAnimationFrame(paint); } };
+
+  const charWidth = () => $('ch').getBoundingClientRect().width / 10 || 7;
+  const textWidth = () => (body.querySelector('.text') || { clientWidth: view.clientWidth / 2 }).clientWidth;
+  // Una barra para las dos columnas: se desplazan a la vez.
+  function measure() {
+    const need = V.widest(rows) * charWidth() + 80;
+    $('hfill').style.width = hbar.clientWidth + Math.max(0, need - textWidth()) + 'px';
+    view.style.setProperty('--x', -hbar.scrollLeft + 'px');
+  }
+
+  const spoken = (data) => data[1].map((s) => (s[0] === 2 ? '⋯' : s[1])).join('').trim().slice(0, 120) || '—';
+
+  function show(to, say) {
+    current = to;
+    const block = blocks[to];
+    if (!block) return;
+    const row = rows[block[0]];
+    view.scrollTop = Math.max(0, block[0] * ROW - ROW * 3);
+    paint();
+    measure();
+    hbar.scrollLeft = V.scrollFor(row, textWidth() / charWidth(), charWidth());
+    view.style.setProperty('--x', -hbar.scrollLeft + 'px');
+    if (say) {
+      $('notice').textContent = [stale, t('tool.diff.position', {
+        n: to + 1, total: blocks.length,
+        left: row[1][0] || '—', before: row[1][0] ? spoken(row[1]) : '—',
+        right: row[2][0] || '—', after: row[2][0] ? spoken(row[2]) : '—',
+      })].filter(Boolean).join(' ');
+    }
+  }
+  const go = (dir) => show(V.step(blocks.length, current, dir), true);
+
+  function fill(data) {
+    const key = JSON.stringify(data.choices);
+    for (const id of ['left', 'right']) {
+      const select = $(id);
+      if (key !== listed) {
+        const out = V.groups(data.choices).map(([group, items]) => {
+          const g = el('optgroup');
+          g.label = t('tool.diff.group_' + group);
+          for (const [value, label] of items) {
+            const o = el('option', '', label);
+            o.value = value;
+            g.append(o);
+          }
+          return g;
+        });
+        select.replaceChildren(...out);
+      }
+      select.value = data[id];
+    }
+    listed = key;
+    $('space').checked = data.space;
+    $('eol').checked = data.eol;
+  }
+
+  function state(data) {
+    fill(data);
+    stale = data.stale;
+    $('notice').textContent = stale;
+    view.setAttribute('aria-busy', data.busy);
+    if (data.busy) $('summary').textContent = t('tool.diff.busy');
+    else if (result) $('summary').textContent = result.error || result.summary;
+  }
+
+  function load(data) {
+    result = data;
+    rows = data.rows;
+    blocks = data.blocks;
+    current = -1;
+    $('summary').textContent = data.summary;
+    $('summary').className = '';
+    if (data.error) {
+      $('summary').textContent = data.error;
+      $('summary').className = 'bad';
+    }
+    view.setAttribute('aria-rowcount', rows.length);
+    const last = rows.reduce((n, r) => Math.max(n, r[1][0], r[2][0]), 0);
+    view.style.setProperty('--gutter', String(last).length + 2 + 'ch');
+    body.style.height = rows.length * ROW + 'px';
+    $('prev').disabled = $('next').disabled = !blocks.length;
+    hbar.scrollLeft = 0;
+    view.scrollTop = blocks.length ? Math.max(0, blocks[0][0] * ROW - ROW * 3) : 0;
+    paint();
+    measure();
+    if (blocks.length) {
+      hbar.scrollLeft = V.scrollFor(rows[blocks[0][0]], textWidth() / charWidth(), charWidth());
+      view.style.setProperty('--x', -hbar.scrollLeft + 'px');
+    }
+  }
+
+  window.__tool = { update(data) { if (data.type === 'state') state(data); else load(data); } };
+
+  for (const id of ['left', 'right']) {
+    $(id).addEventListener('change', () => window.toolSend({ op: 'pick', side: id, id: $(id).value }));
+  }
+  for (const id of ['space', 'eol']) {
+    $(id).addEventListener('change', () => window.toolSend({ op: 'options', space: $('space').checked, eol: $('eol').checked }));
+  }
+  $('refresh').addEventListener('click', () => window.toolSend({ op: 'refresh' }));
+  $('prev').addEventListener('click', () => go(-1));
+  $('next').addEventListener('click', () => go(1));
+  view.addEventListener('scroll', later);
+  hbar.addEventListener('scroll', () => view.style.setProperty('--x', -hbar.scrollLeft + 'px'));
+  view.addEventListener('wheel', (e) => {
+    const dx = e.shiftKey ? e.deltaY || e.deltaX : e.deltaX;
+    if (dx && !e.ctrlKey) { e.preventDefault(); hbar.scrollLeft += dx; }
+  }, { passive: false });
+  view.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    hbar.scrollLeft += (e.key === 'ArrowLeft' ? -8 : 8) * charWidth();
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key === 'F7') { e.preventDefault(); go(e.shiftKey ? -1 : 1); }
+    else if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); go(e.key === 'ArrowDown' ? 1 : -1); }
+    else if (e.key === 'F5') window.toolSend({ op: 'refresh' });
+  });
+  addEventListener('resize', () => { later(); measure(); });
+
   window.toolSend({ op: 'ready' });
 })();
 </script>

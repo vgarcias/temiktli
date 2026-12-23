@@ -733,7 +733,39 @@
 
   "tool": {
     "diff": {
-      "title": "Compare"
+      "title": "Compare",
+      "left": "Left",
+      "right": "Right",
+      "ignore_space": "Ignore whitespace differences",
+      "ignore_eol": "Ignore line endings",
+      "refresh": "Refresh",
+      "prev": "Previous",
+      "next": "Next",
+      "group_given": "Texts",
+      "group_tabs": "Tabs",
+      "group_disk": "On disk",
+      "group_site": "Site files",
+      "saved": "{name}: saved version",
+      "copy": "{name}: copy of the original",
+      "busy": "Comparing…",
+      "identical": "The texts are identical.",
+      "equal_ignoring": "No differences other than the ignored ones.",
+      "summary": "Differences: {blocks}. Lines changed: {changed}, removed: {removed}, added: {added}.",
+      "approximate": "Comparing was taking too long: the result is approximate.",
+      "too_big": "{name}: larger than 5 MB, not compared.",
+      "too_many_lines": "{name}: too many lines, not compared.",
+      "binary": "{name}: not a text file, not compared.",
+      "unreadable": "{name}: could not be read ({error}).",
+      "gone": "it is gone",
+      "stale_changed": "{name} changed after being compared: press “Refresh”.",
+      "stale_closed": "{name} was closed: its last contents are compared.",
+      "not_transferable": "{name}: its changes cannot be carried into the server page’s text and are not shown here.",
+      "view_label": "Line by line comparison",
+      "row_changed": "Changed",
+      "row_removed": "Removed",
+      "row_added": "Added",
+      "eol_none": "no line ending",
+      "position": "Difference {n} of {total}. Left, line {left}: {before}. Right, line {right}: {after}."
     }
   },
   "format": {

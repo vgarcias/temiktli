@@ -12,6 +12,7 @@ pub(crate) const DIFF: &str = "diff";
 
 const TOOL_CSS: &str = include_str!("../assets/tool.css");
 const TOOL_JS: &str = include_str!("../assets/tool.js");
+const DIFFVIEW_JS: &str = include_str!("../assets/diffview.js");
 
 /// Cada herramienta y su página.
 pub(crate) const TOOLS: [(&str, &str); 1] = [(DIFF, include_str!("../assets/tool-diff.html"))];
@@ -33,7 +34,7 @@ pub(crate) fn tool_name(name: &str) -> Option<&'static str> {
 
 pub(crate) fn tool_page(name: &str, prefs: &Prefs) -> String {
     let src = TOOLS.iter().find(|(n, _)| *n == name).map_or("", |(_, src)| src);
-    with_i18n(src, prefs).replacen("/*TOOL_CSS*/", TOOL_CSS, 1).replacen("/*TOOL_JS*/", TOOL_JS, 1)
+    with_i18n(src, prefs).replacen("/*TOOL_CSS*/", TOOL_CSS, 1).replacen("/*TOOL_JS*/", TOOL_JS, 1).replacen("/*DIFFVIEW_JS*/", DIFFVIEW_JS, 1)
 }
 
 impl App {
@@ -52,7 +53,6 @@ impl App {
     }
 
     /// Manda `data` a la ventana de `tool`, si está abierta (`window.__tool.update`).
-    #[allow(dead_code)]
     pub(crate) fn push_tool(&self, tool: &str, data: &Value) {
         if let Some(t) = self.tools.iter().find(|t| t.name == tool) {
             eval(&t.view, &format!("window.__tool && window.__tool.update({data})"));
@@ -61,7 +61,6 @@ impl App {
 
     /// Hace `work` en un hilo; su resultado llega a `tool_done` con el mismo `run`, para poder
     /// descartar una respuesta que ya no interesa.
-    #[allow(dead_code)]
     pub(crate) fn tool_work(&self, tool: &'static str, run: u64, work: impl FnOnce() -> Value + Send + 'static) -> std::io::Result<()> {
         let proxy = self.proxy.clone();
         std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
@@ -88,6 +87,7 @@ impl App {
 
     /// Se acaba de guardar `path` (página, hoja o cualquier pestaña): lo que haya que hacer después.
     pub(crate) fn after_saved(&mut self, path: &Path) {
+        self.diff_saved(path);
         self.sass_saved(path);
     }
 }

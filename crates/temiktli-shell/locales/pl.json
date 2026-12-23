@@ -750,7 +750,39 @@
 
   "tool": {
     "diff": {
-      "title": "Porównaj"
+      "title": "Porównaj",
+      "left": "Lewa",
+      "right": "Prawa",
+      "ignore_space": "Pomijaj różnice w spacjach",
+      "ignore_eol": "Pomijaj końce wierszy",
+      "refresh": "Odśwież",
+      "prev": "Poprzednia",
+      "next": "Następna",
+      "group_given": "Teksty",
+      "group_tabs": "Karty",
+      "group_disk": "Na dysku",
+      "group_site": "Pliki witryny",
+      "saved": "{name}: wersja zapisana",
+      "copy": "{name}: kopia oryginału",
+      "busy": "Porównywanie…",
+      "identical": "Teksty są identyczne.",
+      "equal_ignoring": "Brak różnic poza pomijanymi.",
+      "summary": "Różnice: {blocks}. Wiersze zmienione: {changed}, usunięte: {removed}, dodane: {added}.",
+      "approximate": "Porównywanie trwało zbyt długo: wynik jest przybliżony.",
+      "too_big": "{name}: ma ponad 5 MB, nie zostanie porównany.",
+      "too_many_lines": "{name}: ma zbyt wiele wierszy, nie zostanie porównany.",
+      "binary": "{name}: to nie jest plik tekstowy, nie zostanie porównany.",
+      "unreadable": "{name}: nie można odczytać ({error}).",
+      "gone": "już go nie ma",
+      "stale_changed": "{name} zmienił się po porównaniu: naciśnij „Odśwież”.",
+      "stale_closed": "{name} został zamknięty: porównywana jest ostatnia zawartość.",
+      "not_transferable": "{name}: zmian nie da się przenieść do tekstu strony serwerowej i nie są tu widoczne.",
+      "view_label": "Porównanie wiersz po wierszu",
+      "row_changed": "Zmieniony",
+      "row_removed": "Usunięty",
+      "row_added": "Dodany",
+      "eol_none": "bez końca wiersza",
+      "position": "Różnica {n} z {total}. Lewa, wiersz {left}: {before}. Prawa, wiersz {right}: {after}."
     }
   },
   "format": {

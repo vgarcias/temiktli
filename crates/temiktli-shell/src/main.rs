@@ -1652,7 +1652,7 @@ struct App {
     tools: Vec<tools::ToolView>,
     want_tools: Vec<&'static str>,
     /// Lo que enseña la ventana «Comparar».
-    diff: Option<(compare::DiffSide, compare::DiffSide)>,
+    diff: compare::Compare,
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
     /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
     prefs_save_warned: bool,
@@ -11219,7 +11219,7 @@ fn run() -> wry::Result<()> {
         want_prefs_window: false,
         tools: Vec::new(),
         want_tools: Vec::new(),
-        diff: None,
+        diff: Default::default(),
         prefs_save_warned: false,
         pending_focus: None,
         zoom_save_due: None,
@@ -11257,6 +11257,7 @@ fn run() -> wry::Result<()> {
                     show_prefs_window(&mut app, &mut prefs_window, &window, target, &prefs_proxy);
                 }
                 tools::show_tools(&mut app, &window, target, &prefs_proxy);
+                app.diff_watch();
                 window.set_title(&app.title());
                 app.sync_windows(&window, prefs_window.as_ref());
                 app.relayout(&window);

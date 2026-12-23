@@ -733,7 +733,39 @@
 
   "tool": {
     "diff": {
-      "title": "Confronta"
+      "title": "Confronta",
+      "left": "Sinistra",
+      "right": "Destra",
+      "ignore_space": "Ignora le differenze di spazi",
+      "ignore_eol": "Ignora i fine riga",
+      "refresh": "Aggiorna",
+      "prev": "Precedente",
+      "next": "Successiva",
+      "group_given": "Testi",
+      "group_tabs": "Schede",
+      "group_disk": "Sul disco",
+      "group_site": "File del sito",
+      "saved": "{name}: versione salvata",
+      "copy": "{name}: copia dell’originale",
+      "busy": "Confronto in corso…",
+      "identical": "I testi sono identici.",
+      "equal_ignoring": "Nessuna differenza oltre a quelle ignorate.",
+      "summary": "Differenze: {blocks}. Righe modificate: {changed}, rimosse: {removed}, aggiunte: {added}.",
+      "approximate": "Il confronto richiedeva troppo tempo: il risultato è approssimativo.",
+      "too_big": "{name}: supera i 5 MB, non viene confrontato.",
+      "too_many_lines": "{name}: troppe righe, non viene confrontato.",
+      "binary": "{name}: non è un file di testo, non viene confrontato.",
+      "unreadable": "{name}: impossibile leggerlo ({error}).",
+      "gone": "non c’è più",
+      "stale_changed": "{name} è cambiato dopo il confronto: premi «Aggiorna».",
+      "stale_closed": "{name} è stato chiuso: si confronta l’ultimo contenuto.",
+      "not_transferable": "{name}: le modifiche non si possono riportare nel testo della pagina server e qui non compaiono.",
+      "view_label": "Confronto riga per riga",
+      "row_changed": "Modificata",
+      "row_removed": "Rimossa",
+      "row_added": "Aggiunta",
+      "eol_none": "senza fine riga",
+      "position": "Differenza {n} di {total}. Sinistra, riga {left}: {before}. Destra, riga {right}: {after}."
     }
   },
   "format": {

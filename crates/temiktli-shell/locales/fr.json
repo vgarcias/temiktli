@@ -733,7 +733,39 @@
 
   "tool": {
     "diff": {
-      "title": "Comparer"
+      "title": "Comparer",
+      "left": "Gauche",
+      "right": "Droite",
+      "ignore_space": "Ignorer les différences d’espaces",
+      "ignore_eol": "Ignorer les fins de ligne",
+      "refresh": "Actualiser",
+      "prev": "Précédente",
+      "next": "Suivante",
+      "group_given": "Textes",
+      "group_tabs": "Onglets",
+      "group_disk": "Sur le disque",
+      "group_site": "Fichiers du site",
+      "saved": "{name} : version enregistrée",
+      "copy": "{name} : copie de l’original",
+      "busy": "Comparaison en cours…",
+      "identical": "Les textes sont identiques.",
+      "equal_ignoring": "Aucune différence en dehors de celles ignorées.",
+      "summary": "Différences : {blocks}. Lignes modifiées : {changed}, supprimées : {removed}, ajoutées : {added}.",
+      "approximate": "La comparaison prenait trop de temps : le résultat est approximatif.",
+      "too_big": "{name} : dépasse 5 Mo, non comparé.",
+      "too_many_lines": "{name} : trop de lignes, non comparé.",
+      "binary": "{name} : ce n’est pas un fichier texte, non comparé.",
+      "unreadable": "{name} : lecture impossible ({error}).",
+      "gone": "il n’existe plus",
+      "stale_changed": "{name} a changé après la comparaison : appuyez sur « Actualiser ».",
+      "stale_closed": "{name} a été fermé : son dernier contenu est comparé.",
+      "not_transferable": "{name} : ses modifications ne peuvent pas être reportées dans le texte de la page serveur et n’apparaissent pas ici.",
+      "view_label": "Comparaison ligne par ligne",
+      "row_changed": "Modifiée",
+      "row_removed": "Supprimée",
+      "row_added": "Ajoutée",
+      "eol_none": "sans fin de ligne",
+      "position": "Différence {n} sur {total}. Gauche, ligne {left} : {before}. Droite, ligne {right} : {after}."
     }
   },
   "format": {

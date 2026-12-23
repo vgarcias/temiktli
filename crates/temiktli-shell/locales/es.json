@@ -733,7 +733,39 @@
 
   "tool": {
     "diff": {
-      "title": "Comparar"
+      "title": "Comparar",
+      "left": "Izquierda",
+      "right": "Derecha",
+      "ignore_space": "No contar diferencias de espacios",
+      "ignore_eol": "No contar los fines de línea",
+      "refresh": "Actualizar",
+      "prev": "Anterior",
+      "next": "Siguiente",
+      "group_given": "Textos",
+      "group_tabs": "Pestañas",
+      "group_disk": "En el disco",
+      "group_site": "Archivos del sitio",
+      "saved": "{name}: lo guardado",
+      "copy": "{name}: copia del original",
+      "busy": "Comparando…",
+      "identical": "Los textos son idénticos.",
+      "equal_ignoring": "No hay diferencias aparte de las que no se cuentan.",
+      "summary": "Diferencias: {blocks}. Líneas cambiadas: {changed}, quitadas: {removed}, añadidas: {added}.",
+      "approximate": "La comparación tardaba demasiado: el resultado es aproximado.",
+      "too_big": "{name}: pasa de 5 MB y no se compara.",
+      "too_many_lines": "{name}: tiene demasiadas líneas y no se compara.",
+      "binary": "{name}: no es un archivo de texto y no se compara.",
+      "unreadable": "{name}: no se pudo leer ({error}).",
+      "gone": "ya no está",
+      "stale_changed": "{name} cambió después de compararlo: pulsa «Actualizar».",
+      "stale_closed": "{name} se cerró: se compara lo último que tenía.",
+      "not_transferable": "{name}: sus cambios no se pueden pasar al texto de la página de servidor y no salen aquí.",
+      "view_label": "Comparación línea a línea",
+      "row_changed": "Cambiada",
+      "row_removed": "Quitada",
+      "row_added": "Añadida",
+      "eol_none": "sin fin de línea",
+      "position": "Diferencia {n} de {total}. Izquierda, línea {left}: {before}. Derecha, línea {right}: {after}."
     }
   },
   "format": {

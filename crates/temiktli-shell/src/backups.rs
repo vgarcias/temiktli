@@ -111,6 +111,13 @@ pub fn keep_original(store: Option<&Path>, target: &Path) -> Result<Option<Kept>
     Ok(Some(Kept::Beside(bak)))
 }
 
+/// La copia que se guardó del original de `target`, si la hay: la de la carpeta de copias o, si
+/// no, la de su lado (`keep_original` no hace la primera cuando ya hay una al lado).
+pub fn original(store: Option<&Path>, target: &Path) -> Option<PathBuf> {
+    let stored = store.and_then(|s| mirror(s, &std::fs::canonicalize(target).ok()?));
+    stored.filter(|p| p.is_file()).or_else(|| beside(target).filter(|p| p.is_file()))
+}
+
 // ---------- Mudar las copias de antes ----------
 
 /// ¿Es `rel` una copia de las de antes, de un archivo que Temiktli edita? Su nombre acaba en
@@ -296,6 +303,20 @@ mod tests {
         fs::write(site.join("index.html"), ORIGINAL).unwrap();
         let store = base.join("store");
         (base, site, store)
+    }
+
+    #[test]
+    fn the_original_is_found_wherever_it_was_kept() {
+        let (base, site, store) = fixture("original");
+        let page = site.join("index.html");
+        assert_eq!(original(Some(&store), &page), None);
+        fs::write(site.join("index.html.bak"), "de antes").unwrap();
+        assert_eq!(original(Some(&store), &page), Some(site.join("index.html.bak")));
+        let kept = stored(&store, &page);
+        fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        fs::write(&kept, ORIGINAL).unwrap();
+        assert_eq!(original(Some(&store), &page), Some(kept));
+        let _ = fs::remove_dir_all(&base);
     }
 
     /// Dónde debe quedar la copia de `file` (que existe).
