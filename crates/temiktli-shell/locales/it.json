@@ -187,7 +187,7 @@
       "zoom_out": "Riduci",
       "zoom_reset": "Dimensione reale",
       "code_first": "Codice per primo",
-      "code_first_title": "Mette la vista del codice prima della tela: sopra o alla sua sinistra",
+      "code_first_title": "Mette la vista del codice prima dell'area di lavoro: sopra o alla sua sinistra",
       "panel": "Pannello laterale",
       "viewport": "Larghezza di prova",
       "viewport_title": "Larghezza dell'area di lavoro per provare il design responsive",
@@ -625,18 +625,18 @@
     "delete_folder": "Spostare la cartella «{path}» nel Cestino?\n\nContiene {files} e {folders}.",
     "delete_file": "Spostare «{path}» nel Cestino?",
     "delete_recoverable": "\nPotrai recuperarlo dal Cestino.",
-    "delete_breaks": "\n\nSi romperanno {links} in {files}:",
-    "delete_unchecked": "\n\nNon è stato possibile verificare {files} (illeggibili come testo): potrebbero puntare qui.",
+    "delete_breaks": "\n\nQuesto romperà {links} in {files}:",
+    "delete_unchecked": "\n\nNon verificati perché illeggibili come testo: {files}. Potrebbero contenere collegamenti a questo elemento.",
     "delete_dirty_one": "\n\nVerrà chiuso anche {sheets} con modifiche non salvate.",
     "delete_dirty_other": "\n\nVerranno chiusi anche {sheets} con modifiche non salvate.",
     "rename_title": "Rinomina",
     "rename_question": "Rinominare {what}«{from}» in «{to}»?",
     "rename_what_folder": "la cartella ",
     "rename_what_file": "",
-    "rename_links": "\n\nCi sono {links} a questo elemento in {files}:",
-    "rename_unchecked": "\n\n{unchecked} (illeggibile come testo): potrebbe puntare qui.",
+    "rename_links": "\n\nCollegamenti a questo elemento: {links} in {files}:",
+    "rename_unchecked": "\n\n{unchecked} (lettura come testo impossibile): un collegamento qui è possibile.",
     "rename_buttons": "\n\nSì: rinomina e aggiorna i link.\nNo: rinomina senza toccare i link (si romperanno).\nAnnulla: non fare nulla.",
-    "rename_only_unchecked": "Rinominare «{from}» in «{to}»?\n\nNessun file verificato punta a questo elemento, ma {unchecked} (illeggibile come testo) e potrebbe puntarci: i suoi link non verranno aggiornati.",
+    "rename_only_unchecked": "Rinominare «{from}» in «{to}»?\n\nNessun file verificato punta a questo elemento, ma {unchecked} (lettura come testo impossibile). Un collegamento è possibile e non verrebbe aggiornato.",
     "extension_title": "Cambia estensione",
     "extension_text": "Stai cambiando l'estensione di «{name}»: da {from} a {to}.\n\nCambia il tipo di file e potrebbe non aprirsi più con lo stesso programma. Continuare?",
     "extension_none": "senza estensione",
@@ -654,10 +654,10 @@
     "languages_open_failed": "Impossibile aprire la cartella «{path}»: {error}",
     "ui_scale": "Scala dell’interfaccia",
     "ui_scale_title": "Ingrandisce o riduce tutta l’interfaccia",
-    "canvas_zoom": "Zoom della tela",
+    "canvas_zoom": "Zoom dell'area di lavoro",
     "canvas_zoom_title": "Zoom della pagina in modifica, senza cambiarla",
-    "code_first": "Prima il codice",
-    "code_first_title": "Nella vista divisa il codice va prima della tela: sopra o a sinistra",
+    "code_first": "Codice per primo",
+    "code_first_title": "Nella vista divisa il codice va prima dell'area di lavoro: sopra o a sinistra",
     "language_files": "File di lingua",
     "language_files_title": "Aggiungi o correggi lingue con file nella cartella delle lingue (vengono letti all’avvio di Temiktli)",
     "language_template": "Crea modello di lingua…",
@@ -753,7 +753,7 @@
     "save_as_open_elsewhere": "⚠ {file} è già aperto in un'altra scheda",
     "saved_all": "Tutto salvato: {n} file",
     "save_all_failed": "⚠ Impossibile salvare: {list}",
-    "undo_now_page": "⚠ {file} ora è aperto come pagina; quel passo non si può più annullare",
+    "undo_now_page": "⚠ {file} ora è aperto come pagina; quel passaggio non si può più annullare",
     "exit_save_failed": "⚠ Non chiuso. Impossibile salvare: {list}",
     "undo_stale": "⚠ Il file {file} è stato modificato in seguito; quel passaggio non si può più annullare",
     "undo_file_gone": "⚠ Il file {file} non è nel sito di questa pagina; quel passaggio non si può più annullare",
@@ -783,7 +783,7 @@
     "duplicated": "Duplicato: {tag}",
     "duplicate_forbidden": "⚠ Impossibile duplicare <{tag}>",
     "history_jump": "Cronologia: {name}",
-    "history_start": "Cronologia: documento come aperto",
+    "history_start": "Cronologia: documento all'apertura",
     "snippet_wrap_taken": "⚠ «{name}» è uno dei tuoi snippet che avvolgono: scegli un altro nome per salvare la selezione",
     "snippet_gone": "Quello snippet non esiste più",
     "snippet_name_taken": "Hai già uno snippet chiamato «{name}»",
@@ -958,7 +958,7 @@
     "renamed_links_updated": " · link aggiornati in {files}",
     "renamed_links_failed": " ⚠ impossibile aggiornare: {list}",
 
-    "snippets_no_storage": "⚠ Nessun posto dove salvare i tuoi snippet: durano finché chiudi l'editor",
+    "snippets_no_storage": "⚠ Nessun posto dove salvare i tuoi snippet: durano fino alla chiusura dell'editor",
     "snippets_save_failed": "⚠ Impossibile salvare i tuoi snippet: {error}",
     "snippet_select": "⚠ Seleziona l'elemento che vuoi salvare come snippet",
     "snippet_root_forbidden": "⚠ Impossibile salvare <{tag}> come snippet: scegli un elemento al suo interno",
@@ -971,8 +971,8 @@
     "snippet_deleted": "Snippet «{name}» eliminato",
     "no_body": "⚠ Il documento non ha <body>",
 
-    "clean_nothing": "Pulizia: niente da pulire in {scope}",
-    "clean_done": "Pulizia di {scope}: {report} (Ctrl+Z per annullare)",
+    "clean_nothing": "Pulizia ({scope}): niente da pulire",
+    "clean_done": "Pulizia ({scope}): {report} (Ctrl+Z per annullare)",
     "clean_scope_document": "il documento",
     "clean_scope_selection": "l'elemento selezionato",
     "reformat_nothing": "{done}: niente da cambiare",
@@ -1024,9 +1024,9 @@
 
   "step": {
     "indent_css": "Indenta CSS",
-    "minify_css": "Minimizza CSS",
+    "minify_css": "Riduci CSS",
     "indent_json": "Indenta JSON",
-    "minify_json": "Minimizza JSON",
+    "minify_json": "Riduci JSON",
     "replace_in_tabs": "Sostituisci nelle schede aperte",
     "duplicate": "Duplica: {tag}",
     "wrap": "Racchiudi in un div: {tag}",
@@ -1037,7 +1037,7 @@
     "reload_disk": "Ricarica dal disco",
     "clean_html": "Pulisci HTML",
     "indent_html": "Indenta HTML",
-    "minify_html": "Minimizza HTML",
+    "minify_html": "Riduci HTML",
     "fix_issue": "Correggi: {issue}",
     "page_props": "Proprietà della pagina",
     "add_style_block": "Aggiungi blocco di stile",
@@ -1052,8 +1052,8 @@
     "detach_template": "Stacca da {file}",
     "apply_template": "Applica {file}",
     "paste": "Incolla",
-    "insert_snippet": "Inserisci frammento: {name}",
-    "insert_piece": "Inserisci blocco: {name}",
+    "insert_snippet": "Inserisci snippet: {name}",
+    "insert_piece": "Inserisci elemento: {name}",
     "insert_csv_table": "Inserisci tabella CSV",
     "externalize_script": "Esternalizza script",
     "set_inner_html": "Cambia l'HTML interno",
@@ -1178,8 +1178,8 @@
     "apply_no_region": "Il modello non ha nel <body> nessuna regione modificabile che possa ricevere il contenuto",
     "apply_missing_region": "Il modello ora non ha una regione «{name}» che possa ricevere il contenuto",
     "apply_unsafe": "Il contenuto della pagina non si può inserire nel modello senza alterarlo: di solito è un commento o un tag non chiuso",
-    "apply_outside": "Scritto fuori dalle aree: {text}",
-    "apply_outside_unknown": "Ciò che hai scritto fuori dalle aree (impossibile confrontare con {file})",
+    "apply_outside": "Scritto fuori dalle regioni: {text}",
+    "apply_outside_unknown": "Ciò che hai scritto fuori dalle regioni (impossibile confrontare con {file})",
     "apply_encoding": "La pagina è in {page} e il modello in {template}: apri prima quello che non è in UTF-8 e usa File → Converti in UTF-8"
   },
 
@@ -1530,17 +1530,17 @@
     },
     "templates": {
       "editable": {
-        "name": "Area modificabile",
+        "name": "Regione modificabile",
         "desc": "Parte di un modello che le pagine possono modificare"
       },
       "optional": {
-        "name": "Area facoltativa"
+        "name": "Regione opzionale"
       },
       "repeat": {
-        "name": "Area ripetuta"
+        "name": "Regione ripetuta"
       },
       "editable_optional": {
-        "name": "Area facoltativa modificabile"
+        "name": "Regione opzionale modificabile"
       },
       "repeating_table": {
         "name": "Tabella ripetuta"
@@ -1578,7 +1578,7 @@
         "name": "Avviso"
       },
       "badge": {
-        "name": "Etichetta"
+        "name": "Badge"
       },
       "breadcrumbs": {
         "name": "Briciole di pane"
