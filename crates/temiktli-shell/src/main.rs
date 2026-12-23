@@ -1033,13 +1033,13 @@ fn read_template(root: &Path, rel: &str) -> Result<(String, FileEncoding), Strin
     }
 }
 
-fn template_choices(root: &Path) -> Vec<TemplateChoice> {
+fn template_choices(root: &Path, page: Option<&str>) -> Vec<TemplateChoice> {
     let mut entries = Vec::new();
     fileops::walk_all(root, "", &mut entries);
     let mut list: Vec<TemplateChoice> = entries
         .into_iter()
         .filter(|(rel, is_dir)| !is_dir && is_site_template(rel))
-        .map(|(path, _)| match read_template(root, &path).and_then(|(text, _)| temiktli_core::apply::targets(&text)) {
+        .map(|(path, _)| match read_template(root, &path).and_then(|(text, _)| temiktli_core::apply::targets(&text, page)) {
             Ok(regions) => TemplateChoice { path, regions, error: None },
             Err(why) => TemplateChoice { path, regions: Vec::new(), error: Some(why) },
         })
@@ -3620,6 +3620,10 @@ impl App {
     /// texto (`None`: es la del lienzo).
     fn template_taker(&self) -> Option<(PathBuf, String, Option<usize>)> {
         let tab = self.active_html_tab();
+        // Con delante una pestaña que no es una página (CSS, JS, de servidor) no se actúa sobre la del lienzo.
+        if tab.is_none() && self.active_file.is_some() {
+            return None;
+        }
         let rel = match tab {
             Some(i) => self.text_files[i].rel.clone(),
             None if self.page.path.is_some() && !self.page.doc.is_server() => self.doc_rel(),
@@ -3628,29 +3632,34 @@ impl App {
         Some((self.site_root()?, rel, tab)).filter(|(_, rel, _)| takes_template(rel))
     }
 
+    /// El texto de la página de `template_taker`, con su codificación.
+    fn template_taker_text(&self, tab: Option<usize>) -> (String, FileEncoding) {
+        match tab {
+            Some(i) => (self.text_files[i].text.clone(), self.text_files[i].encoding),
+            None => (self.page.doc.to_saved_html().html, self.page.encoding),
+        }
+    }
+
     /// Lo que quedaría en la página activa con la plantilla `path`, y dónde (como `template_taker`).
     fn with_template(&self, path: &str, region: &str) -> Result<(temiktli_core::apply::Applied, Option<usize>), String> {
         let (root, rel, tab) = self.template_taker().ok_or_else(|| t("menu.file.apply_template_disabled"))?;
-        let (text, encoding) = match tab {
-            Some(i) => (self.text_files[i].text.clone(), self.text_files[i].encoding),
-            None => (self.page.doc.to_saved_html().html, self.page.encoding),
-        };
+        let (text, encoding) = self.template_taker_text(tab);
         Ok((apply_template_text(&root, path, &text, &rel, encoding, region)?, tab))
     }
 
     fn send_template_choices(&self) {
-        let list = self.template_taker().map(|(root, ..)| template_choices(&root)).unwrap_or_default();
+        let list = self.template_taker().map(|(root, _, tab)| template_choices(&root, Some(&lf(&self.template_taker_text(tab).0)))).unwrap_or_default();
         let json = serde_json::to_string(&list).expect("json");
         eval(&self.popup, &format!("window.__popup && window.__popup.applyTemplate({json})"));
     }
 
     /// Dice al menú qué se perdería. La respuesta lleva la elección, por si ya ha cambiado.
     fn check_template(&self, path: &str, region: &str) {
-        let (lost, error) = match self.with_template(path, region) {
-            Ok((applied, _)) => (applied.lost, None),
-            Err(why) => (Vec::new(), Some(why)),
+        let (lost, warnings, error) = match self.with_template(path, region) {
+            Ok((applied, _)) => (applied.lost, applied.warnings, None),
+            Err(why) => (Vec::new(), Vec::new(), Some(why)),
         };
-        let json = serde_json::json!({ "path": path, "region": region, "lost": lost, "error": error });
+        let json = serde_json::json!({ "path": path, "region": region, "lost": lost, "warnings": warnings, "error": error });
         eval(&self.popup, &format!("window.__popup && window.__popup.applyLost({json})"));
     }
 
@@ -3680,6 +3689,9 @@ impl App {
         self.status = t!("status.template_applied", file = path);
         if !applied.lost.is_empty() {
             self.status.push_str(&t!("status.template_applied_lost", list = applied.lost.join(" · ")));
+        }
+        for warning in &applied.warnings {
+            self.status.push_str(&format!(" ⚠ {warning}"));
         }
     }
 
@@ -9984,7 +9996,7 @@ pub(crate) mod tests {
         fs::write(root.join("Templates/mala.dwt"), "<p>x</p>").unwrap();
         fs::write(root.join("Templates/nota.html"), "x").unwrap();
         fs::write(root.join("blog/suelta.dwt"), APPLY_TPL).unwrap();
-        let list = template_choices(&root);
+        let list = template_choices(&root, None);
         assert_eq!(list.len(), 2, "{list:?}");
         assert_eq!((list[0].path.as_str(), list[0].regions.as_slice(), &list[0].error), ("Templates/base.dwt", &["main".to_string()][..], &None));
         assert_eq!(list[1].path, "Templates/mala.dwt");

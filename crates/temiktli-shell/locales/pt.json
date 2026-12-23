@@ -1180,7 +1180,10 @@
     "apply_unsafe": "O conteúdo da página não pode ser colocado no modelo sem alterá-lo: costuma ser um comentário ou uma tag sem fechar",
     "apply_outside": "Escrito fora das regiões: {text}",
     "apply_outside_unknown": "O que você escreveu fora das regiões (não é possível comparar com {file})",
-    "apply_encoding": "A página está em {page} e o modelo em {template}: abra primeiro o que não está em UTF-8 e use Arquivo → Converter para UTF-8"
+    "apply_encoding": "A página está em {page} e o modelo em {template}: abra primeiro o que não está em UTF-8 e use Arquivo → Converter para UTF-8",
+    "apply_head_text": "O <head> tem algo que não pode estar nele: «{text}». Mova-o para o <body> ou exclua-o e aplique o modelo novamente",
+    "apply_base_page": "Os links relativos da página vão apontar para outro destino por causa do <base>: {old} → {new}",
+    "apply_base_template": "Os links relativos do modelo vão apontar para outro destino por causa do <base>: {old} → {new}"
   },
 
   "lint": {

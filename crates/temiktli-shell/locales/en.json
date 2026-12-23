@@ -1180,7 +1180,10 @@
     "apply_unsafe": "The page content cannot be placed in the template without altering it: usually an unclosed comment or tag",
     "apply_outside": "Written outside the regions: {text}",
     "apply_outside_unknown": "Anything you wrote outside the regions (it cannot be compared with {file})",
-    "apply_encoding": "The page is in {page} and the template in {template}: first open the one that is not in UTF-8 and use File → Convert to UTF-8"
+    "apply_encoding": "The page is in {page} and the template in {template}: first open the one that is not in UTF-8 and use File → Convert to UTF-8",
+    "apply_head_text": "The <head> has something that cannot be there: “{text}”. Move it into the <body> or delete it, then apply the template again",
+    "apply_base_page": "The relative links of the page will point elsewhere because of <base>: {old} → {new}",
+    "apply_base_template": "The relative links of the template will point elsewhere because of <base>: {old} → {new}"
   },
 
   "lint": {

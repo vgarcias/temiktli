@@ -1180,7 +1180,10 @@
     "apply_unsafe": "El contenido de la página no se puede colocar en la plantilla sin alterarla: suele ser un comentario o una etiqueta sin cerrar",
     "apply_outside": "Escrito fuera de las regiones: {text}",
     "apply_outside_unknown": "Lo que hayas escrito fuera de las regiones (no se puede comparar con {file})",
-    "apply_encoding": "La página está en {page} y la plantilla en {template}: ábrelas y usa antes Archivo → Convertir a UTF-8 en la que no lo esté"
+    "apply_encoding": "La página está en {page} y la plantilla en {template}: ábrelas y usa antes Archivo → Convertir a UTF-8 en la que no lo esté",
+    "apply_head_text": "En el <head> hay algo que no puede ir en él: «{text}». Muévelo al <body> o bórralo y vuelve a aplicar la plantilla",
+    "apply_base_page": "Los enlaces relativos de la página cambiarán de destino por el <base>: {old} → {new}",
+    "apply_base_template": "Los enlaces relativos de la plantilla cambiarán de destino por el <base>: {old} → {new}"
   },
 
   "lint": {

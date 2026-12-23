@@ -20,6 +20,8 @@ use std::ops::Range;
 pub struct Applied {
     pub html: String,
     pub lost: Vec<String>,
+    /// Lo que no se pierde pero cambia y conviene saber antes de aplicar.
+    pub warnings: Vec<String>,
 }
 
 /// Un elemento del `<head>`.
@@ -129,9 +131,84 @@ fn body_text(html: &str, body: &Range<usize>) -> Result<String, String> {
     // Detrás del cierre casi siempre hay solo un fin de línea, que no es del contenido.
     let mut out = parts.remove(0).to_string();
     parts.into_iter().filter(|p| !p.trim().is_empty()).for_each(|p| out.push_str(p));
-    let out = strip_marks(&out);
+    let out = drop_body_tags(&strip_marks(&out)).0;
     crate::source::check_fragment(&out, crate::Dialect::Html)?;
     Ok(out)
+}
+
+/// `text` sin las etiquetas `<body …>`, y las quitadas. Dentro del contenido solo pueden ser un segundo
+/// `<body>` escrito por error: el navegador no lo crea, y dejado ahí pondría sus atributos en el de la
+/// plantilla.
+fn drop_body_tags(text: &str) -> (String, Vec<String>) {
+    let (mut out, mut dropped) = (text.to_string(), Vec::new());
+    let tags = parse_spans(text).map(|s| s.tags).unwrap_or_default();
+    for tag in tags.iter().rev().filter(|t| !t.scan.is_end && t.name.eq_ignore_ascii_case("body")) {
+        dropped.insert(0, out[tag.scan.start..tag.scan.end].to_string());
+        out.replace_range(tag.scan.start..tag.scan.end, "");
+    }
+    (out, dropped)
+}
+
+/// Lo primero escrito en el `<head>` que no puede ir en él (texto suelto, o una etiqueta de cuerpo): el
+/// navegador acaba ahí la cabecera, y repartirla daría un error sin explicación o se lo dejaría fuera.
+fn head_intruder(html: &str) -> Option<String> {
+    let spans = parse_spans(html)?;
+    let tags = &spans.tags;
+    let head = |end: bool| tags.iter().position(|t| t.scan.is_end == end && t.name.eq_ignore_ascii_case("head"));
+    let close = head(true)?;
+    let open = head(false).filter(|&i| i < close).or_else(|| tags[..close].iter().position(|t| t.name.eq_ignore_ascii_case("html")));
+    let mut at = open.map(|i| tags[i].scan.end);
+    let mut i = open.map_or(0, |i| i + 1);
+    while i <= close {
+        let tag = &tags[i];
+        // Sin `<head>` ni `<html>` no se sabe desde dónde mirar hasta la primera etiqueta.
+        let mut gap = at.map_or("", |at| &html[at..tag.scan.start]).trim_start();
+        while let Some(rest) = gap.strip_prefix("<!--").or_else(|| gap.strip_prefix("<!")) {
+            let close = if gap.starts_with("<!--") { "-->" } else { ">" };
+            gap = rest.find(close).map_or("", |p| rest[p + close.len()..].trim_start());
+        }
+        if !gap.trim_start_matches('\u{feff}').is_empty() {
+            return Some(short(gap.split('<').next().filter(|t| !t.is_empty()).unwrap_or(gap)));
+        }
+        let name = tag.name.to_ascii_lowercase();
+        let mut end = i;
+        if !tag.scan.is_end {
+            match name.as_str() {
+                "title" | "style" | "script" | "noscript" | "noframes" | "template" => {
+                    let mut depth = 0;
+                    end = (i..tags.len()).find(|&j| {
+                        if tags[j].name.eq_ignore_ascii_case(&name) {
+                            depth += if tags[j].scan.is_end { -1 } else { 1 };
+                        }
+                        depth == 0
+                    })?;
+                }
+                "head" | "html" | "meta" | "link" | "base" | "basefont" | "bgsound" => {}
+                _ => return Some(short(&format!("<{}>", tag.name))),
+            }
+        }
+        at = Some(tags[end].scan.end);
+        i = end + 1;
+    }
+    None
+}
+
+/// El `href` del primer `<base>` que lo lleva: el que rige los enlaces relativos de la página.
+fn base_href(html: &str) -> Option<String> {
+    let doc = Document::parse_plain(html);
+    let found = doc.element_tree().into_iter().filter(|(id, _)| doc.tag(*id).as_deref() == Some("base"));
+    found.into_iter().find_map(|(id, _)| doc.attrs(id).into_iter().find(|(n, _)| n == "href").map(|(_, v)| v.trim().to_string()))
+}
+
+/// Error si `html` anida más elementos de los que se pueden editar.
+fn not_too_deep(html: &str) -> Result<(), String> {
+    if Document::parse_plain(html).too_deep() { Err(t!("command.page_too_deep", max = crate::MAX_PAGE_DEPTH)) } else { Ok(()) }
+}
+
+/// Las regiones de una página que sale de una plantilla. Sin ninguna (se le quitaron las marcas) es
+/// una página corriente.
+fn instance_regions(page: &str) -> Option<Vec<Region>> {
+    template_of(page).and_then(|_| regions(page, Marks::Instance).ok()).filter(|m| !m.is_empty())
 }
 
 /// Dónde acaba lo que es de verdad de una cabecera en `text` (lo de una región del `<head>`): en lo
@@ -221,10 +298,14 @@ fn body_regions(html: &str) -> Result<Vec<Region>, String> {
     Ok(regions(html, Marks::Instance)?.into_iter().filter(|r| r.entry.is_none() && body.start <= r.outer.start && r.outer.end <= body.end).collect())
 }
 
-/// Las regiones de la plantilla que pueden recibir el contenido de una página, en orden. Error (ya
-/// traducido) si la plantilla no vale o no tiene ninguna.
-pub fn targets(template: &str) -> Result<Vec<String>, String> {
-    let page = instance_from_template(template, "/x.dwt")?;
+/// Las regiones de la plantilla que pueden recibir el contenido de `page` (`None`: una sin plantilla),
+/// en orden. Si sale de una, sus parámetros deciden qué regiones opcionales quedan. Error (ya traducido)
+/// si la plantilla no vale o no tiene ninguna.
+pub fn targets(template: &str, page: Option<&str>) -> Result<Vec<String>, String> {
+    let page = match page.filter(|p| instance_regions(p).is_some()) {
+        Some(page) => update_instance(template, "/x.dwt", page)?.html,
+        None => instance_from_template(template, "/x.dwt")?,
+    };
     let names: Vec<String> = body_regions(&page)?.into_iter().map(|r| r.name).collect();
     if names.is_empty() { Err(t("template.apply_no_region")) } else { Ok(names) }
 }
@@ -233,9 +314,10 @@ pub fn targets(template: &str) -> Result<Vec<String>, String> {
 /// escriben desde la página), con su contenido en la región `region`.
 pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Result<Applied, String> {
     // Lo que se reparte: cuerpo, cosas del `<head>`, y si el cuerpo sustituye el ejemplo de la región.
-    // Sin ninguna región (se le quitaron las marcas) es una página corriente.
-    let mine = template_of(page).and_then(|_| regions(page, Marks::Instance).ok()).filter(|m| !m.is_empty());
-    let mut lost = Vec::new();
+    not_too_deep(page)?;
+    let mine = instance_regions(page);
+    let (mut lost, mut strays) = (Vec::new(), Vec::new());
+    let original = page;
     let params = page_params(page);
     // Las regiones que conservan lo de la página: no son el ejemplo de la plantilla.
     let mut filled: Vec<String> = Vec::new();
@@ -263,6 +345,11 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
                 }
             }
             filled.extend(mine.iter().filter(|m| m.entry.is_none() && has(m)).map(|m| m.name.clone()));
+            for text in &mut content {
+                let (clean, dropped) = drop_body_tags(text);
+                *text = clean;
+                strays.extend(dropped);
+            }
             for text in &content {
                 crate::source::check_fragment(text, crate::Dialect::Html)?;
             }
@@ -273,6 +360,9 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
             let base = instance_from_template(template, template_rel)?;
             lost.extend(marks_in_text(page));
             let page = strip_marks(page);
+            if let Some(text) = head_intruder(&page) {
+                return Err(t!("template.apply_head_text", text = text));
+            }
             let at = layout(&page)?;
             let new = layout(&base)?;
             for (tag, mine, theirs) in [("html", &at.html_attrs, &new.html_attrs), ("body", &at.body_attrs, &new.body_attrs)] {
@@ -284,6 +374,18 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
             (base, Some(content), page, false)
         }
     };
+
+    // Los `<body>` de más que se han quitado: sus atributos se pierden si la plantilla no los tiene.
+    if !strays.is_empty() {
+        let kept = layout(&base)?.body_attrs;
+        for tag in strays {
+            let doc = Document::parse_plain(&tag);
+            let attrs = doc.find_tag("body").map(|id| doc.attrs(id)).unwrap_or_default();
+            if attrs.iter().any(|a| !kept.contains(a)) {
+                lost.push(short(&tag));
+            }
+        }
+    }
 
     let theirs = page_params(&base);
     for (name, kind, value) in &params {
@@ -341,13 +443,24 @@ pub fn apply(template: &str, template_rel: &str, page: &str, region: &str) -> Re
     }
 
     // Lo que fija la plantilla sigue igual, las regiones son las mismas y el contenido está en la suya.
+    not_too_deep(&html)?;
     let names = |html: &str| regions(html, Marks::Instance).map(|rs| rs.into_iter().map(|r| (r.name, r.entry)).collect::<Vec<_>>());
     let placed = regions(&html, Marks::Instance)
         .is_ok_and(|rs| rs.iter().any(|r| r.name == region && r.entry.is_none() && content.as_ref().is_none_or(|c| html[r.content.clone()].ends_with(c.as_str()))));
     if locked_text(&html) != locked_text(&base) || names(&html)? != names(&base)? || !placed || !keeps_frame(&html) {
         return Err(t("template.apply_unsafe"));
     }
-    Ok(Applied { html, lost })
+    // Un `<base>` distinto cambia adónde apuntan los enlaces relativos: los de la página y los de la
+    // plantilla.
+    let now = base_href(&html);
+    let shown = |href: &Option<String>| href.clone().unwrap_or_else(|| "—".into());
+    let mut warnings = Vec::new();
+    for (key, before) in [("template.apply_base_page", base_href(original)), ("template.apply_base_template", base_href(&base))] {
+        if before != now {
+            warnings.push(t!(key, old = shown(&before), new = shown(&now)));
+        }
+    }
+    Ok(Applied { html, lost, warnings })
 }
 
 /// `page` y sus regiones, con otro nombre las que se llaman como una de la plantilla que está en el otro
@@ -637,12 +750,83 @@ mod tests {
 
     #[test]
     fn targets_skip_the_head_and_repeats() {
-        assert_eq!(targets(TPL).unwrap(), ["main", "extra"]);
+        assert_eq!(targets(TPL, None).unwrap(), ["main", "extra"]);
         let repeat = TPL.replace("<!-- TemplateBeginEditable name=\"main\" -->", "<!-- TemplateBeginRepeat name=\"r\" --><!-- TemplateBeginEditable name=\"main\" -->").replace("Ejemplo</p><!-- TemplateEndEditable -->", "Ejemplo</p><!-- TemplateEndEditable --><!-- TemplateEndRepeat -->");
-        assert_eq!(targets(&repeat).unwrap(), ["extra"]);
+        assert_eq!(targets(&repeat, None).unwrap(), ["extra"]);
         let hidden = TPL.replace("<!-- TemplateBeginEditable name=\"extra\" -->", "<!-- TemplateParam name=\"v\" type=\"boolean\" value=\"false\" --><!-- TemplateBeginIf cond=\"v\" --><!-- TemplateBeginEditable name=\"extra\" -->").replace("Más</p><!-- TemplateEndEditable -->", "Más</p><!-- TemplateEndEditable --><!-- TemplateEndIf -->");
-        assert_eq!(targets(&hidden).unwrap(), ["main"]);
+        assert_eq!(targets(&hidden, None).unwrap(), ["main"]);
         let head_only = "<html><head><!-- TemplateBeginEditable name=\"t\" --><title>x</title><!-- TemplateEndEditable --></head><body></body></html>";
-        assert!(targets(head_only).is_err() && targets("<p>x</p>").is_err());
+        assert!(targets(head_only, None).is_err() && targets("<p>x</p>", None).is_err());
+    }
+
+    #[test]
+    fn a_second_body_tag_does_not_stay_in_the_content() {
+        let main = |html: &str| {
+            let out = apply(TPL, REL, html, "main").unwrap();
+            (region(&out.html, "main"), out.lost)
+        };
+        let (got, lost) = main(&page("", "<p>a</p><body class=\"x\"><p>b</p>"));
+        assert_eq!((got.as_str(), lost), ("<p>a</p><p>b</p>", vec!["<body class=\"x\">".to_string()]));
+        // Sin el primero escrito, y escrito dentro de un `<script>`, que no es una etiqueta.
+        assert_eq!(main("<p>a</p><BODY><p>b</p>").0, "<p>a</p><p>b</p>");
+        assert_eq!(main(&page("", "<script>var s='<body>';</script>")).0, "<script>var s='<body>';</script>");
+        // En lo que se mueve de una página de otra plantilla también, y sus atributos se nombran.
+        let out = apply(TPL, REL, &from_other("", &editable("otra", "<p>a</p><body id=\"y\">")), "main").unwrap();
+        assert_eq!(region(&out.html, "main"), "<p>a</p>");
+        assert_eq!(out.lost, ["<body id=\"y\">"]);
+    }
+
+    #[test]
+    fn a_base_that_moves_links_is_warned() {
+        let based = TPL.replace("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\">\n<base href=\"/t/\">");
+        let warn = |tpl: &str, html: &str| apply(tpl, REL, html, "main").unwrap().warnings;
+        let base = |href: &str| format!("<base href=\"{href}\">");
+        assert_eq!(warn(TPL, &page("", "a")), Vec::<String>::new());
+        assert_eq!(warn(&based, &page(&base("/t/"), "a")), Vec::<String>::new());
+        // El de la plantilla mueve los de la página.
+        let got = warn(&based, &page("", "a"));
+        assert!(got == [t!("template.apply_base_page", old = "—", new = "/t/")], "{got:?}");
+        // El de la página, que pasa a la región del `<head>`, los de la plantilla.
+        let got = warn(TPL, &page(&base("/p/"), "a"));
+        assert!(got == [t!("template.apply_base_template", old = "—", new = "/p/")], "{got:?}");
+        // El de la página no entra: sus enlaces pasan a regirse por el de la plantilla.
+        let got = warn(&based, &page(&base("/p/"), "a"));
+        assert!(got == [t!("template.apply_base_page", old = "/p/", new = "/t/")], "{got:?}");
+        // Sin `href` no mueve nada.
+        assert_eq!(warn(TPL, &page("<base target=\"_blank\">", "a")), Vec::<String>::new());
+    }
+
+    #[test]
+    fn loose_text_in_the_head_says_what_to_fix() {
+        for (head, what) in [("<title>T</title>suelto<link href=\"a.css\">", "suelto"), ("suelto", "suelto"), ("<!-- c -->\n<div>x</div>", "<div>"), ("<style>a{}</style> a &amp; b ", "a &amp; b")] {
+            let html = format!("<html><head>{head}</head><body><p>a</p></body></html>");
+            assert_eq!(apply(TPL, REL, &html, "main"), Err(t!("template.apply_head_text", text = what)), "{head}");
+        }
+        let good = "<!-- c --><title>a</title><style>b</style><script>c</script><noscript><link href=\"d\"></noscript><template><div>e</div></template><meta name=\"f\"><base href=\"/\">";
+        assert!(apply(TPL, REL, &format!("<html><head>{good}</head><body></body></html>"), "main").is_ok());
+    }
+
+    #[test]
+    fn offered_regions_follow_the_page_parameters() {
+        let tpl = TPL.replace("</head>", "<!-- TemplateParam name=\"v\" type=\"boolean\" value=\"true\" --></head>").replace("<!-- TemplateBeginEditable name=\"extra\" -->", "<!-- TemplateBeginIf cond=\"v\" --><!-- TemplateBeginEditable name=\"extra\" -->").replace("Más</p><!-- TemplateEndEditable -->", "Más</p><!-- TemplateEndEditable --><!-- TemplateEndIf -->");
+        let mine = instance_from_template(&tpl, REL).unwrap().replace("value=\"true\"", "value=\"false\"");
+        let mine = update_instance(&tpl, REL, &mine).unwrap().html;
+        assert_eq!(targets(&tpl, None).unwrap(), ["main", "extra"]);
+        assert_eq!(targets(&tpl, Some(&mine)).unwrap(), ["main"]);
+        for name in targets(&tpl, Some(&mine)).unwrap() {
+            assert!(apply(&tpl, REL, &mine, &name).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
+    fn too_many_nested_levels_are_refused() {
+        let nest = |n: usize| "<div>".repeat(n) + &"</div>".repeat(n);
+        let too_deep = Err(t!("command.page_too_deep", max = crate::MAX_PAGE_DEPTH));
+        assert_eq!(apply(TPL, REL, &page("", &nest(crate::MAX_PAGE_DEPTH)), "main"), too_deep);
+        // La página cabe, pero dentro de la plantilla no.
+        let wrapped = TPL.replace("<!-- TemplateBeginEditable name=\"main\" -->", &("<div>".repeat(5) + "<!-- TemplateBeginEditable name=\"main\" -->")).replace("Ejemplo</p><!-- TemplateEndEditable -->", &("Ejemplo</p><!-- TemplateEndEditable -->".to_string() + &"</div>".repeat(5)));
+        let fits = page("", &nest(crate::MAX_PAGE_DEPTH - 3));
+        assert!(!Document::parse(&fits).too_deep());
+        assert_eq!(apply(&wrapped, REL, &fits, "main"), too_deep);
     }
 }

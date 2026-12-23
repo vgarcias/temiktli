@@ -1180,7 +1180,10 @@
     "apply_unsafe": "Der Seiteninhalt lässt sich nicht in die Vorlage einsetzen, ohne sie zu verändern: meist ein nicht geschlossener Kommentar oder Tag",
     "apply_outside": "Außerhalb der Bereiche geschrieben: {text}",
     "apply_outside_unknown": "Alles, was Sie außerhalb der Bereiche geschrieben haben (kein Vergleich mit {file} möglich)",
-    "apply_encoding": "Die Seite ist in {page} und die Vorlage in {template}: Öffnen Sie zuerst die, die nicht in UTF-8 ist, und nutzen Sie Datei → In UTF-8 konvertieren"
+    "apply_encoding": "Die Seite ist in {page} und die Vorlage in {template}: Öffnen Sie zuerst die, die nicht in UTF-8 ist, und nutzen Sie Datei → In UTF-8 konvertieren",
+    "apply_head_text": "Im <head> steht etwas, das dort nicht hingehört: „{text}“. In den <body> verschieben oder löschen und die Vorlage erneut anwenden",
+    "apply_base_page": "Die relativen Links der Seite zeigen wegen <base> auf ein anderes Ziel: {old} → {new}",
+    "apply_base_template": "Die relativen Links der Vorlage zeigen wegen <base> auf ein anderes Ziel: {old} → {new}"
   },
 
   "lint": {

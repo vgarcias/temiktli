@@ -650,7 +650,8 @@
     if (!$('at-template') || $('at-template').value !== data.path || $('at-region').value !== data.region) return;
     $('at-apply').disabled = !!data.error;
     const lines = data.lost.map((l) => el('li', { textContent: l }));
-    $('at-lost').replaceChildren(data.error ? '⚠ ' + data.error : t(lines.length ? 'menu.file.apply_lost' : 'menu.file.apply_nothing_lost'), ...(lines.length ? [el('ul', {}, ...lines)] : []));
+    const warnings = data.warnings.map((w) => el('div', { textContent: '⚠ ' + w }));
+    $('at-lost').replaceChildren(...warnings, data.error ? '⚠ ' + data.error : t(lines.length ? 'menu.file.apply_lost' : 'menu.file.apply_nothing_lost'), ...(lines.length ? [el('ul', {}, ...lines)] : []));
     report();
   }
   function resetApplyForm() {

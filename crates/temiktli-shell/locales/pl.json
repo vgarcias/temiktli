@@ -1198,7 +1198,10 @@
     "apply_unsafe": "Treści strony nie można umieścić w szablonie bez jego naruszenia: zwykle to niezamknięty komentarz lub znacznik",
     "apply_outside": "Napisane poza regionami: {text}",
     "apply_outside_unknown": "To, co napisano poza regionami (nie można porównać z {file})",
-    "apply_encoding": "Strona jest w {page}, a szablon w {template}: najpierw otwórz ten plik, który nie jest w UTF-8, i użyj Plik → Konwertuj na UTF-8"
+    "apply_encoding": "Strona jest w {page}, a szablon w {template}: najpierw otwórz ten plik, który nie jest w UTF-8, i użyj Plik → Konwertuj na UTF-8",
+    "apply_head_text": "W <head> jest coś, co nie może się tam znajdować: „{text}”. Przenieś to do <body> lub usuń i zastosuj szablon ponownie",
+    "apply_base_page": "Względne linki strony będą prowadzić gdzie indziej z powodu <base>: {old} → {new}",
+    "apply_base_template": "Względne linki szablonu będą prowadzić gdzie indziej z powodu <base>: {old} → {new}"
   },
 
   "lint": {
