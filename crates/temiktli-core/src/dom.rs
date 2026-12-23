@@ -36,6 +36,12 @@ pub const MAX_INNER_HTML: usize = 20_000;
 /// Más hondo, recorrerla desbordaría la pila; Chrome deja de anidar a los 512.
 pub const MAX_PAGE_DEPTH: usize = 2048;
 
+#[cfg(test)]
+thread_local! {
+    /// Cuántas veces se ha construido un árbol en este hilo.
+    pub(crate) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// SVG gris de 200x100 para que una imagen nueva sea visible y seleccionable.
 const PLACEHOLDER_IMG: &str = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' \
 width='200' height='100'><rect width='200' height='100' fill='%23ccd'/></svg>";
@@ -90,7 +96,9 @@ impl Document {
         if dialect == Dialect::Server {
             doc.baseline = html.to_string();
             doc.born = doc.fingerprint();
-            doc.editable = doc.source.is_some() && doc.patched_html().is_ok_and(|h| h == html);
+            // Guardar sin cambios ha de dar el mismo texto. No hace falta volver a analizarlo
+            // (`patched_html`): el mismo texto da el mismo árbol.
+            doc.editable = doc.source.as_ref().and_then(|s| s.render(&doc)).is_some_and(|(h, _)| h == html && !h.contains(server::FILL));
         }
         doc
     }
@@ -104,6 +112,8 @@ impl Document {
     /// se tapa hasta el final un bloque sin cerrar (solo para mostrar); si tampoco, se analiza
     /// el texto tal cual.
     pub(crate) fn parse_plain_in(html: &str, dialect: Dialect) -> Self {
+        #[cfg(test)]
+        PARSES.with(|n| n.set(n.get() + 1));
         let covered = match dialect {
             Dialect::Server => server::cover(html).map(|c| c.text).or_else(|| server::cover_for_display(html)),
             Dialect::Html => None,

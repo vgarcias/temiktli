@@ -399,6 +399,18 @@ mod tests {
         assert!(clean.contains("<h1>Hola</h1>"));
     }
 
+    /// Saber si una página de servidor se puede editar no necesita analizarla otra vez cuando
+    /// guardarla sin cambios devuelve el mismo texto: en una página grande es medio segundo.
+    #[test]
+    fn a_server_page_is_analysed_only_once() {
+        let src = "<%@ Page %>\n<form runat=\"server\">\n<p><%= X %></p>\n</form>\n";
+        let before = crate::dom::PARSES.with(std::cell::Cell::get);
+        let doc = Document::parse_in(src, Dialect::Server);
+        assert!(doc.design_editable());
+        assert_eq!(crate::dom::PARSES.with(std::cell::Cell::get) - before, 1);
+        assert_eq!(doc.to_saved_html().html, src);
+    }
+
     #[test]
     fn attrs_hide_internal_marker() {
         let d = Document::parse(SAMPLE);
