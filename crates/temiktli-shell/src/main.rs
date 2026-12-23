@@ -1660,6 +1660,8 @@ struct App {
     /// Las ventanas de herramienta abiertas y las que se han pedido abrir (ver `tools.rs`).
     tools: Vec<tools::ToolView>,
     want_tools: Vec<&'static str>,
+    /// Las compilaciones de Sass y Less en marcha.
+    sass: sass::State,
     /// Lo que enseña la ventana «Comparar».
     diff: compare::Compare,
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
@@ -11096,6 +11098,11 @@ fn main() {
 }
 
 fn run() -> wry::Result<()> {
+    // Compilar Sass va en otro proceso de este mismo programa: ni ventana ni configuración.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == sass::WORKER_ARG) {
+        std::process::exit(sass::worker(args));
+    }
     // Idioma de la interfaz: --lang, TEMIKTLI_LANG, config.json, el de Windows, inglés.
     let (cli_lang, arg_path) = parse_args(std::env::args().skip(1));
     let config_path = config::storage_path();
@@ -11300,6 +11307,7 @@ fn run() -> wry::Result<()> {
         want_tools: Vec::new(),
         diff: Default::default(),
         recovery: recovery::Recovery::start(),
+        sass: Default::default(),
         prefs_save_warned: false,
         pending_focus: None,
         zoom_save_due: None,

@@ -20,6 +20,8 @@ pub struct Prefs {
     pub new_file_eol: Option<String>,
     /// `None` = sin migrar (vale `true`).
     pub review_on_save: Option<bool>,
+    /// Compilar Sass y Less cada vez que se guarda una hoja.
+    pub compile_on_save: bool,
     pub code_font_size: u8,
     pub tab_size: u8,
     pub use_tabs: bool,
@@ -60,6 +62,7 @@ impl Default for Prefs {
             accent: None,
             new_file_eol: None,
             review_on_save: None,
+            compile_on_save: false,
             code_font_size: 13,
             tab_size: 2,
             use_tabs: false,
@@ -149,6 +152,7 @@ impl Prefs {
                 .filter(|s| ["crlf", "lf", "cr"].contains(s))
                 .map(str::to_string),
             review_on_save: opt_boolean(v, "review_on_save"),
+            compile_on_save: boolean(v, "compile_on_save", d.compile_on_save),
             code_font_size: small(v, "code_font_size", 9..=24, d.code_font_size),
             tab_size: small(v, "tab_size", 1..=8, d.tab_size),
             use_tabs: boolean(v, "use_tabs", d.use_tabs),

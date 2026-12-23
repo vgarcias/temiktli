@@ -74,14 +74,15 @@ impl App {
             DIFF => self.diff_msg(msg),
             // La lista de trabajo por recuperar no tiene ventana: es un menú.
             recovery::TOOL => self.recovery_msg(msg),
+            sass::TOOL => self.sass_msg(msg),
             _ => {}
         }
     }
 
-    #[allow(clippy::single_match)]
     pub(crate) fn tool_done(&mut self, tool: &str, run: u64, msg: Value) {
         match tool {
             DIFF => self.diff_done(run, msg),
+            sass::TOOL => self.sass_done(run, msg),
             _ => {}
         }
     }
@@ -163,6 +164,7 @@ mod tests {
         for body in [
             r#"{"type":"Tool","tool":"diff","msg":{"op":"push"},"v":1}"#,
             r#"{"type":"Tool","tool":"diff","msg":{}}"#,
+            r#"{"type":"Tool","tool":"sass","msg":{"op":"compile"},"v":1}"#,
             r#"{"type":"OpenTool","tool":"diff","v":1}"#,
             r#"{"type":"CloseTool","tool":"diff"}"#,
         ] {

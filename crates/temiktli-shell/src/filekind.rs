@@ -66,7 +66,7 @@ const TABLE: &[(&[&str], Lang, Class)] = &[
     // Páginas de servidor: se abren como documento, con su dialecto (`Dialect::of_path`).
     (&["aspx", "ascx", "master"], Lang::Html, Class::Page),
     (&["css"], Lang::Css, Class::Sheet),
-    (&["less", "scss"], Lang::Css, Class::Text),
+    (&["less", "scss", "sass"], Lang::Css, Class::Text),
     (&["js", "mjs"], Lang::Js, Class::Text),
     (&["json"], Lang::Json, Class::Text),
     (&["xml", "svg"], Lang::Xml, Class::Text),
@@ -150,6 +150,7 @@ mod tests {
         ("css", Lang::Css, Class::Sheet),
         ("less", Lang::Css, Class::Text),
         ("scss", Lang::Css, Class::Text),
+        ("sass", Lang::Css, Class::Text),
         ("js", Lang::Js, Class::Text),
         ("mjs", Lang::Js, Class::Text),
         ("json", Lang::Json, Class::Text),
@@ -243,7 +244,7 @@ mod tests {
 
     #[test]
     fn the_creatable_list_follows_the_table() {
-        assert_eq!(creatable_list(), ".html, .htm, .css, .less, .scss, .js, .mjs, .json, .xml, .svg, .php, .txt, .md");
+        assert_eq!(creatable_list(), ".html, .htm, .css, .less, .scss, .sass, .js, .mjs, .json, .xml, .svg, .php, .txt, .md");
     }
 
     #[test]

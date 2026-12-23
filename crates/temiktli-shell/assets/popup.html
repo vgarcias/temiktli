@@ -223,6 +223,7 @@
     <div class="rule"></div>
     <!-- Ventanas de herramienta (ver `tools.rs`). -->
     <button class="item" data-tool="diff"><span class="grow" data-i18n="menu.file.compare"></span></button>
+    <button class="item" data-compile><span class="grow" data-i18n="menu.file.compile"></span></button>
     <div class="rule"></div>
     <button class="item" data-msg="OpenPreferences"><span class="grow" data-i18n="menu.file.preferences"></span><kbd>Ctrl+,</kbd></button>
     <div class="rule"></div>
@@ -477,6 +478,8 @@
     b.addEventListener('click', () => { close(); send({ type: b.dataset.msg }); }));
   document.querySelectorAll('[data-tool]').forEach((b) =>
     b.addEventListener('click', () => { close(); send({ type: 'OpenTool', tool: b.dataset.tool }); }));
+  document.querySelectorAll('[data-compile]').forEach((b) =>
+    b.addEventListener('click', () => { close(); send({ type: 'Tool', tool: 'sass', msg: { op: 'compile' } }); }));
   // Edición → Código: Rust devuelve el foco a la vista de código y ejecuta allí el comando.
   document.querySelectorAll('[data-code]').forEach((b) =>
     b.addEventListener('click', () => { close(); send({ type: 'CodeCommand', name: b.dataset.code }); }));

@@ -448,6 +448,7 @@ impl App {
         let mut errors = Vec::new();
         let mut kept = Vec::new();
         let mut mismatched = Vec::new();
+        let mut written = Vec::new();
         let store = backup_store();
         for tab in self.text_files.iter_mut().filter(|c| c.dirty()) {
             let allowed = disk::allow_save(&mut tab.disk, &tab.abs, true, &tab.rel);
@@ -455,6 +456,7 @@ impl App {
                 Ok(k) => {
                     saved += 1;
                     kept.extend(k);
+                    written.push(tab.abs.clone());
                     if !mismatch_note(&tab.abs, &tab.text, tab.encoding).is_empty() {
                         mismatched.push(tab.rel.clone());
                     }
@@ -469,6 +471,9 @@ impl App {
         }
         if !errors.is_empty() {
             self.status.push_str(&t!("status.css_save_failed", list = errors.join("; ")));
+        }
+        for path in written {
+            self.after_saved(&path);
         }
         errors.is_empty()
     }
