@@ -1724,7 +1724,7 @@
       },
       "meta_mobile": {
         "name": "Meta Tags for Mobile",
-        "desc": "Viewport and theme colour"
+        "desc": "Viewport and theme color"
       },
       "meta_seo": {
         "name": "Meta Tags for SEO",
@@ -1799,7 +1799,7 @@
         "desc": "Inset shadow"
       },
       "greyscale": {
-        "name": "Greyscale Image",
+        "name": "Grayscale Image",
         "desc": "Black and white image"
       },
       "sepia": {
@@ -1834,7 +1834,7 @@
       },
       "hover_transition": {
         "name": "Hover Transition",
-        "desc": "Smooth colour change"
+        "desc": "Smooth color change"
       },
       "slide_in": {
         "name": "Slide In",
@@ -1908,7 +1908,7 @@
     "snip_pre": {
       "variables_dollar": {
         "name": "Preprocessor Variables ($)",
-        "desc": "Colour variables"
+        "desc": "Color variables"
       },
       "mixin": {
         "name": "Preprocessor Mixin",
@@ -1916,7 +1916,7 @@
       },
       "variables_at": {
         "name": "Preprocessor Variables (@)",
-        "desc": "Colour variables"
+        "desc": "Color variables"
       },
       "nesting": {
         "name": "Preprocessor Nesting",
