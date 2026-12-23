@@ -100,7 +100,8 @@ fn layout(html: &str) -> Result<Layout, String> {
             let written = written.into_iter().flatten().max().unwrap_or(0);
             // Sin `</head>`, el final de la cabecera es donde empieza la etiqueta siguiente: el texto que
             // haya antes ya es del cuerpo.
-            let start = end(head_id).filter(|&at| at > written && !has_text(&html[written..at])).unwrap_or(written);
+            let whole = |text: &str| text.to_ascii_lowercase().contains("</head") || !has_text(text);
+            let start = end(head_id).filter(|&at| at > written && whole(&html[written..at])).unwrap_or(written);
             start..html.len()
         }
     };
@@ -119,13 +120,13 @@ fn layout(html: &str) -> Result<Layout, String> {
     Ok(Layout { html_attrs: attrs(root), body_attrs: attrs(Some(body)), head, body: body_range, comments })
 }
 
-/// ¿Hay algo en `text`, además de comentarios, espacios y `</head>`?
+/// ¿Hay algo en `text`, además de comentarios y espacios?
 fn has_text(text: &str) -> bool {
     let mut rest = text.trim_start();
     while let Some(after) = rest.strip_prefix("<!--") {
         rest = after.find("-->").map_or("", |p| after[p + 3..].trim_start());
     }
-    !rest.is_empty() && !rest.get(..6).is_some_and(|t| t.eq_ignore_ascii_case("</head"))
+    !rest.is_empty()
 }
 
 /// El contenido del cuerpo de la página: también lo escrito detrás de `</body>` o de `</html>`, que el
@@ -827,6 +828,10 @@ mod tests {
             ("<title>T</title>suelto<p>a</p>", "suelto<p>a</p>"),
             ("<html><head><title>T</title></head>suelto<body><p>a</p></body></html>", "suelto<p>a</p>"),
             ("<html><head><title>T</title><body><p>a</p></body></html>", "<p>a</p>"),
+            // Un cierre de más u otra cosa que el navegador se salta, antes de `</head>`: no es contenido.
+            ("<html><head><title>T</title></meta></head><p>a</p></html>", "<p>a</p>"),
+            ("<html><head><meta charset=\"utf-8\"></meta></HEAD><p>a</p></html>", "<p>a</p>"),
+            ("<html><head><title>T</title><! x></head><p>a</p></html>", "<p>a</p>"),
         ] {
             let out = apply(TPL, REL, html, "main").unwrap_or_else(|e| panic!("{html}: {e}"));
             assert_eq!(region(&out.html, "main"), want, "{html}");
