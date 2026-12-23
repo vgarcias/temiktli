@@ -2535,6 +2535,11 @@ async function scenarioFold(root) {
     await key('Control+Z');
     ok('…y también lo escrito después', await shows(foldA), JSON.stringify(await codeText(s)));
     ok('la hoja se guarda entera', await saved(sheet, cssA), JSON.stringify(fs.readFileSync(sheet, 'utf8')));
+    await codeCaret(s, '.dos {\n}', 8);
+    await key('Control+Backspace');
+    ok('Ctrl+Retroceso tras el } de lo plegado solo despliega', await shows(cssA), JSON.stringify(await codeText(s)));
+    await arrow('.dos');
+    await shows(foldA);
     await showFileTab(s, 'plegar.html').catch(() => showDocTab(s));
     ok('al volver a la página sigue plegado lo mismo', await shows(pageNow), JSON.stringify(await codeText(s)));
     await showFileTab(s, 'plegar.css');
@@ -5225,6 +5230,7 @@ async function scenarioLong(root) {
   const SRC = '<%@ Page Language="C#" %>\n<!DOCTYPE html>\n<html>\n<head><meta charset="utf-8"><title>L</title></head>\n<body>\n<table>\n'
     + Array.from({ length: N }, (_, i) => row(i)).join('\n') + '\n</table>\n</body>\n</html>\n';
   fs.writeFileSync(path.join(root, 'largo.aspx'), SRC);
+  fs.writeFileSync(path.join(root, 'nota.txt'), 'corto\n');
   const s = await launch(APP, path.join(root, 'largo.aspx'), root);
   // Lo pintado: qué líneas son, si su texto es el del cuadro y si están a su altura (sin ajuste de línea).
   const look = () => s.code.evaluate(() => {
@@ -5285,6 +5291,19 @@ async function scenarioLong(root) {
     await s.code.keyboard.type('-->');
     ok('…y cerrarlo lo devuelve', await until(async () => !(await cls('n2010')).includes('c-comment') && (await cls('n2010')) !== '', 4000), await cls('n2010'));
 
+    // Intro con el cursor fuera de la vista lleva a él.
+    await s.code.focus('#src');
+    await codeCaret(s, '<td>3000</td>');
+    await scroll(0);
+    await s.code.keyboard.press('Enter');
+    const caretSeen = () => s.code.evaluate(() => {
+      const ta = document.getElementById('src'), line = ta.value.slice(0, ta.selectionStart).split('\n').length;
+      const y = 8 + (line - 1) * 20 - ta.scrollTop;
+      return { line, y, seen: y >= 0 && y + 20 <= ta.clientHeight };
+    });
+    ok('Intro con el cursor fuera de la vista vuelve a él', await until(async () => (await caretSeen()).seen, 3000), JSON.stringify(await caretSeen()));
+    await s.code.keyboard.press('Control+Z');
+
     // Buscar: la coincidencia, marcada y a la vista aunque esté lejos.
     await s.code.keyboard.press('Control+F');
     await s.code.fill('#fq', 'class="n4500"');
@@ -5330,6 +5349,14 @@ async function scenarioLong(root) {
     await s.code.focus('#src');
     await s.code.keyboard.press('Control+S');
     ok('guardar escribe el archivo entero', await until(() => fs.readFileSync(path.join(root, 'largo.aspx'), 'utf8') === want, 15000));
+
+    // La marca del elemento elegido en el lienzo no se queda al pasar a otra pestaña.
+    const marks = () => s.code.$$eval('#mkc mark', (m) => m.length);
+    await s.canvas.click('b.n1');
+    await until(marks, 4000);
+    await s.panel.click('#files .f[data-path="nota.txt"] .name');
+    await until(async () => (await codeText(s)) === 'corto\n', 5000);
+    ok('al cambiar de pestaña no queda la marca de la anterior', await until(async () => (await marks()) === 0, 2000), String(await marks()));
   } finally { await close(s); }
 }
 

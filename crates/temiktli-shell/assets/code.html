@@ -551,6 +551,7 @@
     else {
       if (win) { win = null; clearTimeout(colorTimer); colorTimer = null; lastLines = 0; }
       hlc.innerHTML = colored(text) + '\n';
+      paintMarks();   // las de antes pueden ser de otro texto (otra pestaña, o el archivo cuando era largo)
     }
     // Las capas de color miden como el cuadro de texto: se les descuenta su barra de desplazamiento.
     if (wrapOn) document.documentElement.style.setProperty('--sbw', (ta.offsetWidth - ta.clientWidth) + 'px');
@@ -810,6 +811,7 @@
     const opener = text[pos - 1];
     const between = (opener === '>' && text.startsWith('</', pos)) || (opener === '{' && text[pos] === '}');
     e.preventDefault();
+    showCaret();   // antes: si solo despliega, se ve qué
     if (guard(pos, pos, '\n')) return;
     if (between) {
       insert('\n' + indent + UNIT + '\n' + indent);
@@ -817,6 +819,17 @@
     } else {
       insert('\n' + indent + (opener === '{' ? UNIT : ''));
     }
+    showCaret();
+  }
+
+  // Insertar desde aquí no desplaza el cuadro: se lleva la vista al cursor, lo justo, si no se ve.
+  function showCaret() {
+    const { x, y } = locate(ta.selectionStart);
+    const below = y + LINE_H + PAD_T * 2 - ta.clientHeight;
+    if (y < ta.scrollTop) ta.scrollTop = y;
+    else if (below > ta.scrollTop) ta.scrollTop = below;
+    if (!wrapOn && (x < ta.scrollLeft || x > ta.scrollLeft + ta.clientWidth - PAD_L * 2)) ta.scrollLeft = Math.max(0, x - ta.clientWidth / 3);
+    scrollSync();
   }
 
   // Con «Cerrar etiquetas: al escribir </», tras la «/» que sigue a «<» se completa el nombre de la
@@ -1235,7 +1248,16 @@
     if (/Forward$/.test(type)) {
       while (to < text.length && !/\s/.test(text[to])) to++;
       while (to < text.length && /\s/.test(text[to])) to++;
-    } else while (from > 0 && /\s/.test(text[from - 1])) from--;
+    } else {
+      const back = (re) => { while (from > 0 && re.test(text[from - 1])) from--; };
+      back(/\s/);
+      // Borrar por palabras puede llevarse, tras la palabra o los signos, el salto de antes: un `}` que
+      // cierra un bloque plegado solo lo despliega.
+      if (/Word/.test(type) && from > 0) {
+        back(/[\p{L}\p{N}_]/u.test(text[from - 1]) ? /[\p{L}\p{N}_]/u : /[^\s\p{L}\p{N}_]/u);
+        back(/\s/);
+      }
+    }
     return [from, to];
   }
   ta.addEventListener('beforeinput', (e) => {
