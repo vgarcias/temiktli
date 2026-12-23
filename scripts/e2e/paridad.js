@@ -699,6 +699,35 @@ async function scenarioApply(root) {
     await s.popup.click('#at-apply');
     await code(/InstanceBegin template/);
     ok('en blog/ la hoja de la plantilla carga', await until(() => s.canvas.$eval('h1.titulo', (h) => getComputedStyle(h).color).then((c) => c === 'rgb(51, 102, 153)')), await status());
+
+    // Con una hoja o un script delante no se actúa sobre la página del lienzo.
+    write('js-delante.js', '// nada\n');
+    for (const [file, text] of [['css/main.css', /\{/], ['js-delante.js', /nada/]]) {
+      await post({ type: 'OpenCss', path: file });
+      ok(`(${file} está delante)`, await code(text));
+      await sleep(500);
+      await openMenu(s, 'file');
+      await s.popup.waitForSelector('#m-file:not([hidden])');
+      ok(`con ${file} delante, Aplicar plantilla está desactivada`, !!(await until(() => s.popup.$eval('#i-tpl-apply', (b) => b.disabled), 3000)));
+      await s.popup.keyboard.press('Escape');
+    }
+
+    // Lo que hay que saber antes de aplicar: un <base> que mueve los enlaces, y texto suelto en el <head>.
+    write('Templates/conbase.dwt', base.replace('<head>', '<head><base href="/">'));
+    write('suelto.html', '<html><head><title>S</title>suelto</head><body><p>Suelto</p></body></html>');
+    await post({ type: 'OpenPath', path: 'suelto.html' });
+    await code(/suelto/);
+    await sleep(400);
+    await form();
+    ok('el texto suelto en el <head> dice qué arreglar y no deja aplicar', await until(async () => /«suelto»[^]*<body>/.test(await lost())) && await s.popup.$eval('#at-apply', (b) => b.disabled), await lost());
+    await s.popup.keyboard.press('Escape');
+    await post({ type: 'OpenPath', path: 'about.html' });
+    await code(/<body/);
+    await sleep(400);
+    await form();
+    await s.popup.selectOption('#at-template', 'Templates/conbase.dwt');
+    await ready();
+    ok('un <base> de la plantilla se avisa antes de aplicar', await until(async () => (await lost()).includes('<base>')), await lost());
   } finally { await close(s); }
 }
 
