@@ -1086,7 +1086,7 @@
     "table_no_cell": "Selecione uma célula de uma tabela",
     "table_op_unavailable": "Não é possível fazer isso com esta célula",
     "table_overlap": "Nesta tabela duas células ocupam o mesmo lugar: corrija antes o colspan ou rowspan",
-    "table_repeated_attr": "A etiqueta <{tag}> tem {attr} repetido: deixe só um no código",
+    "table_repeated_attr": "A tag <{tag}> tem {attr} repetido: deixe só um no código",
     "table_too_wide": "Uma célula não pode ocupar mais de 1000 colunas: os navegadores não contam as restantes",
     "table_unsafe": "Não é possível alterar a tabela sem alterar o resto: revise as tags no código",
     "invalid_attr_name": "Nome de atributo inválido: «{name}»",
