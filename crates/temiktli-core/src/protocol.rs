@@ -490,7 +490,7 @@ pub struct OpenCss {
 }
 
 /// Rust → panel: estado completo. Se reenvía entero tras cada acción.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
 pub struct PanelState {
     pub selection: Option<SelectionInfo>,
     pub can_undo: bool,

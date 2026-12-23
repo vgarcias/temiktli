@@ -1239,6 +1239,20 @@ fn pages_unbound_note(pages: usize) -> String {
     tnr("dialog.pages_unbound", pages, &[("pages", &tn("units.page", pages))])
 }
 
+/// El estado en JSON para el panel y para la barra y los menús. A estos no les va lo que solo
+/// pinta el panel (el árbol, los archivos y las clases): en una página grande el árbol son megas,
+/// y mandarlo tres veces dejaba la ventana parada.
+fn state_jsons(mut state: PanelState) -> (String, String) {
+    let panel = serde_json::to_string(&state).expect("json");
+    if state.outline.is_none() && state.files.is_none() && state.classes.is_none() {
+        let bars = panel.clone();
+        return (panel, bars);
+    }
+    (state.outline, state.files, state.classes) = (None, None, None);
+    let bars = serde_json::to_string(&state).expect("json");
+    (panel, bars)
+}
+
 /// Los nombres del Historial que viajan en `PanelState`: solo si cambiaron desde lo último
 /// enviado (`sent`); si no, `None` y el panel conserva los que tiene. El historial no tiene
 /// límite: mandarlo entero en cada actualización no sale gratis.
@@ -2445,10 +2459,10 @@ impl App {
             self.site_review_run += 1;
             eval(&self.popup, "window.__popup && window.__popup.siteForget()");
         }
-        let json = serde_json::to_string(&self.state()).expect("json");
-        eval(&self.panel, &format!("window.__panel && window.__panel.update({json})"));
-        eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.update({json})"));
-        eval(&self.popup, &format!("window.__popup && window.__popup.update({json})"));
+        let (panel, bars) = state_jsons(self.state());
+        eval(&self.panel, &format!("window.__panel && window.__panel.update({panel})"));
+        eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.update({bars})"));
+        eval(&self.popup, &format!("window.__popup && window.__popup.update({bars})"));
     }
 
     // ---------- Carpeta del sitio y hojas de estilo ----------
@@ -6861,6 +6875,23 @@ impl App {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    /// La barra y los menús no reciben lo que solo pinta el panel: en una página grande el árbol
+    /// son megas de JSON.
+    #[test]
+    fn only_the_panel_gets_the_outline_the_files_and_the_classes() {
+        let state = super::PanelState {
+            outline: Some(Vec::new()),
+            files: Some(Vec::new()),
+            classes: Some(vec!["hero".into()]),
+            status: "listo".into(),
+            ..Default::default()
+        };
+        let (panel, bars) = super::state_jsons(state.clone());
+        let read = |json: &str| serde_json::from_str::<super::PanelState>(json).expect("json");
+        assert_eq!(read(&panel), state);
+        assert_eq!(read(&bars), super::PanelState { outline: None, files: None, classes: None, ..state });
+    }
+
     #[test]
     fn the_devtools_port_must_be_a_plain_unprivileged_number() {
         assert_eq!(super::devtools_port(Some(" 9222 ")), Some(9222));
