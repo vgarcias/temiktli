@@ -4,7 +4,7 @@
 //! Las órdenes trabajan sobre el texto de la página: reescriben solo las etiquetas y las celdas que
 //! cambian, y el resultado se vuelve a leer antes de darlo por bueno.
 
-use crate::source::{SourceIndex, reparses_unchanged};
+use crate::source::{SourceIndex, escape_attr, reparses_unchanged};
 use crate::reformat::is_block;
 use crate::spanparse::{parse_spans, scan_tag};
 use crate::{Document, NodeId, t};
@@ -301,7 +301,17 @@ impl<'a> Edits<'a> {
         for &(name, value) in spans {
             let new = format!("{name}=\"{value}\"");
             match scan.attrs.iter().find(|(n, _)| n == name) {
-                Some((_, r)) if value == 1 => parts.push((self.html[..r.start].trim_end().len()..r.end, String::new())),
+                // Quitar el que vale dejaría al mando el repetido.
+                Some(_) if value == 1 && scan.attrs.iter().filter(|(n, _)| n == name).count() > 1 => {
+                    let tag = self.doc.tag(id).unwrap_or_default();
+                    return Err(t!("command.table_repeated_attr", tag = tag.as_str(), attr = name));
+                }
+                Some((_, r)) if value == 1 => {
+                    // Sin el espacio de delante, lo que iba pegado detrás se uniría a lo anterior.
+                    let stuck = !matches!(self.html.as_bytes()[r.end], b' ' | b'\t' | b'\r' | b'\n' | b'/' | b'>');
+                    let from = self.html[..r.start].trim_end().len();
+                    parts.push((from..r.end, if stuck { " ".into() } else { String::new() }));
+                }
                 Some((_, r)) => parts.push((r.clone(), new)),
                 None if value == 1 => {}
                 None => {
@@ -319,6 +329,10 @@ impl<'a> Edits<'a> {
     }
 
     fn set_span(&mut self, id: NodeId, name: &str, value: usize) -> Result<(), String> {
+        // El navegador no cuenta las columnas de más: releído no saldrían las cuentas.
+        if name != "rowspan" && value > 1000 {
+            return Err(t("command.table_too_wide"));
+        }
         let edit = self.tag_with(id, &[(name, value)])?;
         self.out.push(edit);
         Ok(())
@@ -480,6 +494,12 @@ impl Document {
         Ok(TableEdit { html, key, lost })
     }
 
+    /// Las columnas que ocupa la fila `row` de `table`, contando las celdas que bajan de otras.
+    pub(crate) fn row_width(&self, table: NodeId, row: NodeId) -> Option<usize> {
+        let grid = Grid::new(self, table);
+        grid.sections.iter().find_map(|s| s.rows.iter().position(|&r| r == row).map(|at| s.width(at)))
+    }
+
     /// `html` con una fila vacía detrás de `row`, que está en el cuerpo de `table`, y su clave («+ Fila»
     /// en Propiedades).
     pub(crate) fn with_body_row(&self, html: &str, table: NodeId, row: NodeId) -> Result<(String, Vec<usize>), String> {
@@ -630,10 +650,12 @@ impl Edits<'_> {
         self.remove(next.id)?;
         let mine = self.doc.attrs(cell.id);
         let lost = self.doc.attrs(next.id).into_iter().filter(|a| !matches!(a.0.as_str(), "colspan" | "rowspan") && !mine.contains(a));
-        Ok(lost.map(|(name, value)| format!("{name}=\"{value}\"")).collect())
+        Ok(lost.map(|(name, value)| format!("{name}=\"{}\"", escape_attr(&value))).collect())
     }
 
     fn take_row(&mut self, sec: &Section, row: usize) -> Result<(), String> {
+        // Hasta qué columna de la fila siguiente están ya contados los huecos.
+        let mut filled = 0;
         for cell in sec.cells.iter().filter(|c| c.has_row(row)) {
             let left = if cell.written == 0 { 0 } else { cell.written - 1 };
             if cell.row < row {
@@ -645,7 +667,13 @@ impl Edits<'_> {
                 let (outer, _) = self.closed(cell.id)?;
                 let (tag, text) = if cell.written == 0 { (outer.start..outer.start, String::new()) } else { self.tag_with(cell.id, &[("rowspan", left)])? };
                 let moved = format!("{text}{}", &self.html[tag.end..outer.end]);
-                self.put_cells(sec, row + 1, cell.col, &[moved], self.size(cell.id))?;
+                // En una fila más corta, celdas vacías delante: si no, se correría de columna.
+                let next = &sec.slots[row + 1];
+                let holes = (filled..cell.col).filter(|&c| next.get(c).copied().flatten().is_none()).count();
+                filled = cell.end_col();
+                let mut cells = vec![empty_cell(sec.new_tag(row + 1)); holes];
+                cells.push(moved);
+                self.put_cells(sec, row + 1, cell.col, &cells, holes + self.size(cell.id))?;
             }
         }
         // La última fila de una sección se la lleva, si no queda nada más escrito en ella.
@@ -965,5 +993,50 @@ mod tests {
             }
         }
         assert!(done > 150, "{done}");
+    }
+
+    #[test]
+    fn removing_an_attribute_stuck_to_the_next_one_keeps_them_apart() {
+        let t = "<table><tr><td colspan=\"2\"class=\"x\">a</td></tr><tr><td>b</td><td>c</td></tr></table>";
+        assert_eq!(table(t, "a", Split), "<table><tr><td class=\"x\">a</td><td></td></tr><tr><td>b</td><td>c</td></tr></table>");
+        assert_eq!(table(t, "c", DeleteColumn), "<table><tr><td class=\"x\">a</td></tr><tr><td>b</td></tr></table>");
+    }
+
+    #[test]
+    fn a_repeated_span_says_what_to_fix() {
+        let t = "<table><tr><td colspan=\"2\" colspan=\"3\">a</td></tr><tr><td>b</td><td>c</td></tr></table>";
+        let want = t!("command.table_repeated_attr", tag = "td", attr = "colspan");
+        assert!(want.contains("colspan"), "{want}");
+        assert_eq!(run(t, "a", Split).unwrap_err(), want);
+        assert_eq!(run(t, "c", DeleteColumn).unwrap_err(), want);
+    }
+
+    #[test]
+    fn more_than_a_thousand_columns_says_why() {
+        let want = t("command.table_too_wide");
+        assert!(want.contains("1000"), "{want}");
+        assert_eq!(run("<table><tr><td colspan=\"600\">a</td><td colspan=\"600\">b</td></tr></table>", "a", MergeRight).unwrap_err(), want);
+        assert_eq!(run("<table><tr><td colspan=\"1000\">a</td></tr><tr><td>b</td><td>c</td></tr></table>", "b", ColumnRight).unwrap_err(), want);
+    }
+
+    #[test]
+    fn the_dropped_attributes_escape_their_quotes() {
+        let t = "<table><tr><td>a</td><td title='di \"sí\" & no'>b</td></tr></table>";
+        assert_eq!(run(t, "a", MergeRight).unwrap().2, ["title=\"di &quot;sí&quot; &amp; no\""]);
+    }
+
+    #[test]
+    fn a_tall_cell_keeps_its_column_when_it_moves_to_a_shorter_row() {
+        let t = "<table><tr><td>a</td><td>b</td><td rowspan=\"2\">c</td></tr><tr><td>d</td></tr></table>";
+        assert_eq!(table(t, "a", DeleteRow), "<table><tr><td>d</td><td></td><td>c</td></tr></table>");
+        // Dos altas, una fila sin celdas propias y sangría.
+        let t = "<table>\n  <tr>\n    <td>a</td>\n    <td rowspan=\"2\">b</td>\n    <td>c</td>\n    <td rowspan=\"2\">d</td>\n  </tr>\n  <tr>\n  </tr>\n</table>";
+        let out = table(t, "a", DeleteRow);
+        let (_, _, widths) = shape(&out);
+        assert_eq!(widths, [4], "{out}");
+        let doc = Document::parse(&page(&out));
+        let grid = Grid::new(&doc, doc.find_tag("table").unwrap());
+        let texts: Vec<String> = (0..4).map(|c| doc.text_content(grid.sections[0].at(0, c).unwrap().id)).collect();
+        assert_eq!(texts, ["", "b", "", "d"], "{out}");
     }
 }

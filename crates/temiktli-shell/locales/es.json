@@ -1086,6 +1086,8 @@
     "table_no_cell": "Selecciona una celda de una tabla",
     "table_op_unavailable": "Eso no se puede hacer con esta celda",
     "table_overlap": "En esta tabla dos celdas ocupan el mismo hueco: corrige antes sus colspan o rowspan",
+    "table_repeated_attr": "La etiqueta <{tag}> tiene {attr} repetido: deja solo uno en el código",
+    "table_too_wide": "Una celda no puede ocupar más de 1000 columnas: los navegadores no cuentan las demás",
     "table_unsafe": "No se puede cambiar la tabla sin alterar lo demás: revisa sus etiquetas en el código",
     "invalid_attr_name": "Nombre de atributo no válido: «{name}»",
     "text_only_elements": "Solo se edita el texto de elementos que contienen únicamente texto",

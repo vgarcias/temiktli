@@ -731,7 +731,7 @@ fn same_attrs(a: &[(String, String)], b: &[(String, String)]) -> bool {
     a == b
 }
 
-fn escape_attr(v: &str) -> String {
+pub(crate) fn escape_attr(v: &str) -> String {
     v.replace('&', "&amp;").replace('"', "&quot;")
 }
 
@@ -1189,7 +1189,7 @@ impl Document {
     /// la última de su último cuerpo), una `tr` o una celda (tras su fila). Si la fila de
     /// referencia es de `thead` o `tfoot`, la nueva va al principio del cuerpo (o, sin cuerpo,
     /// tras el `</thead>` o antes del `<tfoot>`). Lleva tantas `<td></td>` como columnas ocupa
-    /// la fila de referencia (con su `colspan`), la sangría del elemento junto al que va y el
+    /// la fila de referencia (con su `colspan` y las celdas que bajan de otras), la sangría del elemento junto al que va y el
     /// salto de línea de la página; en una tabla escrita en una línea, va en esa línea. El
     /// elemento junto al que se escribe tiene que tener su etiqueta de cierre escrita.
     pub fn with_row_added(&self, html: &str, target: NodeId) -> Result<(String, Vec<usize>), String> {
@@ -1214,12 +1214,7 @@ impl Document {
         if !tagged(section, &["thead", "tfoot"]) {
             return self.with_body_row(html, table, row);
         }
-        let columns: usize = elements(row)
-            .into_iter()
-            .filter(|&c| tagged(c, &["td", "th"]))
-            .map(|c| self.attr(c, "colspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 1000))
-            .sum::<usize>()
-            .max(1);
+        let columns = self.row_width(table, row).ok_or_else(refuse)?.max(1);
 
         let index = self.source_index(html).ok_or_else(refuse)?;
         // Dónde se escribe: tras una sección, antes de un elemento o en un cuerpo vacío.
@@ -2546,5 +2541,12 @@ pub(crate) mod tests {
         assert_eq!(add_row(&page(open_head), "th", 0), Err(t!("command.row_needs_end_tag", tag = "thead")));
         assert_eq!(add_row(&page("<table></table>"), "table", 0), Err(t("command.cannot_add_row")));
         assert_eq!(add_row(&page("<p>x</p>"), "p", 0), Err(t("command.cannot_add_row")));
+    }
+
+    #[test]
+    fn a_header_row_with_a_cell_coming_down_counts_its_column() {
+        let table = "<table><thead><tr><th rowspan=\"2\">a</th><th>b</th></tr><tr><th>c</th></tr></thead></table>";
+        let want = table.replace("</thead>", "</thead><tr><td></td><td></td></tr>");
+        assert_eq!(add_row(&page(table), "th", 2).unwrap(), page(&want));
     }
 }

@@ -1086,6 +1086,8 @@
     "table_no_cell": "Sélectionnez une cellule d'un tableau",
     "table_op_unavailable": "Impossible avec cette cellule",
     "table_overlap": "Deux cellules de ce tableau occupent la même place : corrigez d'abord leur colspan ou rowspan",
+    "table_repeated_attr": "La balise <{tag}> a {attr} en double : n’en gardez qu’un dans le code",
+    "table_too_wide": "Une cellule ne peut pas occuper plus de 1000 colonnes : les navigateurs ignorent les autres",
     "table_unsafe": "Impossible de modifier le tableau sans altérer le reste : vérifiez ses balises dans le code",
     "invalid_attr_name": "Nom d'attribut non valide : « {name} »",
     "text_only_elements": "Seul le texte des éléments ne contenant que du texte peut être modifié",

@@ -1104,6 +1104,8 @@
     "table_no_cell": "Zaznacz komórkę tabeli",
     "table_op_unavailable": "Nie można tego zrobić z tą komórką",
     "table_overlap": "Dwie komórki tej tabeli zajmują to samo miejsce: najpierw popraw colspan lub rowspan",
+    "table_repeated_attr": "Znacznik <{tag}> ma powtórzony atrybut {attr}: zostaw w kodzie tylko jeden",
+    "table_too_wide": "Komórka nie może zajmować więcej niż 1000 kolumn: przeglądarki nie liczą pozostałych",
     "table_unsafe": "Nie można zmienić tabeli bez naruszenia reszty: sprawdź jej znaczniki w kodzie",
     "invalid_attr_name": "Nieprawidłowa nazwa atrybutu: „{name}”",
     "text_only_elements": "Można edytować tylko tekst elementów zawierających wyłącznie tekst",

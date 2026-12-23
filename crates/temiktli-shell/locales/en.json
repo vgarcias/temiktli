@@ -1086,6 +1086,8 @@
     "table_no_cell": "Select a cell of a table",
     "table_op_unavailable": "That cannot be done with this cell",
     "table_overlap": "Two cells of this table take the same place: fix their colspan or rowspan first",
+    "table_repeated_attr": "The <{tag}> tag has {attr} twice: keep only one in the code",
+    "table_too_wide": "A cell cannot span more than 1000 columns: browsers do not count the rest",
     "table_unsafe": "The table cannot be changed without altering the rest: check its tags in the code",
     "invalid_attr_name": "Invalid attribute name: “{name}”",
     "text_only_elements": "Only the text of elements that contain nothing but text can be edited",
