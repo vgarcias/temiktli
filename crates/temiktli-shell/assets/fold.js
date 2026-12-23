@@ -135,17 +135,25 @@
     }
     return out;
   }
-  // Lo contrario: `text` con esos tramos plegados. Los que ya no caen entre dos saltos se olvidan.
+  // Lo contrario: `text` con esos tramos plegados. De una pasada: un archivo puede tener miles. Se olvidan
+  // los que no caen entre dos saltos y los que se cruzan con otro.
   function fromRanges(text, list) {
-    let st = create(text);
-    if (!Array.isArray(list)) return st;
-    for (const r of list) {
-      if (!Array.isArray(r) || !(r[0] >= 0 && r[0] < r[1]) || text[r[0]] !== '\n' || text[r[1]] !== '\n') continue;
-      const a = toVisible(st, r[0]), next = toVisible(st, r[1] + 1);
-      if (a === null || next === null || next - 1 <= a || st.folds.some((f) => f.at === a)) continue;
-      st = hide(st, a, next - 1);
-    }
-    return st;
+    const good = (r) => Array.isArray(r) && r[0] >= 0 && r[0] < r[1] && text[r[0]] === '\n' && text[r[1]] === '\n';
+    const all = (Array.isArray(list) ? list : []).filter(good).sort((p, q) => p[0] - q[0] || q[1] - p[1]);
+    let k = 0;
+    const build = (from, to, nested) => {
+      const folds = [];
+      let visible = '', at = from;
+      while (k < all.length && all[k][0] < to) {
+        const [a, b] = all[k++];
+        if (b > to || a < at || (nested && a === from) || (folds.length && a === at)) continue;
+        visible += text.slice(at, a);
+        folds.push({ at: visible.length, inner: build(a, b, true) });
+        at = b;
+      }
+      return { visible: visible + text.slice(at, to), folds };
+    };
+    return build(0, text.length, false);
   }
 
   // ---------- Ediciones ----------
@@ -176,19 +184,18 @@
     return st;
   }
 
-  // El estado tras una edición de lo visible. Si pese a todo desaparece el salto de un pliegue, lo
-  // oculto se conserva y se despliega todo.
-  function edit(st, visible, caret) {
-    const d = diff(st.visible, visible, caret);
+  // El estado tras una edición de lo visible. Si pese a todo desaparece el salto de un pliegue, lo oculto
+  // queda detrás de lo escrito y se despliega todo; si se parte su primera línea, se despliega ese.
+  // `composing`: a medio componer (IME) no se puede cambiar el cuadro, y desplegar queda para después.
+  function edit(st, visible, caret, composing = false) {
+    const d = diff(st.visible, visible, caret), end = d.from + d.text.length, shift = end - d.to;
     const cut = (f) => d.from <= f.at && f.at < d.to;
-    if (st.folds.some(cut)) {
-      const kept = st.folds.filter(cut).map((f) => full(f.inner)).join('');
-      const rest = edit({ visible: st.visible, folds: st.folds.filter((f) => !cut(f)) }, visible, caret);
-      const at = toFull(rest, d.from + d.text.length), text = full(rest);
-      return create(text.slice(0, at) + kept + text.slice(at));
-    }
-    const shift = d.text.length - (d.to - d.from);
-    return { visible, folds: st.folds.map((f) => (f.at < d.to ? f : { at: f.at + shift, inner: f.inner })) };
+    const split = (f) => f.at === d.to && d.text.includes('\n');
+    const place = (f) => (cut(f) ? end : f.at < d.from || (f.at === d.to && d.from > f.at) ? f.at : f.at + shift);
+    const next = { visible, folds: st.folds.map((f) => ({ at: place(f), inner: f.inner })) };
+    if (composing) return next;
+    if (st.folds.some(cut)) return unfoldAll(next);
+    return st.folds.some(split) ? unfoldAt(next, end) : next;
   }
 
   // El texto entero ha cambiado desde fuera: siguen plegados los bloques que el cambio no toca.
@@ -260,14 +267,17 @@
   // «Plegar todo»: los bloques de fuera, sin contar la página misma.
   const PAGE = new Set(['html', 'head', 'body']);
   function foldAll(st, mode) {
+    const text = full(st), list = ranges(st), taken = new Set(st.folds.map((f) => f.at));
+    const starts = [0];
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
     let end = -1;
-    for (const b of blocks(full(st), mode)) {
+    for (const b of blocks(text, mode)) {
       if (PAGE.has(b.name) || b.first < end) continue;
-      const next = fold(st, b.first, b.last);
-      if (next !== st || b.last > end) end = b.last;
-      st = next;
+      end = Math.max(end, b.last);
+      const a = starts[b.first + 1] - 1, z = starts[b.last] - 1, at = toVisible(st, a);
+      if (at !== null && !taken.has(at) && toVisible(st, z + 1) !== null) list.push([a, z]);
     }
-    return st;
+    return list.length ? fromRanges(text, list) : st;
   }
 
   // ---------- Deshacer ----------
@@ -280,11 +290,12 @@
 
   function clear(h) { h.done = []; h.undone = []; h.chars = 0; }
 
-  function record(h, before, after, caret, selBefore, selAfter, now) {
+  // `joined`: es la segunda mitad del cambio anterior (soltar lo que se acaba de arrastrar).
+  function record(h, before, after, caret, selBefore, selAfter, now, joined = false) {
     if (before === after) return;
     const d = diff(before, after, caret);
     h.undone = [];
-    h.done.push({ at: d.from, del: before.slice(d.from, d.to), ins: d.text, before: selBefore, after: selAfter, time: now });
+    h.done.push({ at: d.from, del: before.slice(d.from, d.to), ins: d.text, before: selBefore, after: selAfter, time: now, joined });
     h.chars += weight(h.done[h.done.length - 1]);
     while (h.done.length > MAX_STEPS || (h.chars > MAX_CHARS && h.done.length > 1)) h.chars -= weight(h.done.shift());
   }
@@ -296,6 +307,7 @@
 
   // ¿Sigue `b` a `a` como parte de lo mismo? Letra tras letra, o borrado tras borrado, sin pausa.
   function together(a, b) {
+    if (b.joined) return true;
     if (a.sealed || b.time - a.time > 1000 || a.ins.includes('\n') || b.ins.includes('\n')) return false;
     if (a.ins.length === 1 && b.ins.length === 1 && !a.del && !b.del) return b.at === a.at + 1;
     return !a.ins && !b.ins && a.del.length === 1 && b.del.length === 1 && (b.at === a.at - 1 || b.at === a.at);

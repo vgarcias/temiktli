@@ -231,6 +231,9 @@
   // cambia el valor del cuadro y vacía el suyo.
   let hist = F.history(), own = false;
   let selBefore = null;      // la selección de antes de la edición en curso, en el texto entero
+  let dragFrom = null;       // de dónde se está quitando el texto que se arrastra
+  let dragged = false;       // la última edición quitó lo que se arrastra: la siguiente lo suelta
+  let hiddenBelow = false;   // al componer (IME) se ha escrito sobre algo oculto: se enseña al acabar
   let blockList = [];        // lo que se puede plegar, según la última lectura
   let blockTimer = null;
   const kept = new Map();    // lo mismo, de las pestañas que no se ven: { doc, hist, own }
@@ -269,23 +272,31 @@
   }
 
   // El cuadro ha cambiado: lo mismo en el texto entero, y apuntado para deshacer.
-  function syncDoc(inputType) {
+  function syncDoc(inputType, composing) {
     const native = /^history/.test(inputType || '');
-    const caret = native ? undefined : ta.selectionStart;
+    // El final de lo escrito. Al soltar texto queda seleccionado; al arrastrarlo, el cursor ya no está allí.
+    const caret = native ? undefined : dragFrom !== null ? dragFrom : ta.selectionEnd;
+    dragFrom = null;
     const before = whole;
-    doc = doc.folds.length ? F.edit(doc, ta.value, caret) : F.create(ta.value);
+    const from = doc, raw = F.edit(from, ta.value, caret, true);
+    const written = caret === undefined ? undefined : F.toFull(raw, caret);
+    doc = F.edit(from, ta.value, caret);
     whole = F.full(doc);
+    const start = F.toFull(raw, ta.selectionStart), after = F.toFull(raw, ta.selectionEnd);
     if (doc.visible !== ta.value) {   // se ha tocado algo oculto pese a todo: se conserva y se enseña
-      const at = ta.selectionStart;
-      ta.value = doc.visible;
-      caretAt(at);
       own = true;
-      lastLines = 0;
+      if (composing) { doc = raw; hiddenBelow = true; } else {
+        ta.value = doc.visible;
+        selectFull(start, after);
+        pairLen = doc.visible.length;
+        lastLines = 0;
+      }
     }
-    const after = F.toFull(doc, ta.selectionStart), was = selBefore || [after, after];
+    const was = selBefore || [after, after];
     selBefore = null;
     if (!own && whole.length > ops.PAIR_LIMIT) F.clear(hist);
-    else if (!native || !F.follow(hist, before, whole)) F.record(hist, before, whole, native ? undefined : after, was, [after, after], Date.now());
+    else if (!native || !F.follow(hist, before, whole)) F.record(hist, before, whole, written, was, [start, after], Date.now(), inputType === 'insertFromDrop' && dragged);
+    dragged = inputType === 'deleteByDrag';
   }
 
   function ownUndo(back) {
@@ -312,6 +323,7 @@
   // Las flechas junto a los números y las marcas junto a los bloques plegados.
   function foldMarks() {
     document.body.classList.toggle('foldable', F.canFold(mode));
+    if (wrapOn && (mirrorValue !== ta.value || mirrorWidth !== ta.clientWidth)) measure();
     const lines = doc.visible.split('\n');
     const nums = doc.folds.length ? F.lineNumbers(doc) : null;
     const starts = new Set(blockList.map((b) => b.first + 1));
@@ -978,8 +990,7 @@
 
   // Aplica un cambio de codeops.js de una vez: un solo Ctrl+Z lo deshace.
   function applyEdit(edit) {
-    const next = F.opened(doc, edit.start, edit.end, edit.text);
-    if (next !== doc) { setDoc(next); return; }   // primero se ve lo que va a cambiar
+    setDoc(F.opened(doc, edit.start, edit.end, edit.text));   // se ve lo que cambia
     suppress = true;
     selectFull(edit.start, edit.end);
     selBefore = [edit.start, edit.end];
@@ -1129,8 +1140,17 @@
     let a = ta.selectionStart, b = ta.selectionEnd;
     selBefore = fullSel();
     if (a === b) [a, b] = doomed(type, a);
-    const text = e.data || (/^insert(LineBreak|Paragraph|FromPaste|FromDrop)$/.test(type) ? '\n' : '');
+    if (type === 'deleteByDrag') dragFrom = a;
+    // Lo que no se puede cancelar (componer con IME), y soltar un texto que ya se ha quitado de su sitio:
+    // se deja hacer, y `F.edit` conserva lo oculto.
+    if (!e.cancelable || type === 'insertFromDrop') return;
+    const text = e.data || (/^insert(LineBreak|Paragraph|FromPaste)$/.test(type) ? '\n' : '');
     if (guard(a, b, text)) { e.preventDefault(); selBefore = null; }
+  });
+  // Al acabar de componer se enseña lo que había debajo.
+  ta.addEventListener('compositionend', () => {
+    if (hiddenBelow) setDoc(F.unfoldAll(doc));
+    hiddenBelow = false;
   });
   // Copiar lleva también lo oculto. Cortar o arrastrar algo oculto, primero lo enseña.
   ta.addEventListener('copy', (e) => {
@@ -1146,7 +1166,7 @@
 
   ta.addEventListener('input', (e) => {
     trackPairs();
-    syncDoc(e.inputType);
+    syncDoc(e.inputType, e.isComposing);
     textChanged();
     if (suppress) return;
     if (e.inputType === 'insertText' && e.data === '>') autoClose();

@@ -2381,6 +2381,7 @@ async function scenarioFold(root) {
   const TABLE = '<table id="t">\n  <tr>\n    <td class="c">celda</td>\n  </tr>\n</table>';
   const PAGE = `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>Plegar</title>\n</head>\n<body>\n<p class="intro">Texto</p>\n${LIST}\n${TABLE}\n<p class="fin">Final</p>\n</body>\n</html>\n`;
   const CSS = '.uno {\n  color: red;\n}\n.dos {\n  color: blue;\n}\n';
+  const PLAIN = 'a {\n' + 'x\n'.repeat(25) + '}\n';
   const FLIST = '<ul id="lista">\n</ul>', FTABLE = '<table id="t">\n</table>';
   fs.writeFileSync(file, PAGE);
   fs.writeFileSync(sheet, CSS);
@@ -2537,19 +2538,42 @@ async function scenarioFold(root) {
     ok('Edición → Código → Desplegar todo', await shows(whole), JSON.stringify(await codeText(s)));
     await menu('c-fold-all');
     ok('…y Plegar todo pliega los bloques de fuera', await shows(whole.replace(TABLE, FTABLE).replace('  <li>uno</li>\n', '')), JSON.stringify(await codeText(s)));
-    fs.writeFileSync(path.join(root, 'plegar.txt'), 'a {\n\n\n}\n');
+    fs.writeFileSync(path.join(root, 'plegar.txt'), PLAIN);
     await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenCss', path: 'plegar.txt' })));
-    await shows('a {\n\n\n}\n');
+    await shows(PLAIN);
     await menu();
     ok('…y en un archivo de texto están apagadas', await until(() => s.popup.evaluate(() => ['c-fold', 'c-unfold', 'c-fold-all', 'c-unfold-all'].every((id) => document.getElementById(id).disabled)), 3000));
     await s.popup.keyboard.press('Escape');
     await showDocTab(s);
     await until(async () => (await codeText(s)).includes('intro'));
 
+    // Duplicar en un bloque plegado: se despliega y se hace.
+    await s.code.focus('#src');
+    await codeCaret(s, '<table id="t">', 3);
+    await key('Control+D');
+    ok('Duplicar en un bloque plegado lo despliega y duplica', await until(async () => { const t = await codeText(s); return count(t, '<table id="t">') === 2 && t.includes('celda'); }, 3000), JSON.stringify(await codeText(s)));
+    await key('Control+Z');
+    await arrow('<table');
+    await until(async () => (await codeText(s)).includes(FTABLE));
+    // Componer (IME) sobre lo plegado: esa edición no se puede cancelar, pero lo oculto no se pierde.
+    await codeSelect(s, FTABLE);
+    const cdp = await s.code.context().newCDPSession(s.code);
+    await cdp.send('Input.imeSetComposition', { text: 'k', selectionStart: 1, selectionEnd: 1 });
+    await cdp.send('Input.imeSetComposition', { text: 'ka', selectionStart: 2, selectionEnd: 2 });
+    await cdp.send('Input.insertText', { text: 'か' });
+    ok('componer con IME sobre lo plegado conserva lo oculto', await until(async () => { const t = await codeText(s); return count(t, 'か') === 1 && !t.includes('ka') && t.includes('か\n  <tr>\n    <td class="c">celda</td>\n  </tr>'); }, 3000), JSON.stringify(await codeText(s)));
+    for (let i = 0; i < 4 && !(await codeText(s)).includes('<table id="t">'); i++) await key('Control+Z');
+    await arrow('<table');
+    ok('…y se deshace', await until(async () => (await codeText(s)).includes(FTABLE), 3000), JSON.stringify(await codeText(s)));
+
     // Con ajuste de línea, y la marca, que despliega.
     await setLayoutWrap(true);
+    await showFileTab(s, 'plegar.txt');
+    await until(async () => (await codeText(s)).startsWith('a {'));
+    await showDocTab(s);
+    ok('con ajuste de línea, al volver a la pestaña se pinta su texto', await until(() => s.code.evaluate(() => document.getElementById('src').value.includes('<table') && document.getElementById('hlc').textContent === document.getElementById('src').value + '\n'), 3000), (await s.code.$eval('#hlc', (h) => h.textContent)).slice(0, 40));
     ok('con ajuste de línea los números siguen siendo los reales', (await numbers()).split(',').includes('16') && !(await numbers()).split(',').includes('13'), await numbers());
-    await s.code.click('#fm button >> nth=1');
+    await s.code.click('#fm button >> nth=-1');
     ok('pulsar la marca despliega', await until(async () => (await codeText(s)).includes('<table id="t">\n  <tr>\n'), 3000), JSON.stringify(await codeText(s)));
     await setLayoutWrap(false);
   } finally { await close(s); }

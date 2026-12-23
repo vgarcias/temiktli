@@ -102,6 +102,29 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   assert.equal(F.rebase(st, '').visible, '');
 }
 
+{
+  // Soltar varias líneas al final de la primera de un bloque: el texto llega entero y el bloque se abre.
+  const st = F.fold(F.create(T), 1, 3), at = 7;
+  const drop = F.edit(st, st.visible.slice(0, at) + '\nX' + st.visible.slice(at), at + 2);
+  assert.equal(drop.visible, T.replace('dos', 'dos\nX'));
+  // Mientras se compone (IME), el cuadro no se toca: lo oculto espera tras lo escrito.
+  let ime = F.edit(st, 'uno\nK\ncinco', 5, true);
+  assert.equal(ime.visible, 'uno\nK\ncinco');
+  ime = F.edit(ime, 'uno\nKA\ncinco', 6, true);
+  assert.equal(ime.visible, 'uno\nKA\ncinco');
+  assert.equal(F.full(ime), 'uno\nKA\ntres\ncinco');
+}
+{
+  // Un archivo grande no congela la vista.
+  const text = 'a {\n  b: c;\n  d: e;\n}\n'.repeat(4000), start = Date.now();
+  const all = F.foldAll(F.create(text), 'css');
+  assert.equal(all.folds.length, 4000);
+  assert.equal(F.full(all), text);
+  assert.equal(F.foldAll(all, 'css').folds.length, 4000);
+  assert.equal(F.rebase(all, 'z\n' + text).folds.length, 4000);
+  assert.ok(Date.now() - start < 1500, `${Date.now() - start} ms`);
+}
+
 // --- Deshacer ---
 {
   const h = F.history();
@@ -133,6 +156,15 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
     F.record(g, 'ab', 'abc', 3, [2, 2], [3, 3], 20);
     assert.equal(F.undo(g, 'abc').text, 'ab');
     assert.equal(F.undo(g, 'ab').text, 'a');
+  }
+  {
+    // Arrastrar es quitar y poner: se deshace junto.
+    const g = F.history();
+    F.record(g, 'ab\ncd', 'cd', 0, [0, 3], [0, 0], 0);
+    F.seal(g);
+    F.record(g, 'cd', 'cdab\n', 5, [2, 2], [2, 5], 1, true);
+    assert.equal(F.undo(g, 'cdab\n').text, 'ab\ncd');
+    assert.equal(F.redo(g, 'ab\ncd').text, 'cdab\n');
   }
   // El cuadro deshace por su cuenta: se le sigue.
   assert.equal(F.follow(h, 'XYcde', 'abcd'), true);
