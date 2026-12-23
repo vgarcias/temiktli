@@ -82,15 +82,37 @@ pub(crate) struct Spans {
     pub repairs: Vec<Repair>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Cuántos trozos se han entregado al tokenizador en este hilo.
+    static FEEDS: Cell<usize> = const { Cell::new(0) };
+}
+
 pub(crate) fn parse_spans(src: &str) -> Option<Spans> {
+    // Una etiqueta solo se emite al llegar su `>`: entregando el texto en trozos que acaban en
+    // uno, lo entregado al salir cada etiqueta es exactamente su final.
+    parse_fed(src, src.split_inclusive('>'))
+}
+
+/// `parse_spans` entregando al tokenizador `src` en los trozos de `runs`, que lo cubren entero.
+fn parse_fed<'a>(src: &str, runs: impl Iterator<Item = &'a str>) -> Option<Spans> {
     let st = Rc::new(State::default());
     let sink = SpanDom { dom: RcDom::default(), st: st.clone() };
     let tb = TreeBuilder::new(sink, TreeBuilderOpts::default());
-    let tok = Tokenizer::new(SpanSink { inner: tb, st: st.clone() }, TokenizerOpts::default());
+    // El tokenizador quitaría un U+FEFF al principio de cada entrega; solo el del principio del
+    // texto es una marca de orden de bytes, y se salta aquí.
+    let opts = TokenizerOpts { discard_bom: false, ..Default::default() };
+    let tok = Tokenizer::new(SpanSink { inner: tb, st: st.clone() }, opts);
     let queue = BufferQueue::default();
-    for ch in src.chars() {
-        st.pos.set(st.pos.get() + ch.len_utf8());
-        queue.push_back(StrTendril::from(ch.to_string()));
+    for run in runs {
+        st.pos.set(st.pos.get() + run.len());
+        let run = if st.pos.get() == run.len() { run.strip_prefix('\u{feff}').unwrap_or(run) } else { run };
+        if run.is_empty() {
+            continue;
+        }
+        queue.push_back(StrTendril::from(run));
+        #[cfg(test)]
+        FEEDS.with(|n| n.set(n.get() + 1));
         while !matches!(tok.feed(&queue), TokenizerResult::Done) {}
     }
     tok.end();
@@ -590,6 +612,43 @@ mod tests {
         let img = format!("<img alt=\"a<b\" src=\"data:image/png;base64,{}\">", "A".repeat(200_000));
         let src = format!("<h1>Hola</h1><div>{img}</div><p>fin</p>");
         assert_eq!(tags_of(&src), ["<h1>", "</h1>", "<div>", &img, "</div>", "<p>", "</p>"]);
+    }
+
+    /// Alimentar el tokenizador carácter a carácter costaba más que el resto del análisis en una
+    /// página grande: basta con parar donde puede acabar una etiqueta, en cada `>`.
+    #[test]
+    fn the_text_is_fed_in_runs_that_end_where_a_tag_can_end() {
+        let src = format!("<div>{}</div>", "<p class=\"a>b\">un texto bastante largo</p>\r\n".repeat(20));
+        let before = FEEDS.with(Cell::get);
+        let s = parse_spans(&src).unwrap();
+        assert!(FEEDS.with(Cell::get) - before <= src.matches('>').count() + 1);
+        for t in &s.tags {
+            assert_eq!(src.as_bytes()[t.scan.end - 1], b'>');
+        }
+        assert_eq!(s.tags.len(), 42);
+    }
+
+    /// Lo que sale no depende de cómo se trocee: igual que carácter a carácter, también con
+    /// etiquetas rotas, comillas sin cerrar, `\r`, texto crudo y reparaciones.
+    #[test]
+    fn feeding_in_runs_gives_the_same_as_one_char_at_a_time() {
+        let parts = [
+            "<", ">", "/", "!", "-", "=", "\"", "'", " ", "\r", "\n", "&", "amp", ";", "a", "p", "div", "table", "tr", "td", "script", "style",
+            "title", "textarea", "plaintext", "svg", "math", "template", "select", "option", "<!--", "-->", "<![CDATA[", "]]>", "<!DOCTYPE html>",
+            "<p>", "</p>", "<b>", "</div>", "<br/>", "ñ", "\u{feff}", "\0", "<?", "%",
+        ];
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for _ in 0..20_000 {
+            let src: String = (0..next(40)).map(|_| parts[next(parts.len())]).collect();
+            let by_char = src.char_indices().map(|(i, c)| &src[i..i + c.len_utf8()]);
+            assert_eq!(format!("{:?}", parse_spans(&src)), format!("{:?}", parse_fed(&src, by_char)), "{src:?}");
+        }
     }
 
     #[test]
