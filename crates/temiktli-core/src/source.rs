@@ -162,6 +162,11 @@ pub fn source_reads() -> usize {
 }
 
 impl SourceIndex {
+    /// Cada elemento con etiqueta propia: esta y su interior (`None` en los vacíos).
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (NodeId, (Range<usize>, Option<Range<usize>>))> + '_ {
+        self.spans.iter().map(|s| (s.id, (s.tag.clone(), s.inner.clone())))
+    }
+
     pub fn tag_range(&self, id: NodeId) -> Option<Range<usize>> {
         self.spans.iter().find(|s| s.id == id).map(|s| s.tag.clone())
     }

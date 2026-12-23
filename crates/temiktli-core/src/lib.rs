@@ -26,6 +26,7 @@ mod tagcheck;
 mod tags;
 pub mod diff;
 pub mod table;
+pub mod tagsearch;
 pub mod template;
 
 pub use clean::{CleanReport, clean_fragment};
@@ -893,9 +894,9 @@ mod tests {
         let m: FromWebview = serde_json::from_str(r#"{"type":"CheckDisk"}"#).unwrap();
         assert!(matches!(m, FromWebview::CheckDisk));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SearchSite"}"#).unwrap();
-        assert!(matches!(m, FromWebview::SearchSite { open: false }));
+        assert!(matches!(m, FromWebview::SearchSite { open: false, filter: None }));
         let m: FromWebview = serde_json::from_str(r#"{"type":"SearchSite","open":true}"#).unwrap();
-        assert!(matches!(m, FromWebview::SearchSite { open: true }));
+        assert!(matches!(m, FromWebview::SearchSite { open: true, filter: None }));
         let m: FromWebview =
             serde_json::from_str(r#"{"type":"GoTo","path":"a.css","line":3,"col":4,"len":5}"#).unwrap();
         assert!(matches!(m, FromWebview::GoTo { ref path, line: 3, col: 4, len: 5, tab: None } if path == "a.css"));

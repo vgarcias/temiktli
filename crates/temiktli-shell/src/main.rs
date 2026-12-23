@@ -22,6 +22,7 @@ mod relink;
 mod sass;
 mod saving;
 mod site;
+mod sitesearch;
 mod snippets;
 mod starters;
 mod tabs;
@@ -49,6 +50,7 @@ use temiktli_core::library;
 use temiktli_core::markers;
 use temiktli_core::prefs::Prefs;
 use temiktli_core::template;
+use temiktli_core::tagsearch::SearchFilter;
 use temiktli_core::{
     Command, DeleteNode, Dialect, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
     PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SavedHtml, SelectionInfo, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
@@ -89,6 +91,7 @@ const PREFS_HTML_SRC: &str = include_str!("../assets/prefs.html");
 const HIGHLIGHT_JS: &str = include_str!("../assets/highlight.js");
 const COMPLETE_JS: &str = include_str!("../assets/complete.js");
 const FIND_JS: &str = include_str!("../assets/find.js");
+const SITEFILTER_JS: &str = include_str!("../assets/sitefilter.js");
 const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
 const FOLD_JS: &str = include_str!("../assets/fold.js");
 const CODEWIN_JS: &str = include_str!("../assets/codewin.js");
@@ -161,6 +164,7 @@ fn popup_page(prefs: &Prefs) -> String {
     let starters = serde_json::to_string(&starters::STARTERS.map(|(kind, name)| (kind, t(name)))).expect("json");
     with_i18n(POPUP_HTML_SRC, prefs)
         .replacen("/*FIND_JS*/", FIND_JS, 1)
+        .replacen("/*SITEFILTER_JS*/", SITEFILTER_JS, 1)
         // Los marcadores llevan su valor vacío (`[]`): se sustituyen juntos.
         .replacen("/*TAGS_JSON*/[]", &categories, 1)
         .replacen("/*STARTERS_JSON*/[]", &starters, 1)
@@ -1572,6 +1576,8 @@ struct App {
     proxy: EventLoopProxy<FromWebview>,
     /// La última revisión del sitio pedida: el resultado de una anterior ya no se enseña.
     site_review_run: u64,
+    /// La última búsqueda en el sitio: un análisis de otra anterior se descarta.
+    site_search_run: u64,
     /// La carpeta de lo último comprobado en Revisión → Todo el sitio (`None`: nada a la vista).
     site_checked: Option<Option<PathBuf>>,
     /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
@@ -2471,6 +2477,7 @@ impl App {
         if self.site_checked.as_ref().is_some_and(|root| *root != self.site_root()) {
             self.site_checked = None;
             self.site_review_run += 1;
+            self.site_search_run += 1;
             eval(&self.popup, "window.__popup && window.__popup.siteForget()");
         }
         let (panel, bars) = state_jsons(self.state());
@@ -2945,7 +2952,7 @@ impl App {
             let result = if let Some(tab) = &f.tab {
                 match open_place(tab, self.page.id, &self.pages, &self.text_files) {
                     Some(OpenPlace::Canvas) => self.replace_in_canvas_page(&f),
-                    Some(OpenPlace::Page(i)) => replace_page_text(&mut self.pages[i], f.from_len, &f.text, REPLACE_IN_TABS),
+                    Some(OpenPlace::Page(i)) => sitesearch::replace_in_page(&mut self.pages[i], &f, REPLACE_IN_TABS),
                     Some(OpenPlace::File(i)) => self.replace_in_file(i, f),
                     // Se cerró desde la búsqueda.
                     None => SiteReplace::Stale,
@@ -2979,7 +2986,7 @@ impl App {
 
     /// «Reemplazar en el sitio» en el archivo de código abierto `i`.
     fn replace_in_file(&mut self, i: usize, f: SiteEdit) -> SiteReplace {
-        if self.text_files[i].text.encode_utf16().count() != f.from_len {
+        if self.text_files[i].text.encode_utf16().count() != f.from_len || !sitesearch::same_text(&f, &self.text_files[i].text) {
             return SiteReplace::Stale;
         }
         if let Some(why) = tab_refuses(&self.text_files[i].rel, &self.text_files[i].text, &f.text) {
@@ -2994,6 +3001,9 @@ impl App {
     /// menú leyó su texto de vista: con él se mide, y lo que devuelve recibe su fin de línea.
     fn replace_in_canvas_page(&mut self, f: &SiteEdit) -> SiteReplace {
         let before = self.page.doc.to_saved_html().html;
+        if !sitesearch::same_text(f, &before) {
+            return SiteReplace::Stale;
+        }
         let Some(text) = eol::replacement(&before, f.from_len, &f.text) else {
             return SiteReplace::Stale;
         };
@@ -3023,7 +3033,7 @@ impl App {
             return self.replace_in_canvas_page(f);
         }
         if let Some(i) = self.inactive_page(&key) {
-            return replace_page_text(&mut self.pages[i], f.from_len, &f.text, REPLACE_IN_SITE);
+            return sitesearch::replace_in_page(&mut self.pages[i], f, REPLACE_IN_SITE);
         }
         // Abierto como texto (una página puesta al día por su plantilla): la página nace de él y
         // el búfer se cierra, así que se queda abierta aunque el reemplazo no se aplique.
@@ -3032,7 +3042,7 @@ impl App {
             Ok(page) => page,
             Err(_) => return SiteReplace::Stale,
         };
-        let result = replace_page_text(&mut page, f.from_len, &f.text, REPLACE_IN_SITE);
+        let result = sitesearch::replace_in_page(&mut page, f, REPLACE_IN_SITE);
         if result == SiteReplace::Done || from_buffer {
             self.tabs.add(tabs::TabId::Page(page.id));
             self.pages.push(page);
@@ -3920,7 +3930,7 @@ impl App {
     /// Envía al menú Buscar el texto de los archivos del sitio en los que se busca (los tipos de
     /// la tabla, en el orden de `search_order`). Lo abierto y editado va con sus cambios sin
     /// guardar; lo que pasa de un tamaño, o del total, se cuenta como omitido.
-    fn search_site(&mut self) {
+    fn search_site(&mut self, filter: Option<SearchFilter>) {
         const MAX_FILE: u64 = 1_000_000;
         if self.site_files.is_empty() {
             self.refresh_files();
@@ -3928,12 +3938,16 @@ impl App {
         let cur = self.doc_rel();
         // El documento va como lo tiene la vista de código (su texto de vista): las posiciones
         // y los largos que calcula el menú tienen que valer allí.
-        let doc_html = self.page.doc.to_saved_html().html;
-        let mut files = vec![serde_json::json!({ "path": cur, "text": eol::view_text(&doc_html) })];
-        let mut total = files[0]["text"].as_str().map_or(0, str::len);
+        let wanted = |path: &str| filter.as_ref().is_none_or(|f| sitesearch::includes(f, path, None));
+        let mut files = Vec::new();
+        if filter.as_ref().is_none_or(|f| sitesearch::includes(f, &cur, Some(&tabs::TabId::Page(self.page.id).encode()))) {
+            let doc_html = self.page.doc.to_saved_html().html;
+            files.push(sitesearch::Found { path: cur.clone(), tab: None, text: eol::view_text(&doc_html).into_owned() });
+        }
+        let mut total = files.first().map_or(0, |f| f.text.len());
         let mut skipped = 0usize;
         let root = self.site_root();
-        for f in search_order(&self.site_files, &cur) {
+        for f in search_order(&self.site_files, &cur).into_iter().filter(|f| wanted(&f.path)) {
             // Una página abierta en otra pestaña va con sus cambios, como su texto de vista: un
             // reemplazo se le aplica a ella (`replace_page_text`).
             let open = self.file_key_of(&f.path).and_then(|k| self.inactive_page(&k));
@@ -3952,20 +3966,54 @@ impl App {
             match text {
                 Some(t) if total + t.len() <= SEARCH_MAX_TOTAL => {
                     total += t.len();
-                    files.push(serde_json::json!({ "path": f.path, "text": t }));
+                    files.push(sitesearch::Found { path: f.path.clone(), tab: None, text: t });
                 }
                 _ => skipped += 1,
             }
         }
-        let json = serde_json::json!({ "files": files, "skipped": skipped, "open": false });
-        eval(&self.popup, &format!("window.__popup && window.__popup.searchData({json})"));
+        self.send_search(filter, files, skipped, false);
     }
 
     /// Como `search_site`, con el texto de las pestañas abiertas, en su orden (`open_texts`).
-    fn search_tabs(&self) {
+    fn search_tabs(&mut self, filter: Option<SearchFilter>) {
         let pages: Vec<&Page> = self.all_pages().collect();
         let (files, skipped) = open_texts(self.tabs.order(), &pages, &self.text_files, self.site_root().as_deref(), SEARCH_MAX_TOTAL);
-        let json = serde_json::json!({ "files": files, "skipped": skipped, "open": true });
+        let files = files
+            .into_iter()
+            .filter(|f| filter.as_ref().is_none_or(|x| sitesearch::includes(x, &f.path, Some(&f.tab))))
+            .map(|f| sitesearch::Found { path: f.path, tab: Some(f.tab), text: f.text })
+            .collect();
+        self.send_search(filter, files, skipped, true);
+    }
+
+    /// Manda al menú Buscar lo encontrado. Con filtros, cada página se analiza en otro hilo y
+    /// vuelve como `SiteSearched`; una búsqueda posterior deja sin efecto la anterior.
+    fn send_search(&mut self, filter: Option<SearchFilter>, files: Vec<sitesearch::Found>, skipped: usize, open: bool) {
+        self.site_search_run += 1;
+        let Some(filter) = filter else {
+            let files: Vec<_> = files
+                .into_iter()
+                .map(|f| match f.tab {
+                    Some(tab) => serde_json::json!({ "path": f.path, "tab": tab, "text": f.text }),
+                    None => serde_json::json!({ "path": f.path, "text": f.text }),
+                })
+                .collect();
+            let json = serde_json::json!({ "files": files, "skipped": skipped, "open": open });
+            self.show_search(&json.to_string());
+            return;
+        };
+        let (run, proxy) = (self.site_search_run, self.proxy.clone());
+        // La pila de la ventana principal: analizar recorre el árbol entero.
+        let spawned = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
+            let json = sitesearch::analyze(&filter, files, skipped, open);
+            let _ = proxy.send_event(FromWebview::SiteSearched { run, json });
+        });
+        if let Err(e) = spawned {
+            self.status = format!("⚠ {e}");
+        }
+    }
+
+    fn show_search(&self, json: &str) {
         eval(&self.popup, &format!("window.__popup && window.__popup.searchData({json})"));
     }
 
@@ -5600,8 +5648,13 @@ impl App {
             FromWebview::DeletePath { path } => self.delete_path(&path),
             FromWebview::RenamePath { path, new_name } => self.rename_path(&path, &new_name),
             FromWebview::RefreshFiles => self.refresh_files(),
-            FromWebview::SearchSite { open: false } => self.search_site(),
-            FromWebview::SearchSite { open: true } => self.search_tabs(),
+            FromWebview::SearchSite { open: false, filter } => self.search_site(filter),
+            FromWebview::SearchSite { open: true, filter } => self.search_tabs(filter),
+            FromWebview::SiteSearched { run, json } => {
+                if run == self.site_search_run {
+                    self.show_search(&json);
+                }
+            }
             FromWebview::CheckLinks => self.check_links(),
             FromWebview::ReviewSite => self.review_site(),
             FromWebview::SiteReviewed { run, json } => {
@@ -9784,6 +9837,13 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_canvas_cannot_ask_for_a_replacement() {
+        let msg = r#"{"type":"ReplaceInSite","count":1,"files":[{"path":"a.css","from_len":0,"text":"x"}]}"#;
+        assert!(canvas_message(msg).is_err());
+        assert!(serde_json::from_str::<FromWebview>(msg).is_ok());
+    }
+
+    #[test]
     fn canvas_messages_carry_their_load() {
         let m = canvas_message(r#"{"type":"Select","id":7,"v":4}"#).unwrap();
         assert!(matches!(m, FromWebview::FromCanvas { v: 4, msg } if matches!(*msg, FromWebview::Select { id: 7, at: None })));
@@ -10849,7 +10909,7 @@ fn canvas_message(body: &str) -> Result<FromWebview, serde_json::Error> {
     }
     let msg = serde_json::from_str(body)?;
     // La página que se edita no es de fiar: no manda en las ventanas de herramienta.
-    if matches!(msg, FromWebview::OpenTool { .. } | FromWebview::CloseTool { .. } | FromWebview::Tool { .. }) {
+    if matches!(msg, FromWebview::OpenTool { .. } | FromWebview::CloseTool { .. } | FromWebview::Tool { .. } | FromWebview::ReplaceInSite { .. }) {
         return Err(serde::de::Error::custom("no es un mensaje del lienzo"));
     }
     Ok(match serde_json::from_str::<Load>(body)?.v {
@@ -11182,6 +11242,7 @@ fn run() -> wry::Result<()> {
         status,
         proxy: event_loop.create_proxy(),
         site_review_run: 0,
+        site_search_run: 0,
         site_checked: None,
         status_seq: 0,
         shared,

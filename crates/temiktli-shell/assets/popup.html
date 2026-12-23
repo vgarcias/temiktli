@@ -148,6 +148,18 @@
   .results .rf { font-weight: 600; margin-top: 6px; word-break: break-all; }
   .results .rf:first-child { margin-top: 0; }
   .results .rf small { color: var(--muted); font-weight: 400; }
+  .sitefilter { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
+  .sitefilter[hidden] { display: none; }
+  .sitefilter input, .sitefilter select { min-width: 0; width: 100%; }
+  .sitefilter select { font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line-ctl); border-radius: 4px; padding: 3px 4px; }
+  .sitefilter .wide { grid-column: 1 / -1; }
+  #spreview .pv { margin: 1px 0 5px; }
+  #spreview .pv > div { display: flex; gap: 6px; }
+  #spreview .tx { white-space: pre-wrap; word-break: break-all; }
+  #spreview label { display: block; }
+  #spreview label input { width: auto; margin-right: 6px; }
+  #spreview del, #spreview ins { text-decoration: none; }
+  #spreview .acts { display: flex; gap: 4px; position: sticky; bottom: 0; background: var(--bg); padding-top: 4px; }
   .results .hit { display: flex; gap: 6px; width: 100%; text-align: left; border: 0; border-radius: 3px;
                   background: none; padding: 1px 2px; font: 12px ui-monospace, Consolas, monospace; }
   .results .hit:hover { background: var(--bg); }
@@ -351,12 +363,46 @@
     <button id="sword" class="opt" aria-pressed="false" data-i18n-title="menu.search.word">ab</button>
     <button id="sregex" class="opt" aria-pressed="false" data-i18n-title="menu.search.regex">.*</button>
   </div>
+  <div class="sitefilter">
+    <select id="stype" data-i18n-title="menu.search.types">
+      <option value="all" data-i18n="menu.search.types_all"></option>
+      <option value="pages" data-i18n="menu.search.types_pages"></option>
+      <option value="styles" data-i18n="menu.search.types_styles"></option>
+      <option value="scripts" data-i18n="menu.search.types_scripts"></option>
+      <option value="ext" data-i18n="menu.search.types_ext"></option>
+    </select>
+    <select id="stagmode" data-i18n-title="menu.search.tag_mode">
+      <option value="" data-i18n="menu.search.tag_none"></option>
+      <option value="inside" data-i18n="menu.search.tag_inside"></option>
+      <option value="tag" data-i18n="menu.search.tag_self"></option>
+    </select>
+    <input id="sext" class="wide" data-i18n-placeholder="menu.search.exts_placeholder" spellcheck="false" hidden>
+  </div>
+  <div class="sitefilter" id="stagbox" hidden>
+    <input id="stag" data-i18n-placeholder="menu.search.tag_name" data-i18n-title="menu.search.tag_name" spellcheck="false">
+    <select id="scond" data-i18n-title="menu.search.cond">
+      <option value="any" data-i18n="menu.search.cond_any"></option>
+      <option value="with" data-i18n="menu.search.cond_with"></option>
+      <option value="without" data-i18n="menu.search.cond_without"></option>
+      <option value="value" data-i18n="menu.search.cond_value"></option>
+    </select>
+    <input id="sattr" data-i18n-placeholder="menu.search.attr_name" spellcheck="false" hidden>
+    <input id="sval" data-i18n-placeholder="menu.search.attr_value" spellcheck="false" hidden>
+    <select id="sop" class="wide" data-i18n-title="menu.search.op" hidden>
+      <option value="" data-i18n="menu.search.op_none"></option>
+      <option value="set" data-i18n="menu.search.op_set"></option>
+      <option value="remove" data-i18n="menu.search.op_remove"></option>
+    </select>
+    <input id="sname" data-i18n-placeholder="menu.search.new_name" spellcheck="false" hidden>
+    <input id="snew" data-i18n-placeholder="menu.search.new_value" spellcheck="false" hidden>
+  </div>
   <div class="sitereplace">
     <input id="sr" data-i18n-placeholder="menu.search.replace_placeholder" spellcheck="false">
     <button id="srall" data-i18n="menu.search.replace_all" data-i18n-title="menu.search.replace_all_title"></button>
   </div>
   <div id="scount" class="empty" role="status"></div>
   <div id="sresults" class="results"></div>
+  <div id="spreview" class="results" hidden></div>
 </div>
 
 <div class="menu" id="m-review" hidden>
@@ -380,6 +426,7 @@
 
 <script>
 /*FIND_JS*/
+/*SITEFILTER_JS*/
 </script>
 <script>
 (function () {
@@ -1199,19 +1246,75 @@
   const MAX_HITS = 500, MAX_PER_FILE = 100, CONTEXT = 160;
   // ¿Se busca en las pestañas abiertas (y no en el sitio)? Se recuerda mientras dura la aplicación.
   let siteData = null, searchTimer = null, inTabs = false;
+  // Filtros: `filterId` numera las peticiones, para descartar la respuesta de unos anteriores.
+  const sfilter = window.siteFilter;
+  const MAX_ROWS = 200, ROWS_PER_FILE = 20;
+  let filterId = 0, pending = null;
+
+  const tagMode = () => $('stagmode').value;
+  const filtering = () => $('stype').value !== 'all' || tagMode() !== '';
+  const attrOp = () => (tagMode() === 'tag' ? $('sop').value : '');
+  // Los filtros como los entiende Rust; `null`, sin ninguno.
+  function currentFilter() {
+    if (!filtering()) return null;
+    const mode = tagMode();
+    const tag = mode && {
+      mode, tag: $('stag').value.trim(), cond: $('scond').value, attr: $('sattr').value.trim(), value: $('sval').value,
+      op: attrOp() ? { remove: attrOp() === 'remove', name: $('sname').value.trim(), value: $('snew').value } : null,
+    };
+    return { id: filterId, types: $('stype').value, exts: $('sext').value, tag: tag || null };
+  }
+  // Lo que falta o sobra en los filtros de etiqueta, o ''.
+  function filterError() {
+    if (!tagMode()) return '';
+    if ($('scond').value !== 'any' && !$('sattr').value.trim()) return t('menu.search.need_attr');
+    if (attrOp() && !/^[^\s"'<>\/=]+$/.test($('sname').value.trim())) return t('menu.search.bad_name');
+    return '';
+  }
+  // ¿Hay algo que buscar? La etiqueta misma se busca sin texto.
+  const hasQuery = () => (tagMode() === 'tag' ? !filterError() : !!$('sq').value && !filterError());
+
+  function showFilterFields() {
+    const mode = tagMode(), cond = $('scond').value, op = attrOp();
+    $('sext').hidden = $('stype').value !== 'ext';
+    $('stagbox').hidden = !mode;
+    $('sattr').hidden = cond === 'any';
+    $('sval').hidden = cond !== 'value';
+    $('sop').hidden = mode !== 'tag';
+    $('sname').hidden = !op;
+    $('snew').hidden = op !== 'set';
+    $('sq').disabled = $('sr').disabled = mode === 'tag';
+    $('srall').textContent = t(filtering() ? 'menu.search.preview' : 'menu.search.replace_all');
+    $('srall').disabled = mode === 'tag' && !op;
+  }
+
+  // Las coincidencias de un archivo: con filtros, solo las que caen donde se puede.
+  function fileMatches(f, re) {
+    if (f.hits) return f.hits.map(([start, end]) => ({ start, end }));
+    if (f.ranges) return sfilter.matches(find, f.text, re, f.ranges);
+    return find.findAll(f.text, re).matches;
+  }
+  // Por qué hay cosas que no salen o no se tocan.
+  function filterNotes(data) {
+    return ['server', 'locked', 'unread'].filter((k) => data[k]).map((k) => t('menu.search.skipped_' + k, { n: data[k] })).join('');
+  }
 
   function renderSearch() {
     const box = $('sresults'), count = $('scount');
     box.replaceChildren();
     count.className = 'empty';
     const q = $('sq').value;
-    if (!q) { count.textContent = ''; return; }
-    const { re, error } = find.compile(q, sopt);
+    box.hidden = !!pending;
+    $('spreview').hidden = !pending;
+    const wrong = filterError();
+    if (wrong) { count.className = 'empty err'; count.textContent = wrong; return; }
+    if (!hasQuery()) { count.textContent = ''; return; }
+    const { re, error } = tagMode() === 'tag' ? { re: null } : find.compile(q, sopt);
     if (error) { count.className = 'empty err'; count.textContent = t('status.warning_prefix') + error; return; }
     if (!siteData) { count.textContent = t('menu.search.searching'); return; }
     let hits = 0, filesHit = 0, capped = false;
     for (const f of siteData.files) {
-      const { matches } = find.findAll(f.text, re);
+      const matches = fileMatches(f, re);
       if (!matches.length) continue;
       if (hits >= MAX_HITS) { capped = true; break; }
       filesHit++;
@@ -1240,7 +1343,7 @@
     const skipped = siteData.skipped ? t('menu.search.skipped', { n: siteData.skipped }) : '';
     count.textContent = (hits
       ? t('menu.search.hits', { hits: hits + (capped ? '+' : ''), files: tn('units.file', filesHit) })
-      : t('menu.search.no_results')) + skipped;
+      : t('menu.search.no_results')) + skipped + filterNotes(siteData);
   }
 
   function lineAndColumn(text, pos) {
@@ -1253,29 +1356,83 @@
   // Cada búsqueda vuelve a leer los archivos: así refleja lo que se acaba de editar.
   function requestSearch() {
     clearTimeout(searchTimer);
-    if (!$('sq').value) { siteData = null; renderSearch(); return; }
     siteData = null;
+    pending = null;
+    filterId++;
+    showFilterFields();
     renderSearch();
-    searchTimer = setTimeout(() => send({ type: 'SearchSite', open: inTabs }), 250);
+    if (!hasQuery()) return;
+    searchTimer = setTimeout(() => send({ type: 'SearchSite', open: inTabs, filter: currentFilter() }), 250);
   }
   // El reemplazo se calcula aquí (con el mismo motor que la búsqueda) y Rust lo aplica
-  // tras confirmarlo. Sin resultados cargados no se hace nada.
-  $('srall').addEventListener('click', () => {
+  // tras confirmarlo. Sin resultados cargados no se hace nada. Con filtros, antes se enseña
+  // lo que cambiaría y se eligen los archivos.
+  function planned() {
     const q = $('sq').value;
-    const { re } = find.compile(q, sopt);
-    if (!q || !re || !siteData) return;
-    const changes = [];
-    let total = 0;
+    const byTag = tagMode() === 'tag';
+    const { re } = byTag ? { re: null } : find.compile(q, sopt);
+    if (!siteData || (byTag ? !attrOp() : !q || !re)) return [];
+    const plan = [];
     for (const f of siteData.files) {
-      const r = find.replaceAll(f.text, re, $('sr').value, sopt.regex);
-      if (!r.count) continue;
-      total += r.count;
-      changes.push({ path: f.path, tab: f.tab, from_len: f.text.length, text: r.text });
+      let text, count, rows;
+      if (byTag) {
+        count = f.edits.length;
+        if (!count) continue;
+        text = sfilter.apply(f.text, f.edits);
+        rows = () => sfilter.tagRows(f.text, f.hits, f.edits, ROWS_PER_FILE);
+      } else if (f.ranges) {
+        const r = sfilter.replace(find, f.text, re, $('sr').value, sopt.regex, f.ranges);
+        count = r.changes.length;
+        if (!count) continue;
+        text = r.text;
+        rows = () => sfilter.lineRows(f.text, r.changes, ROWS_PER_FILE);
+      } else {
+        const r = find.replaceAll(f.text, re, $('sr').value, sopt.regex);
+        if (!r.count) continue;
+        ({ text, count } = r);
+      }
+      plan.push({ count, rows, edit: { path: f.path, tab: f.tab, from_len: f.text.length, from_hash: sfilter.hash(f.text), text } });
     }
-    if (!changes.length) return;
-    send({ type: 'ReplaceInSite', count: total, files: changes });
+    return plan;
+  }
+  function sendReplace(plan) {
+    if (!plan.length) return;
+    send({ type: 'ReplaceInSite', count: plan.reduce((n, p) => n + p.count, 0), files: plan.map((p) => p.edit) });
     requestSearch();
+  }
+  function showPreview(plan) {
+    const box = $('spreview');
+    box.replaceChildren();
+    pending = plan;
+    let left = MAX_ROWS;
+    for (const p of plan) {
+      const check = el('input', { type: 'checkbox', checked: true });
+      p.check = check;
+      box.append(el('label', { className: 'rf' }, check, p.edit.path + ' ', el('small', { textContent: '(' + p.count + ')' })));
+      const rows = left > 0 ? p.rows().slice(0, left) : [];
+      left -= rows.length;
+      for (const r of rows) {
+        const line = (sign, tag, text) => el('div', {}, el('span', { className: 'ln', textContent: sign }), el(tag, { className: 'tx', textContent: text }));
+        box.append(el('div', { className: 'pv', title: p.edit.path + ':' + r.line }, line(String(r.line), 'del', '− ' + r.before), line('', 'ins', '+ ' + r.after)));
+      }
+      if (rows.length < p.count) box.append(el('div', { className: 'empty', textContent: t('menu.search.preview_more', { n: p.count - rows.length }) }));
+    }
+    const apply = el('button', { id: 'sapply', textContent: t('menu.search.preview_apply') });
+    const cancel = el('button', { id: 'scancel', textContent: t('menu.search.preview_cancel') });
+    apply.addEventListener('click', () => sendReplace(pending.filter((p) => p.check.checked)));
+    cancel.addEventListener('click', () => { pending = null; renderSearch(); });
+    box.append(el('div', { className: 'acts' }, apply, cancel));
+    renderSearch();
+  }
+  $('srall').addEventListener('click', () => {
+    const plan = planned();
+    if (!filtering()) sendReplace(plan);
+    else if (plan.length) showPreview(plan);
   });
+  // Lo que se ve en la vista previa es lo que se aplica: si cambia el reemplazo, se descarta.
+  $('sr').addEventListener('input', () => { if (pending) { pending = null; renderSearch(); } });
+  for (const id of ['stype', 'stagmode', 'scond', 'sop']) $(id).addEventListener('change', requestSearch);
+  for (const id of ['sext', 'stag', 'sattr', 'sval', 'sname', 'snew']) $(id).addEventListener('input', requestSearch);
   function setScope(open) {
     inTabs = open;
     $('s-site').setAttribute('aria-pressed', String(!open));
@@ -1633,6 +1790,8 @@
       if (current === 'file') propsForm(data);
     },
     searchData(data) {
+      // La respuesta de unos filtros que ya no están no se enseña.
+      if (filtering() ? data.filtered !== filterId : data.filtered !== undefined) return;
       if (data.open !== inTabs) return;   // respuesta a un ámbito que ya no es el elegido
       siteData = data;
       renderSearch();

@@ -190,7 +190,13 @@ pub enum FromWebview {
     SearchSite {
         #[serde(default)]
         open: bool,
+        /// Filtros por tipo de archivo y por etiqueta.
+        #[serde(default)]
+        filter: Option<crate::tagsearch::SearchFilter>,
     },
+    /// Interno: el resultado de una búsqueda con filtros, analizado en otro hilo.
+    #[serde(skip)]
+    SiteSearched { run: u64, json: String },
     /// Copia el elemento seleccionado (con su contenido) al portapapeles del editor.
     Copy,
     /// Pega lo copiado justo después del elemento seleccionado.
@@ -396,6 +402,9 @@ pub struct SiteEdit {
     pub text: String,
     #[serde(default)]
     pub tab: Option<String>,
+    /// Huella de ese texto (`tagsearch::text_hash`): si no coincide, cambió y no se aplica.
+    #[serde(default)]
+    pub from_hash: Option<u32>,
 }
 
 /// Rust → lienzo.
