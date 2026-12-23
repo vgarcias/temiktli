@@ -1552,6 +1552,8 @@ struct App {
     proxy: EventLoopProxy<FromWebview>,
     /// La última revisión del sitio pedida: el resultado de una anterior ya no se enseña.
     site_review_run: u64,
+    /// La carpeta de lo último comprobado en Revisión → Todo el sitio (`None`: nada a la vista).
+    site_checked: Option<Option<PathBuf>>,
     /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
     status_seq: u64,
     shared: SharedRef,
@@ -2437,6 +2439,12 @@ impl App {
     }
 
     fn push_state(&mut self) {
+        // Las rutas de esa lista son de su carpeta: en otra abrirían archivos que no son.
+        if self.site_checked.as_ref().is_some_and(|root| *root != self.site_root()) {
+            self.site_checked = None;
+            self.site_review_run += 1;
+            eval(&self.popup, "window.__popup && window.__popup.siteForget()");
+        }
         let json = serde_json::to_string(&self.state()).expect("json");
         eval(&self.panel, &format!("window.__panel && window.__panel.update({json})"));
         eval(&self.toolbar, &format!("window.__toolbar && window.__toolbar.update({json})"));
@@ -3230,6 +3238,7 @@ impl App {
     fn check_links(&mut self) {
         // Una revisión del sitio en marcha no debe pisar después esta lista.
         self.site_review_run += 1;
+        self.site_checked = Some(self.site_root());
         let report = self.site_root().map(|root| {
             let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
             open.extend(self.open_buffers(&root));
@@ -3244,6 +3253,7 @@ impl App {
     fn review_site(&mut self) {
         self.site_review_run += 1;
         let run = self.site_review_run;
+        self.site_checked = Some(self.site_root());
         let Some(root) = self.site_root() else {
             self.show_site_review("null");
             return;
@@ -11092,6 +11102,7 @@ fn run() -> wry::Result<()> {
         status,
         proxy: event_loop.create_proxy(),
         site_review_run: 0,
+        site_checked: None,
         status_seq: 0,
         shared,
         load_version: 0,

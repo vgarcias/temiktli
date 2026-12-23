@@ -470,7 +470,7 @@
   // y la x de su columna. Sin ajuste de línea es la cuenta sencilla por línea y columna.
   function locate(pos) {
     if (!wrapOn) {
-      const { line, col } = find.lineCol(ta.value, pos);
+      const { line, col } = find.lineCol(ta.value, pos, TAB);
       return { x: PAD_L + col * charW(), y: line * LINE_H };
     }
     if (mirrorValue !== ta.value || mirrorWidth !== ta.clientWidth) measure();

@@ -96,7 +96,11 @@ fn layout(html: &str) -> Result<Layout, String> {
                 .filter(|&at| html[..at].trim().trim_start_matches('\u{feff}').is_empty())
                 .and_then(|at| html[at..].find('>').map(|p| at + p + 1));
             let open = root.and_then(|id| index.tag_range(id)).map(|r| r.end);
-            let start = [head.iter().map(|i| i.range.end).max(), end(head_id), open, doctype].into_iter().flatten().max().unwrap_or(0);
+            let written = [head.iter().map(|i| i.range.end).max(), head_id.and_then(|id| index.tag_range(id)).map(|r| r.end), open, doctype];
+            let written = written.into_iter().flatten().max().unwrap_or(0);
+            // Sin `</head>`, el final de la cabecera es donde empieza la etiqueta siguiente: el texto que
+            // haya antes ya es del cuerpo.
+            let start = end(head_id).filter(|&at| at > written && !has_text(&html[written..at])).unwrap_or(written);
             start..html.len()
         }
     };
@@ -113,6 +117,15 @@ fn layout(html: &str) -> Result<Layout, String> {
     }
     let attrs = |id: Option<NodeId>| id.map(|id| doc.attrs(id)).unwrap_or_default();
     Ok(Layout { html_attrs: attrs(root), body_attrs: attrs(Some(body)), head, body: body_range, comments })
+}
+
+/// ¿Hay algo en `text`, además de comentarios, espacios y `</head>`?
+fn has_text(text: &str) -> bool {
+    let mut rest = text.trim_start();
+    while let Some(after) = rest.strip_prefix("<!--") {
+        rest = after.find("-->").map_or("", |p| after[p + 3..].trim_start());
+    }
+    !rest.is_empty() && !rest.get(..6).is_some_and(|t| t.eq_ignore_ascii_case("</head"))
 }
 
 /// El contenido del cuerpo de la página: también lo escrito detrás de `</body>` o de `</html>`, que el
@@ -804,6 +817,20 @@ mod tests {
         }
         let good = "<!-- c --><title>a</title><style>b</style><script>c</script><noscript><link href=\"d\"></noscript><template><div>e</div></template><meta name=\"f\"><base href=\"/\">";
         assert!(apply(TPL, REL, &format!("<html><head>{good}</head><body></body></html>"), "main").is_ok());
+    }
+
+    #[test]
+    fn text_after_an_unclosed_head_is_content() {
+        for (html, want) in [
+            ("<html><head><title>T</title>suelto<link href=\"a.css\"><body><p>a</p></body></html>", "suelto<link href=\"a.css\"><p>a</p>"),
+            ("<html><head>suelto<p>a</p></html>", "suelto<p>a</p>"),
+            ("<title>T</title>suelto<p>a</p>", "suelto<p>a</p>"),
+            ("<html><head><title>T</title></head>suelto<body><p>a</p></body></html>", "suelto<p>a</p>"),
+            ("<html><head><title>T</title><body><p>a</p></body></html>", "<p>a</p>"),
+        ] {
+            let out = apply(TPL, REL, html, "main").unwrap_or_else(|e| panic!("{html}: {e}"));
+            assert_eq!(region(&out.html, "main"), want, "{html}");
+        }
     }
 
     #[test]

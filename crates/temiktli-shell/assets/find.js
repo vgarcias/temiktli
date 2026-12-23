@@ -86,11 +86,11 @@
   }
 
   // Línea (0-based) y columna (contando tabuladores a 2) de una posición.
-  function lineCol(text, pos) {
+  function lineCol(text, pos, tab = 2) {
     const before = text.slice(0, pos);
     const line = before.split('\n').length - 1;
     let col = 0;
-    for (const ch of before.slice(before.lastIndexOf('\n') + 1)) col += ch === '\t' ? 2 - (col % 2) : 1;
+    for (const ch of before.slice(before.lastIndexOf('\n') + 1)) col += ch === '\t' ? tab - (col % tab) : 1;
     return { line, col };
   }
 

@@ -244,7 +244,7 @@
       "links_not_checked_other": "⚠ {n} non leggibili",
       "links_broken_row": "Collegamento a un file inesistente: «{value}»",
       "links_orphan_row": "Nessun altro file rimanda a questa pagina",
-      "site_run": "Controlla tutto il sito",
+      "site_run": "Verifica tutto il sito",
       "site_run_title": "Controlla l’HTML e l’accessibilità di tutte le pagine e i modelli della cartella del documento. Le modifiche non salvate vengono considerate. Non modifica nulla.",
       "site_no_folder": "Salva il documento per controllare le pagine della sua cartella",
       "site_ok": "Nessun problema nel sito ✔",

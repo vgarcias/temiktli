@@ -40,6 +40,7 @@ const window = {
   addEventListener: noop,
   sessionStorage: null,
   scrollX: 0,
+  innerHeight: 600,
   scrollY: 0,
 };
 const ctx = {
@@ -95,6 +96,13 @@ assert.equal(show().bottom, 'auto');
 // Con la tabla empezada más arriba de lo que se ve, se queda junto a la celda: si no, no se vería.
 window.scrollY = 500;
 Object.assign(tableBox, box(-300, 600));
+picked = element('TD', box(130, 20));
+assert.equal(show().bottom, '100%');
+// Tampoco debajo si el final de la tabla no se ve: en la primera fila va dentro, y en otra, encima.
+window.scrollY = 0;
+Object.assign(tableBox, box(8, 4000));
+picked = element('TD', box(8, 20));
+assert.equal(show().top, '0', 'la pestaña queda fuera de la vista en una tabla alta');
 picked = element('TD', box(130, 20));
 assert.equal(show().bottom, '100%');
 // Lo que no es celda ni fila, como siempre.

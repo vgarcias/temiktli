@@ -5355,7 +5355,7 @@ async function scenarioLong(root) {
     // La marca del elemento elegido en el lienzo no se queda al pasar a otra pestaña.
     const marks = () => s.code.$$eval('#mkc mark', (m) => m.length);
     await s.canvas.click('b.n1');
-    await until(marks, 4000);
+    ok('el elemento elegido en el lienzo queda marcado en el código', await until(marks, 4000), String(await marks()));
     await s.panel.click('#files .f[data-path="nota.txt"] .name');
     await until(async () => (await codeText(s)) === 'corto\n', 5000);
     ok('al cambiar de pestaña no queda la marca de la anterior', await until(async () => (await marks()) === 0, 2000), String(await marks()));
@@ -5420,6 +5420,11 @@ async function scenarioReviewSite(root) {
     await s.popup.click('#llist .issue:has-text("sinalt.html:6") .go', { timeout: 3000 });
     const at = () => s.code.$eval('#src', (t) => [t.value.slice(0, t.selectionStart).split('\n').length, t.value.slice(t.selectionStart, t.selectionStart + 4)].join(' '));
     ok('al pulsar un aviso se abre la página en su línea', await until(async () => (await at()) === '6 <img', 5000), await at());
+
+    // Con un documento de fuera de la carpeta, sus avisos ya no valen: abrirían archivos que no son.
+    ok('los avisos siguen mientras no se cambia de sitio', (await rows()).length > 0);
+    await s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), { type: 'NewDocument', layout: 'blank' });
+    ok('al salir del sitio se quitan sus avisos', await until(async () => (await rows()).length === 0 && (await summary()) === '', 5000), await summary());
   } finally { await close(s); }
 }
 

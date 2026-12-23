@@ -1591,6 +1591,8 @@
     },
     links(report) { renderLinks(report); },
     siteReview(report) { renderSite(report); },
+    // El documento ya es de otra carpeta: lo que se comprobó en la anterior no vale.
+    siteForget() { $('llist').replaceChildren(); $('lsummary').textContent = ''; },
   };
 
   // Con el teclado: flechas arriba y abajo recorren las órdenes, derecha entra en un submenú,

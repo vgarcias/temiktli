@@ -210,7 +210,7 @@
     label.style.left = inside ? '0' : '-2px';
     label.style.marginBottom = inside ? '0' : '2px';
     // Encima de una celda o una fila taparía la de arriba (en una fila baja, entera): va encima de la
-    // tabla y, si ahí no hay página, debajo. Con la tabla empezada más arriba de lo que se ve, se queda.
+    // tabla y, si ahí no hay página, debajo. Si ese sitio no se ve, se queda donde siempre.
     const table = /^(TD|TH|TR)$/.test(box.el.tagName) && box.el.closest('table');
     const outer = table && table.getBoundingClientRect();
     if (outer && outer.top >= 22) {
@@ -218,7 +218,7 @@
       label.style.top = 'auto';
       label.style.left = '-2px';
       label.style.marginBottom = '2px';
-    } else if (outer && outer.top + window.scrollY < 22) {
+    } else if (outer && outer.top + window.scrollY < 22 && outer.bottom + 22 <= window.innerHeight) {
       label.style.bottom = 'auto';
       label.style.top = 'calc(100% + ' + (outer.bottom - r.bottom + 2) + 'px)';
       label.style.left = '-2px';

@@ -91,6 +91,8 @@ assert.equal(F.marksHtml('a<b>', [{ start: 1, end: 4 }], -1), 'a<mark class="m">
 assert.deepEqual(F.lineCol('abc\n  de', 6), { line: 1, col: 2 });
 assert.deepEqual(F.lineCol('\tx', 1), { line: 0, col: 2 });
 assert.deepEqual(F.lineCol('', 0), { line: 0, col: 0 });
+// Con la tabulación de Preferencias.
+assert.deepEqual(F.lineCol('\ta\tx', 3, 8), { line: 0, col: 16 });
 
 // --- Robustez: nunca falla con texto y consultas arbitrarios ---
 const alphabet = ['<', '>', '/', '"', '$', '(', ')', '[', ']', '\\', '*', '+', '?', '.', 'a', 'ñ', ' ', '\n', '|', '^', '{', '}'];
