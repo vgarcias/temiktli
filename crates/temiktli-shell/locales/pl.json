@@ -835,6 +835,7 @@
     "too_deep": "wiersz {line} ma zbyt wiele poziomów zagnieżdżenia"
   },
   "recovery": {
+    "no_copy": "⚠ Nie można skopiować niezapisanej pracy: jeśli Temiktli zamknie się nieoczekiwanie, zostanie utracona",
     "menu": "Odzyskaj pracę…",
     "title": "Odzyskaj pracę",
     "intro": "Temiktli zamknął się nieoczekiwanie i to pozostało niezapisane. Jeśli zamkniesz listę, kopie zostaną zachowane.",
@@ -876,6 +877,7 @@
     "refreshed": "Odświeżono: pliki witryny i obszar roboczy",
     "prefs_window_failed": "⚠ Nie udało się otworzyć okna Preferencje: {error}",
     "tool_window_failed": "⚠ Nie udało się otworzyć okna: {error}",
+    "sass_exit_wait": "Kompilowanie zapisanych plików; Temiktli zamknie się po zakończeniu",
     "sass_compiled": "Skompilowano: {list}",
     "sass_no_source": "⚠ Otwórz plik .scss, .sass lub .less, aby go skompilować",
     "sass_unused": "⚠ Żaden arkusz nie używa {file}",

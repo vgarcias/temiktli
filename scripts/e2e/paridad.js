@@ -460,7 +460,8 @@ async function scenarioTemplateLogic(root) {
     await s.code.keyboard.press('Control+S');
     ok('la plantilla se guarda', await until(() => fs.readFileSync(path.join(root, 'Templates/lista.dwt'), 'utf8').includes('Nuevos Precios'), 5000));
     await showFileTab(s, 'lista.html');
-    const page = await until(async () => { const t = await codeText(s); return t.includes('Nuevos Precios') && t; }, 5000);
+    // La plantilla también tiene ese texto: hasta que no se ve la página, no vale.
+    const page = await until(async () => { const t = await codeText(s); return t.includes('InstanceBegin') && t.includes('Nuevos Precios') && t; }, 5000);
     ok('la página recibe el cambio de la plantilla', page, (await codeText(s)).slice(0, 300));
     ok('…y conserva sus dos entradas con su contenido', page && page.includes(entry(0, 'Café')) && page.includes(entry(1, 'Mate')), page);
     ok('…y su parámetro, con la región opcional oculta', page && page.includes('name="aviso" type="boolean" value="false"') && !page.includes('Precios con IVA'));
@@ -3788,7 +3789,7 @@ async function scenarioServer(root) {
     ok('…y el código ya no lo contiene', !(await codeText(s)).includes('<%= DateTime'));
     await s.canvas.keyboard.press('Control+Z');
     const back = await until(async () => (await codeText(s)) === before, 4000);
-    ok('Deshacer repone el párrafo y el texto del código vuelve a ser el de antes', !!back && !!(await s.canvas.$('p')),
+    ok('Deshacer repone el párrafo y el texto del código vuelve a ser el de antes', !!back && !!(await until(() => s.canvas.$('p').catch(() => null))),
       JSON.stringify((await codeText(s)).slice(0, 300)));
 
     // 7. «Buscar en el sitio» entra en las páginas de servidor.

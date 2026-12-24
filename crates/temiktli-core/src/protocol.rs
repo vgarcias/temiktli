@@ -137,6 +137,9 @@ pub enum FromWebview {
     /// Desde la vista de código: el usuario escribió este HTML completo en la pestaña `tab`
     /// (`TabId::encode`). Si ya no es la activa (llegó tarde, tras cambiar de pestaña), se ignora.
     SetSource { html: String, tab: String },
+    /// De la vista de código, mientras se escribe sin parar en la pestaña `tab` y antes de aplicarlo:
+    /// solo para la copia de recuperación.
+    CodeDraft { text: String, tab: String },
     /// Muestra u oculta la vista de código.
     SetCodeView { open: bool },
     /// Disposición del lienzo y la vista de código: "below", "side", "code" o "canvas".

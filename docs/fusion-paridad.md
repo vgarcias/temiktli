@@ -134,7 +134,7 @@ reescriben.
 | Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; `clean_up_html` no aporta reglas nuevas (§3.8) |
 | **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Comprobar enlaces, con páginas huérfanas, sobre `relink::scan/resolve` |
 | Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
-| Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | No | Stubs desactivados ("planned") | ⛔ No migrar |
+| Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | No | Stubs desactivados ("planned") | Reabierto el 2026-12-23 por decisión del usuario: Fase 37, parte 2 |
 
 ### 1.9 Configuración, idiomas y sistema
 
@@ -686,11 +686,14 @@ línea y ajuste de líneas.
 | Panel de transiciones CSS | Las propiedades se editan a mano en Estilos | Opcional |
 | Editor de atajos de teclado | Atajos fijos, listados en Ayuda | Opcional |
 | Mostrar caracteres invisibles en el código | No | Opcional |
-| Buscar una etiqueta con un atributo y actuar sobre ella (cambiar, quitar atributo, quitar etiqueta) | Buscar con expresión regular | Opcional |
+| Buscar una etiqueta con un atributo y actuar sobre ella (cambiar, quitar atributo, quitar etiqueta) | Sí (Fase 37): menú Buscar, con filtros por tipo de archivo y por etiqueta, y vista previa (`tagsearch.rs`, `sitesearch.rs`). Pone, cambia y quita atributos; no quita la etiqueta | ✅ Hecho |
+| Recuperar lo no guardado tras un cierre inesperado | Sí (Fase 37): `recovery.rs`, en la carpeta `recovery` de los datos; al arrancar se recupera o se descarta todo junto | ✅ Hecho |
+| Comparar dos archivos o versiones | Sí (Fase 37): Archivo → Comparar… (`diff.rs`, `compare.rs`), solo lectura | ✅ Hecho |
 | Editar imágenes (recortar, cambiar tamaño, nitidez) | No | No migrar: necesita una biblioteca de imágenes y hay herramientas mejores |
 | Comportamientos de JavaScript (abrir ventana, mostrar u ocultar, validar formulario) | La pieza «Imagen con cambio al pasar» | No migrar: JavaScript anticuado; las piezas y los snippets lo cubren |
 | Grabar órdenes y repetirlas | No | No migrar |
-| Compilar Sass o LESS | Se editan con color, sin compilar | No migrar: necesita un compilador externo |
+| Compilar Sass o LESS | Sí (Fase 37): Archivo → Compilar Sass o Less, o al guardar (`sass.rs`). Sass, con una biblioteca y en un proceso aparte; Less, con el `lessc` instalado (probado solo con uno falso) | ✅ Hecho |
 | Validar con el validador del W3C (en línea) | Revisión local | No migrar: envía las páginas a un servicio externo |
-| Sitio remoto: FTP, sincronizar, protección de archivos, Git, notas de diseño, encubrimiento | No | ⛔ No migrar (decidido, §1.8) |
+| Sitio remoto: SFTP y FTPS, sincronizar, Git | No | Reabierto el 2026-12-23: Fase 37, parte 2 |
+| Protección de archivos, notas de diseño, encubrimiento | No | ⛔ No migrar (decidido, §1.8) |
 | Marcos de trabajo CSS y JavaScript de terceros, importar diseños de otras aplicaciones | No | ⛔ No migrar (regla de no nombrar productos de terceros) |

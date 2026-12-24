@@ -818,6 +818,7 @@
     "too_deep": "Zeile {line} ist zu tief verschachtelt"
   },
   "recovery": {
+    "no_copy": "⚠ Nicht gespeicherte Arbeit kann nicht gesichert werden: Wird Temiktli unerwartet beendet, geht sie verloren",
     "menu": "Arbeit wiederherstellen…",
     "title": "Arbeit wiederherstellen",
     "intro": "Temiktli wurde unerwartet beendet und dies blieb ungespeichert. Wenn Sie die Liste schließen, bleiben die Kopien erhalten.",
@@ -859,6 +860,7 @@
     "refreshed": "Aktualisiert: Dateien der Website und Arbeitsfläche",
     "prefs_window_failed": "⚠ Das Fenster „Einstellungen“ konnte nicht geöffnet werden: {error}",
     "tool_window_failed": "⚠ Das Fenster konnte nicht geöffnet werden: {error}",
+    "sass_exit_wait": "Gespeichertes wird kompiliert; Temiktli wird danach geschlossen",
     "sass_compiled": "Kompiliert: {list}",
     "sass_no_source": "⚠ Öffne eine .scss-, .sass- oder .less-Datei, um sie zu kompilieren",
     "sass_unused": "⚠ Kein Stylesheet verwendet {file}",

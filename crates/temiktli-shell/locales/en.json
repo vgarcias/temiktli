@@ -818,6 +818,7 @@
     "too_deep": "line {line} nests too many levels"
   },
   "recovery": {
+    "no_copy": "⚠ Unsaved work cannot be backed up: if Temiktli closes unexpectedly, it will be lost",
     "menu": "Recover work…",
     "title": "Recover your work",
     "intro": "Temiktli closed unexpectedly and this was left unsaved. If you close the list, the copies are kept.",
@@ -859,6 +860,7 @@
     "refreshed": "Refreshed: site files and canvas",
     "prefs_window_failed": "⚠ Could not open the Preferences window: {error}",
     "tool_window_failed": "⚠ Could not open the window: {error}",
+    "sass_exit_wait": "Compiling what was saved; Temiktli will close when done",
     "sass_compiled": "Compiled: {list}",
     "sass_no_source": "⚠ Open a .scss, .sass or .less file to compile it",
     "sass_unused": "⚠ No style sheet uses {file}",

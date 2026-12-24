@@ -818,6 +818,7 @@
     "too_deep": "la riga {line} annida troppi livelli"
   },
   "recovery": {
+    "no_copy": "⚠ Impossibile copiare il lavoro non salvato: se Temiktli si chiude in modo imprevisto, andrà perso",
     "menu": "Recupera il lavoro…",
     "title": "Recupera il lavoro",
     "intro": "Temiktli si è chiuso in modo imprevisto e questo non era salvato. Se chiudi l’elenco, le copie restano.",
@@ -859,6 +860,7 @@
     "refreshed": "Aggiornato: file del sito e area di lavoro",
     "prefs_window_failed": "⚠ Impossibile aprire la finestra Preferenze: {error}",
     "tool_window_failed": "⚠ Impossibile aprire la finestra: {error}",
+    "sass_exit_wait": "Compilazione di quanto salvato; Temiktli si chiuderà al termine",
     "sass_compiled": "Compilato: {list}",
     "sass_no_source": "⚠ Apri un file .scss, .sass o .less per compilarlo",
     "sass_unused": "⚠ Nessun foglio di stile usa {file}",

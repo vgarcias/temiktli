@@ -818,6 +818,7 @@
     "too_deep": "la ligne {line} imbrique trop de niveaux"
   },
   "recovery": {
+    "no_copy": "⚠ Impossible de copier le travail non enregistré : si Temiktli se ferme de façon inattendue, il sera perdu",
     "menu": "Récupérer le travail…",
     "title": "Récupérer le travail",
     "intro": "Temiktli s’est fermé de façon inattendue et ceci n’était pas enregistré. Si vous fermez la liste, les copies sont conservées.",
@@ -859,6 +860,7 @@
     "refreshed": "Actualisé : fichiers du site et canevas",
     "prefs_window_failed": "⚠ Impossible d’ouvrir la fenêtre Préférences : {error}",
     "tool_window_failed": "⚠ Impossible d’ouvrir la fenêtre : {error}",
+    "sass_exit_wait": "Compilation des fichiers enregistrés ; Temiktli se fermera ensuite",
     "sass_compiled": "Compilé : {list}",
     "sass_no_source": "⚠ Ouvrez un fichier .scss, .sass ou .less pour le compiler",
     "sass_unused": "⚠ Aucune feuille de style n’utilise {file}",

@@ -5556,6 +5556,15 @@ impl App {
             self.recovery_draft(id, text);
             return;
         }
+        if let FromWebview::CodeDraft { tab, text } = msg {
+            if code_edit_target(Some(&self.active_tab_id()), &tab) {
+                self.recovery_typed(text);
+            }
+            return;
+        }
+        if matches!(msg, FromWebview::SetSource { .. } | FromWebview::SetFileText { .. }) {
+            self.recovery_applied();
+        }
         let is_matches = matches!(msg, FromWebview::Matches { .. });
         // Lo único que escribe el usuario en la vista de código; todo lo demás viene de fuera.
         let from_code = matches!(msg, FromWebview::SetSource { .. } | FromWebview::SetFileText { .. });
@@ -5891,7 +5900,7 @@ impl App {
             FromWebview::OpenTool { tool } => self.open_tool(&tool),
             FromWebview::CloseTool { tool } => self.close_tool(&tool),
             FromWebview::Tool { tool, msg } => self.tool_msg(&tool, msg),
-            FromWebview::EditDraft { .. } => {} // Atendido antes.
+            FromWebview::EditDraft { .. } | FromWebview::CodeDraft { .. } => {} // Atendidos antes.
             FromWebview::ToolDone { tool, run, msg } => self.tool_done(&tool, run, msg),
             FromWebview::LegacyPrefs { wrap, auto_review } => {
                 if merge_legacy(&mut self.prefs, wrap, auto_review) {
@@ -7992,6 +8001,20 @@ pub(crate) mod tests {
         }
     }
 
+    /// Dos funciones con el mismo nombre en un guion no dan error: la segunda pisa a la primera.
+    #[test]
+    fn no_view_declares_the_same_function_twice() {
+        for (view, src) in [("code", CODE_HTML), ("panel", PANEL_HTML_SRC), ("popup", POPUP_HTML_SRC), ("toolbar", TOOLBAR_HTML), ("prefs", PREFS_HTML_SRC)] {
+            let mut seen = std::collections::HashSet::new();
+            for line in src.lines().filter_map(|l| l.strip_prefix("  ")) {
+                if let Some(name) = line.strip_prefix("async ").unwrap_or(line).strip_prefix("function ").and_then(|l| l.split('(').next()) {
+                    assert!(seen.insert(name), "{view}: {name}");
+                }
+            }
+            assert!(!seen.is_empty(), "{view}");
+        }
+    }
+
     #[test]
     fn the_dark_variables_also_follow_data_theme() {
         // Las dos copias del bloque oscuro (la del sistema y la forzada) declaran lo mismo.
@@ -9391,8 +9414,13 @@ pub(crate) mod tests {
         let run = src.rsplit_once("event_loop.run(move |event, target, flow| {").unwrap().1;
         assert!(run.contains("ControlFlow::WaitUntil(due)"));
         assert!(run.contains("Event::NewEvents(_) => app.flush_zoom_save(Instant::now())"));
-        let exit = run.split("*flow = ControlFlow::Exit;").next().unwrap();
-        assert!(exit.contains("app.flush_zoom_save_now();"), "antes de salir no se guarda el zoom pendiente");
+        let exits: Vec<&str> = run.split("*flow = ControlFlow::Exit;").collect();
+        assert!(exits.len() > 1);
+        for before in &exits[..exits.len() - 1] {
+            assert!(before.trim_end().ends_with("app.leave();"), "se sale sin pasar por `leave`");
+        }
+        let leave = include_str!("saving.rs").split("fn leave(&mut self) {").nth(1).unwrap().split("\n    }\n").next().unwrap();
+        assert!(leave.contains("self.flush_zoom_save_now();"), "antes de salir no se guarda el zoom pendiente");
     }
 
     #[test]
@@ -10911,7 +10939,7 @@ fn canvas_message(body: &str) -> Result<FromWebview, serde_json::Error> {
     }
     let msg = serde_json::from_str(body)?;
     // La página que se edita no es de fiar: no manda en las ventanas de herramienta.
-    if matches!(msg, FromWebview::OpenTool { .. } | FromWebview::CloseTool { .. } | FromWebview::Tool { .. } | FromWebview::ReplaceInSite { .. }) {
+    if matches!(msg, FromWebview::OpenTool { .. } | FromWebview::CloseTool { .. } | FromWebview::Tool { .. } | FromWebview::ReplaceInSite { .. } | FromWebview::CodeDraft { .. }) {
         return Err(serde::de::Error::custom("no es un mensaje del lienzo"));
     }
     Ok(match serde_json::from_str::<Load>(body)?.v {
@@ -11340,6 +11368,11 @@ fn run() -> wry::Result<()> {
             Event::UserEvent(msg) => {
                 app.handle(msg);
                 app.recovery.note(Instant::now());
+                if app.sass.take_exit() && app.confirm_discard() && !app.sass.hold_exit() {
+                    app.leave();
+                    *flow = ControlFlow::Exit;
+                    return;
+                }
                 if app.prefs_view.is_none() {
                     prefs_window = None;
                     app.forget_prefs_window();
@@ -11382,12 +11415,18 @@ fn run() -> wry::Result<()> {
                 ..
             } => app.pointer_button(&window, state == ElementState::Pressed),
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                if app.confirm_discard() {
-                    // El zoom que aún esperaba su hora se guarda antes de salir, y las pestañas
-                    // que se quedan abiertas para la próxima vez.
-                    app.flush_zoom_save_now();
-                    app.save_session();
-                    app.recovery.shutdown();
+                let mut leaving = false;
+                if !app.confirm_discard() {
+                    app.sass.take_exit();
+                } else if app.sass.hold_exit() {
+                    // Lo recién guardado se está compilando: se sale al acabar (`take_exit`).
+                    app.status = t("status.sass_exit_wait");
+                    app.status_seq += 1;
+                } else {
+                    leaving = true;
+                }
+                if leaving {
+                    app.leave();
                     *flow = ControlFlow::Exit;
                 } else {
                     // No se sale: lo que sí se guardó, y el aviso de lo que no, se ven.

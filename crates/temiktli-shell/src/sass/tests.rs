@@ -289,3 +289,16 @@ fn lessc_gets_the_sheet_on_stdin_whatever_its_name() {
     assert_eq!((f.code.as_str(), f.file, f.line, f.detail.as_str()), ("compile", entry.clone(), 2, "ParseError: Unrecognised input"));
     assert_eq!(code(&run_lessc(None, &root, &entry, ten)), "no_lessc");
 }
+
+#[test]
+fn leaving_waits_for_what_is_compiling_but_only_once() {
+    let mut s = State::default();
+    assert!(!s.hold_exit(), "nada en marcha: se sale");
+    s.active = 1;
+    assert!(s.hold_exit());
+    assert!(!s.take_exit(), "aún compila");
+    assert!(!s.hold_exit(), "pedirlo otra vez sale ya");
+    assert!(s.hold_exit());
+    s.active = 0;
+    assert!(s.take_exit() && !s.take_exit());
+}

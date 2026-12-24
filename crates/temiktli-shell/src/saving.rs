@@ -528,6 +528,14 @@ impl App {
         }
     }
 
+    /// Lo último antes de salir: el zoom que aún esperaba su hora, las pestañas que se quedan abiertas
+    /// para la próxima vez y las copias de recuperación, que ya no hacen falta.
+    pub(crate) fn leave(&mut self) {
+        self.flush_zoom_save_now();
+        self.save_session();
+        self.recovery.shutdown();
+    }
+
     /// Archivo → Guardar todo (Ctrl+Alt+S).
     pub(crate) fn save_all(&mut self) -> bool {
         self.save_all_noting("status.save_all_failed")

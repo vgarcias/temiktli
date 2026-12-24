@@ -1403,7 +1403,7 @@
     send({ type: 'ReplaceInSite', count: plan.reduce((n, p) => n + p.count, 0), files: plan.map((p) => p.edit) });
     requestSearch();
   }
-  function showPreview(plan) {
+  function showReplacePreview(plan) {
     const box = $('spreview');
     box.replaceChildren();
     pending = plan;
@@ -1430,7 +1430,7 @@
   $('srall').addEventListener('click', () => {
     const plan = planned();
     if (!filtering()) sendReplace(plan);
-    else if (plan.length) showPreview(plan);
+    else if (plan.length) showReplacePreview(plan);
   });
   // Lo que se ve en la vista previa es lo que se aplica: si cambia el reemplazo, se descarta.
   $('sr').addEventListener('input', () => { if (pending) { pending = null; renderSearch(); } });

@@ -603,6 +603,8 @@
     const text = el.textContent;
     endEdit();
     if (text !== original) send({ type: 'EditText', id: idOf(el), text });
+    // Devuelto a mano a como estaba: lo que se copió a medias ya no vale.
+    else send({ type: 'EditDraft', id: idOf(el), text: original });
     highlight();
   }
 

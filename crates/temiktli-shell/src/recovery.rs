@@ -221,12 +221,24 @@ pub(crate) struct Recovery {
     /// Por cada archivo de copia, la firma de lo último que se mandó escribir.
     written: HashMap<String, u64>,
     failed: Arc<Mutex<Vec<PathBuf>>>,
+    /// No se pudo copiar algo; ya se dijo.
+    broken: bool,
+    warned: bool,
     due: Option<Instant>,
     /// Lo que dejaron otros y aún no se ha recuperado ni descartado.
     pending: Vec<Dead>,
     /// Lo que se está escribiendo en el lienzo y aún no es un cambio: página, versión de su
     /// documento, elemento y texto.
     draft: Option<(PageId, u32, NodeId, String)>,
+    /// Lo que se está escribiendo en la vista de código y aún no se ha aplicado.
+    typed: Option<Typed>,
+}
+
+struct Typed {
+    tab: tabs::TabId,
+    /// Lo que había debajo (la versión del documento o la firma del texto): si cambia, ya no vale.
+    base: u64,
+    text: String,
 }
 
 impl Recovery {
@@ -271,7 +283,10 @@ impl Recovery {
         if self.has(name, sig) {
             return false;
         }
-        let Some(path) = self.file(name) else { return false };
+        let Some(path) = self.file(name) else {
+            self.broken = true;
+            return false;
+        };
         entry.saved_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let Some(own) = &self.own else { return false };
         let sent = own.jobs.send(Job::Put(path, Box::new(entry))).is_ok();
@@ -296,10 +311,18 @@ impl Recovery {
     /// Lo que no se pudo escribir se vuelve a intentar.
     fn forget_failed(&mut self) {
         for path in self.failed.lock().expect("copias fallidas").drain(..) {
+            self.broken = true;
             if let Some(name) = path.file_name() {
                 self.written.remove(name.to_string_lossy().as_ref());
             }
         }
+    }
+
+    /// ¿Hay que decir que no se está copiando lo no guardado? Una vez por sesión.
+    fn take_warning(&mut self) -> bool {
+        let tell = self.broken && !self.warned;
+        self.warned |= tell;
+        tell
     }
 
     /// Salida normal: lo nuestro se borra. Lo de otros sin decidir se queda.
@@ -398,10 +421,38 @@ impl App {
         current.then(|| (*node, text.clone()))
     }
 
+    /// Lo que se está escribiendo en la pestaña activa de la vista de código (`CodeDraft`).
+    pub(crate) fn recovery_typed(&mut self, text: String) {
+        let tab = self.active_tab_id();
+        // Como al aplicarlo: el cuadro da `\n` en cada línea, y lo que ya había no es un cambio.
+        self.recovery.typed = match &tab {
+            tabs::TabId::Page(_) => {
+                eol::from_view(&self.page.code_text, &text, self.page.doc_eol).map(|text| Typed { base: self.page.doc_version.into(), text, tab })
+            }
+            tabs::TabId::File(key) => self.find_buf(key).map(|i| Typed { base: signature(&self.text_files[i].text), text, tab: tab.clone() }),
+        };
+    }
+
+    /// Lo escrito en la vista de código llegó para aplicarse: el borrador sobra.
+    pub(crate) fn recovery_applied(&mut self) {
+        self.recovery.typed = None;
+    }
+
+    fn typed_page(&self, page: &Page) -> Option<&str> {
+        let typed = self.recovery.typed.as_ref()?;
+        (typed.tab == tabs::TabId::Page(page.id) && typed.base == u64::from(page.doc_version)).then_some(typed.text.as_str())
+    }
+
+    fn typed_buf(&self, buf: &TextBuf) -> Option<&str> {
+        let typed = self.recovery.typed.as_ref()?;
+        let ours = matches!(&typed.tab, tabs::TabId::File(key) if *key == buf.key);
+        (ours && typed.text != buf.text && typed.base == signature(&buf.text)).then_some(typed.text.as_str())
+    }
+
     /// Los archivos de copia de las pestañas que tienen algo sin guardar.
     fn recovery_names(&self) -> Vec<String> {
-        let pages = self.all_pages().filter(|p| !p.filler && (p.dirty || self.draft_of(p).is_some())).map(|p| page_file(p.id));
-        pages.chain(self.text_files.iter().filter(|b| b.dirty()).map(|b| buf_file(&b.key))).collect()
+        let pages = self.all_pages().filter(|p| !p.filler && (p.dirty || self.draft_of(p).is_some() || self.typed_page(p).is_some())).map(|p| page_file(p.id));
+        pages.chain(self.text_files.iter().filter(|b| b.dirty() || self.typed_buf(b).is_some()).map(|b| buf_file(&b.key))).collect()
     }
 
     /// Tras cada orden: lo que se guardó o se cerró deja de estar copiado ya.
@@ -419,22 +470,28 @@ impl App {
         }
         self.recovery.due = None;
         self.recovery.forget_failed();
+        let retrying = self.recovery.broken;
+        let mut sent = false;
         self.recovery_prune();
         let ids: Vec<PageId> = self.all_pages().filter(|p| !p.filler).map(|p| p.id).collect();
         for id in ids {
             let Some(page) = self.all_pages().find(|p| p.id == id) else { continue };
             let draft = self.draft_of(page);
-            if !page.dirty && draft.is_none() {
+            let typed = self.typed_page(page).map(str::to_string);
+            if !page.dirty && draft.is_none() && typed.is_none() {
                 continue;
             }
             let name = page_file(id);
-            let sig = signature((page.doc_version, &page.path, page.encoding.name(), page.encoding.has_bom(), &draft));
+            let sig = signature((page.doc_version, &page.path, page.encoding.name(), page.encoding.has_bom(), &draft, &typed));
             if self.recovery.has(&name, sig) {
                 continue;
             }
             let page_name = page.name();
             let Some(page) = self.page_mut(id) else { continue };
-            let text = page_text(page, draft.as_ref().map(|(node, text)| (*node, text.as_str())));
+            let text = match typed {
+                Some(text) => text,
+                None => page_text(page, draft.as_ref().map(|(node, text)| (*node, text.as_str()))),
+            };
             let entry = Entry {
                 is_page: true,
                 path: page.path.as_deref().map(recent::plain),
@@ -447,12 +504,18 @@ impl App {
                 saved_at: 0,
                 text,
             };
-            self.recovery.put(&name, sig, entry);
+            sent |= self.recovery.put(&name, sig, entry);
         }
         let roots: Vec<PathBuf> = self.all_pages().filter(|p| !p.filler).filter_map(|p| p.root.clone()).collect();
-        for buf in self.text_files.iter().filter(|b| b.dirty()) {
+        for i in 0..self.text_files.len() {
+            let buf = &self.text_files[i];
+            let typed = self.typed_buf(buf);
+            if !buf.dirty() && typed.is_none() {
+                continue;
+            }
+            let text = typed.unwrap_or(&buf.text);
             let name = buf_file(&buf.key);
-            let sig = signature((&buf.text, &buf.abs, buf.encoding.name(), buf.encoding.has_bom(), eol_name(buf.eol)));
+            let sig = signature((text, &buf.abs, buf.encoding.name(), buf.encoding.has_bom(), eol_name(buf.eol)));
             if self.recovery.has(&name, sig) {
                 continue;
             }
@@ -466,9 +529,18 @@ impl App {
                 eol: eol_name(buf.eol).to_string(),
                 disk: buf.disk.known.as_ref().map(DiskMark::parts),
                 saved_at: 0,
-                text: eol::tab_to_disk(&buf.raw, &buf.saved, &buf.text, buf.eol),
+                text: eol::tab_to_disk(&buf.raw, &buf.saved, text, buf.eol),
             };
-            self.recovery.put(&name, sig, entry);
+            sent |= self.recovery.put(&name, sig, entry);
+        }
+        // Otra vuelta para saber si el hilo pudo escribirlo. Si ya había fallado, no: sin parar.
+        if sent && !retrying {
+            self.recovery.note(now);
+        }
+        if self.recovery.take_warning() {
+            self.status = t("recovery.no_copy");
+            self.status_seq += 1;
+            self.push_state();
         }
     }
 
@@ -510,6 +582,12 @@ impl App {
         }
     }
 
+    /// ¿Está ya su archivo abierto como página? La sesión reabre así las que una plantilla puso al
+    /// día, que se copiaron como texto.
+    fn open_as_page(&self, entry: &Entry) -> bool {
+        entry.path.as_deref().is_some_and(|p| find_page(&self.open_pages(), &site::file_key(p)).is_some())
+    }
+
     fn recovery_restore(&mut self) {
         let mut done = 0;
         let (mut changed, mut gone, mut failed) = (Vec::new(), Vec::new(), Vec::new());
@@ -521,7 +599,7 @@ impl App {
                 let was = state(&entry);
                 let result = if was == State::Saved {
                     Ok(None)
-                } else if entry.is_page {
+                } else if entry.is_page || self.open_as_page(&entry) {
                     self.restore_page(&entry, was).map(Some)
                 } else {
                     self.restore_buf(&entry).map(Some)
@@ -745,6 +823,24 @@ mod tests {
         r.flush();
         r.die();
         assert!(scan(&root, None).is_empty(), "guardado o cerrado: fuera");
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_made_is_told_once() {
+        let root = temp("told");
+        // Ni siquiera se puede crear la carpeta: hay un archivo en su sitio.
+        fs::write(root.join("f"), "").unwrap();
+        let mut r = Recovery::new(Some(root.join("f")));
+        assert!(!r.put("p1.json", 1, entry(None, "uno")));
+        assert!(r.take_warning() && !r.take_warning());
+        // Falla al escribir, en el hilo.
+        let mut r = Recovery::new(Some(root.clone()));
+        assert!(r.put("no/existe.json", 1, entry(None, "uno")));
+        assert!(!r.take_warning());
+        r.flush();
+        r.forget_failed();
+        assert!(r.take_warning());
+        r.shutdown();
     }
 
     #[test]

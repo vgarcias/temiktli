@@ -792,6 +792,10 @@ pub(crate) struct State {
     run: u64,
     /// Por CSS, la compilación más nueva pedida o aplicada: una anterior que llegue tarde no escribe.
     latest: HashMap<PathBuf, u64>,
+    /// Cuántas quedan por terminar.
+    active: usize,
+    /// Se quiso salir con alguna en marcha: se sale al acabar.
+    leaving: bool,
 }
 
 impl State {
@@ -802,6 +806,18 @@ impl State {
             self.latest.insert(site::file_key(&saved.with_extension("css")), self.run);
         }
         self.run
+    }
+
+    /// Al salir: ¿hay que esperar a lo que se está compilando? Pedirlo otra vez no espera más.
+    pub(crate) fn hold_exit(&mut self) -> bool {
+        let hold = self.active > 0 && !self.leaving;
+        self.leaving = hold;
+        hold
+    }
+
+    /// ¿Se estaba esperando para salir y ya acabó todo?
+    pub(crate) fn take_exit(&mut self) -> bool {
+        self.active == 0 && std::mem::take(&mut self.leaving)
     }
 
     /// ¿Sigue valiendo el resultado de la compilación `run` para `css`?
@@ -897,13 +913,15 @@ impl App {
             let targets = targets(&root, &saved, &compile);
             serde_json::to_value(Report { root: root.clone(), saved: saved.clone(), targets }).expect("json")
         };
-        if let Err(e) = self.tool_work(TOOL, run, work) {
-            self.status = format!("⚠ {e}");
+        match self.tool_work(TOOL, run, work) {
+            Ok(()) => self.sass.active += 1,
+            Err(e) => self.status = format!("⚠ {e}"),
         }
     }
 
     /// Escribe lo compilado: pregunta antes de pisar un CSS ajeno y no toca uno abierto con cambios.
     pub(crate) fn sass_done(&mut self, run: u64, msg: Value) {
+        self.sass.active = self.sass.active.saturating_sub(1);
         let Ok(Report { root, saved, targets }) = serde_json::from_value(msg) else { return };
         if targets.is_empty() {
             self.status = t!("status.sass_unused", file = name_of(&saved));
@@ -975,6 +993,8 @@ impl App {
         }
         if !problems.is_empty() {
             status.push(format!("⚠ {}", problems.join(" · ")));
+            // Con un problema no se sale: hay que poder leerlo.
+            self.sass.leaving = false;
         }
         if !status.is_empty() {
             self.status = status.join(" · ");

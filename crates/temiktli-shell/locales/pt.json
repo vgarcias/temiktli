@@ -818,6 +818,7 @@
     "too_deep": "a linha {line} aninha níveis demais"
   },
   "recovery": {
+    "no_copy": "⚠ Não é possível copiar o que não foi salvo: se o Temiktli fechar inesperadamente, será perdido",
     "menu": "Recuperar trabalho…",
     "title": "Recuperar o trabalho",
     "intro": "O Temiktli fechou inesperadamente e isto ficou por guardar. Se fechar a lista, as cópias são mantidas.",
@@ -859,6 +860,7 @@
     "refreshed": "Atualizado: arquivos do site e tela",
     "prefs_window_failed": "⚠ Não foi possível abrir a janela Preferências: {error}",
     "tool_window_failed": "⚠ Não foi possível abrir a janela: {error}",
+    "sass_exit_wait": "Compilando o que foi salvo; o Temiktli fechará ao terminar",
     "sass_compiled": "Compilado: {list}",
     "sass_no_source": "⚠ Abra um ficheiro .scss, .sass ou .less para o compilar",
     "sass_unused": "⚠ Nenhuma folha de estilos usa {file}",
