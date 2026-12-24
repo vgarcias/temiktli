@@ -6,6 +6,12 @@
     "note": "Wstępne tłumaczenie z hiszpańskiego, do sprawdzenia przez osobę polskojęzyczną. Formy _other używają liczby mnogiej dla 5+ (pliki/plików: zob. specyfikację). Symbole: {nazwa}. Liczba mnoga: klucz_one / klucz_other. Podziały wierszy w oknach dialogowych zapisuje się jako \\n."
   },
 
+  "spell": {
+    "add": "Dodaj do słownika",
+    "ignore": "Ignoruj",
+    "no_suggestions": "Brak propozycji"
+  },
+
   "app": {
     "name": "Temiktli",
     "window_title": "{file} — Temiktli",
@@ -756,6 +762,12 @@
     "eol_lf": "LF",
     "eol_cr": "CR",
     "review_on_save": "Sprawdzaj stronę przy zapisie",
+    "spell": "Sprawdzanie pisowni",
+    "spell_title": "Podkreśla błędnie napisane słowa w kodzie i na stronie.",
+    "spell_lang": "Język sprawdzania pisowni",
+    "spell_lang_page": "Język strony",
+    "spell_folder": "Otwórz folder słowników",
+    "spell_none": "Brak słowników. Umieść w tym folderze parę plików Hunspell .aff i .dic (na przykład pl_PL.aff i pl_PL.dic).",
     "compile_on_save": "Kompiluj Sass i Less przy zapisie",
     "code_font_size": "Rozmiar czcionki",
     "tab_size": "Szerokość tabulacji",
@@ -1047,6 +1059,15 @@
     "tool_window_failed": "⚠ Nie udało się otworzyć okna: {error}",
     "sass_exit_wait": "Kompilowanie zapisanych plików; Temiktli zamknie się po zakończeniu",
     "sass_compiled": "Skompilowano: {list}",
+    "spell_no_dictionaries": "⚠ Pisownia: brak słowników. Umieść parę plików Hunspell .aff i .dic w {path}",
+    "spell_no_language": "Pisownia: brak słownika „{lang}”; ten tekst nie jest sprawdzany.",
+    "spell_damaged": "Pisownia: słownik „{lang}” jest uszkodzony i nie będzie używany. {detail}",
+    "spell_too_big": "Pisownia: słownik „{lang}” jest za duży i nie będzie używany.",
+    "spell_encoding": "Pisownia: słownik „{lang}” używa nieobsługiwanego kodowania: {detail}",
+    "spell_unreadable": "Pisownia: nie można odczytać słownika „{lang}”: {detail}",
+    "spell_add_failed": "Pisownia: nie można zapisać słowa: {detail}",
+    "spell_no_storage": "brak folderu danych",
+    "spell_stale": "Tekst się zmienił: nic nie poprawiono.",
     "sass_no_source": "⚠ Otwórz plik .scss, .sass lub .less, aby go skompilować",
     "sass_unused": "⚠ Żaden arkusz nie używa {file}",
     "sass_dirty": "{file} jest otwarty z niezapisanymi zmianami: nie został zastąpiony",
@@ -1340,6 +1361,7 @@
     "fix_issue": "Napraw: {issue}",
     "page_props": "Właściwości strony",
     "add_style_block": "Dodaj blok stylów",
+    "spell_fix": "Poprawienie słowa",
     "replace_in_site": "Zamień w witrynie",
     "link_css": "Powiąż arkusz: {file}",
     "add_script": "Dodaj skrypt: {file}",

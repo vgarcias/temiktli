@@ -27,7 +27,7 @@
 
   /* Columna de números de línea + editor */
   .body { display: flex; flex: 1; min-height: 0; background: var(--field); }
-  .mono, #hl, #src, #gn, #ga, #mk {
+  .mono, #hl, #src, #gn, #ga, #mk, #sp {
     /* Fuentes con nombre propio y la misma lista en el cuadro y en la capa de colores: con
        `ui-monospace` Chromium elegía una fuente distinta en cada una y el cursor se desfasaba. */
     font: var(--code-font, 13px)/var(--code-line, 20px) "Cascadia Mono", Consolas, "Courier New", monospace;
@@ -80,7 +80,23 @@
   /* Coincidencias de la búsqueda: una capa detrás del texto, con la misma geometría. */
   #mk { position: absolute; inset: 0; margin: 0; padding: 8px 10px; border: 0; overflow: hidden;
         pointer-events: none; color: transparent; }
-  #mkc { display: block; font: inherit; }
+  #mkc, #spc { display: block; font: inherit; }
+  /* Corrector: otra capa igual, solo con el subrayado ondulado. */
+  #sp { position: absolute; inset: 0; margin: 0; padding: 8px 10px; border: 0; overflow: hidden;
+        pointer-events: none; color: transparent; }
+  mark.sp { background: none; color: transparent; text-decoration: underline wavy var(--danger); text-underline-offset: 2px; }
+  body.wrap #sp { white-space: pre-wrap; overflow-wrap: break-word; right: var(--sbw, 0px); }
+  #spm {
+    position: fixed; z-index: 6; min-width: 170px; max-width: 340px; max-height: 80vh; overflow-y: auto; padding: 2px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 4px; box-shadow: var(--shadow);
+  }
+  #spm button {
+    display: block; width: 100%; text-align: left; font: inherit; color: var(--fg); background: none;
+    border: 0; border-radius: 3px; padding: 3px 10px; cursor: pointer;
+  }
+  #spm button:hover, #spm button:focus { background: var(--accent); color: var(--on-accent); outline: 0; }
+  #spm .none { color: var(--muted); padding: 3px 10px; }
+  #spm hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
   mark.m { background: var(--find); color: transparent; border-radius: 2px; }
   mark.cur { background: var(--find-cur); color: transparent; border-radius: 2px; }
   /* La etiqueta del elemento elegido en el lienzo: el mismo azul que su recuadro allí. */
@@ -169,12 +185,14 @@
   <div class="gutter" id="gutter" aria-hidden="true"><pre id="gn">1</pre><pre id="ga"></pre></div>
   <div class="editor">
     <pre id="mk" aria-hidden="true"><code id="mkc"></code></pre>
+    <pre id="sp" aria-hidden="true"><code id="spc"></code></pre>
     <pre id="hl" aria-hidden="true"><code id="hlc"></code></pre>
     <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
     <div id="fm" aria-hidden="true"></div>
     <span id="probe" class="mono"></span>
     <div id="mirror" class="mono" aria-hidden="true"></div>
     <div id="ac" role="listbox" hidden></div>
+    <div id="spm" role="menu" hidden></div>
   </div>
 </div>
 
@@ -195,6 +213,9 @@
 </script>
 <script>
 /*CODEWIN_JS*/
+</script>
+<script>
+/*SPELLWORDS_JS*/
 </script>
 <script>
 (function () {
@@ -257,6 +278,7 @@
     ta.value = doc.visible;
     selectFull(a, b);
     ta.scrollTop = top; ta.scrollLeft = left;
+    spellSoon();
     autoPairs = [];
     pairLen = doc.visible.length;
     pairMark = null;
@@ -422,6 +444,7 @@
   let P = {
     code_font_size: 13, tab_size: 2, use_tabs: false, wrap: null, line_numbers: true, coloring: true,
     match_tags: true, close_tags: 'open', auto_quotes: true, auto_braces: true, hints: true, abbreviations: true,
+    spell: false, spell_lang: '',
   };
   let prefsSig = '';
 
@@ -562,12 +585,12 @@
     scrollSync();
   }
   function scrollSync() {
-    if (win && !inWindow()) paintWindow(); else placeLayers();
+    if (win && !inWindow()) { paintWindow(); spellSoon(); } else placeLayers();
   }
   function placeLayers() {
     // Lo pintado de un archivo largo empieza en su primera línea, no en la del texto.
     const x = -ta.scrollLeft, y = -ta.scrollTop, from = y + (win ? lineTop(win.first) : 0);
-    hlc.style.transform = mkc.style.transform = 'translate(' + x + 'px,' + from + 'px)';
+    hlc.style.transform = mkc.style.transform = spc.style.transform = 'translate(' + x + 'px,' + from + 'px)';
     fm.style.transform = 'translate(' + x + 'px,' + y + 'px)';
     gn.style.transform = ga.style.transform = 'translateY(' + from + 'px)';
   }
@@ -949,6 +972,7 @@
     scrollSync();
   }
   function paintMarks() {
+    paintSpell();
     // Las marcas son posiciones del texto entero: se pintan las que se ven.
     const shown = (list) => (doc.folds.length ? list.map((m) => ({ ...m, start: F.nearest(doc, m.start), end: F.nearest(doc, m.end) })) : list);
     const ext = !!extMark && (extNewer || !matches.length);
@@ -1229,9 +1253,169 @@
     else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); gq.select(); }
   });
 
+  // ---------- Corrector ortográfico ----------
+  // Aquí se sabe qué palabras se ven (`spellwords.js`); cuáles están mal las dice Rust. Nada se lee en
+  // cada tecla: las marcas se corren con lo escrito y se vuelve a mirar en una pausa.
+  const SW = window.spellWords;
+  const spc = $('spc'), spm = $('spm');
+  const reader = SW.session();
+  const SPELL_DELAY = 350;
+  let spellTimer = null;
+  let spellMarks = [];          // { start, end, word, lang, attr }, en el texto entero
+  let spellKnown = new Map();   // clave de la palabra → ¿mal escrita? (undefined: preguntada)
+  let spellText = '';           // el texto al que corresponden las marcas
+  let spellRoot = '';
+  let spellGen = 0;
+  const spellOn = () => !!P.spell && mode === 'html';
+  const spellKey = (w) => w.lang + '\u0000' + w.word;
+  const spellSend = (msg) => send({ type: 'Tool', tool: 'spell', msg });
+
+  function paintSpell() {
+    if (!spellMarks.length || !spellOn()) { if (spc.firstChild) spc.textContent = ''; return; }
+    let list = spellMarks;
+    if (doc.folds.length) list = list.map((m) => ({ start: F.nearest(doc, m.start), end: F.nearest(doc, m.end) })).filter((m) => m.end > m.start);
+    let text = ta.value;
+    if (win) {
+      if (win.last < 0 || win.text !== text) return;
+      const a = win.at[win.first], b = win.at[win.last] + win.lines[win.last].length;
+      list = CW.clip(list, a, b, -1).marks;
+      text = text.slice(a, b);
+    }
+    spc.innerHTML = list.length ? find.marksHtml(text, list, -1, 'sp') + '\n' : '';
+  }
+
+  function spellSoon() {
+    if (!spellOn()) return;
+    clearTimeout(spellTimer);
+    spellTimer = setTimeout(spellScan, SPELL_DELAY);
+  }
+
+  // Dónde empieza el cambio de `a` a `b` y cuánto de `a` se quitó. Por tramos: comparar un megabyte
+  // carácter a carácter en cada tecla se notaría.
+  function changedSpan(a, b) {
+    const n = Math.min(a.length, b.length), STEP = 4096;
+    let at = 0, tail = 0;
+    while (at + STEP <= n && a.slice(at, at + STEP) === b.slice(at, at + STEP)) at += STEP;
+    while (at < n && a[at] === b[at]) at++;
+    while (tail + STEP <= n - at && a.slice(a.length - tail - STEP, a.length - tail) === b.slice(b.length - tail - STEP, b.length - tail)) tail += STEP;
+    while (tail < n - at && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+    return [at, a.length - at - tail];
+  }
+
+  function spellEdited() {
+    hideSpellMenu();
+    if (!spellOn()) return;
+    if (spellMarks.length) {
+      const [at, removed] = changedSpan(spellText, whole);
+      spellMarks = SW.shift(spellMarks, at, removed, whole.length - spellText.length);
+    }
+    spellText = whole;
+    spellSoon();
+  }
+
+  // Lee lo visible y pregunta por lo que aún no se sabe.
+  function spellScan() {
+    if (!spellOn()) { spellMarks = []; paintSpell(); return; }
+    let from = 0, to = whole.length;
+    if (win && win.last >= 0) {
+      from = F.toFull(doc, win.at[win.first]);
+      to = F.toFull(doc, win.at[win.last] + win.lines[win.last].length);
+    }
+    reader.update(whole);
+    const read = reader.words(from, to);
+    if (read.rootLang !== spellRoot) { spellRoot = read.rootLang; spellKnown = new Map(); }
+    const ask = [];
+    for (const w of read.words) {
+      const key = spellKey(w);
+      if (!spellKnown.has(key)) { spellKnown.set(key, undefined); ask.push([w.lang, w.word]); }
+    }
+    spellText = whole;
+    // Sin la que se está escribiendo: aún no está acabada.
+    const caret = document.activeElement === ta && ta.selectionStart === ta.selectionEnd ? fullSel()[0] : -1;
+    spellMarks = read.words.filter((w) => spellKnown.get(spellKey(w)) === true && w.end !== caret);
+    paintSpell();
+    placeLayers();
+    if (ask.length) spellSend({ op: 'check', root: spellRoot, words: ask, gen: spellGen });
+  }
+
+  function hideSpellMenu() {
+    if (spm.hidden) return;
+    spm.hidden = true;
+    spm.replaceChildren();
+  }
+
+  let spellPick = null;
+  function spellMenu(mark, x, y) {
+    spellPick = { start: mark.start, end: mark.end, word: mark.word, lang: mark.lang, attr: mark.attr, original: whole.slice(mark.start, mark.end), x, y };
+    spellSend({ op: 'suggest', word: mark.word, lang: mark.lang, root: spellRoot });
+  }
+
+  function showSpellMenu(list) {
+    const pick = spellPick;
+    const item = (label, run) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = label;
+      b.addEventListener('click', () => { hideSpellMenu(); ta.focus({ preventScroll: true }); run(); });
+      return b;
+    };
+    spm.replaceChildren();
+    for (const next of list) spm.append(item(next, () => spellFix(pick, next)));
+    if (!list.length) {
+      const none = document.createElement('div');
+      none.className = 'none';
+      none.textContent = t('spell.no_suggestions');
+      spm.append(none);
+    }
+    spm.append(document.createElement('hr'),
+      item(t('spell.add'), () => spellSend({ op: 'add', word: pick.word })),
+      item(t('spell.ignore'), () => spellSend({ op: 'ignore', word: pick.word })));
+    spm.hidden = false;
+    spm.style.left = Math.max(0, Math.min(pick.x, innerWidth - spm.offsetWidth - 4)) + 'px';
+    spm.style.top = Math.max(0, Math.min(pick.y, innerHeight - spm.offsetHeight - 4)) + 'px';
+    spm.querySelector('button').focus();
+  }
+
+  // Un solo paso del deshacer, y lo demás del texto queda como estaba.
+  function spellFix(pick, next) {
+    if (whole.slice(pick.start, pick.end) !== pick.original) return;
+    const text = SW.encode(pick.original, next, pick.attr);
+    const end = pick.start + text.length;
+    applyEdit({ start: pick.start, end: pick.end, text, selStart: end, selEnd: end });
+    flush();
+  }
+
+  spm.addEventListener('keydown', (e) => {
+    const buttons = [...spm.querySelectorAll('button')], i = buttons.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); hideSpellMenu(); ta.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      buttons[(i + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length].focus();
+    }
+  });
+  document.addEventListener('mousedown', (e) => { if (!spm.contains(e.target)) hideSpellMenu(); }, true);
+  // Botón derecho (o la tecla de menú) sobre una palabra marcada; en lo demás, el menú de siempre.
+  ta.addEventListener('contextmenu', (e) => {
+    if (!spellOn()) return;
+    const [a, b] = fullSel();
+    const mark = spellMarks.find((m) => m.start <= a && b <= m.end);
+    if (!mark) return;
+    e.preventDefault();
+    let { clientX: x, clientY: y } = e;
+    if (e.button !== 2) {
+      const p = caretXY(ta.selectionStart), box = ta.getBoundingClientRect();
+      x = box.left + p.x; y = box.top + p.y;
+    }
+    spellMenu(mark, x, y);
+  });
+  ta.addEventListener('keyup', (e) => { if (NAV_KEYS.includes(e.key)) spellSoon(); });
+  ta.addEventListener('click', () => spellSoon());
+
   // ---------- Eventos del editor ----------
   // El texto ha cambiado desde aquí: se repinta y, al dejar de escribir, se manda.
   function textChanged() {
+    spellEdited();
     clearExtMark();
     dropPair();
     updatePair();
@@ -1444,6 +1628,24 @@
   // Rust empuja el texto del documento. No se pisa lo que el usuario está escribiendo,
   // salvo que sea un cambio de fondo (deshacer, abrir) y se pida con `force`.
   window.__code = {
+    // Lo que contesta el corrector: qué palabras están mal, o las sugerencias de una.
+    spell(r) {
+      if (!spellOn()) return;
+      if (r.op === 'suggest') { if (spellPick && spellPick.word === r.word) showSpellMenu(r.list || []); return; }
+      if (r.op !== 'check' || r.gen !== spellGen) return;
+      const bad = new Set((r.bad || []).map(([lang, word]) => spellKey({ lang, word })));
+      for (const [lang, word] of r.words) spellKnown.set(spellKey({ lang, word }), bad.has(spellKey({ lang, word })));
+      if (bad.size) spellScan();
+    },
+    // Cambió el diccionario o las preferencias: todo se vuelve a preguntar.
+    spellReset() {
+      spellGen++;
+      spellKnown = new Map();
+      spellMarks = [];
+      hideSpellMenu();
+      paintSpell();
+      spellSoon();
+    },
     // Marca (sin enfocar) la etiqueta del elemento elegido en el lienzo y la trae a la vista.
     show(line, col, len) {
       const lines = whole.split('\n');
@@ -1570,6 +1772,9 @@
       hidePopup();
       applied = text;
       setState(t('code.state_synced'), false);
+      spellMarks = [];
+      paintSpell();
+      spellSoon();
     },
     // Se ha cerrado una pestaña: si se vuelve a abrir, empieza de cero.
     forget(tab) {
@@ -1606,8 +1811,15 @@
     }
     if (!P.hints) hidePopup();
     updatePair();
+    if (spellOn()) spellSoon();
+    else { spellMarks = []; hideSpellMenu(); paintSpell(); }
   }
 
+  // Para corregir desde el lienzo: Rust pregunta dónde está la palabra en el código y cómo se escribe.
+  window.__spellFix = (source, from, word, nth, next) => {
+    const at = SW.locate(source, from, word, nth);
+    return at && { start: at.start, end: at.end, text: SW.encode(source.slice(at.start, at.end), next, null) };
+  };
   probe.textContent = 'x'.repeat(100);
   // Con el ajuste de línea, al cambiar el ancho de la ventana se vuelven a repartir las líneas.
   // Y al cambiar el alto se ven más líneas de un archivo largo.

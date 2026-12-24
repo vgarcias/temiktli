@@ -6,6 +6,12 @@
     "note": "Traduction initiale depuis l'espagnol, à relire par un francophone. Variables : {nom}. Pluriels : clé_one / clé_other. Les retours à la ligne des dialogues s'écrivent \\n."
   },
 
+  "spell": {
+    "add": "Ajouter au dictionnaire",
+    "ignore": "Ignorer",
+    "no_suggestions": "Aucune suggestion"
+  },
+
   "app": {
     "name": "Temiktli",
     "window_title": "{file} — Temiktli",
@@ -739,6 +745,12 @@
     "eol_lf": "LF",
     "eol_cr": "CR",
     "review_on_save": "Vérifier la page à l’enregistrement",
+    "spell": "Correcteur orthographique",
+    "spell_title": "Souligne les mots mal orthographiés dans le code et dans la page.",
+    "spell_lang": "Langue du correcteur",
+    "spell_lang_page": "Celle de la page",
+    "spell_folder": "Ouvrir le dossier des dictionnaires",
+    "spell_none": "Aucun dictionnaire. Placez dans ce dossier une paire Hunspell .aff et .dic (par exemple fr_FR.aff et fr_FR.dic).",
     "compile_on_save": "Compiler Sass et Less à l’enregistrement",
     "code_font_size": "Taille de police",
     "tab_size": "Taille de tabulation",
@@ -1030,6 +1042,15 @@
     "tool_window_failed": "⚠ Impossible d’ouvrir la fenêtre : {error}",
     "sass_exit_wait": "Compilation des fichiers enregistrés ; Temiktli se fermera ensuite",
     "sass_compiled": "Compilé : {list}",
+    "spell_no_dictionaries": "⚠ Correcteur : aucun dictionnaire. Placez une paire Hunspell .aff et .dic dans {path}",
+    "spell_no_language": "Correcteur : aucun dictionnaire « {lang} » ; ce texte n’est pas vérifié.",
+    "spell_damaged": "Correcteur : le dictionnaire « {lang} » est endommagé et n’est pas utilisé. {detail}",
+    "spell_too_big": "Correcteur : le dictionnaire « {lang} » est trop volumineux et n’est pas utilisé.",
+    "spell_encoding": "Correcteur : le dictionnaire « {lang} » utilise un encodage non pris en charge : {detail}",
+    "spell_unreadable": "Correcteur : impossible de lire le dictionnaire « {lang} » : {detail}",
+    "spell_add_failed": "Correcteur : impossible d’enregistrer le mot : {detail}",
+    "spell_no_storage": "aucun dossier de données",
+    "spell_stale": "Le texte a changé : rien n’a été corrigé.",
     "sass_no_source": "⚠ Ouvrez un fichier .scss, .sass ou .less pour le compiler",
     "sass_unused": "⚠ Aucune feuille de style n’utilise {file}",
     "sass_dirty": "{file} est ouvert avec des modifications non enregistrées : il n’a pas été remplacé",
@@ -1322,6 +1343,7 @@
     "fix_issue": "Corriger : {issue}",
     "page_props": "Propriétés de la page",
     "add_style_block": "Ajouter un bloc de style",
+    "spell_fix": "Corriger un mot",
     "replace_in_site": "Remplacer dans le site",
     "link_css": "Lier la feuille : {file}",
     "add_script": "Ajouter un script : {file}",

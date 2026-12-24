@@ -6,6 +6,12 @@
     "note": "Traduzione iniziale dallo spagnolo, da rivedere da un madrelingua. Segnaposto: {nome}. Plurali: chiave_one / chiave_other. Gli a capo delle finestre di dialogo si scrivono \\n."
   },
 
+  "spell": {
+    "add": "Aggiungi al dizionario",
+    "ignore": "Ignora",
+    "no_suggestions": "Nessun suggerimento"
+  },
+
   "app": {
     "name": "Temiktli",
     "window_title": "{file} — Temiktli",
@@ -739,6 +745,12 @@
     "eol_lf": "LF",
     "eol_cr": "CR",
     "review_on_save": "Controlla la pagina al salvataggio",
+    "spell": "Correttore ortografico",
+    "spell_title": "Sottolinea le parole scritte male nel codice e nella pagina.",
+    "spell_lang": "Lingua del correttore",
+    "spell_lang_page": "Quella della pagina",
+    "spell_folder": "Apri la cartella dei dizionari",
+    "spell_none": "Non ci sono dizionari. Metti in questa cartella una coppia Hunspell .aff e .dic (per esempio it_IT.aff e it_IT.dic).",
     "compile_on_save": "Compila Sass e Less al salvataggio",
     "code_font_size": "Dimensione del carattere",
     "tab_size": "Ampiezza della tabulazione",
@@ -1030,6 +1042,15 @@
     "tool_window_failed": "⚠ Impossibile aprire la finestra: {error}",
     "sass_exit_wait": "Compilazione di quanto salvato; Temiktli si chiuderà al termine",
     "sass_compiled": "Compilato: {list}",
+    "spell_no_dictionaries": "⚠ Correttore: non ci sono dizionari. Metti una coppia Hunspell .aff e .dic in {path}",
+    "spell_no_language": "Correttore: non c’è un dizionario «{lang}»; quel testo non viene controllato.",
+    "spell_damaged": "Correttore: il dizionario «{lang}» è danneggiato e non viene usato. {detail}",
+    "spell_too_big": "Correttore: il dizionario «{lang}» è troppo grande e non viene usato.",
+    "spell_encoding": "Correttore: il dizionario «{lang}» usa una codifica non supportata: {detail}",
+    "spell_unreadable": "Correttore: impossibile leggere il dizionario «{lang}»: {detail}",
+    "spell_add_failed": "Correttore: impossibile salvare la parola: {detail}",
+    "spell_no_storage": "non c’è una cartella dati",
+    "spell_stale": "Il testo è cambiato: non è stato corretto nulla.",
     "sass_no_source": "⚠ Apri un file .scss, .sass o .less per compilarlo",
     "sass_unused": "⚠ Nessun foglio di stile usa {file}",
     "sass_dirty": "{file} è aperto con modifiche non salvate: non è stato sovrascritto",
@@ -1322,6 +1343,7 @@
     "fix_issue": "Correggi: {issue}",
     "page_props": "Proprietà della pagina",
     "add_style_block": "Aggiungi blocco di stile",
+    "spell_fix": "Correggere una parola",
     "replace_in_site": "Sostituisci nel sito",
     "link_css": "Collega foglio: {file}",
     "add_script": "Aggiungi script: {file}",

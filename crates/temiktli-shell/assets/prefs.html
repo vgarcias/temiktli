@@ -157,6 +157,17 @@
       <label for="p-compile_on_save" data-i18n="prefs.compile_on_save"></label>
       <div class="ctl"><input type="checkbox" id="p-compile_on_save" data-pref="compile_on_save"></div>
     </div>
+    <div class="row">
+      <label for="p-spell"><span data-i18n="prefs.spell"></span><span class="hint" data-i18n="prefs.spell_title"></span></label>
+      <div class="ctl"><input type="checkbox" id="p-spell" data-pref="spell"></div>
+    </div>
+    <div class="row">
+      <label for="p-spell_lang"><span data-i18n="prefs.spell_lang"></span><span class="hint" id="spell-none" data-i18n="prefs.spell_none" hidden></span><span class="hint" id="spell-dir"></span></label>
+      <div class="ctl wrap">
+        <select id="p-spell_lang" data-pref="spell_lang"><option value="" data-i18n="prefs.spell_lang_page"></option></select>
+        <button type="button" class="btn" id="spell-folder" data-i18n="prefs.spell_folder"></button>
+      </div>
+    </div>
   </section>
 
   <section role="tabpanel" id="sec-code" aria-labelledby="tab-code" hidden>
@@ -400,6 +411,17 @@
     return input.value;
   }
 
+  // Los diccionarios que hay en disco (`{ codes, dir }`): los dice Rust al abrir y en cada cambio.
+  function dictionaries(data) {
+    if (!data) return;
+    const select = $('p-spell_lang');
+    select.length = 1;
+    data.codes.forEach((code) => select.append(Object.assign(document.createElement('option'), { value: code, textContent: code })));
+    $('spell-none').hidden = data.codes.length > 0;
+    $('spell-dir').textContent = data.dir;
+  }
+  $('spell-folder').addEventListener('click', () => send({ type: 'Tool', tool: 'spell', msg: { op: 'folder' } }));
+
   document.querySelectorAll('[data-pref]').forEach((input) => {
     input.addEventListener('change', () => {
       const value = valueOf(input);
@@ -574,6 +596,7 @@
       if (data.prefs) current = data.prefs;
       if (typeof data.language === 'string') language = data.language;
       accentColors = data.accent_colors || null;
+      dictionaries(data.spell);
       $('prefs-nostorage').hidden = data.storage !== false;
       // Sin carpeta de datos no hay idiomas de archivo: los botones se apagan y se dice por qué.
       const folder = data.languages_dir !== false;

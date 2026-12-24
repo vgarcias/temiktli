@@ -6,6 +6,12 @@
     "note": "Default and fallback language. Placeholders: {name}. Plurals: key_one / key_other. Dialog line breaks are written as \\n."
   },
 
+  "spell": {
+    "add": "Add to dictionary",
+    "ignore": "Ignore",
+    "no_suggestions": "No suggestions"
+  },
+
   "app": {
     "name": "Temiktli",
     "window_title": "{file} — Temiktli",
@@ -739,6 +745,12 @@
     "eol_lf": "LF",
     "eol_cr": "CR",
     "review_on_save": "Review the page when saving",
+    "spell": "Spell checker",
+    "spell_title": "Underlines misspelled words in the code and in the page.",
+    "spell_lang": "Spell checker language",
+    "spell_lang_page": "The page's",
+    "spell_folder": "Open the dictionaries folder",
+    "spell_none": "There are no dictionaries. Put a Hunspell .aff and .dic pair in this folder (for example en_US.aff and en_US.dic).",
     "compile_on_save": "Compile Sass and Less when saving",
     "code_font_size": "Font size",
     "tab_size": "Tab size",
@@ -1030,6 +1042,15 @@
     "tool_window_failed": "⚠ Could not open the window: {error}",
     "sass_exit_wait": "Compiling what was saved; Temiktli will close when done",
     "sass_compiled": "Compiled: {list}",
+    "spell_no_dictionaries": "⚠ Spell checker: there are no dictionaries. Put a Hunspell .aff and .dic pair in {path}",
+    "spell_no_language": "Spell checker: there is no “{lang}” dictionary; that text is not checked.",
+    "spell_damaged": "Spell checker: the “{lang}” dictionary is damaged and is not used. {detail}",
+    "spell_too_big": "Spell checker: the “{lang}” dictionary is too big and is not used.",
+    "spell_encoding": "Spell checker: the “{lang}” dictionary uses an unsupported encoding: {detail}",
+    "spell_unreadable": "Spell checker: could not read the “{lang}” dictionary: {detail}",
+    "spell_add_failed": "Spell checker: the word could not be saved: {detail}",
+    "spell_no_storage": "there is no data folder",
+    "spell_stale": "The text changed: nothing was corrected.",
     "sass_no_source": "⚠ Open a .scss, .sass or .less file to compile it",
     "sass_unused": "⚠ No style sheet uses {file}",
     "sass_dirty": "{file} is open with unsaved changes: it was not overwritten",
@@ -1322,6 +1343,7 @@
     "fix_issue": "Fix: {issue}",
     "page_props": "Page properties",
     "add_style_block": "Add style block",
+    "spell_fix": "Correct a word",
     "replace_in_site": "Replace in site",
     "link_css": "Link stylesheet: {file}",
     "add_script": "Add script: {file}",

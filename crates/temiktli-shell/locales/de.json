@@ -6,6 +6,12 @@
     "note": "Erste Übersetzung aus dem Spanischen, von einer deutschsprachigen Person zu prüfen. Platzhalter: {name}. Plural: schlüssel_one / schlüssel_other. Zeilenumbrüche in Dialogen werden als \\n geschrieben."
   },
 
+  "spell": {
+    "add": "Zum Wörterbuch hinzufügen",
+    "ignore": "Ignorieren",
+    "no_suggestions": "Keine Vorschläge"
+  },
+
   "app": {
     "name": "Temiktli",
     "window_title": "{file} — Temiktli",
@@ -739,6 +745,12 @@
     "eol_lf": "LF",
     "eol_cr": "CR",
     "review_on_save": "Seite beim Speichern prüfen",
+    "spell": "Rechtschreibprüfung",
+    "spell_title": "Unterstreicht falsch geschriebene Wörter im Code und auf der Seite.",
+    "spell_lang": "Sprache der Rechtschreibprüfung",
+    "spell_lang_page": "Die der Seite",
+    "spell_folder": "Wörterbuchordner öffnen",
+    "spell_none": "Keine Wörterbücher vorhanden. Legen Sie ein Hunspell-Paar aus .aff und .dic in diesen Ordner (zum Beispiel de_DE.aff und de_DE.dic).",
     "compile_on_save": "Sass und Less beim Speichern kompilieren",
     "code_font_size": "Schriftgröße",
     "tab_size": "Tabulatorbreite",
@@ -1030,6 +1042,15 @@
     "tool_window_failed": "⚠ Das Fenster konnte nicht geöffnet werden: {error}",
     "sass_exit_wait": "Gespeichertes wird kompiliert; Temiktli wird danach geschlossen",
     "sass_compiled": "Kompiliert: {list}",
+    "spell_no_dictionaries": "⚠ Rechtschreibprüfung: Es gibt keine Wörterbücher. Legen Sie ein Hunspell-Paar aus .aff und .dic in {path}",
+    "spell_no_language": "Rechtschreibprüfung: Es gibt kein Wörterbuch für „{lang}“; dieser Text wird nicht geprüft.",
+    "spell_damaged": "Rechtschreibprüfung: Das Wörterbuch „{lang}“ ist beschädigt und wird nicht verwendet. {detail}",
+    "spell_too_big": "Rechtschreibprüfung: Das Wörterbuch „{lang}“ ist zu groß und wird nicht verwendet.",
+    "spell_encoding": "Rechtschreibprüfung: Das Wörterbuch „{lang}“ verwendet eine nicht unterstützte Kodierung: {detail}",
+    "spell_unreadable": "Rechtschreibprüfung: Das Wörterbuch „{lang}“ konnte nicht gelesen werden: {detail}",
+    "spell_add_failed": "Rechtschreibprüfung: Das Wort konnte nicht gespeichert werden: {detail}",
+    "spell_no_storage": "es gibt keinen Datenordner",
+    "spell_stale": "Der Text hat sich geändert: Es wurde nichts korrigiert.",
     "sass_no_source": "⚠ Öffne eine .scss-, .sass- oder .less-Datei, um sie zu kompilieren",
     "sass_unused": "⚠ Kein Stylesheet verwendet {file}",
     "sass_dirty": "{file} ist mit nicht gespeicherten Änderungen geöffnet: nicht überschrieben",
@@ -1322,6 +1343,7 @@
     "fix_issue": "Beheben: {issue}",
     "page_props": "Seiteneigenschaften",
     "add_style_block": "Stilblock hinzufügen",
+    "spell_fix": "Ein Wort korrigieren",
     "replace_in_site": "In der Website ersetzen",
     "link_css": "Stylesheet verknüpfen: {file}",
     "add_script": "Skript hinzufügen: {file}",

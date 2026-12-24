@@ -6,6 +6,12 @@
     "note": "Tradução inicial a partir do espanhol, a rever por um falante nativo. Marcadores: {nome}. Plurais: chave_one / chave_other. As quebras de linha dos diálogos escrevem-se como \\n."
   },
 
+  "spell": {
+    "add": "Adicionar ao dicionário",
+    "ignore": "Ignorar",
+    "no_suggestions": "Sem sugestões"
+  },
+
   "app": {
     "name": "Temiktli",
     "window_title": "{file} — Temiktli",
@@ -739,6 +745,12 @@
     "eol_lf": "LF",
     "eol_cr": "CR",
     "review_on_save": "Revisar a página ao salvar",
+    "spell": "Corretor ortográfico",
+    "spell_title": "Sublinha as palavras mal escritas no código e na página.",
+    "spell_lang": "Idioma do corretor",
+    "spell_lang_page": "O da página",
+    "spell_folder": "Abrir a pasta de dicionários",
+    "spell_none": "Não há dicionários. Coloque nesta pasta um par Hunspell .aff e .dic (por exemplo pt_PT.aff e pt_PT.dic).",
     "compile_on_save": "Compilar Sass e Less ao guardar",
     "code_font_size": "Tamanho da fonte",
     "tab_size": "Tamanho da tabulação",
@@ -1030,6 +1042,15 @@
     "tool_window_failed": "⚠ Não foi possível abrir a janela: {error}",
     "sass_exit_wait": "Compilando o que foi salvo; o Temiktli fechará ao terminar",
     "sass_compiled": "Compilado: {list}",
+    "spell_no_dictionaries": "⚠ Corretor: não há dicionários. Coloque um par Hunspell .aff e .dic em {path}",
+    "spell_no_language": "Corretor: não há dicionário de «{lang}»; esse texto não é verificado.",
+    "spell_damaged": "Corretor: o dicionário «{lang}» está danificado e não é usado. {detail}",
+    "spell_too_big": "Corretor: o dicionário «{lang}» é demasiado grande e não é usado.",
+    "spell_encoding": "Corretor: o dicionário «{lang}» usa uma codificação não suportada: {detail}",
+    "spell_unreadable": "Corretor: não foi possível ler o dicionário «{lang}»: {detail}",
+    "spell_add_failed": "Corretor: não foi possível guardar a palavra: {detail}",
+    "spell_no_storage": "não há pasta de dados",
+    "spell_stale": "O texto mudou: não se corrigiu nada.",
     "sass_no_source": "⚠ Abra um ficheiro .scss, .sass ou .less para o compilar",
     "sass_unused": "⚠ Nenhuma folha de estilos usa {file}",
     "sass_dirty": "{file} está aberto com alterações por guardar: não foi substituído",
@@ -1322,6 +1343,7 @@
     "fix_issue": "Corrigir: {issue}",
     "page_props": "Propriedades da página",
     "add_style_block": "Adicionar bloco de estilo",
+    "spell_fix": "Corrigir uma palavra",
     "replace_in_site": "Substituir no site",
     "link_css": "Vincular folha: {file}",
     "add_script": "Adicionar script: {file}",

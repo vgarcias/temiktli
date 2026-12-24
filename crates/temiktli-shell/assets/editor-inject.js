@@ -314,7 +314,124 @@
     send({ type: 'Contrast', items, checked, skipped });
   }
 
+  // ---------- Corrector ortográfico ----------
+  // Se marca con CSS Custom Highlight API: son trozos de texto señalados aparte, sin tocar el DOM.
+  // Sin ella (WebKit antiguo) el lienzo no marca nada. Las palabras mal escritas las dice Rust; la
+  // página no pregunta nada, y con el botón derecho solo pide que se abran las sugerencias.
+  const SPELL_SKIP = 'script,style,code,pre,kbd,xmp,noscript,template,textarea,[translate="no" i],[data-tk-overlay]';
+  const canHighlight = () => !!(window.CSS && CSS.highlights && window.Highlight);
+  let spellOn = false;
+  let spellBad = new Set();
+  let spellHits = [];       // { range, node, at, word, lang }
+  let spellStyle = null;
+  let spellTimer = null;
+
+  const spellLang = (el) => {
+    const own = el.closest('[lang]');
+    if (!own || own === document.documentElement) return '';
+    return own.getAttribute('lang').trim() || 'und';
+  };
+  const spellKey = (lang, word) => lang + '\u0000' + word;
+  function textNodes(root) {
+    const walker = document.createTreeWalker(root, 4 /* SHOW_TEXT */);
+    const out = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement && !n.parentElement.closest(SPELL_SKIP)) out.push(n);
+    }
+    return out;
+  }
+  // Los textos a la vista, con medio alto de ventana de margen por cada lado.
+  function visibleTexts() {
+    if (!spellOn || !canHighlight() || !document.body) return [];
+    const seen = new Map();
+    const h = window.innerHeight;
+    return textNodes(document.body).filter((n) => {
+      const el = n.parentElement;
+      if (!seen.has(el)) {
+        const r = el.getBoundingClientRect();
+        seen.set(el, r.height > 0 && r.bottom >= -h / 2 && r.top <= h * 1.5);
+      }
+      return seen.get(el);
+    });
+  }
+
+  function paintSpell() {
+    clearTimeout(spellTimer);
+    spellHits = [];
+    if (!canHighlight()) return;
+    if (spellBad.size) {
+      for (const node of visibleTexts()) {
+        if (editing && editing.el.contains(node)) continue;
+        const lang = spellLang(node.parentElement);
+        for (const w of window.spellWords.words(node.data)) {
+          if (!spellBad.has(spellKey(lang, w.word))) continue;
+          const range = document.createRange();
+          range.setStart(node, w.start);
+          range.setEnd(node, w.end);
+          spellHits.push({ range, node, at: w.start, word: w.word, lang });
+        }
+      }
+    }
+    if (!spellHits.length) { CSS.highlights.delete('tk-spell'); return; }
+    if (!spellStyle || !spellStyle.isConnected) {
+      spellStyle = document.createElement('style');
+      spellStyle.setAttribute('data-tk-overlay', '');
+      spellStyle.textContent = '::highlight(tk-spell){text-decoration:underline wavy #d4351c;text-underline-offset:2px}';
+      document.documentElement.appendChild(spellStyle);
+    }
+    CSS.highlights.set('tk-spell', new Highlight(...spellHits.map((h) => h.range)));
+  }
+  const spellSoon = () => {
+    if (!spellOn) return;
+    clearTimeout(spellTimer);
+    spellTimer = setTimeout(paintSpell, 200);
+  };
+  window.addEventListener('scroll', spellSoon, { passive: true });
+  window.addEventListener('resize', spellSoon);
+
+  document.addEventListener('contextmenu', (e) => {
+    if (!spellOn || editing) return;
+    const inside = (r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    const hit = spellHits.find((h) => h.node.isConnected && [...h.range.getClientRects()].some(inside));
+    const owner = hit && hit.node.parentElement.closest('[data-tk-id]');
+    if (!owner) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // La enésima igual dentro del elemento: así la encuentra Rust en el código.
+    let nth = 0;
+    for (const node of textNodes(owner)) {
+      for (const w of window.spellWords.words(node.data)) {
+        if (node === hit.node && w.start >= hit.at) break;
+        if (w.word === hit.word) nth++;
+      }
+      if (node === hit.node) break;
+    }
+    send({ type: 'SpellPick', id: idOf(owner), word: hit.word, lang: hit.lang, nth, x: e.clientX, y: e.clientY });
+  }, true);
+
   window.__tk = {
+    spellSet(on) {
+      spellOn = !!on;
+      if (spellOn) return;
+      clearTimeout(spellTimer);
+      spellBad = new Set();
+      spellHits = [];
+      if (canHighlight()) CSS.highlights.delete('tk-spell');
+    },
+    // Las palabras a la vista, para que Rust diga cuáles están mal.
+    spellWords() {
+      const found = new Map();
+      for (const node of visibleTexts()) {
+        const lang = spellLang(node.parentElement);
+        for (const w of window.spellWords.words(node.data)) found.set(spellKey(lang, w.word), [lang, w.word]);
+      }
+      return { root: (document.documentElement.getAttribute('lang') || '').trim(), words: [...found.values()] };
+    },
+    spellMarks(bad) {
+      if (!spellOn) return;
+      spellBad = new Set(bad.map(([lang, word]) => spellKey(lang, word)));
+      paintSpell();
+    },
     // El acento cambió en Preferencias: lo ya dibujado lo toma sin recargar la página.
     setAccent(color) {
       window.__tkAccent = color || null;
@@ -347,6 +464,7 @@
       if (patches[p.type]) patches[p.type](p);
       ensureCanvasBackground(); // los cambios de estilo pueden añadir o quitar fondos
       highlight();
+      spellSoon();
     },
     // Trae el elemento a la vista si no se ve (la selección vino del código, no de un clic).
     reveal(id) {
@@ -565,7 +683,9 @@
   function startEdit(el) {
     // Lo que fija la plantilla no se edita aquí (Rust lo rechazaría igualmente).
     if (editing || !isTextOnly(el) || el.hasAttribute('data-tk-locked')) return;
-    editing = { el, original: el.textContent };
+    editing = { el, original: el.textContent, spell: el.getAttribute('spellcheck') };
+    // Con el corrector encendido no hay dos: el del navegador se apaga mientras se escribe.
+    if (spellOn) { el.setAttribute('spellcheck', 'false'); paintSpell(); }
     placeMark(); // oculta el cursor de inserción durante la edición
     el.contentEditable = 'plaintext-only';
     if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
@@ -594,7 +714,9 @@
     const { el } = editing;
     el.removeEventListener('input', noteDraft);
     el.removeAttribute('contenteditable');
+    if (editing.spell === null) el.removeAttribute('spellcheck'); else el.setAttribute('spellcheck', editing.spell);
     editing = null;
+    spellSoon();
   }
 
   function commitEdit() {

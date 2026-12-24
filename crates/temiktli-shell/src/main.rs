@@ -100,6 +100,8 @@ const SITEFILTER_JS: &str = include_str!("../assets/sitefilter.js");
 const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
 const FOLD_JS: &str = include_str!("../assets/fold.js");
 const CODEWIN_JS: &str = include_str!("../assets/codewin.js");
+/// Qué palabras revisa el corrector (`window.spellWords`), en la vista de código y en el lienzo.
+const SPELLWORDS_JS: &str = include_str!("../assets/spellwords.js");
 const DOMTREE_JS: &str = include_str!("../assets/domtree.js");
 /// Los campos por tipo de elemento de Propiedades (`window.propFields`).
 const PROPFIELDS_JS: &str = include_str!("../assets/propfields.js");
@@ -114,6 +116,7 @@ fn code_page(prefs: &Prefs) -> String {
         .replacen("/*CODEOPS_JS*/", CODEOPS_JS, 1)
         .replacen("/*FOLD_JS*/", FOLD_JS, 1)
         .replacen("/*CODEWIN_JS*/", CODEWIN_JS, 1)
+        .replacen("/*SPELLWORDS_JS*/", SPELLWORDS_JS, 1)
 }
 
 /// El script que deja las preferencias a mano de la vista de código antes de que se pinte.
@@ -282,7 +285,7 @@ fn prefs_window_json(prefs: &Prefs, storage: bool, language: &str, languages_dir
         .map(accent::accent_colors)
         .filter(|c| c.adjusted)
         .map(|c| serde_json::json!({ "light": c.light, "dark": c.dark }));
-    serde_json::json!({ "prefs": prefs, "storage": storage, "language": language, "languages_dir": languages_dir, "accent_colors": accent_colors })
+    serde_json::json!({ "prefs": prefs, "storage": storage, "language": language, "languages_dir": languages_dir, "accent_colors": accent_colors, "spell": spell::window_info() })
         .to_string()
 }
 
@@ -308,10 +311,12 @@ fn with_i18n(page: &str, prefs: &Prefs) -> String {
 /// El script del lienzo con sus (pocos) textos en el idioma activo y las reglas de teclas del
 /// zoom y de las teclas F.
 fn inject_js() -> String {
-    INJECT_JS
+    let script = INJECT_JS
         .replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1)
         .replacen("/*ZOOM_KEY*/null", ZOOM_KEY_JS, 1)
-        .replacen("/*FKEY*/null", FKEYS_JS, 1)
+        .replacen("/*FKEY*/null", FKEYS_JS, 1);
+    // El lector de palabras del corrector, delante. El `;` evita que su 'use strict' valga para todo.
+    format!(";{SPELLWORDS_JS}\n{script}")
 }
 
 
@@ -1667,6 +1672,7 @@ struct App {
     want_tools: Vec<&'static str>,
     /// Las compilaciones de Sass y Less en marcha.
     sass: sass::State,
+    spell: spell::State,
     /// Lo que enseña la ventana «Comparar».
     diff: compare::Compare,
     git: git::State,
@@ -5548,6 +5554,7 @@ impl App {
             FromWebview::CanvasScroll { v, y } => {
                 if *v == self.load_version && y.is_finite() {
                     self.page.canvas_scroll = *y;
+                    self.spell_canvas();
                 }
                 return;
             }
@@ -5615,11 +5622,13 @@ impl App {
                 self.page.locks = None;
                 // El documento nuevo nace con el acento con que se creó el lienzo: se le pone el de ahora.
                 eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
+                self.spell_loaded();
                 // Una revisión pedida justo antes de recargar se midió en el lienzo anterior.
                 if self.page.contrast.is_none() && self.review_counts().is_some() {
                     eval(&self.canvas, MEASURE_CONTRAST);
                 }
             }
+            FromWebview::SpellPick { id, word, lang, nth, x, y } => self.spell_pick(id, word, lang, nth, x, y),
             FromWebview::MenusReady => {
                 // Antes que la pantalla de inicio: lo que quedó de un cierre inesperado.
                 let start = std::mem::take(&mut self.start_pending);
@@ -6112,6 +6121,7 @@ impl App {
         self.push_code();
         self.push_state();
         self.expire_review();
+        self.spell_sync();
     }
 
     /// Pide al lienzo qué reglas CSS afectan al elemento seleccionado; la respuesta llega
@@ -6144,7 +6154,13 @@ impl App {
         let vis = (self.arrangement.canvas_visible(), self.code_open);
         let ui = self.prefs.ui_factor();
         let popup = self.open_menu.as_deref().map(|name| {
-            popup_px((size.width, size.height), window.scale_factor(), ui, name, self.menu_x, self.menu_dims)
+            let p = popup_px((size.width, size.height), window.scale_factor(), ui, name, self.menu_x, self.menu_dims);
+            // Las sugerencias salen donde se pulsó, sin salirse de la ventana.
+            if name != spell::MENU {
+                return p;
+            }
+            let (x, y) = self.spell.at;
+            (x.clamp(0, size.width.saturating_sub(p.2) as i32), y.clamp(0, size.height.saturating_sub(p.3) as i32), p.2, p.3)
         });
         // El aviso de la franja (ancho de prueba recortado) depende del ancho de prueba, que puede
         // cambiar sin que cambie el reparto.
@@ -7826,14 +7842,15 @@ pub(crate) mod tests {
     #[test]
     fn code_page_embeds_the_highlighter_without_breaking_out_of_its_script() {
         let page = code_page(&Prefs::default());
-        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/", "/*FOLD_JS*/", "/*CODEWIN_JS*/"] {
+        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/", "/*FOLD_JS*/", "/*CODEWIN_JS*/", "/*SPELLWORDS_JS*/"] {
             assert!(!page.contains(marker), "{marker} sin sustituir");
         }
         assert!(page.contains("root.highlightHtml") && page.contains("root.htmlComplete"));
         assert!(page.contains("root.htmlFind") && page.contains("root.codeOps") && page.contains("root.codeFold") && page.contains("root.codeWin"));
-        // Ocho bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado,
-        // líneas a la vista y lógica): cualquier otro cierre dentro del JS insertado rompería la página.
-        assert_eq!(page.matches("</script").count(), 8);
+        assert!(page.contains("root.spellWords") && inject_js().contains("root.spellWords"));
+        // Nueve bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado,
+        // líneas a la vista, corrector y lógica): otro cierre dentro del JS insertado rompería la página.
+        assert_eq!(page.matches("</script").count(), 9);
     }
 
     #[test]
@@ -11346,6 +11363,7 @@ fn run() -> wry::Result<()> {
         connections: Default::default(),
         recovery: recovery::Recovery::start(),
         sass: Default::default(),
+        spell: Default::default(),
         prefs_save_warned: false,
         pending_focus: None,
         zoom_save_due: None,

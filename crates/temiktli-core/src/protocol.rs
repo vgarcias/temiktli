@@ -15,6 +15,10 @@ pub enum FromWebview {
     /// mensaje más: lo envuelve quien lo recibe.
     #[serde(skip)]
     FromCanvas { v: u32, msg: Box<FromWebview> },
+    /// Botón derecho en el lienzo sobre una palabra marcada por el corrector: la `nth` (desde 0)
+    /// igual dentro del elemento `id`, con su punto en la vista. Solo pide abrir el menú de
+    /// sugerencias: no añade palabras ni cambia preferencias.
+    SpellPick { id: NodeId, word: String, lang: String, nth: u32, x: f64, y: f64 },
     /// Un webview terminó de cargar y pide el estado actual.
     Ready,
     /// La página del lienzo terminó de cargar (lo avisa el propio webview, no un script de la

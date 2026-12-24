@@ -22,6 +22,10 @@ pub struct Prefs {
     pub review_on_save: Option<bool>,
     /// Compilar Sass y Less cada vez que se guarda una hoja.
     pub compile_on_save: bool,
+    /// El corrector ortográfico, en el código y en el lienzo.
+    pub spell: bool,
+    /// El idioma del corrector (`"es"`, `"en_US"`…); vacío: el de la página.
+    pub spell_lang: String,
     pub code_font_size: u8,
     pub tab_size: u8,
     pub use_tabs: bool,
@@ -63,6 +67,8 @@ impl Default for Prefs {
             new_file_eol: None,
             review_on_save: None,
             compile_on_save: false,
+            spell: false,
+            spell_lang: String::new(),
             code_font_size: 13,
             tab_size: 2,
             use_tabs: false,
@@ -153,6 +159,13 @@ impl Prefs {
                 .map(str::to_string),
             review_on_save: opt_boolean(v, "review_on_save"),
             compile_on_save: boolean(v, "compile_on_save", d.compile_on_save),
+            spell: boolean(v, "spell", d.spell),
+            spell_lang: v
+                .get("spell_lang")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() <= 20 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .unwrap_or_default()
+                .to_string(),
             code_font_size: small(v, "code_font_size", 9..=24, d.code_font_size),
             tab_size: small(v, "tab_size", 1..=8, d.tab_size),
             use_tabs: boolean(v, "use_tabs", d.use_tabs),

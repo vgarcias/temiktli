@@ -249,6 +249,11 @@
   <div class="list" id="recovery-list"></div>
 </div>
 
+<!-- Sugerencias del corrector para una palabra del lienzo (`spell.rs`): la lista la manda Rust. -->
+<div class="menu compact" id="m-spell" hidden>
+  <div class="list" id="spell-list"></div>
+</div>
+
 <div class="menu compact" id="m-edit" hidden>
   <div class="list">
     <button class="item" data-msg="Copy" id="i-copy" data-i18n-title="menu.edit.copy_title"><span class="grow" data-i18n="menu.edit.copy"></span><kbd>Ctrl+C</kbd></button>
@@ -1629,7 +1634,7 @@
   })();
 
   // ---------- Abrir, medir y cerrar ----------
-  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help', 'start', 'recovery'];
+  const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help', 'start', 'recovery', 'spell'];
 
   // Los menús de órdenes miden lo que necesitan (con el submenú abierto, si lo hay) y se
   // lo dicen a Rust para que ajuste la ventana. Buscar y Revisión tienen tamaño fijo.
@@ -1692,7 +1697,26 @@
   }
   $('i-recover').addEventListener('click', () => send({ type: 'OpenMenu', name: 'recovery', x: 0 }));
 
+  // ---------- Corrector ----------
+  function renderSpell(data) {
+    const box = $('spell-list');
+    box.textContent = '';
+    box.setAttribute('aria-label', data.word);
+    const order = (op, more) => send({ type: 'Tool', tool: 'spell', msg: { op, ...more } });
+    const button = (label, run) => {
+      const b = el('button', { className: 'item' }, el('span', { className: 'grow', textContent: label }));
+      b.addEventListener('click', run);
+      return b;
+    };
+    data.list.forEach((word, index) => box.append(button(word, () => order('pick_fix', { index }))));
+    if (!data.list.length) box.append(el('div', { className: 'recovery-intro', textContent: t('spell.no_suggestions') }));
+    box.append(el('div', { className: 'rule' }),
+      button(t('spell.add'), () => order('pick_add')), button(t('spell.ignore'), () => order('pick_ignore')));
+    roles(box);
+  }
+
   window.__popup = {
+    spell: renderSpell,
     recovery: renderRecovery,
     open(name) {
       current = name;
