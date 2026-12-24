@@ -669,7 +669,7 @@ pub(crate) fn targets(root: &Path, saved: &Path, compile: &dyn Fn(&Path) -> Comp
 // ---------- Escribir el CSS ----------
 
 /// La huella de lo escrito (FNV-1a y tamaño): la misma en cualquier versión de Temiktli.
-fn fingerprint(bytes: &[u8]) -> String {
+pub(crate) fn fingerprint(bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
     format!("{}-{hash:016x}", bytes.len())
 }
@@ -704,7 +704,7 @@ impl Ledger {
 }
 
 /// Escribe `bytes` en `path` entero o nada: a un temporal y, completo, se renombra.
-fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(".temiktli-tmp");
     let tmp = PathBuf::from(tmp);
@@ -715,7 +715,7 @@ fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// Guarda lo que hay ahora en `css` antes de pisarlo: como el original y, si ese archivo ya tenía
 /// copia (de antes), en otra con la huella en el nombre.
-fn preserve(store: Option<&Path>, css: &Path, current: &[u8]) -> Result<(), String> {
+pub(crate) fn preserve(store: Option<&Path>, css: &Path, current: &[u8]) -> Result<(), String> {
     if backups::keep_original(store, css)?.is_some() {
         return Ok(());
     }

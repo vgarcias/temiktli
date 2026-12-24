@@ -1678,6 +1678,7 @@ struct App {
     git: git::State,
     /// Lo que está haciendo la ventana «Conexiones».
     connections: connections::State,
+    publish: publish::Publish,
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
     /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
     prefs_save_warned: bool,
@@ -11361,6 +11362,7 @@ fn run() -> wry::Result<()> {
         diff: Default::default(),
         git: Default::default(),
         connections: Default::default(),
+        publish: Default::default(),
         recovery: recovery::Recovery::start(),
         sass: Default::default(),
         spell: Default::default(),
