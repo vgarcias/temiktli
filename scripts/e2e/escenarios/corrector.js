@@ -97,6 +97,19 @@ module.exports = {
       ok('…y se deshace de una vez', await until(async () => (await codeText(s)) === before, 3000), await codeText(s));
       await sleep(1200);
 
+      // Con el ratón de verdad, sobre el subrayado.
+      await until(async () => (await inCode()) === BAD, 6000);
+      const spot = await s.code.evaluate(() => {
+        const r = [...document.querySelectorAll('#spc mark.sp')].find((m) => m.textContent === 'texot').getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      });
+      await s.code.mouse.click(spot.x, spot.y, { button: 'right' });
+      const real = await codeMenu();
+      ok('el botón derecho sobre el subrayado abre sus sugerencias', real && real.includes('texto'), JSON.stringify(real));
+      await s.code.keyboard.press('Escape');
+      await s.canvas.screenshot({ path: path.join(APP_DIR, '..', 'lienzo.png') });
+      await s.code.screenshot({ path: path.join(APP_DIR, '..', 'codigo.png') });
+
       // Desde el lienzo, con el archivo de CRLF y una entidad en el mismo párrafo.
       await until(async () => (await inCanvas()) === 'pruba texot', 6000);
       const list = await canvasRight('pruba');

@@ -1399,7 +1399,8 @@
   ta.addEventListener('contextmenu', (e) => {
     if (!spellOn()) return;
     const [a, b] = fullSel();
-    const mark = spellMarks.find((m) => m.start <= a && b <= m.end);
+    // El sistema puede haber seleccionado la palabra con el espacio que la sigue.
+    const mark = spellMarks.find((m) => m.start <= a && a <= m.end && b <= m.end + 1);
     if (!mark) return;
     e.preventDefault();
     let { clientX: x, clientY: y } = e;
