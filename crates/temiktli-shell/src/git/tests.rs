@@ -69,8 +69,13 @@ impl Lab {
     }
 
     fn commit(&self, site: &Path, message: &str) -> Outcome {
-        let fingerprint = self.ok(site, Op::Status).fingerprint;
-        self.op(site, Op::Commit { message: message.into(), fingerprint })
+        let s = self.ok(site, Op::Status);
+        self.op(site, Op::Commit { message: message.into(), fingerprint: s.fingerprint, accepted: s.commit_programs.key })
+    }
+
+    /// Enviar, habiendo aceptado lo que se enseña.
+    fn push(&self, site: &Path) -> Op {
+        Op::Push { accepted: self.ok(site, Op::Status).push_programs.key }
     }
 
     fn log(&self, at: &Path) -> String {
@@ -190,7 +195,7 @@ fn network_commands_of_the_repository_are_refused() {
     lab.sh(&at, &["config", "credential.helper", "!malo"]);
     let s = lab.ok(&at, Op::Status);
     assert_eq!(s.remotes, vec![("origin".to_string(), "https://127.0.0.1:9/r.git".to_string())]);
-    for op in [Op::Fetch, Op::Push] {
+    for op in [Op::Fetch, lab.push(&at)] {
         let why = lab.bad(&at, op);
         assert!(why.contains("core.sshcommand") && why.contains("credential.helper"), "{why}");
     }
@@ -228,7 +233,7 @@ fn files_are_staged_diffed_and_committed_as_seen() {
     // Cambió lo preparado después de verlo: no se confirma.
     let fingerprint = lab.ok(&at, Op::Status).fingerprint;
     lab.sh(&at, &["add", "--", "a b.txt"]);
-    let why = lab.bad(&at, Op::Commit { message: "m".into(), fingerprint });
+    let why = lab.bad(&at, Op::Commit { message: "m".into(), fingerprint, accepted: String::new() });
     assert_eq!(why, t("tool.git.index_changed"));
     assert!(lab.commit(&at, "  ").bad);
     let done = lab.commit(&at, "-m segundo\n\ncuerpo");
@@ -310,14 +315,14 @@ fn fetch_pull_and_push_never_force() {
     let a = lab.repo("a");
     lab.sh(&a, &["remote", "add", "origin", &bare.display().to_string()]);
     assert_eq!(lab.bad(&a, Op::Pull), t("tool.git.no_upstream"));
-    let s = lab.ok(&a, Op::Push);
+    let s = lab.ok(&a, lab.push(&a));
     assert_eq!((s.head.upstream.as_str(), s.head.ahead), ("origin/main", 0));
     let b = lab.dir.join("b");
     lab.sh(&lab.dir, &["clone", "-q", &bare.display().to_string(), "b"]);
     fs::write(b.join("index.html"), "de b\n").unwrap();
     lab.ok(&b, Op::Stage("index.html".into()));
     assert!(!lab.commit(&b, "de b").bad);
-    lab.ok(&b, Op::Push);
+    lab.ok(&b, lab.push(&b));
     // Lo que la configuración pida para forzar o para pisar ramas locales no se usa.
     lab.sh(&a, &["config", "remote.origin.push", "+refs/heads/main:refs/heads/main"]);
     lab.sh(&a, &["config", "remote.origin.fetch", "+refs/heads/*:refs/heads/*"]);
@@ -327,7 +332,7 @@ fn fetch_pull_and_push_never_force() {
     fs::write(a.join("a.txt"), "de a").unwrap();
     lab.ok(&a, Op::Stage("a.txt".into()));
     assert!(!lab.commit(&a, "de a").bad);
-    assert!(lab.bad(&a, Op::Push).starts_with(t!("tool.git.push_rejected", error = "").trim_end()));
+    assert!(lab.bad(&a, lab.push(&a)).starts_with(t!("tool.git.push_rejected", error = "").trim_end()));
     assert_eq!(lab.log(&bare), "de b\ninicio\n");
     // Se separaron: solo avance rápido.
     lab.bad(&a, Op::Pull);
@@ -408,5 +413,155 @@ fn every_text_of_the_window_is_in_the_catalog() {
     assert!(keys.len() > 50, "{}", keys.len());
     for key in keys {
         assert_ne!(t(key), format!("[{key}]"), "{key}");
+    }
+}
+
+/// Un repositorio dentro de otro trae su propia configuración: no se mira ni se prepara desde aquí.
+#[test]
+fn staging_never_enters_a_nested_repository() {
+    let lab = Lab::new("anidado");
+    let at = lab.repo("r");
+    let marker = lab.dir.join("ejecutado");
+    let sub = lab.repo("r/sub");
+    let head = lab.sh(&sub, &["rev-parse", "HEAD"]).trim().to_string();
+    lab.sh(&at, &["update-index", "--add", "--cacheinfo", &format!("160000,{head},sub")]);
+    lab.sh(&at, &["commit", "-q", "-m", "sub"]);
+    fs::write(sub.join(".gitattributes"), "* filter=y\n").unwrap();
+    lab.sh(&sub, &["config", "filter.y.clean", &format!("{}; cat", mark(&marker))]);
+    fs::write(sub.join("index.html"), "dos\n").unwrap();
+    fs::write(at.join("nuevo.html"), "nuevo").unwrap();
+    lab.repo("r/otro");
+    let _ = fs::remove_file(&marker);
+    let s = lab.ok(&at, Op::StageSite);
+    assert!(!marker.exists(), "se ejecutó el filtro del anidado");
+    assert_eq!(file(&s, "nuevo.html").staged, 'A');
+    assert!(s.files.iter().all(|f| f.staged == '.' || f.path == "nuevo.html"), "{:?}", s.files);
+    // Con otro commit dentro sale en la lista, pero no se prepara; el que no está seguido, tampoco.
+    lab.sh(&sub, &["config", "--unset", "filter.y.clean"]);
+    lab.sh(&sub, &["commit", "-q", "-am", "otro"]);
+    lab.bad(&at, Op::Stage("sub".into()));
+    lab.bad(&at, Op::Stage("otro/".into()));
+    assert!(!marker.exists());
+}
+
+/// Una configuración que solo vale en otra rama también se apaga al llegar a ella.
+#[test]
+fn settings_that_wake_up_in_another_branch_run_nothing() {
+    let lab = Lab::new("onbranch");
+    let at = lab.repo("r");
+    let marker = lab.dir.join("ejecutado");
+    fs::write(at.join(".gitattributes"), "*.html filter=x\n").unwrap();
+    lab.sh(&at, &["add", "-A"]);
+    lab.sh(&at, &["commit", "-q", "-m", "atributos"]);
+    lab.sh(&at, &["branch", "otra"]);
+    fs::write(at.join(".git/malo"), format!("[filter \"x\"]\n\tclean = \"{}; cat\"\n", mark(&marker))).unwrap();
+    lab.sh(&at, &["config", "includeIf.onbranch:otra.path", "malo"]);
+    // Mismo tamaño y otra fecha: obliga a releer el contenido.
+    fs::write(at.join("index.html"), "dos\n").unwrap();
+    let s = lab.ok(&at, Op::Switch("otra".into()));
+    assert!(!marker.exists(), "se ejecutó el filtro de la otra rama");
+    assert!(s.own.iter().any(|k| k == "filter.x.clean"), "{:?}", s.own);
+}
+
+/// Los programas que trae la carpeta no se ejecutan sin haberlos enseñado y aceptado.
+#[test]
+fn hooks_run_only_once_accepted_as_seen() {
+    for local_path in [false, true] {
+        let lab = Lab::new(if local_path { "hooks-ruta" } else { "hooks-ajenos" });
+        let at = lab.repo("r");
+        let marker = lab.dir.join("ejecutado");
+        let hook = at.join(if local_path { "h/pre-commit" } else { ".git/hooks/pre-commit" });
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, format!("#!/bin/sh\n{}\n", mark(&marker))).unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        if local_path {
+            lab.sh(&at, &["config", "core.hooksPath", "h"]);
+        }
+        fs::write(at.join("x"), "x").unwrap();
+        let s = lab.ok(&at, Op::Stage("x".into()));
+        let fingerprint = s.fingerprint.clone();
+        let commit = |accepted: &str| Op::Commit { message: "m".into(), fingerprint: fingerprint.clone(), accepted: accepted.into() };
+        lab.bad(&at, commit(""));
+        assert!(!marker.exists(), "se ejecutó sin preguntar");
+        assert!(s.commit_programs.list[0].ends_with("pre-commit"), "{:?}", s.commit_programs);
+        // Cambió después de enseñarlo: lo aceptado ya no vale.
+        fs::write(&hook, format!("#!/bin/sh\n{}\n# otro\n", mark(&marker))).unwrap();
+        assert_eq!(lab.bad(&at, commit(&s.commit_programs.key)), t("tool.git.changed"));
+        assert!(!marker.exists(), "se ejecutó otro programa");
+        assert!(!lab.commit(&at, "m").bad && marker.exists());
+        // Los que el usuario tiene en su configuración, con ruta completa, no se preguntan.
+        let users = lab.dir.join("mios").display().to_string().replace('\\', "/");
+        lab.sh(&at, &["config", "--global", "core.hooksPath", &users]);
+        if !local_path {
+            assert_eq!(lab.ok(&at, Op::Status).commit_programs, Programs::default());
+        }
+    }
+}
+
+/// Enviar a una carpeta ejecuta los hooks de allí: también se enseña.
+#[test]
+fn pushing_to_a_folder_is_shown_first() {
+    let lab = Lab::new("carpeta");
+    let at = lab.repo("r");
+    let bare = lab.dir.join("remoto.git");
+    fs::create_dir_all(&bare).unwrap();
+    lab.sh(&bare, &["init", "-q", "--bare"]);
+    lab.sh(&at, &["remote", "add", "origin", "../remoto.git"]);
+    assert_eq!(lab.ok(&at, Op::Status).push_programs.list, ["../remoto.git"]);
+    assert_eq!(lab.bad(&at, Op::Push { accepted: String::new() }), t("tool.git.changed"));
+    lab.ok(&at, lab.push(&at));
+    for (url, folder) in [
+        ("https://x.org/r.git", false), ("ssh://x.org/r.git", false), ("ana@x.org:r.git", false), ("x.org:r.git", false),
+        ("file:///r.git", true), ("C:\\r.git", true), ("C:/r.git", true), ("/r.git", true), ("./a:b.git", true), ("r.git", true),
+    ] {
+        assert_eq!(is_folder(url), folder, "{url}");
+    }
+}
+
+/// Un proxy, un certificado o un guardado de contraseñas que ponga el repositorio no vale.
+#[test]
+fn network_settings_that_could_leak_credentials_are_refused() {
+    let lab = Lab::new("fuga");
+    let at = lab.repo("r");
+    lab.sh(&at, &["remote", "add", "origin", "https://127.0.0.1:9/r.git"]);
+    for (key, value) in [
+        ("http.proxy", "http://127.0.0.1:9"),
+        ("http.https://127.0.0.1:9/.sslVerify", "false"),
+        ("http.sslCAInfo", "ca.pem"),
+        ("remote.origin.proxy", "http://127.0.0.1:9"),
+        ("credential.helper", "store"),
+    ] {
+        lab.sh(&at, &["config", key, value]);
+        for op in [Op::Fetch, Op::Pull] {
+            assert_eq!(lab.bad(&at, op), t!("tool.git.own_commands", keys = lab.ok(&at, Op::Status).own.join(", ")), "{key}");
+        }
+        lab.sh(&at, &["config", "--unset", key]);
+    }
+    // En la del usuario sí valen.
+    lab.sh(&at, &["config", "--global", "http.proxy", "http://127.0.0.1:9"]);
+    assert!(lab.ok(&at, Op::Status).own.is_empty());
+}
+
+/// Lo ignorado aquí y seguido en la otra rama no se pisa: no está en ninguna copia.
+#[test]
+fn ignored_files_are_never_overwritten() {
+    let lab = Lab::new("ignorado");
+    let at = lab.repo("r");
+    let bare = lab.dir.join("remoto.git");
+    lab.sh(&lab.dir, &["init", "-q", "--bare", "remoto.git"]);
+    lab.sh(&at, &["remote", "add", "origin", &bare.display().to_string()]);
+    lab.sh(&at, &["push", "-q", "-u", "origin", "main"]);
+    lab.sh(&at, &["switch", "-q", "-c", "otra"]);
+    fs::write(at.join("config.php"), "del repositorio").unwrap();
+    lab.sh(&at, &["add", "-A"]);
+    lab.sh(&at, &["commit", "-q", "-m", "config"]);
+    lab.sh(&at, &["push", "-q", "origin", "otra:main"]);
+    lab.sh(&at, &["switch", "-q", "main"]);
+    fs::write(at.join(".git/info/exclude"), "config.php\n").unwrap();
+    fs::write(at.join("config.php"), "mis datos").unwrap();
+    for op in [Op::Switch("otra".into()), Op::Pull] {
+        let why = lab.bad(&at, op.clone());
+        assert_eq!(fs::read_to_string(at.join("config.php")).unwrap(), "mis datos", "{op:?}: {why}");
     }
 }

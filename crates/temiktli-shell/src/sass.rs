@@ -815,6 +815,10 @@ impl State {
         hold
     }
 
+    pub(crate) fn busy(&self) -> bool {
+        self.active > 0
+    }
+
     /// ¿Se estaba esperando para salir y ya acabó todo?
     pub(crate) fn take_exit(&mut self) -> bool {
         self.active == 0 && std::mem::take(&mut self.leaving)

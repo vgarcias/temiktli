@@ -11398,7 +11398,7 @@ fn run() -> wry::Result<()> {
             Event::UserEvent(msg) => {
                 app.handle(msg);
                 app.recovery.note(Instant::now());
-                if app.sass.take_exit() && app.confirm_discard() && !app.sass.hold_exit() {
+                if app.take_exit() && app.confirm_discard() && !app.hold_exit() {
                     app.leave();
                     *flow = ControlFlow::Exit;
                     return;
@@ -11448,10 +11448,12 @@ fn run() -> wry::Result<()> {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 let mut leaving = false;
                 if !app.confirm_discard() {
-                    app.sass.take_exit();
-                } else if app.sass.hold_exit() {
-                    // Lo recién guardado se está compilando: se sale al acabar (`take_exit`).
-                    app.status = t("status.sass_exit_wait");
+                    app.take_exit();
+                } else if app.hold_exit() {
+                    // Lo recién guardado se está compilando, o se está subiendo un archivo: se sale
+                    // al acabar (`take_exit`).
+                    let why = if app.publish.syncing() { "status.publish_exit_wait" } else { "status.sass_exit_wait" };
+                    app.status = t(why);
                     app.status_seq += 1;
                 } else {
                     leaving = true;

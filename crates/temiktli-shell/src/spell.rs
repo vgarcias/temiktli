@@ -326,8 +326,8 @@ fn note_text(note: &Value) -> String {
 }
 
 /// El JS que reescribe una palabra en `source`: usa el mismo lector que las marcas.
-fn fix_js(source: &str, offset: usize, word: &str, nth: u32, next: &str) -> String {
-    let args = json!([source, offset, word, nth, next]);
+fn fix_js(source: &str, [from, to]: [usize; 2], word: &str, nth: u32, next: &str) -> String {
+    let args = json!([source, from, to, word, nth, next]);
     format!("window.__spellFix ? window.__spellFix(...{args}) : null")
 }
 
@@ -528,12 +528,12 @@ impl App {
         }
         let Some(next) = pick.list.get(index) else { return };
         let source = self.page.doc.to_saved_html().html;
-        let Some(tag) = self.page.doc.source_index(&source).and_then(|ix| ix.tag_range(pick.id)) else {
+        let Some(tag) = self.page.doc.source_index(&source).and_then(|ix| ix.outer_range(pick.id)) else {
             self.status = t("status.spell_stale");
             return;
         };
-        let offset = source[..tag.start].encode_utf16().count();
-        let js = fix_js(&source, offset, &pick.word, pick.nth, next);
+        let units = |at: usize| source[..at].encode_utf16().count();
+        let js = fix_js(&source, [units(tag.start), units(tag.end)], &pick.word, pick.nth, next);
         self.spell.run += 1;
         let (run, proxy) = (self.spell.run, self.proxy.clone());
         let _ = self.code.evaluate_script_with_callback(&js, move |found| {

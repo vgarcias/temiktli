@@ -53,7 +53,8 @@
 
   // Direcciones, correos y dominios sueltos: se tapan antes de partir en palabras.
   const ADDRESS = /(?:\b(?:https?|ftp|file):\/\/|\bmailto:|\bwww\.)[^\s"'<>]+|[^\s"'<>()@]+@[^\s"'<>()@]+\.[^\s"'<>()@]+|(?<![\p{L}\p{N}])[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|org|net|edu|gov|info|io|es|mx|de|fr|it|pl|pt|uk)(?![\p{L}\p{N}])(?:\/[^\s"'<>]*)?/giu;
-  const WORD = /[\p{L}\p{M}\p{N}_­]+(?:['’.·-][\p{L}\p{M}\p{N}_­]+)*/gu;
+  // No empieza por una marca suelta: el selector de un emoji (❤️) no es parte de la palabra.
+  const WORD = /[\p{L}\p{N}_][\p{L}\p{M}\p{N}_­]*(?:['’.·-][\p{L}\p{M}\p{N}_­]+)*/gu;
 
   // Las palabras de un texto ya leído (sin etiquetas): [{ start, end, word }], sobre `text`.
   function words(text) {
@@ -225,13 +226,13 @@
 
   const scan = (src, from = 0, to = src.length) => { const s = session(); s.update(src); return s.words(from, to); };
 
-  // La aparición número `nth` (desde 0) de `word` en el texto que sigue a la etiqueta de `from`.
-  function locate(src, from, word, nth) {
+  // La aparición número `nth` (desde 0) de `word` en el texto del elemento que va de `from` a `to`.
+  function locate(src, from, word, nth, to = src.length) {
     let seen = 0;
     const st = { pos: 0, stack: [], rootLang: '' };
     let found = null;
-    const emit = (w) => { if (!found && !w.attr && w.start >= from && w.word === word && seen++ === nth) found = w; };
-    while (!found && st.pos < src.length) step(src, st, emit);
+    const emit = (w) => { if (!found && !w.attr && w.start >= from && w.end <= to && w.word === word && seen++ === nth) found = w; };
+    while (!found && st.pos < Math.min(to, src.length)) step(src, st, emit);
     return found && { start: found.start, end: found.end };
   }
 

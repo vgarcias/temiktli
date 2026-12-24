@@ -7,7 +7,9 @@
 //! `core.sshCommand`, ayudantes de credenciales…): saltárselas guardaría otra cosa (un filtro de
 //! cifrado) y ejecutarlas sería fiarse de la carpeta. Los filtros y ayudantes de la configuración
 //! del usuario valen, y los de Git LFS tal como los escribe su instalador. Los hooks de **commit y
-//! de envío** son del usuario y sí corren; los demás (cambiar de rama, integrar, índice), no.
+//! de envío** corren, pero los que vienen con la carpeta se enseñan antes y hay que aceptarlos
+//! (`programs`); los demás (cambiar de rama, integrar, índice), no corren nunca. En un repositorio
+//! anidado no se entra, y la configuración se relee tras cada orden: puede depender de la rama.
 //!
 //! El ejecutable se busca solo en el `PATH` (entradas absolutas y fuera del sitio), nunca en la
 //! carpeta actual. Sin intérprete de órdenes; las rutas van tras `--` y se toman al pie de la letra.
@@ -25,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const QUERY: Duration = Duration::from_secs(60);
-/// Commit (con sus hooks) y red.
+/// Commit (con sus hooks), red y lo que escribe archivos: cortarlo dejaría la carpeta a medias.
 const LONG: Duration = Duration::from_secs(600);
 /// De cada salida, como mucho.
 const MAX_OUTPUT: usize = 32 << 20;
@@ -344,7 +346,12 @@ fn own_commands(config: &[Setting]) -> Own {
             ("gpg", "program") | ("gpg", "defaultkeycommand") => &mut own.sign,
             ("core", "sshcommand" | "askpass" | "gitproxy" | "alternaterefscommand") => &mut own.network,
             ("remote", "uploadpack" | "receivepack" | "vcs") => &mut own.network,
-            ("credential", "helper") if !plain_helper => &mut own.network,
+            // `store` guardaría la contraseña en un archivo sin cifrar.
+            ("credential", "helper") if !plain_helper || value == "store" => &mut own.network,
+            // Por aquí se podría leer lo que se manda al servidor.
+            ("http", "sslverify") if !matches!(value.to_ascii_lowercase().as_str(), "true" | "yes" | "on" | "1") => &mut own.network,
+            ("http", "proxy" | "sslcainfo" | "sslcapath" | "proxysslcainfo" | "curloptresolve" | "cookiefile" | "savecookies") => &mut own.network,
+            ("remote", "proxy") => &mut own.network,
             _ => continue,
         };
         list.push(key.to_string());
@@ -411,10 +418,22 @@ impl Repo {
         if !canonical(site)?.starts_with(canonical(&top)?) {
             return Err(say("tool.git.elsewhere"));
         }
-        let config = parse_config(&git.run(&top, &base, &["config", "-z", "--show-scope", "--list"], QUERY)?.checked()?.stdout);
-        let mut safe = base;
-        safe.extend(neutralize(&config));
-        Ok(Repo { git, top, gitdir, prefix, config, safe })
+        Repo { git, top, gitdir, prefix, config: Vec::new(), safe: Vec::new() }.reread()
+    }
+
+    /// Con la configuración de ahora: la que vale en una rama puede no valer en otra.
+    fn reread(mut self) -> Result<Repo, Fail> {
+        let mut safe = base_config();
+        self.config = parse_config(&self.git.run(&self.top, &safe, &["config", "-z", "--show-scope", "--list"], QUERY)?.checked()?.stdout);
+        safe.extend(neutralize(&self.config));
+        self.safe = safe;
+        Ok(self)
+    }
+
+    /// Los repositorios anidados que ya están en el índice.
+    fn gitlinks(&self) -> Result<Vec<String>, Fail> {
+        let out = self.run(&["ls-files", "-s", "-z"], QUERY)?.checked()?.out();
+        Ok(out.split('\0').filter(|r| r.starts_with("160000 ")).filter_map(|r| r.split_once('\t')).map(|(_, p)| p.to_string()).collect())
     }
 
     /// Una orden sin hooks.
@@ -462,6 +481,59 @@ impl Repo {
     }
 }
 
+// ---------- Los programas de la carpeta ----------
+
+/// Lo que ejecutaría una orden y viene con la carpeta: qué enseñar y la huella de lo enseñado.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+struct Programs {
+    list: Vec<String>,
+    /// Vacía si no hay ninguno.
+    key: String,
+}
+
+/// ¿Es `url` una carpeta, y no un servidor?
+fn is_folder(url: &str) -> bool {
+    match url.split_once(':') {
+        Some((scheme, rest)) if rest.starts_with("//") => scheme.eq_ignore_ascii_case("file"),
+        // `servidor:ruta`, salvo la letra de una unidad.
+        Some((host, _)) => host.len() == 1 || host.contains(['/', '\\']),
+        None => true,
+    }
+}
+
+/// Los hooks de la carpeta que correrían al confirmar o al enviar. Al enviar a otra carpeta corren
+/// también los de allí. Los que el usuario tiene en su propia configuración no se cuentan.
+fn programs(repo: &Repo, push: bool) -> Result<Programs, Fail> {
+    use std::hash::{Hash, Hasher};
+    let mut list = Vec::new();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let users = repo.config.iter().rev().find(|s| s.key == "core.hookspath");
+    if !users.is_some_and(|s| !s.local() && (s.value.starts_with('~') || Path::new(&s.value).is_absolute())) {
+        let dir = repo.git.run(&repo.top, &base_config(), &["rev-parse", "--git-path", "hooks"], QUERY)?.checked()?.out();
+        let dir = repo.top.join(dir.trim_end_matches('\n'));
+        let names: &[&str] = if push {
+            &["pre-push", "reference-transaction"]
+        } else {
+            &["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "post-index-change", "reference-transaction"]
+        };
+        for path in names.iter().flat_map(|n| [dir.join(n), dir.join(format!("{n}.exe"))]) {
+            if path.symlink_metadata().is_ok() {
+                list.push(path.display().to_string());
+                (path.to_string_lossy(), std::fs::read(&path).ok()).hash(&mut h);
+            }
+        }
+    }
+    if push && let Ok((_, remote, _, _)) = push_target(repo) {
+        let urls = repo.run(&["remote", "get-url", "--push", "--all", "--", &remote], QUERY)?.checked()?.out();
+        for url in urls.lines().filter(|u| is_folder(u)) {
+            list.push(scrub(url));
+            url.hash(&mut h);
+        }
+    }
+    let key = if list.is_empty() { String::new() } else { format!("{:x}", h.finish()) };
+    Ok(Programs { list, key })
+}
+
 // ---------- El estado ----------
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -504,6 +576,8 @@ struct Snapshot {
     merging: bool,
     /// Órdenes propias del repositorio que impiden escribir.
     own: Vec<String>,
+    commit_programs: Programs,
+    push_programs: Programs,
 }
 
 fn parse_status(out: &[u8], prefix: &str) -> (Head, Vec<Entry>) {
@@ -584,6 +658,8 @@ fn snapshot(repo: &Repo) -> Result<Snapshot, Fail> {
         fingerprint: repo.fingerprint()?,
         merging: repo.gitdir.join("MERGE_HEAD").is_file(),
         own: [own.content, own.sign, own.network].concat(),
+        commit_programs: programs(repo, false)?,
+        push_programs: programs(repo, true)?,
     })
 }
 
@@ -598,12 +674,13 @@ enum Op {
     StageSite,
     Unstage(String),
     Discard(String),
-    Commit { message: String, fingerprint: String },
+    Commit { message: String, fingerprint: String, accepted: String },
     Switch(String),
     Create(String),
     Fetch,
     Pull,
-    Push,
+    /// `accepted`: la huella de los programas que se enseñaron (`Programs::key`).
+    Push { accepted: String },
 }
 
 impl Op {
@@ -727,7 +804,7 @@ fn discard(repo: &Repo, path: &str, store: Option<&Path>, trash: &dyn Trash) -> 
         return Ok(t!("tool.git.trashed", file = path));
     }
     let copy = if meta.is_some() { Some(keep_copy(store, &abs, path)?) } else { None };
-    repo.run(&["checkout", "-q", "--", path], QUERY)?.checked()?;
+    repo.run(&["checkout", "-q", "--", path], LONG)?.checked()?;
     Ok(match copy {
         Some(copy) => t!("tool.git.discarded", file = path, copy = copy.display()),
         None => t!("tool.git.restored", file = path),
@@ -762,6 +839,20 @@ fn default_remote(remotes: &[String]) -> Option<&str> {
     remotes.iter().find(|r| *r == "origin").or_else(|| if remotes.len() == 1 { remotes.first() } else { None }).map(String::as_str)
 }
 
+/// La rama, el remoto y la rama de allí a la que se enviaría, y si es la primera vez.
+fn push_target(repo: &Repo) -> Result<(String, String, String, bool), Fail> {
+    let (branch, up) = upstream(repo)?;
+    let new = up.is_none();
+    let (remote, there) = match up {
+        Some(up) => up,
+        None => {
+            let remotes = repo.remotes()?;
+            (default_remote(&remotes).ok_or_else(|| say("tool.git.no_remote"))?.to_string(), branch.clone())
+        }
+    };
+    Ok((branch, remote, there, new))
+}
+
 fn fetch(repo: &Repo, remote: &str) -> Result<(), Fail> {
     // La referencia va escrita y `--refmap=` apaga las del repositorio, que podrían pisar ramas.
     let spec = format!("+refs/heads/*:refs/remotes/{remote}/*");
@@ -779,16 +870,29 @@ fn perform(repo: &Repo, op: &Op, store: Option<&Path>, trash: &dyn Trash, out: &
         Op::Stage(path) => {
             repo.allow(true, false, false)?;
             listed(repo, path)?;
+            if path.ends_with('/') || repo.gitlinks()?.contains(path) || repo.top.join(path).join(".git").exists() {
+                return Err(say("tool.git.nested"));
+            }
             repo.run(&["add", "-A", "--", path], QUERY)?.checked()?;
             t!("tool.git.staged_file", file = path)
         }
         Op::StageSite => {
             repo.allow(true, false, false)?;
-            let under = if repo.prefix.is_empty() { "." } else { repo.prefix.as_str() };
-            if status(repo)?.1.iter().any(|f| f.inside && f.conflict) {
+            let files = status(repo)?.1;
+            if files.iter().any(|f| f.inside && f.conflict) {
                 return Err(say("tool.git.conflicts"));
             }
-            repo.run(&["add", "-A", "--", under], QUERY)?.checked()?;
+            // Los repositorios anidados se saltan: prepararlos los miraría con su configuración.
+            let mut nested = repo.gitlinks()?;
+            nested.extend(files.iter().filter(|f| f.untracked).filter_map(|f| f.path.strip_suffix('/')).map(str::to_string));
+            if nested.iter().any(|p| p.contains(char::REPLACEMENT_CHARACTER)) {
+                return Err(say("tool.git.nested"));
+            }
+            let under = if repo.prefix.is_empty() { ".".to_string() } else { format!(":(literal){}", repo.prefix) };
+            let skip: Vec<String> = nested.iter().map(|p| format!(":(exclude,literal){p}")).collect();
+            let mut args = vec!["--no-literal-pathspecs", "add", "-A", "--", &under];
+            args.extend(skip.iter().map(String::as_str));
+            repo.run(&args, QUERY)?.checked()?;
             t("tool.git.staged_site")
         }
         Op::Unstage(path) => {
@@ -797,7 +901,7 @@ fn perform(repo: &Repo, op: &Op, store: Option<&Path>, trash: &dyn Trash, out: &
             t!("tool.git.unstaged_file", file = path)
         }
         Op::Discard(path) => discard(repo, path, store, trash)?,
-        Op::Commit { message, fingerprint } => {
+        Op::Commit { message, fingerprint, accepted } => {
             repo.allow(true, true, false)?;
             if message.trim().is_empty() || message.len() > MAX_MESSAGE || message.contains('\0') {
                 return Err(say("tool.git.need_message"));
@@ -815,6 +919,9 @@ fn perform(repo: &Repo, op: &Op, store: Option<&Path>, trash: &dyn Trash, out: &
             if !repo.run(&["var", "GIT_AUTHOR_IDENT"], QUERY)?.ok || !repo.run(&["var", "GIT_COMMITTER_IDENT"], QUERY)?.ok {
                 return Err(say("tool.git.no_identity"));
             }
+            if programs(repo, false)?.key != *accepted {
+                return Err(say("tool.git.changed"));
+            }
             repo.run_hooked(&["commit", "-q", "-m", message], &[])?.checked()?;
             out.committed = true;
             t("tool.git.committed")
@@ -825,7 +932,7 @@ fn perform(repo: &Repo, op: &Op, store: Option<&Path>, trash: &dyn Trash, out: &
             if !repo.run(&["rev-parse", "-q", "--verify", &format!("refs/heads/{name}")], QUERY)?.ok {
                 return Err(say("tool.git.changed"));
             }
-            let done = repo.run(&["switch", "-q", "--no-guess", name], QUERY)?;
+            let done = repo.run(&["switch", "-q", "--no-guess", "--no-overwrite-ignore", name], LONG)?;
             if !done.ok {
                 return Err(Fail::Say(t!("tool.git.switch_refused", error = done.err())));
             }
@@ -834,7 +941,7 @@ fn perform(repo: &Repo, op: &Op, store: Option<&Path>, trash: &dyn Trash, out: &
         Op::Create(name) => {
             repo.allow(true, false, false)?;
             branch_name(repo, name)?;
-            repo.run(&["switch", "-q", "-c", name], QUERY)?.checked()?;
+            repo.run(&["switch", "-q", "-c", name], LONG)?.checked()?;
             t!("tool.git.created", branch = name)
         }
         Op::Fetch => {
@@ -857,23 +964,18 @@ fn perform(repo: &Repo, op: &Op, store: Option<&Path>, trash: &dyn Trash, out: &
             if status(repo)?.1.iter().any(|f| f.conflict) {
                 return Err(say("tool.git.conflicts"));
             }
-            let done = repo.run(&["merge", "-q", "--ff-only", "--no-autostash", &there], QUERY)?;
+            let done = repo.run(&["merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", &there], LONG)?;
             if !done.ok {
                 return Err(Fail::Say(t!("tool.git.pull_refused", error = done.err())));
             }
             t("tool.git.pulled")
         }
-        Op::Push => {
+        Op::Push { accepted } => {
             repo.allow(true, true, true)?;
-            let (branch, up) = upstream(repo)?;
-            let new = up.is_none();
-            let (remote, there) = match up {
-                Some(up) => up,
-                None => {
-                    let remotes = repo.remotes()?;
-                    (default_remote(&remotes).ok_or_else(|| say("tool.git.no_remote"))?.to_string(), branch.clone())
-                }
-            };
+            let (branch, remote, there, new) = push_target(repo)?;
+            if programs(repo, true)?.key != *accepted {
+                return Err(say("tool.git.changed"));
+            }
             // Con la referencia escrita y sin «+», nada de la configuración puede forzar el envío.
             let spec = format!("refs/heads/{branch}:refs/heads/{there}");
             let mut args = vec!["push"];
@@ -913,7 +1015,7 @@ fn run_op(git: Git, site: &Path, op: &Op, store: Option<&Path>, trash: &dyn Tras
     }
     // Aunque se cancele la orden, el estado se vuelve a mirar.
     let repo = Repo { git: Git { cancel: Arc::default(), ..repo.git.clone() }, ..repo };
-    match snapshot(&repo) {
+    match repo.reread().and_then(|repo| snapshot(&repo)) {
         Ok(s) => out.snapshot = Some(s),
         Err(e) => {
             out.notice = e.text();
@@ -938,6 +1040,8 @@ pub(crate) struct State {
     /// El sitio de lo que se enseña (o se está pidiendo).
     site: Option<PathBuf>,
     snapshot: Option<Snapshot>,
+    /// Los programas de carpetas aceptados en esta sesión, por su huella.
+    accepted: std::collections::HashSet<String>,
     notice: String,
     bad: bool,
     /// Se acaba de confirmar: la página vacía el mensaje.
@@ -961,14 +1065,17 @@ impl App {
             Some("unstage") => Op::Unstage(text("path")),
             Some("discard") => Op::Discard(text("path")),
             Some("commit") => {
-                let fingerprint = self.git.snapshot.as_ref().map(|s| s.fingerprint.clone()).unwrap_or_default();
-                Op::Commit { message: text("message"), fingerprint }
+                let Some(s) = &self.git.snapshot else { return };
+                Op::Commit { message: text("message"), fingerprint: s.fingerprint.clone(), accepted: s.commit_programs.key.clone() }
             }
             Some("switch") => Op::Switch(text("branch")),
             Some("create") => Op::Create(text("branch")),
             Some("fetch") => Op::Fetch,
             Some("pull") => Op::Pull,
-            Some("push") => Op::Push,
+            Some("push") => {
+                let Some(s) = &self.git.snapshot else { return };
+                Op::Push { accepted: s.push_programs.key.clone() }
+            }
             Some("cancel") => {
                 if let Some(job) = &self.git.job {
                     job.cancel.store(true, Ordering::SeqCst);
@@ -1018,13 +1125,30 @@ impl App {
                 }
                 (!outside.is_empty()).then(|| t!("tool.git.ask_outside", count = outside.len(), list = list))
             }
-            Op::Push if s.head.upstream.is_empty() => {
+            Op::Push { .. } if s.head.upstream.is_empty() => {
                 let names: Vec<String> = s.remotes.iter().map(|(n, _)| n.clone()).collect();
                 default_remote(&names).map(|r| t!("tool.git.ask_publish", branch = s.head.branch, remote = r))
             }
             _ => None,
         };
-        let Some(text) = text else { return true };
+        let none = Programs::default();
+        let programs = match op {
+            Op::Commit { .. } => &s.commit_programs,
+            Op::Push { .. } => &s.push_programs,
+            _ => &none,
+        }
+        .clone();
+        let ask = !programs.list.is_empty() && !self.git.accepted.contains(&programs.key);
+        if ask && !self.git_ask(t!("tool.git.ask_programs", list = programs.list.join("\n"))) {
+            return false;
+        }
+        if ask {
+            self.git.accepted.insert(programs.key);
+        }
+        text.is_none_or(|text| self.git_ask(text))
+    }
+
+    fn git_ask(&self, text: String) -> bool {
         // Con la ventana principal como dueña, como las demás preguntas del programa.
         MessageDialog::new()
             .set_parent(&*self.window)

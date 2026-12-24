@@ -83,7 +83,15 @@ module.exports = {
       ok('git: y vacía el mensaje', await until(async () => (await page.inputValue('#message')) === ''));
 
       await idle();
+      let shown = answerDialog(s.app.pid, { button: '2' });
       await page.click('#push');
+      const programs = await shown;
+      await sleep(500);
+      ok('git: enviar a una carpeta avisa antes de lo que se ejecutará, y sin aceptar no envía',
+        !/segundo/.test(git(bare, 'log', '-1', '--format=%s', 'main')), programs);
+      shown = answerDialog(s.app.pid, { button: '1' });
+      await page.click('#push');
+      await shown;
       ok('git: enviar', await shows('#notice', /Enviado a origin\/main/) && /segundo/.test(git(bare, 'log', '-1', '--format=%s', 'main')), await text('#notice'));
 
       git(dir, 'clone', '-q', bare, other);

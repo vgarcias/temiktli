@@ -37,14 +37,23 @@ fn memory_path() -> Option<PathBuf> {
 }
 
 fn load_memory(path: Option<&Path>) -> Memory {
-    path.and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    path.and_then(read_memory).unwrap_or_default()
+}
+
+/// Lo recordado; vacío si no hay archivo, y `None` si lo hay y no se puede leer.
+fn read_memory(path: &Path) -> Option<Memory> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Err(e) => (e.kind() == std::io::ErrorKind::NotFound).then(Memory::default),
+    }
 }
 
 /// Vuelve a leer, cambia y escribe entero: así no se pierde lo que apuntó otra ventana de Temiktli.
 /// Si no se puede escribir, la próxima comparación leerá más: no es un fallo.
 fn change_memory(path: Option<&Path>, change: impl FnOnce(&mut Memory)) {
     let Some(path) = path else { return };
-    let mut memory = load_memory(Some(path));
+    // Escribir encima de lo que no se ha podido leer lo borraría.
+    let Some(mut memory) = read_memory(path) else { return };
     change(&mut memory);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -251,6 +260,28 @@ pub(crate) struct Publish {
     report: Option<Report>,
     /// Lo que hay que decir, y si se arregla en Conexiones.
     note: (String, bool),
+    /// Se pidió cerrar la aplicación y se espera a que acabe el archivo en curso.
+    leaving: bool,
+}
+
+impl Publish {
+    pub(crate) fn syncing(&self) -> bool {
+        self.busy == Some(Busy::Sync)
+    }
+
+    /// Al salir: ¿hay que esperar al archivo que se está subiendo? Cortarlo podría dejar el servidor
+    /// sin él. Lo que quede no se hace. Pedirlo otra vez no espera más.
+    pub(crate) fn hold_exit(&mut self) -> bool {
+        self.leaving = self.syncing() && !self.leaving;
+        if self.leaving {
+            self.cancel.store(true, Ordering::Relaxed);
+        }
+        self.leaving
+    }
+
+    pub(crate) fn take_exit(&mut self) -> bool {
+        !self.syncing() && std::mem::take(&mut self.leaving)
+    }
 }
 
 /// Cuenta por dónde va, como mucho diez veces por segundo.
@@ -471,8 +502,12 @@ impl App {
         let dirty = self.publish_dirty().contains(&key);
         let store = saving::backup_store();
         let applied = sync::apply_local(&root, &job, dirty, store.as_deref(), &fileops::SystemTrash);
-        let result = applied.map(drop).and_then(|()| if job.bytes.is_some() { self.publish_reload(&key) } else { Ok(()) });
-        let _ = reply.send(result);
+        // El archivo ya está escrito: que la pestaña no se recargue se dice, pero no es una bajada fallida.
+        if applied.is_ok() && job.bytes.is_some() && let Err(e) = self.publish_reload(&key) {
+            self.status = format!("⚠ {}: {e}", job.rel);
+            self.status_seq += 1;
+        }
+        let _ = reply.send(applied.map(drop));
     }
 
     /// Las pestañas (sin cambios) del archivo recién bajado, al día.
@@ -596,6 +631,30 @@ mod tests {
         let memory = load_memory(Some(&path));
         assert_eq!(memory.synced["x"].keys().collect::<Vec<_>>(), ["b"]);
         assert_eq!(memory.synced["y"]["a"].hash, "3");
+    }
+
+    #[test]
+    fn a_memory_that_cannot_be_read_is_not_overwritten() {
+        let path = std::env::temp_dir().join(format!("tk-publish-rota-{}.json", std::process::id()));
+        std::fs::write(&path, "{\"synced\": a medias").unwrap();
+        remember(Some(&path), "x", &[("a".into(), None)]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"synced\": a medias");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Cerrar a mitad de una subida espera al archivo en curso y no empieza más.
+    #[test]
+    fn closing_waits_for_the_file_being_sent() {
+        let mut p = Publish::default();
+        assert!(!p.hold_exit() && !p.take_exit());
+        p.busy = Some(Busy::Sync);
+        assert!(p.hold_exit() && p.cancel.load(Ordering::Relaxed));
+        assert!(!p.take_exit());
+        p.busy = None;
+        assert!(p.take_exit() && !p.take_exit());
+        // Insistir sale ya.
+        p.busy = Some(Busy::Sync);
+        assert!(p.hold_exit() && !p.hold_exit());
     }
 
     #[test]

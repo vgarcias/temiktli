@@ -1817,8 +1817,8 @@
   }
 
   // Para corregir desde el lienzo: Rust pregunta dónde está la palabra en el código y cómo se escribe.
-  window.__spellFix = (source, from, word, nth, next) => {
-    const at = SW.locate(source, from, word, nth);
+  window.__spellFix = (source, from, to, word, nth, next) => {
+    const at = SW.locate(source, from, word, nth, to);
     return at && { start: at.start, end: at.end, text: SW.encode(source.slice(at.start, at.end), next, null) };
   };
   probe.textContent = 'x'.repeat(100);

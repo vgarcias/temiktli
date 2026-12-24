@@ -528,6 +528,21 @@ impl App {
         }
     }
 
+    /// Al salir: ¿hay que esperar a algo a medias (compilar lo guardado, el archivo que se sube)?
+    pub(crate) fn hold_exit(&mut self) -> bool {
+        let sass = self.sass.hold_exit();
+        self.publish.hold_exit() || sass
+    }
+
+    /// ¿Se estaba esperando para salir y ya acabó todo?
+    pub(crate) fn take_exit(&mut self) -> bool {
+        if self.sass.busy() || self.publish.syncing() {
+            return false;
+        }
+        let sass = self.sass.take_exit();
+        self.publish.take_exit() || sass
+    }
+
     /// Lo último antes de salir: el zoom que aún esperaba su hora, las pestañas que se quedan abiertas
     /// para la próxima vez y las copias de recuperación, que ya no hacen falta.
     pub(crate) fn leave(&mut self) {

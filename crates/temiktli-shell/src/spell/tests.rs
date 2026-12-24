@@ -106,8 +106,8 @@ fn a_fix_only_replaces_its_range() {
     assert_eq!(splice_utf16("a😀 mal\r\nfin", 4, 7, "bien").as_deref(), Some("a😀 bien\r\nfin"));
     assert_eq!(splice_utf16("mal", 0, 3, "bien").as_deref(), Some("bien"));
     assert_eq!(splice_utf16("mal", 0, 4, "bien"), None);
-    let js = fix_js("<p>\"mal\"</p>", 0, "mal", 0, "</script>");
-    assert!(js.contains(r#"["<p>\"mal\"</p>",0,"mal",0,"</script>"]"#), "{js}");
+    let js = fix_js("<p>\"mal\"</p>", [0, 12], "mal", 0, "</script>");
+    assert!(js.contains(r#"["<p>\"mal\"</p>",0,12,"mal",0,"</script>"]"#), "{js}");
 }
 
 /// La página que se edita es ajena: puede pedir el menú de una palabra, nada más.

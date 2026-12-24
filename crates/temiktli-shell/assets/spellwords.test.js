@@ -67,3 +67,14 @@ test('las marcas se corren con lo escrito y la tocada se quita', () => {
   const marks = [{ start: 0, end: 3 }, { start: 5, end: 8 }, { start: 10, end: 12 }];
   assert.deepStrictEqual(S.shift(marks, 6, 0, 1), [{ start: 0, end: 3 }, { start: 11, end: 13 }]);
 });
+
+test('el selector de un emoji no es parte de la palabra', () => {
+  assert.deepStrictEqual(S.words('\u2764\uFE0FHola').map((w) => [w.start, w.word]), [[2, 'Hola']]);
+  assert.strictEqual(S.words('cafe\u0301').length, 1);
+});
+
+test('no se sale del elemento al buscar una aparición', () => {
+  const src = '<p>&lpar;teh&rpar; teh</p><p>teh</p>';
+  assert.strictEqual(S.locate(src, 0, 'teh', 1, src.indexOf('<p>', 1)), null);
+  assert.deepStrictEqual(S.locate(src, 0, 'teh', 0, src.indexOf('<p>', 1)), { start: 19, end: 22 });
+});

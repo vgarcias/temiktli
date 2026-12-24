@@ -221,6 +221,15 @@ fn read_local(root: &Path, rel: &str) -> Result<Option<Vec<u8>>, String> {
 struct Listing {
     files: BTreeMap<String, Entry>,
     blocked: BTreeMap<String, &'static str>,
+    /// Los anteriores que apartó una subida, y el archivo que eran.
+    aside: Vec<(String, String)>,
+}
+
+/// De qué archivo es `.nombre.temiktli-….old` (`transport::side_names`).
+fn set_aside(rel: &str) -> Option<String> {
+    let (dir, name) = split(rel);
+    let name = name.strip_prefix('.')?.strip_suffix(".old")?.rsplit_once(".temiktli-")?.0;
+    Some(if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") })
 }
 
 fn walk_local(root: &Path, excl: Exclusions, cancel: &AtomicBool) -> Result<Listing, Stop> {
@@ -311,6 +320,9 @@ fn walk_remote(remote: &mut dyn Remote, excl: Exclusions, cancel: &AtomicBool, p
             };
             let rel = if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") };
             if excl.excludes(&rel, entry.dir) {
+                if let Some(file) = set_aside(&rel).filter(|f| !excl.excludes(f, false)) {
+                    out.aside.push((rel, file));
+                }
                 continue;
             }
             if entry.dir {
@@ -416,7 +428,9 @@ pub(crate) fn compare(
     let twice = collisions(paths.iter().copied());
     let mut blocked = here.blocked.clone();
     blocked.extend(there.blocked.iter().map(|(k, v)| (k.clone(), *v)));
-    let warnings = blocked.iter().map(|(path, why)| format!("{path}: {}", t(&format!("tool.remote.note_{why}")))).collect();
+    let cut = there.aside.iter().filter(|(_, file)| !there.files.contains_key(file));
+    let mut warnings: Vec<String> = cut.map(|(old, file)| format!("{old}: {}", t!("tool.remote.note_cut", file = file))).collect();
+    warnings.extend(blocked.iter().map(|(path, why)| format!("{path}: {}", t(&format!("tool.remote.note_{why}")))));
     let mut out = Comparison { warnings, ..Default::default() };
 
     for (i, rel) in paths.iter().enumerate() {

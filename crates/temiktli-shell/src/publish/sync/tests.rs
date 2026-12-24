@@ -428,3 +428,15 @@ fn links_and_junctions_are_neither_followed_nor_written_through() {
     assert!(found.rows.iter().all(|r| r.status == Status::Blocked), "{:?}", found.rows);
     assert_eq!(fs::read(outside.join("secreto")).unwrap(), b"s");
 }
+
+/// Una subida cortada puede dejar el archivo apartado y nada en su sitio: se dice cuál.
+#[test]
+fn what_a_cut_upload_left_aside_is_told() {
+    let mut s = Site::new("apartado");
+    s.remote.put("sub/.falta.html.temiktli-1a.old", b"antes");
+    s.remote.put(".esta.html.temiktli-1a.old", b"antes");
+    s.remote.put("esta.html", b"ahora");
+    let found = s.compare();
+    assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
+    assert!(found.warnings[0].starts_with("sub/.falta.html.temiktli-1a.old: ") && found.warnings[0].contains("sub/falta.html"));
+}
