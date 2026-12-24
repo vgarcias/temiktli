@@ -1668,6 +1668,7 @@ struct App {
     sass: sass::State,
     /// Lo que enseña la ventana «Comparar».
     diff: compare::Compare,
+    git: git::State,
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
     /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
     prefs_save_warned: bool,
@@ -11338,6 +11339,7 @@ fn run() -> wry::Result<()> {
         tools: Vec::new(),
         want_tools: Vec::new(),
         diff: Default::default(),
+        git: Default::default(),
         recovery: recovery::Recovery::start(),
         sass: Default::default(),
         prefs_save_warned: false,
@@ -11386,6 +11388,7 @@ fn run() -> wry::Result<()> {
                 }
                 tools::show_tools(&mut app, &window, target, &prefs_proxy);
                 app.diff_watch();
+                app.git_watch();
                 window.set_title(&app.title());
                 app.sync_windows(&window, prefs_window.as_ref());
                 app.relayout(&window);

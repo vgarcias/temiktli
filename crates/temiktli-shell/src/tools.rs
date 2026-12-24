@@ -107,6 +107,7 @@ impl App {
     pub(crate) fn after_saved(&mut self, path: &Path) {
         self.diff_saved(path);
         self.sass_saved(path);
+        self.git_saved();
     }
 }
 

@@ -6,16 +6,220 @@
 <title data-i18n="tool.git.title"></title>
 <style>/*THEME_CSS*/</style>
 <style>/*TOOL_CSS*/</style>
+<style>
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); overflow: hidden; }
+  section { min-height: 0; overflow: auto; padding: 8px 12px; }
+  section + section { border-left: 1px solid var(--line); }
+  h2 { font-size: 13px; margin: 10px 0 4px; }
+  h2:first-child { margin-top: 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li.file { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+  li.file .path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .mark { width: 2ch; text-align: center; font-weight: 700; flex: none; }
+  .outside { border: 1px solid var(--warn); border-radius: 3px; padding: 0 4px; font-size: 11px; white-space: nowrap; }
+  .btn.small { height: 22px; padding: 0 8px; font-size: 12px; }
+  textarea { width: 100%; resize: vertical; }
+  .line { display: flex; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
+  .line select, .line input { flex: 1; min-width: 0; }
+  .log li { padding: 3px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .log small, #where, .remote { color: var(--muted); overflow-wrap: anywhere; }
+  #where { flex: 1 1 100%; }
+  #notice { white-space: pre-wrap; max-height: 30vh; overflow: auto; }
+</style>
 </head>
 <body data-tool="git">
-<main></main>
+<div class="bar">
+  <span id="where"></span>
+  <strong id="branch"></strong>
+  <span id="sync" class="note"></span>
+  <span class="grow"></span>
+  <button class="btn" id="refresh" data-i18n="tool.git.refresh" title="F5"></button>
+  <button class="btn" id="fetch" data-i18n="tool.git.fetch"></button>
+  <button class="btn" id="pull" data-i18n="tool.git.pull"></button>
+  <button class="btn" id="push" data-i18n="tool.git.push"></button>
+  <button class="btn danger" id="cancel" data-i18n="tool.git.cancel" hidden></button>
+</div>
+<div class="bar bad" id="warning" hidden></div>
+<main id="main" hidden>
+  <section>
+    <div id="files"></div>
+    <h2><label for="message" data-i18n="tool.git.message"></label></h2>
+    <textarea id="message" rows="3" maxlength="20000"></textarea>
+    <div class="line">
+      <button class="btn" id="stage-site"></button>
+      <span class="grow"></span>
+      <button class="btn primary" id="commit" data-i18n="tool.git.commit" title="Ctrl+Enter"></button>
+    </div>
+  </section>
+  <section>
+    <h2><label for="branches" data-i18n="tool.git.branches"></label></h2>
+    <div class="line"><select id="branches"></select><button class="btn" id="switch" data-i18n="tool.git.switch"></button></div>
+    <div class="line">
+      <input id="new" maxlength="200" data-i18n-placeholder="tool.git.new_branch">
+      <button class="btn" id="create" data-i18n="tool.git.create"></button>
+    </div>
+    <h2 data-i18n="tool.git.remotes"></h2>
+    <div id="remotes"></div>
+    <h2 data-i18n="tool.git.history"></h2>
+    <ul id="log" class="log"></ul>
+  </section>
+</main>
 <div id="notice" role="status"></div>
 <script>/*TOOL_JS*/</script>
 <script>
 (function () {
   'use strict';
-  window.__tool = { update(data) { document.getElementById('notice').textContent = (data && data.notice) || ''; } };
-  window.toolSend({ op: 'ready' });
+  const { t } = window.__i18n;
+  const $ = (id) => document.getElementById(id);
+  let repo = null, busy = '', drawn = '', on = '';
+
+  // Nombres, mensajes y errores son ajenos: solo entran como texto.
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const send = (op, more) => window.toolSend({ op, ...more });
+
+  const KINDS = {
+    M: 'tool.git.kind_modified', A: 'tool.git.kind_added', D: 'tool.git.kind_deleted',
+    T: 'tool.git.kind_type', U: 'tool.git.kind_conflict', '?': 'tool.git.kind_new',
+  };
+
+  function button(label, op, file, extra) {
+    const b = el('button', 'btn small' + (op === 'discard' ? ' danger' : ''), t(label));
+    b.dataset.op = op;
+    b.setAttribute('aria-label', `${t(label)}: ${file.path}`);
+    b.addEventListener('click', () => send(op, { path: file.path, ...extra }));
+    return b;
+  }
+
+  function row(file, staged) {
+    const li = el('li', 'file');
+    const letter = file.conflict ? 'U' : staged ? file.staged : file.work;
+    const mark = el('span', 'mark' + (file.conflict ? ' bad' : ''), letter);
+    mark.title = KINDS[letter] ? t(KINDS[letter]) : letter;
+    mark.setAttribute('aria-label', mark.title);
+    li.append(mark, el('span', 'path', file.path));
+    if (!file.inside) li.append(el('span', 'outside', t('tool.git.outside')));
+    li.append(button('tool.git.diff', 'diff', file, { staged }));
+    if (staged) li.append(button('tool.git.unstage', 'unstage', file));
+    else {
+      li.append(button('tool.git.stage', 'stage', file));
+      if (!file.conflict) li.append(button('tool.git.discard', 'discard', file));
+    }
+    return li;
+  }
+
+  function group(title, files, staged) {
+    if (!files.length) return [];
+    const list = el('ul');
+    list.dataset.group = title;
+    list.append(...files.map((f) => row(f, staged)));
+    return [el('h2', '', `${t('tool.git.group_' + title)} (${files.length})`), list];
+  }
+
+  function draw() {
+    const files = repo.files;
+    const out = [
+      ...group('conflicts', files.filter((f) => f.conflict), false),
+      ...group('staged', files.filter((f) => !f.conflict && f.staged !== '.'), true),
+      ...group('changes', files.filter((f) => !f.conflict && f.work !== '.'), false),
+    ];
+    if (!out.length) out.push(el('p', 'note', t('tool.git.clean')));
+    if (repo.more) out.push(el('p', 'note', t('tool.git.more', { count: repo.more })));
+    $('files').replaceChildren(...out);
+
+    $('where').textContent = repo.prefix
+      ? t('tool.git.repo_sub', { path: repo.top, folder: repo.prefix })
+      : t('tool.git.repo', { path: repo.top });
+    const head = repo.head;
+    $('branch').textContent = head.detached ? t('tool.git.no_branch') : head.branch;
+    $('sync').textContent = head.upstream
+      ? t('tool.git.sync', { upstream: head.upstream, ahead: head.ahead, behind: head.behind })
+      : t('tool.git.not_published');
+    const warnings = [];
+    if (repo.merging) warnings.push(t('tool.git.merging'));
+    if (files.some((f) => f.conflict)) warnings.push(t('tool.git.conflicts'));
+    if (repo.own.length) warnings.push(t('tool.git.own_commands', { keys: repo.own.join(', ') }));
+    $('warning').textContent = warnings.join(' ');
+    $('warning').hidden = !warnings.length;
+    $('stage-site').textContent = t(repo.prefix ? 'tool.git.stage_site' : 'tool.git.stage_all');
+
+    const chosen = $('branches').value;
+    $('branches').replaceChildren(...repo.branches.map((name) => {
+      const o = el('option', '', name);
+      o.value = name;
+      return o;
+    }));
+    // Al cambiar de rama, la lista vuelve a la actual y el nombre escrito ya se usó.
+    $('branches').value = head.branch === on && repo.branches.includes(chosen) ? chosen : head.branch;
+    if ($('new').value === head.branch) $('new').value = '';
+    on = head.branch;
+
+    $('remotes').replaceChildren(...(repo.remotes.length
+      ? repo.remotes.map(([name, url]) => el('div', 'remote', `${name} — ${url}`))
+      : [el('p', 'note', t('tool.git.no_remote'))]));
+    $('log').replaceChildren(...(repo.log.length
+      ? repo.log.map(([id, author, date, subject]) => {
+        const li = el('li');
+        li.append(el('div', '', subject), el('small', '', `${id} · ${author} · ${date}`));
+        return li;
+      })
+      : [el('li', 'note', t('tool.git.no_history'))]));
+  }
+
+  // Lo que escribe se apaga mientras algo escribe; consultar no lo impide.
+  function enable() {
+    for (const b of document.querySelectorAll('button')) b.disabled = busy === 'write';
+    $('cancel').disabled = false;
+    $('cancel').hidden = !busy;
+    if (!repo) for (const id of ['fetch', 'pull', 'push']) $(id).disabled = true;
+    else if (busy !== 'write') {
+      $('commit').disabled = !$('message').value.trim()
+        || !(repo.merging || repo.files.some((f) => f.staged !== '.'));
+    }
+  }
+
+  window.__tool = {
+    update(data) {
+      busy = data.busy;
+      const key = JSON.stringify(data.repo);
+      repo = data.repo;
+      $('main').hidden = !repo;
+      if (!repo) {
+        for (const id of ['where', 'branch', 'sync']) $(id).textContent = '';
+        $('warning').hidden = true;
+      } else if (key !== drawn) {
+        draw();
+      }
+      drawn = key;
+      if (data.committed) $('message').value = '';
+      $('notice').textContent = busy === 'write' ? t('tool.git.working')
+        : data.notice || (busy ? t('tool.git.reading') : '');
+      $('notice').className = data.bad && !busy ? 'bad' : '';
+      enable();
+    },
+  };
+
+  $('new').setAttribute('aria-label', t('tool.git.new_branch'));
+  for (const op of ['refresh', 'fetch', 'pull', 'push', 'cancel']) $(op).addEventListener('click', () => send(op));
+  $('stage-site').addEventListener('click', () => send('stage_site'));
+  const commit = () => { if (!$('commit').disabled) send('commit', { message: $('message').value }); };
+  $('commit').addEventListener('click', commit);
+  $('message').addEventListener('input', enable);
+  $('message').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commit(); }
+  });
+  $('switch').addEventListener('click', () => send('switch', { branch: $('branches').value }));
+  const create = () => { if ($('new').value) send('create', { branch: $('new').value }); };
+  $('create').addEventListener('click', create);
+  $('new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); create(); } });
+  addEventListener('keydown', (e) => { if (e.key === 'F5') send('refresh'); });
+
+  enable();
+  send('ready');
 })();
 </script>
 </body>
