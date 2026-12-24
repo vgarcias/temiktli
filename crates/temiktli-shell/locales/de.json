@@ -87,6 +87,8 @@
     "file": {
       "save_all": "Alle speichern",
       "preferences": "Einstellungen…",
+      "publish": "Veröffentlichen…",
+      "git": "Git…",
       "compare": "Vergleichen…",
       "compile": "Sass oder Less kompilieren",
       "preview": "Vorschau im Browser",
@@ -770,6 +772,15 @@
   },
 
   "tool": {
+    "remote": {
+      "title": "Veröffentlichen"
+    },
+    "connections": {
+      "title": "Verbindungen"
+    },
+    "git": {
+      "title": "Git"
+    },
     "diff": {
       "title": "Vergleichen",
       "left": "Links",

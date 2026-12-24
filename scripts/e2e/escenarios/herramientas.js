@@ -7,7 +7,7 @@ module.exports = {
     console.log('\n● Ventanas de herramienta');
     const s = await launch(APP, path.join(site, 'index.html'), site);
     try {
-      for (const tool of ['diff']) {
+      for (const tool of ['remote', 'git', 'diff']) {
         const open = async () => { await sleep(500); await openMenu(s, 'file'); await s.popup.click(`#m-file [data-tool="${tool}"]`); };
         await open();
         const page = await until(() => toolPage(s, tool));

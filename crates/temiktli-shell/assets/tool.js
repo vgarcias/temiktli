@@ -1,4 +1,4 @@
-// Lo común de las ventanas de herramienta (de momento, comparar). Cada página pone
+// Lo común de las ventanas de herramienta (comparar, publicar, conexiones, Git). Cada página pone
 // `<body data-tool="nombre">` y define `window.__tool = { update(datos) }`; Rust le manda ahí su
 // estado y le llega lo que se envía con `toolSend(datos)` (ver `tools.rs`).
 (function () {

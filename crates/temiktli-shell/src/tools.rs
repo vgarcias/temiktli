@@ -1,4 +1,4 @@
-//! Las ventanas de herramienta (de momento, comparar): una por herramienta, propias
+//! Las ventanas de herramienta (comparar, publicar, conexiones, Git): una por herramienta, propias
 //! y no modales, como Preferencias. Aquí solo está lo común; cada herramienta vive en su archivo.
 //!
 //! La página manda `Tool { tool, msg }` (`toolSend` en `tool.js`) y su archivo lo atiende en
@@ -9,13 +9,21 @@ use crate::*;
 use serde_json::Value;
 
 pub(crate) const DIFF: &str = "diff";
+pub(crate) const REMOTE: &str = "remote";
+pub(crate) const CONNECTIONS: &str = "connections";
+pub(crate) const GIT: &str = "git";
 
 const TOOL_CSS: &str = include_str!("../assets/tool.css");
 const TOOL_JS: &str = include_str!("../assets/tool.js");
 const DIFFVIEW_JS: &str = include_str!("../assets/diffview.js");
 
 /// Cada herramienta y su página.
-pub(crate) const TOOLS: [(&str, &str); 1] = [(DIFF, include_str!("../assets/tool-diff.html"))];
+pub(crate) const TOOLS: [(&str, &str); 4] = [
+    (DIFF, include_str!("../assets/tool-diff.html")),
+    (REMOTE, include_str!("../assets/tool-remote.html")),
+    (CONNECTIONS, include_str!("../assets/tool-connections.html")),
+    (GIT, include_str!("../assets/tool-git.html")),
+];
 
 const TOOL_LOGICAL: (f64, f64) = (900.0, 600.0);
 const TOOL_MIN_LOGICAL: (f64, f64) = (520.0, 320.0);
@@ -72,9 +80,13 @@ impl App {
     pub(crate) fn tool_msg(&mut self, tool: &str, msg: Value) {
         match tool {
             DIFF => self.diff_msg(msg),
+            REMOTE => self.remote_msg(msg),
+            CONNECTIONS => self.connections_msg(msg),
+            GIT => self.git_msg(msg),
             // La lista de trabajo por recuperar no tiene ventana: es un menú.
             recovery::TOOL => self.recovery_msg(msg),
             sass::TOOL => self.sass_msg(msg),
+            spell::TOOL => self.spell_msg(msg),
             _ => {}
         }
     }
@@ -82,7 +94,11 @@ impl App {
     pub(crate) fn tool_done(&mut self, tool: &str, run: u64, msg: Value) {
         match tool {
             DIFF => self.diff_done(run, msg),
+            REMOTE => self.remote_done(run, msg),
+            CONNECTIONS => self.connections_done(run, msg),
+            GIT => self.git_done(run, msg),
             sass::TOOL => self.sass_done(run, msg),
+            spell::TOOL => self.spell_done(run, msg),
             _ => {}
         }
     }
@@ -165,6 +181,9 @@ mod tests {
             r#"{"type":"Tool","tool":"diff","msg":{"op":"push"},"v":1}"#,
             r#"{"type":"Tool","tool":"diff","msg":{}}"#,
             r#"{"type":"Tool","tool":"sass","msg":{"op":"compile"},"v":1}"#,
+            r#"{"type":"Tool","tool":"git","msg":{"op":"push"},"v":1}"#,
+            r#"{"type":"Tool","tool":"remote","msg":{"op":"sync"},"v":1}"#,
+            r#"{"type":"Tool","tool":"connections","msg":{"op":"save"},"v":1}"#,
             r#"{"type":"OpenTool","tool":"diff","v":1}"#,
             r#"{"type":"CloseTool","tool":"diff"}"#,
         ] {
