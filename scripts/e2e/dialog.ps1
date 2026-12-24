@@ -20,12 +20,19 @@ $cond = New-Object System.Windows.Automation.AndCondition(
   (New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcessId)),
   (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32770')))
 $mine = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $ProcessId)
+$window = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)
 # Un diálogo suelto cuelga del escritorio; el que tiene dueña, de la ventana de la aplicación.
 $find = {
   $d = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
   if (-not $d) {
     foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $mine)) {
       $d = $w.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+      if ($d) { break }
+      # El de una ventana de herramienta, que a su vez es de la principal, cuelga un nivel más abajo.
+      foreach ($o in $w.FindAll([System.Windows.Automation.TreeScope]::Children, $window)) {
+        $d = $o.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+        if ($d) { break }
+      }
       if ($d) { break }
     }
   }

@@ -20,6 +20,8 @@ const TEMPLATE_DIR: &str = "Templates";
 /// Archivos de cada lado, como mucho.
 const MAX_FILES: usize = 50_000;
 const MAX_DEPTH: usize = 32;
+/// Carpetas del servidor que se listan, como mucho.
+const MAX_DIRS: usize = 10_000;
 
 /// Lo que no se sincroniza en un sitio, además de `.git`, `node_modules` y los temporales.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,7 +278,13 @@ fn alive(remote: &mut dyn Remote) -> bool {
 fn walk_remote(remote: &mut dyn Remote, excl: Exclusions, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize, &str)) -> Result<Listing, Stop> {
     let mut out = Listing::default();
     let mut pending = vec![(String::new(), 0)];
+    let mut listed = 0;
     while let Some((dir, depth)) = pending.pop() {
+        // Un enlace a una carpeta de más arriba haría listar sin fin.
+        listed += 1;
+        if listed > MAX_DIRS {
+            return Err(Stop::Remote(RemoteError::Other(t!("tool.remote.err_too_many", max = MAX_DIRS))));
+        }
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
@@ -572,6 +580,9 @@ pub(crate) struct Report {
 enum Fail {
     /// Este no; los demás sí.
     Skip(String),
+    /// Como `Skip`, y además lo que se recordaba del archivo del servidor era falso: se olvida
+    /// para que la próxima vez se lea.
+    Stale(String),
     /// Puede ser un corte.
     Server(RemoteError),
 }
@@ -614,7 +625,7 @@ fn read_expected(remote: &mut dyn Remote, rel: &str, seen: &Seen) -> Result<Vec<
     check_entry(remote, rel, Some(seen))?;
     let bytes = remote.read(rel)?;
     if bytes.len() as u64 != seen.size || seen.hash.as_ref().is_some_and(|h| *h != fingerprint(&bytes)) {
-        return Err(Fail::Skip(t!("tool.remote.err_remote_changed")));
+        return Err(Fail::Stale(t!("tool.remote.err_remote_changed")));
     }
     Ok(bytes)
 }
@@ -711,8 +722,8 @@ pub(crate) fn execute(
                 report.done.push((*action, row.path.clone()));
                 continue;
             }
-            Err(Fail::Skip(why)) => {
-                // Lo que se creía saber de este archivo ya no vale: la próxima vez se lee.
+            Err(Fail::Skip(why)) => why,
+            Err(Fail::Stale(why)) => {
                 record(&row.path, None);
                 why
             }

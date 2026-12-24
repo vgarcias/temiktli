@@ -263,7 +263,10 @@ fn nothing_is_overwritten_if_it_changed_after_comparing() {
     assert_eq!(s.local("bajar").unwrap(), b"recien guardado");
     assert_eq!(s.remote.files["borrar-alli"].0, b"de otro");
     assert!(s.local("borrar-aqui").is_some() && !s.remote.files.contains_key("nuevo"));
-    assert!(!s.synced.contains_key("subir"), "lo que se saltó se vuelve a leer");
+    // Lo que se recordaba sigue valiendo: ahora son conflictos, y lo borrado aquí no vuelve solo.
+    let found = s.compare();
+    assert_eq!((find(&found, "subir").status, find(&found, "subir").marked), (Status::Conflict, None));
+    assert_eq!((find(&found, "borrar-alli").status, find(&found, "borrar-alli").marked), (Status::Conflict, None));
 }
 
 #[test]
@@ -279,6 +282,8 @@ fn the_same_size_and_date_is_still_read_before_overwriting() {
     let report = s.run(&one(&found, "a", Action::Up));
     assert_eq!((report.done.len(), report.failed.len()), (0, 1));
     assert_eq!(s.remote.files["a"].0, b"otra");
+    // La fecha engañó una vez: ahora se lee.
+    assert_eq!(find(&s.compare(), "a").status, Status::Conflict);
 }
 
 #[test]
