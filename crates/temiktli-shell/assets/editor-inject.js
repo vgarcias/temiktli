@@ -332,27 +332,23 @@
     return own.getAttribute('lang').trim() || 'und';
   };
   const spellKey = (lang, word) => lang + '\u0000' + word;
-  function textNodes(root) {
-    const walker = document.createTreeWalker(root, 4 /* SHOW_TEXT */);
-    const out = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n.parentElement && !n.parentElement.closest(SPELL_SKIP)) out.push(n);
-    }
-    return out;
-  }
-  // Los textos a la vista, con medio alto de ventana de margen por cada lado.
+  // Los textos a la vista, con medio alto de ventana de margen por cada lado. Un bloque entero fuera
+  // de ella se salta con lo que lleva dentro: en una página larga es casi todo.
+  // ponytail: un hijo colocado fuera de la caja de su padre (absolute) queda sin marcar.
   function visibleTexts() {
     if (!spellOn || !canHighlight() || !document.body) return [];
-    const seen = new Map();
-    const h = window.innerHeight;
-    return textNodes(document.body).filter((n) => {
-      const el = n.parentElement;
-      if (!seen.has(el)) {
-        const r = el.getBoundingClientRect();
-        seen.set(el, r.height > 0 && r.bottom >= -h / 2 && r.top <= h * 1.5);
-      }
-      return seen.get(el);
+    const h = window.innerHeight, out = [];
+    const walker = document.createTreeWalker(document.body, 5 /* SHOW_ELEMENT | SHOW_TEXT */, {
+      acceptNode(n) {
+        if (n.nodeType === 3) return 1; // FILTER_ACCEPT
+        if (n.matches(SPELL_SKIP)) return 2; // FILTER_REJECT: con todo lo de dentro
+        const r = n.getBoundingClientRect();
+        return r.height > 0 && (r.bottom < -h / 2 || r.top > h * 1.5) ? 2 : 3; // FILTER_SKIP
+      },
     });
+    if (document.body.matches(SPELL_SKIP)) return out;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) out.push(n);
+    return out;
   }
 
   function paintSpell() {
@@ -399,7 +395,9 @@
     e.stopPropagation();
     // La enésima igual dentro del elemento: así la encuentra Rust en el código.
     let nth = 0;
-    for (const node of textNodes(owner)) {
+    const walker = document.createTreeWalker(owner, 4 /* SHOW_TEXT */);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement.closest(SPELL_SKIP)) continue;
       for (const w of window.spellWords.words(node.data)) {
         if (node === hit.node && w.start >= hit.at) break;
         if (w.word === hit.word) nth++;
