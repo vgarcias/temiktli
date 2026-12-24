@@ -709,10 +709,11 @@
   }
 
   function endEdit() {
-    const { el } = editing;
+    // Quitar `contenteditable` lanza `blur`, que vuelve a entrar aquí: `editing` ya no estará.
+    const { el, spell } = editing;
     el.removeEventListener('input', noteDraft);
     el.removeAttribute('contenteditable');
-    if (editing.spell === null) el.removeAttribute('spellcheck'); else el.setAttribute('spellcheck', editing.spell);
+    if (spell === null) el.removeAttribute('spellcheck'); else el.setAttribute('spellcheck', spell);
     editing = null;
     spellSoon();
   }
