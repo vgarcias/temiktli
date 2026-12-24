@@ -52,9 +52,13 @@ fn fixture(name: &str) -> String {
 }
 
 fn start(setup: Setup) -> Server {
-    let key = keys::decode_secret_key(HOST_KEY, None).unwrap();
+    serve_on(setup, 0, HOST_KEY)
+}
+
+fn serve_on(setup: Setup, port: u16, host_key: &str) -> Server {
+    let key = keys::decode_secret_key(host_key, None).unwrap();
     let fingerprint = key.public_key().fingerprint(keys::HashAlg::Sha256).to_string();
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = Arc::new(Seen::default());
     let counted = seen.clone();
@@ -279,12 +283,12 @@ impl russh_sftp::server::Handler for Sftpd {
             .flatten()
             .map(|e| {
                 let name = e.file_name().to_string_lossy().into_owned();
-                File { longname: String::new(), attrs: attrs_of(&e.path()).unwrap(), filename: name.into() }
+                File { longname: String::new(), attrs: attrs_of(&e.path()).unwrap(), filename: name }
             })
             .collect();
         // Nombres que un servidor no debería dar: no salen en la lista.
         for name in ["..", "../fuera", "a\\b", "a\nb"] {
-            files.push(File { longname: String::new(), attrs: FileAttributes::dummy(), filename: name.to_string().into() });
+            files.push(File { longname: String::new(), attrs: FileAttributes::dummy(), filename: name.to_string() });
         }
         Ok(self.handle(id, path, Open::Dir(Some(files))))
     }
@@ -414,4 +418,22 @@ fn a_connection_cut_while_uploading_keeps_the_previous_file() {
 fn nobody_listening_is_a_plain_error() {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     assert!(matches!(error_of(&connection(Protocol::Sftp, port)), RemoteError::Other(_)));
+}
+
+/// No es una prueba: es el servidor que arranca `scripts/e2e/escenarios/conexiones.js`. Atiende hasta
+/// que se le cierra la entrada estándar. `TEMIKTLI_E2E_SFTP` = `puerto;carpeta;otra clave (0|1)`.
+#[test]
+#[ignore]
+fn servidor_sftp_de_e2e() {
+    let Ok(spec) = std::env::var("TEMIKTLI_E2E_SFTP") else { return };
+    let parts: Vec<&str> = spec.split(';').collect();
+    let setup = Setup { root: parts[1].into(), posix_rename: true, ..Default::default() };
+    let key = if parts[2] == "1" { OTHER_HOST_KEY } else { HOST_KEY };
+    let server = serve_on(setup, parts[0].parse().unwrap(), key);
+    println!("LISTO {}", server.fingerprint);
+    let mut line = String::new();
+    while std::io::stdin().read_line(&mut line).is_ok_and(|n| n > 0) {
+        println!("INTENTOS {}", server.seen.attempts.load(Ordering::SeqCst));
+        line.clear();
+    }
 }

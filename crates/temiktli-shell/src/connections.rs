@@ -266,3 +266,56 @@ impl App {
         self.push_tool(tools::CONNECTIONS, &msg);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn form() -> Value {
+        json!({ "id": "", "name": " ", "protocol": "sftp", "host": " ejemplo.org ", "port": "", "user": "ana", "auth": "password", "key_file": "olvidada", "remote_dir": "web" })
+    }
+
+    #[test]
+    fn the_form_gives_a_connection_or_says_what_is_wrong() {
+        let c = from_form(&form()).unwrap();
+        assert_eq!((c.name.as_str(), c.host.as_str(), c.port, c.key_file), ("ejemplo.org", "ejemplo.org", None, None));
+        for (key, value) in [("port", "0"), ("port", "70000"), ("port", "x"), ("host", ""), ("user", ""), ("remote_dir", "..")] {
+            let mut bad = form();
+            bad[key] = json!(value);
+            assert!(from_form(&bad).is_err(), "{key}={value}");
+        }
+        let mut keyed = form();
+        (keyed["auth"], keyed["key_file"]) = (json!("key"), json!(""));
+        assert!(from_form(&keyed).is_err());
+        keyed["protocol"] = json!("ftps");
+        assert_eq!(from_form(&keyed).unwrap().key_file, None, "FTPS no entra con clave");
+    }
+
+    #[test]
+    fn the_fingerprint_only_holds_for_the_same_server_and_account() {
+        let base = from_form(&form()).unwrap();
+        assert!(same_target(&base, &Connection { host: "EJEMPLO.org".into(), port: Some(22), name: "otra".into(), remote_dir: "x".into(), ..base.clone() }));
+        for changed in [
+            Connection { host: "otro.org".into(), ..base.clone() },
+            Connection { port: Some(2222), ..base.clone() },
+            Connection { user: "eva".into(), ..base.clone() },
+            Connection { protocol: Protocol::Ftps, ..base.clone() },
+        ] {
+            assert!(!same_target(&base, &changed), "{changed:?}");
+        }
+    }
+
+    #[test]
+    fn what_goes_to_the_page_says_only_whether_there_is_a_secret() {
+        let c = Connection { id: "pagina".into(), ..from_form(&form()).unwrap() };
+        for (remember, kept) in [(true, "stored"), (false, "session")] {
+            let secrets = Secrets { forget: None, keep: Some((c.account(), "no-debe-salir".into(), remember)) };
+            let reply = run_job(Job { connections: vec![c.clone()], selected: c.id.clone(), secrets, test: None }, json!({}));
+            assert_eq!(reply["connections"][0]["secret"], kept);
+            assert!(!reply.to_string().contains("no-debe-salir"), "{reply}");
+        }
+        let secrets = Secrets { forget: Some(c.account()), keep: None };
+        let reply = run_job(Job { connections: vec![c.clone()], selected: c.id.clone(), secrets, test: None }, json!({}));
+        assert_eq!(reply["connections"][0]["secret"], "no");
+    }
+}

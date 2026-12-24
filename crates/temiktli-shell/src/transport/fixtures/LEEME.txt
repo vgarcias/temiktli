@@ -1,0 +1,1 @@
+Claves y certificados solo para las pruebas (un servidor en 127.0.0.1). No protegen nada: no usar fuera.

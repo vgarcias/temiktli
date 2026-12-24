@@ -280,10 +280,8 @@ fn a_certificate_from_an_unknown_authority_or_for_another_name_is_refused_before
         let server = start(Setup { root: site("certificado"), other_name, ..Default::default() });
         let c = ready(&server);
         if !other_name {
-            TEST_ROOT.set(None);
-            // Sin ninguna raíz no hay nada en qué confiar.
-            let own = CertificateDer::from_pem_slice(include_bytes!("../fixtures/otro_nombre.pem")).unwrap();
-            TEST_ROOT.set(Some(own));
+            // Confiar en otra cosa que no es la autoridad que firmó el del servidor.
+            TEST_ROOT.set(Some(CertificateDer::from_pem_slice(include_bytes!("../fixtures/otro_nombre.pem")).unwrap()));
         }
         let error = error_of(&c);
         assert_eq!(error, RemoteError::Other(t("tool.connections.error.certificate")), "other_name={other_name}");

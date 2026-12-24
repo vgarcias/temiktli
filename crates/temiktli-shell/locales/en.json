@@ -88,6 +88,7 @@
       "save_all": "Save all",
       "preferences": "Preferences…",
       "publish": "Publish…",
+      "connections": "Connections…",
       "git": "Git…",
       "compare": "Compare…",
       "compile": "Compile Sass or Less",
