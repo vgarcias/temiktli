@@ -773,6 +773,19 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// `scan`, cuando tiene que haber algo. En Unix, un proceso que otra prueba esté arrancando a la
+    /// vez hereda el candado hasta su `exec`, y por un instante la carpeta parece tener dueño.
+    fn scan_dead(root: &Path) -> Vec<Dead> {
+        for _ in 0..100 {
+            let dead = scan(root, None);
+            if !dead.is_empty() {
+                return dead;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Vec::new()
+    }
+
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("tk-recovery-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -796,7 +809,7 @@ mod tests {
         assert!(scan(&root, None).is_empty(), "las dos viven: no se ofrece nada");
         // Muere la primera: sus archivos quedan y el candado se suelta.
         first.die();
-        let dead = scan(&root, None);
+        let dead = scan_dead(&root);
         assert_eq!(dead.len(), 1);
         assert_eq!(dead[0].entries[0].1.text, "uno");
         // Mientras alguien la tiene reclamada, nadie más la ve.
@@ -804,7 +817,7 @@ mod tests {
         drop(dead);
         // La salida normal de la segunda borra lo suyo y no toca lo ajeno.
         second.shutdown();
-        let dead = scan(&root, None);
+        let dead = scan_dead(&root);
         assert_eq!(dead.iter().map(|d| d.entries[0].1.text.as_str()).collect::<Vec<_>>(), ["uno"]);
         for d in dead {
             d.discard();
@@ -854,7 +867,7 @@ mod tests {
         // Lo que deja un proceso muerto a mitad de escribir, y un archivo que no se entiende.
         fs::write(dir.join("p1.tmp"), "{\"text\":\"med").unwrap();
         fs::write(dir.join("p2.json"), "{roto").unwrap();
-        let dead = scan(&root, None);
+        let dead = scan_dead(&root);
         assert_eq!(dead[0].entries.len(), 1);
         assert_eq!(dead[0].entries[0].1.text, "bueno");
         for d in dead {
