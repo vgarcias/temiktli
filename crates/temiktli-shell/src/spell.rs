@@ -138,6 +138,8 @@ pub(crate) fn load(aff: &Path, dic: &Path) -> Result<Dictionary, Problem> {
 /// Lo que vive en el hilo del corrector.
 pub(crate) struct Engine {
     dirs: Vec<PathBuf>,
+    /// Los diccionarios que hay en `dirs`: se miran una vez por petición.
+    found: Option<BTreeMap<String, (PathBuf, PathBuf)>>,
     loaded: HashMap<String, Option<Dictionary>>,
     personal_path: Option<PathBuf>,
     personal: BTreeSet<String>,
@@ -154,7 +156,7 @@ impl Engine {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
             .unwrap_or_default();
-        Engine { dirs, loaded: HashMap::new(), personal_path, personal, ignored: HashSet::new(), notes: Vec::new(), told: HashSet::new() }
+        Engine { dirs, found: None, loaded: HashMap::new(), personal_path, personal, ignored: HashSet::new(), notes: Vec::new(), told: HashSet::new() }
     }
 
     fn note(&mut self, key: String, note: Value) {
@@ -164,8 +166,9 @@ impl Engine {
     }
 
     fn dictionary(&mut self, lang: &str) -> Option<&Dictionary> {
-        let found = available(&self.dirs);
-        let Some(code) = pick(found.keys(), lang).cloned() else {
+        let found = self.found.get_or_insert_with(|| available(&self.dirs));
+        let picked = pick(found.keys(), lang).map(|code| (code.clone(), found[code].clone()));
+        let Some((code, (aff, dic))) = picked else {
             let lang = normal(lang);
             if lang.len() >= 2 && lang != "und" && lang != "zxx" {
                 self.note(format!("missing:{lang}"), json!({ "code": "no_language", "lang": lang }));
@@ -173,8 +176,7 @@ impl Engine {
             return None;
         };
         if !self.loaded.contains_key(&code) {
-            let (aff, dic) = &found[&code];
-            let dictionary = match load(aff, dic) {
+            let dictionary = match load(&aff, &dic) {
                 Ok(d) => Some(d),
                 Err(p) => {
                     self.note(format!("broken:{code}"), json!({ "code": p.code, "lang": code, "detail": p.detail }));
@@ -242,6 +244,7 @@ impl Engine {
 
     /// Atiende una petición (`op`) y devuelve la respuesta para `spell_done`.
     pub(crate) fn answer(&mut self, request: Value) -> Value {
+        self.found = None;
         let text = |name: &str| request[name].as_str().unwrap_or_default();
         // El idioma de lo que no dice el suyo: el elegido, el de la página o el de la interfaz.
         let base = [text("prefer"), text("root"), text("fallback")].into_iter().find(|l| !l.is_empty()).unwrap_or_default().to_string();

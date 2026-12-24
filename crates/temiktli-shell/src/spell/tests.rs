@@ -119,3 +119,18 @@ fn the_canvas_can_only_ask_for_the_menu() {
     let pick = r#"{"type":"SpellPick","id":3,"word":"mal","lang":"","nth":0,"x":1.5,"y":2,"v":4}"#;
     assert!(matches!(canvas_message(pick), Ok(FromWebview::FromCanvas { v: 4, .. })));
 }
+
+/// Una página larga son miles de palabras: la carpeta se mira una vez por petición, no por palabra.
+#[test]
+fn the_folder_is_read_once_per_request() {
+    let dir = folder("una-vez");
+    tiny(&dir, "es", "UTF-8");
+    let mut e = engine(&dir);
+    assert_eq!(e.check("es", "hola"), Some(true));
+    std::fs::remove_file(dir.join("es.aff")).unwrap();
+    assert_eq!(e.check("es", "holaa"), Some(false));
+    let ask = || json!({ "op": "check", "prefer": "", "fallback": "es", "words": [["", "holaa"]] });
+    assert_eq!(e.answer(ask())["bad"], json!([]), "en la siguiente petición ya no está");
+    tiny(&dir, "es", "UTF-8");
+    assert_eq!(e.answer(ask())["bad"], json!([["", "holaa"]]), "y si vuelve, se ve");
+}
