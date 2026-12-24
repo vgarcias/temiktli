@@ -14,10 +14,10 @@ const SFTP_PORT = 9621;
 const FTPS_PORT = 9622;
 
 // Arranca el servidor de las pruebas y espera a que diga su huella.
-function sftp(root, otherKey) {
+function sftp(root, otherKey, port = SFTP_PORT) {
   const child = spawn('cargo', ['test', '-q', '-p', 'temiktli-shell', 'servidor_sftp_de_e2e', '--', '--ignored', '--nocapture'], {
     cwd: REPO,
-    env: { ...process.env, TEMIKTLI_E2E_SFTP: `${SFTP_PORT};${root};${otherKey ? 1 : 0}` },
+    env: { ...process.env, TEMIKTLI_E2E_SFTP: `${port};${root};${otherKey ? 1 : 0}` },
   });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
@@ -61,6 +61,8 @@ function ftps() {
 }
 
 module.exports = {
+  sftp,
+  PASSWORD,
   nombre: 'conexiones',
   async run(site, { APP, APP_DIR, WORK, close, launch, ok, openMenu, sleep, toolPage, until }) {
     console.log('\n● Conexiones');

@@ -437,3 +437,12 @@ fn servidor_sftp_de_e2e() {
         line.clear();
     }
 }
+
+#[test]
+fn a_site_is_published_over_sftp_from_end_to_end() {
+    for posix_rename in [true, false] {
+        let root = site("publicar-sftp");
+        let server = start(Setup { root: root.clone(), posix_rename, ..Default::default() });
+        publish(connect(&ready(&server)).unwrap().as_mut(), &root);
+    }
+}

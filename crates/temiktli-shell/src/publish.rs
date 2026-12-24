@@ -4,7 +4,7 @@
 //! (`publish_apply`), que es quien sabe qué pestañas tienen cambios: el hilo de red le deja el
 //! cambio y espera la respuesta. Un plan vale para un sitio y una conexión, y se gasta al usarlo.
 
-mod sync;
+pub(crate) mod sync;
 
 use crate::transport::{Connection, Remote, RemoteError};
 use crate::*;

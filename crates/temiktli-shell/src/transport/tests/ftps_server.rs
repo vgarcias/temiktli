@@ -318,3 +318,12 @@ fn a_connection_cut_while_uploading_keeps_the_previous_file_over_tls() {
     assert!(matches!(result, Err(RemoteError::Other(_))), "{result:?}");
     assert_eq!(std::fs::read(root.join("web/index.html")).unwrap(), b"viejo");
 }
+
+#[test]
+fn a_site_is_published_over_ftps_from_end_to_end() {
+    for (mlsd, rename_over) in [(true, true), (false, false)] {
+        let root = site("publicar-ftps");
+        let server = start(Setup { root: root.clone(), mlsd, rename_over, ..Default::default() });
+        publish(connect(&ready(&server)).unwrap().as_mut(), &root);
+    }
+}

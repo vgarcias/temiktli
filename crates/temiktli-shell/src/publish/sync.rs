@@ -40,8 +40,12 @@ impl Exclusions {
             if part.eq_ignore_ascii_case(".git") || part.eq_ignore_ascii_case("node_modules") {
                 return true;
             }
-            // Los temporales de una escritura o de una subida que se cortó.
-            if part.to_ascii_lowercase().contains(".temiktli-tmp") {
+            // Los temporales de una escritura (`….temiktli-tmp`) o de una subida que se cortó
+            // (`.nombre.temiktli-….tmp` y `.old`, de `transport::side_names`).
+            let lower = part.to_ascii_lowercase();
+            if lower.contains(".temiktli-tmp")
+                || (lower.starts_with('.') && lower.contains(".temiktli-") && (lower.ends_with(".tmp") || lower.ends_with(".old")))
+            {
                 return true;
             }
             if first

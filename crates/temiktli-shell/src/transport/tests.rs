@@ -239,3 +239,62 @@ fn the_connections_of_a_site_are_read_from_the_config_and_a_bad_one_does_not_los
     let loaded = config::load(&path);
     assert_eq!((loaded.language.as_deref(), loaded.connections.len()), (Some("es"), 1));
 }
+
+/// Publicar de principio a fin a través de `remote`: comparar, hacer lo elegido y volver a comparar.
+/// `root` es como en `exercise`.
+pub(super) fn publish(remote: &mut dyn Remote, root: &Path) {
+    use crate::publish::sync::{self, Action, Status, Synced};
+    use std::sync::atomic::AtomicBool;
+    let web = root.join("web");
+    let here = temp("publicar");
+    let put = |dir: &Path, rel: &str, text: &str| {
+        std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(rel), text).unwrap();
+    };
+    // Lo que deja una subida cortada, y el anterior que se apartó: ni se bajan ni se borran.
+    put(&web, ".index.html.temiktli-1a2b.tmp", "a medias");
+    put(&web, "sub/.a.css.temiktli-1a2b.old", "apartado");
+    put(&here, "index.html", "nuevo de aquí");
+    put(&here, "nueva/dentro/á b.css", "a{}");
+
+    let (cancel, mut synced) = (AtomicBool::new(false), Synced::new());
+    let mut quiet = |_: usize, _: usize, _: &str| {};
+    let found = sync::compare(&here, remote, &synced, Default::default(), &cancel, &mut quiet).unwrap();
+    let seen: Vec<_> = found.rows.iter().map(|r| (r.path.as_str(), r.status, r.marked)).collect();
+    assert_eq!(
+        seen,
+        [
+            (".htaccess", Status::OnlyRemote, Some(Action::Down)),
+            ("index.html", Status::Conflict, None),
+            ("nueva/dentro/á b.css", Status::OnlyLocal, Some(Action::Up)),
+            ("sub/con espacios.txt", Status::OnlyRemote, Some(Action::Down)),
+        ]
+    );
+    let todo: Vec<_> = found.rows.iter().map(|r| (r.clone(), r.marked.unwrap_or(Action::Up))).collect();
+    let mut local = |job: sync::LocalJob| {
+        let dest = here.join(&job.rel);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::write(dest, job.bytes.unwrap()).map_err(|e| e.to_string())
+    };
+    let mut record = |rel: &str, base: Option<sync::Baseline>| {
+        synced.insert(rel.to_string(), base.unwrap());
+    };
+    let report = sync::execute(&here, remote, &todo, &cancel, &mut local, &mut record, &mut quiet);
+    assert!(report.failed.is_empty() && report.pending.is_empty() && report.done.len() == 4, "{report:?}");
+    assert_eq!(std::fs::read_to_string(web.join("index.html")).unwrap(), "nuevo de aquí");
+    assert_eq!(std::fs::read_to_string(web.join("nueva/dentro/á b.css")).unwrap(), "a{}");
+    assert_eq!(std::fs::read(here.join("sub/con espacios.txt")).unwrap(), std::fs::read(web.join("sub/con espacios.txt")).unwrap());
+    assert!(web.join(".index.html.temiktli-1a2b.tmp").exists() && web.join("sub/.a.css.temiktli-1a2b.old").exists());
+
+    let again = sync::compare(&here, remote, &synced, Default::default(), &cancel, &mut quiet).unwrap();
+    assert!(again.rows.iter().all(|r| r.status == Status::Equal), "{:?}", again.rows);
+
+    // Borrar allí lo que ya no está aquí: solo si se elige.
+    std::fs::remove_file(here.join("index.html")).unwrap();
+    let gone = sync::compare(&here, remote, &synced, Default::default(), &cancel, &mut quiet).unwrap();
+    let row = gone.rows.iter().find(|r| r.path == "index.html").unwrap();
+    assert_eq!((row.status, row.marked), (Status::OnlyRemote, None));
+    let todo = [(row.clone(), Action::DelRemote)];
+    let report = sync::execute(&here, remote, &todo, &cancel, &mut |_| Err("no toca".into()), &mut |_, _| {}, &mut quiet);
+    assert!(report.done.len() == 1 && !web.join("index.html").exists(), "{report:?}");
+}
