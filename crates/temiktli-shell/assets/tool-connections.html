@@ -6,15 +6,219 @@
 <title data-i18n="tool.connections.title"></title>
 <style>/*THEME_CSS*/</style>
 <style>/*TOOL_CSS*/</style>
+<style>
+  main { display: flex; overflow: hidden; }
+  nav { width: 220px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: auto; }
+  #list { display: flex; flex-direction: column; gap: 2px; }
+  #list button { text-align: left; background: none; border: 1px solid transparent; border-radius: var(--radius); padding: 4px 8px; cursor: pointer; overflow-wrap: anywhere; }
+  #list button[aria-current="true"] { background: var(--field); border-color: var(--line-ctl); font-weight: 600; }
+  form { flex: 1; min-width: 0; overflow: auto; padding: 12px; }
+  fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+  fieldset > label, .label { grid-column: 1; }
+  fieldset > input, fieldset > select, .field { grid-column: 2; }
+  .field { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .field input:not([type="radio"]):not([type="checkbox"]) { flex: 1; min-width: 0; }
+  .field label { display: flex; gap: 4px; align-items: center; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  #key { margin-top: 16px; padding: 8px 12px; border: 1px solid var(--line-ctl); border-radius: var(--radius); }
+  #key.alert { border-color: var(--danger); }
+  #key p { margin: 0 0 6px; }
+  code { overflow-wrap: anywhere; user-select: all; }
+</style>
 </head>
 <body data-tool="connections">
-<main></main>
+<main>
+  <nav>
+    <button type="button" class="btn" id="new" data-i18n="tool.connections.new"></button>
+    <div id="list"></div>
+  </nav>
+  <form id="form" autocomplete="off" hidden>
+    <fieldset id="fields">
+      <label for="name" data-i18n="tool.connections.name"></label><input id="name">
+      <label for="protocol" data-i18n="tool.connections.protocol"></label>
+      <select id="protocol"><option value="sftp">SFTP</option><option value="ftps">FTPS</option></select>
+      <label for="host" data-i18n="tool.connections.host"></label><input id="host" spellcheck="false" required>
+      <label for="port" data-i18n="tool.connections.port"></label><input id="port" inputmode="numeric" maxlength="5">
+      <label for="user" data-i18n="tool.connections.user"></label><input id="user" spellcheck="false" required>
+      <span class="label sftp" data-i18n="tool.connections.auth"></span>
+      <span class="field sftp">
+        <label><input type="radio" name="auth" value="password"><span data-i18n="tool.connections.auth_password"></span></label>
+        <label><input type="radio" name="auth" value="key"><span data-i18n="tool.connections.auth_key"></span></label>
+      </span>
+      <label class="keyed" for="key_file" data-i18n="tool.connections.key_file"></label>
+      <span class="field keyed"><input id="key_file" spellcheck="false"><button type="button" class="btn" id="browse" data-i18n="tool.connections.browse"></button></span>
+      <label for="secret" id="secret_label"></label><input id="secret" type="password" autocomplete="new-password">
+      <span class="label"></span>
+      <span class="field"><label><input type="checkbox" id="remember" checked><span data-i18n="tool.connections.remember"></span></label></span>
+      <label for="remote_dir" data-i18n="tool.connections.remote_dir"></label><input id="remote_dir" spellcheck="false">
+    </fieldset>
+    <div class="actions">
+      <button type="submit" class="btn primary" id="save" data-i18n="tool.connections.save"></button>
+      <button type="button" class="btn" id="test" data-i18n="tool.connections.test"></button>
+      <button type="button" class="btn" id="forget" data-i18n="tool.connections.forget"></button>
+      <button type="button" class="btn danger" id="delete"></button>
+    </div>
+    <div id="key" role="alert" hidden>
+      <p id="key_text"></p>
+      <p id="key_old" hidden></p>
+      <p id="key_new" hidden></p>
+      <button type="button" class="btn" id="accept" hidden></button>
+    </div>
+  </form>
+</main>
 <div id="notice" role="status"></div>
 <script>/*TOOL_JS*/</script>
 <script>
 (function () {
   'use strict';
-  window.__tool = { update(data) { document.getElementById('notice').textContent = (data && data.notice) || ''; } };
+  const { t } = window.__i18n;
+  const $ = (id) => document.getElementById(id);
+  const form = $('form');
+  const FIELDS = ['name', 'protocol', 'host', 'port', 'user', 'key_file', 'remote_dir'];
+  let site = '', list = [], selected = '', found = null, busy = false, armed = null;
+
+  const auth = () => form.querySelector('input[name="auth"]:checked').value;
+  const current = () => list.find((c) => c.id === selected);
+
+  function say(text, bad) {
+    $('notice').textContent = text || '';
+    $('notice').className = bad ? 'bad' : '';
+  }
+
+  // Borrar y sustituir la huella piden una segunda pulsación.
+  function disarm() {
+    armed = null;
+    $('delete').textContent = t('tool.connections.delete');
+    if (found && found.known) $('accept').textContent = t('tool.connections.replace');
+  }
+  function twice(button, confirm, act) {
+    if (armed === button) { disarm(); act(); return; }
+    disarm();
+    armed = button;
+    button.textContent = t(confirm);
+  }
+
+  function shape() {
+    const sftp = $('protocol').value === 'sftp';
+    const keyed = sftp && auth() === 'key';
+    for (const e of form.querySelectorAll('.sftp')) e.hidden = !sftp;
+    for (const e of form.querySelectorAll('.keyed')) e.hidden = !keyed;
+    $('secret_label').textContent = t(keyed ? 'tool.connections.passphrase' : 'tool.connections.password');
+    $('port').placeholder = sftp ? '22' : '21';
+    const c = current();
+    $('secret').placeholder = c && c.secret !== 'no' ? t('tool.connections.kept_' + c.secret) : '';
+  }
+
+  function enable() {
+    for (const id of ['save', 'test', 'delete', 'forget', 'accept', 'new']) $(id).disabled = busy;
+    $('delete').hidden = !current();
+    $('forget').hidden = !current() || current().secret === 'no';
+  }
+
+  function hostKey() {
+    const c = current();
+    const changed = !!(found && found.known);
+    const box = $('key');
+    box.hidden = !found && !(c && c.fingerprint);
+    box.className = changed ? 'alert' : '';
+    $('key_text').textContent = t(!found ? 'tool.connections.fingerprint' : changed ? 'tool.connections.key_changed' : 'tool.connections.key_unknown');
+    $('key_text').className = changed ? 'bad' : '';
+    const line = (id, label, value) => {
+      $(id).hidden = !value;
+      const code = document.createElement('code');
+      code.textContent = value || '';
+      $(id).replaceChildren(label ? t(label) + ' ' : '', code);
+    };
+    line('key_old', changed ? 'tool.connections.stored' : '', changed ? found.known : !found && c ? c.fingerprint : '');
+    line('key_new', changed ? 'tool.connections.received' : '', found ? found.found : '');
+    $('accept').hidden = !found;
+    $('accept').className = changed ? 'btn danger' : 'btn';
+    $('accept').textContent = t(changed ? 'tool.connections.replace' : 'tool.connections.accept');
+  }
+
+  function show(id) {
+    selected = id;
+    found = null;
+    const c = current() || { protocol: 'sftp' };
+    for (const f of FIELDS) $(f).value = c[f] ?? '';
+    form.querySelector(`input[name="auth"][value="${c.key_file ? 'key' : 'password'}"]`).checked = true;
+    $('secret').value = '';
+    $('remember').checked = c.secret !== 'session';
+    form.hidden = false;
+    paint();
+  }
+
+  function paint() {
+    const buttons = list.map((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = c.name;
+      b.dataset.id = c.id;
+      b.setAttribute('aria-current', c.id === selected);
+      b.addEventListener('click', () => { if (!busy) { say(''); show(c.id); } });
+      return b;
+    });
+    $('list').replaceChildren(...buttons);
+    disarm();
+    shape();
+    hostKey();
+    enable();
+  }
+
+  const send = (op, more) => window.toolSend(Object.assign({ op, site, id: selected }, more));
+
+  function save(test) {
+    if (busy || !form.reportValidity()) return;
+    const data = { auth: auth(), secret: $('secret').value, remember: $('remember').checked, test };
+    for (const f of FIELDS) data[f] = $(f).value;
+    send('save', data);
+  }
+
+  const RESULTS = { ok: 'tool.connections.ok', auth: 'tool.connections.error.auth' };
+
+  function state(data) {
+    busy = false;
+    site = data.site;
+    list = data.connections;
+    show(data.selected);
+    const test = data.test;
+    let text = data.notice, bad = false;
+    if (test) {
+      if (test.status === 'hostkey') found = test;
+      const result = test.status === 'error' ? test.message
+        : test.status === 'hostkey' ? '' : t(RESULTS[test.status]);
+      text = [text, result].filter(Boolean).join(' ');
+      bad = test.status !== 'ok';
+      hostKey();
+    }
+    say(text, bad);
+  }
+
+  window.__tool = {
+    update(data) {
+      if (data.type === 'state') state(data);
+      else if (data.type === 'busy') { busy = true; enable(); say(data.testing ? t('tool.connections.testing') : ''); }
+      else if (data.type === 'key_file') $('key_file').value = data.path;
+      else if (data.type === 'nosite') { form.hidden = true; $('new').disabled = true; say(data.notice, true); }
+      else say(data.notice, true);
+    },
+  };
+
+  form.addEventListener('submit', (e) => { e.preventDefault(); save(false); });
+  $('test').addEventListener('click', () => save(true));
+  $('new').addEventListener('click', () => { say(''); show(''); $('name').focus(); });
+  $('delete').addEventListener('click', () => twice($('delete'), 'tool.connections.delete_confirm', () => send('delete')));
+  $('forget').addEventListener('click', () => send('forget'));
+  $('accept').addEventListener('click', () => {
+    if (!found) return;
+    const fingerprint = found.found;
+    if (!found.known) send('accept', { fingerprint });
+    else twice($('accept'), 'tool.connections.replace_confirm', () => send('replace', { fingerprint }));
+  });
+  $('browse').addEventListener('click', () => send('browse'));
+  $('protocol').addEventListener('change', shape);
+  for (const radio of form.querySelectorAll('input[name="auth"]')) radio.addEventListener('change', shape);
+
   window.toolSend({ op: 'ready' });
 })();
 </script>

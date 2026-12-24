@@ -5,6 +5,7 @@
 //! cambia una parte lee el archivo, la modifica y lo escribe, para no pisar la otra.
 
 use crate::recent::Recent;
+use crate::transport::Connection;
 use crate::tabs::Session;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -31,9 +32,19 @@ pub struct Config {
     /// (o un `prefs` que no es un objeto) vuelve a su valor por defecto sin tocar lo demás.
     #[serde(default, deserialize_with = "temiktli_core::prefs::lenient")]
     pub prefs: Prefs,
+    /// Las conexiones con servidores de todos los sitios, sin contraseñas (ver `transport`). Una
+    /// entrada que no se entiende se salta sin perder lo demás.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "connections_lenient")]
+    pub(crate) connections: Vec<Connection>,
     /// Las pestañas abiertas al cerrar, para reabrirlas al arrancar (ver `tabs`).
     #[serde(default, skip_serializing_if = "Session::is_empty")]
     pub session: Session,
+}
+
+fn connections_lenient<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Connection>, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    let items = value.as_array().cloned().unwrap_or_default();
+    Ok(items.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
 }
 
 /// Archivo que, junto al ejecutable, activa el modo portable.

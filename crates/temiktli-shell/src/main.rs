@@ -9,6 +9,7 @@ mod accent;
 mod backups;
 mod compare;
 mod config;
+mod connections;
 mod disk;
 mod encoding;
 mod eol;
@@ -1669,6 +1670,8 @@ struct App {
     /// Lo que enseña la ventana «Comparar».
     diff: compare::Compare,
     git: git::State,
+    /// Lo que está haciendo la ventana «Conexiones».
+    connections: connections::State,
     /// Ya se avisó en esta sesión de que las preferencias no se guardan (sin almacenamiento o con
     /// un fallo al escribir): se avisa una vez, no en cada cambio de disposición o de divisor.
     prefs_save_warned: bool,
@@ -11340,6 +11343,7 @@ fn run() -> wry::Result<()> {
         want_tools: Vec::new(),
         diff: Default::default(),
         git: Default::default(),
+        connections: Default::default(),
         recovery: recovery::Recovery::start(),
         sass: Default::default(),
         prefs_save_warned: false,

@@ -365,7 +365,7 @@ mod tests {
             "<% Response.Write(\"<meta charset=iso-8859-2>\") %>",
             "<?php echo '<meta charset=iso-8859-2>'; ?>",
         ] {
-            assert_eq!(metas(text), [], "{text}");
+            assert!(metas(text).is_empty(), "{text}");
         }
         // Lo de después del código sí cuenta, y también lo de `<noscript>`.
         for text in ["<script>x</script><meta charset=iso-8859-2>", "<?php ?><meta charset=iso-8859-2>", "<noscript><meta charset=iso-8859-2></noscript>"] {
