@@ -81,6 +81,10 @@ la barra de estado avisa cuando la copia de una pestaña se queda junto al archi
 de archivos. `fines` abre
 una página con `\r\n` (con una etiqueta partida en dos líneas y un emoji); no cubre «Reemplazar en
 el sitio» sobre ella, por el mismo diálogo nativo.
+`conexiones` y `publicar-sftp` arrancan con `cargo test` el servidor SFTP de las pruebas de Rust, en `127.0.0.1`
+(puertos 9621 a 9623), y guardan las contraseñas solo en memoria: nunca en el almacén del sistema. `publicar` usa una
+carpeta como servidor (`TEMIKTLI_REMOTE_DIR`, solo en compilaciones de depuración). `git` crea sus repositorios en la
+carpeta de trabajo.
 `tablas`, `externalizar` y `vista` solo miran cuándo está activa cada orden: insertar o exportar un
 CSV y externalizar pasan por un diálogo nativo, y la vista previa abriría el navegador. `vista`
 mira además que la franja avise («1024 px → …») con ancho 1024, zoom 150 % y la disposición al lado, y

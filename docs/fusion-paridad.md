@@ -134,7 +134,7 @@ reescriben.
 | Limpiar HTML / restos de Word | Sí (`clean.rs`) | Sí (`tools.rs:215, 257`) | ✅ Temiktli; `clean_up_html` no aporta reglas nuevas (§3.8) |
 | **Comprobar enlaces rotos en el sitio** | **No** (solo se cuentan en los diálogos de borrar/renombrar) | Sí + páginas huérfanas (`tools.rs:108`) | ✅ Migrado (Fase 2): Revisión → Comprobar enlaces, con páginas huérfanas, sobre `relink::scan/resolve` |
 | Revisar automáticamente al guardar | Sí | Sí | ✅ Temiktli |
-| Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | No | Stubs desactivados ("planned") | Reabierto el 2026-12-23 por decisión del usuario: Fase 37, parte 2 |
+| Corrector ortográfico, FTP/Get/Put, Git, comparar con servidor | Sí (Fase 37, parte 2): `spell.rs`; `transport.rs`, `connections.rs` y `publish.rs`; `git.rs` | Stubs desactivados ("planned") | ✅ Hecho (reabierto el 2026-12-23 por decisión del usuario) |
 
 ### 1.9 Configuración, idiomas y sistema
 
@@ -694,6 +694,8 @@ línea y ajuste de líneas.
 | Grabar órdenes y repetirlas | No | No migrar |
 | Compilar Sass o LESS | Sí (Fase 37): Archivo → Compilar Sass o Less, o al guardar (`sass.rs`). Sass, con una biblioteca y en un proceso aparte; Less, con el `lessc` instalado (probado solo con uno falso) | ✅ Hecho |
 | Validar con el validador del W3C (en línea) | Revisión local | No migrar: envía las páginas a un servicio externo |
-| Sitio remoto: SFTP y FTPS, sincronizar, Git | No | Reabierto el 2026-12-23: Fase 37, parte 2 |
+| Sitio remoto: SFTP y FTPS, sincronizar | Sí (Fase 37): Archivo → Conexiones… (`connections.rs`, `transport.rs`) y Archivo → Publicar… (`publish.rs`). Probado con servidores de prueba en el propio equipo, no con uno real | ✅ Hecho |
+| Git | Sí (Fase 37): Archivo → Git… (`git.rs`), con el Git instalado. Sin clonar ni unir ramas que divergen | ✅ Hecho |
+| Corrector ortográfico | Sí (Fase 37): `spell.rs`, con diccionarios Hunspell que pone el usuario; no se incluye ninguno por sus licencias | ✅ Hecho |
 | Protección de archivos, notas de diseño, encubrimiento | No | ⛔ No migrar (decidido, §1.8) |
 | Marcos de trabajo CSS y JavaScript de terceros, importar diseños de otras aplicaciones | No | ⛔ No migrar (regla de no nombrar productos de terceros) |
