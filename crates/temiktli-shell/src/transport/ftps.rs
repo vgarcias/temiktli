@@ -104,8 +104,8 @@ fn mlsd_time(text: &str) -> Option<i64> {
 }
 
 /// Una línea de `MLSD` (RFC 3659): `dato=valor;…; nombre`.
-fn mlsd_line(line: &str) -> Option<Item> {
-    let (facts, name) = line.split_once(' ')?;
+fn mlsd_line(line: &str) -> Result<Option<Item>, RemoteError> {
+    let (facts, name) = line.split_once(' ').ok_or_else(|| other("listing"))?;
     let mut item = Item { name: name.to_string(), kind: Kind::Other, size: 0, mtime: None };
     for fact in facts.split(';') {
         let Some((key, value)) = fact.split_once('=') else { continue };
@@ -114,7 +114,7 @@ fn mlsd_line(line: &str) -> Option<Item> {
                 item.kind = match value.to_ascii_lowercase().as_str() {
                     "file" => Kind::File,
                     "dir" => Kind::Dir,
-                    "cdir" | "pdir" => return None,
+                    "cdir" | "pdir" => return Ok(None),
                     _ => Kind::Other,
                 }
             }
@@ -123,26 +123,39 @@ fn mlsd_line(line: &str) -> Option<Item> {
             _ => {}
         }
     }
-    Some(item)
+    Ok(Some(item))
 }
 
 /// Una línea de `LIST`, como las de Unix o las de Windows. Su fecha no vale: no dice la zona.
-fn list_line(line: &str) -> Option<Item> {
+fn list_line(line: &str) -> Result<Option<Item>, RemoteError> {
     // La suma de bloques que encabeza el listado se lee como un nombre.
     if line.strip_prefix("total ").is_some_and(|n| n.trim().bytes().all(|b| b.is_ascii_digit())) {
-        return None;
+        return Ok(None);
     }
-    let file = suppaftp::list::File::from_str(line).ok()?;
+    // Un archivo especial (`prw-r--r--`) no lo entiende la biblioteca: se lee como uno normal.
+    let special = line.starts_with(['b', 'c', 'p', 's']) && line.get(1..10).is_some_and(|m| m.bytes().all(|b| b"rwxsStT-".contains(&b)));
+    let line = if special { format!("-{}", &line[1..]) } else { line.to_string() };
+    let file = suppaftp::list::File::from_str(&line).map_err(|_| other("listing"))?;
+    // Lo que no entiende, la biblioteca lo da entero como nombre.
+    if file.name() == line {
+        return Err(other("listing"));
+    }
     let kind = if file.is_symlink() {
         Kind::Other
     } else if file.is_directory() {
         Kind::Dir
-    } else if file.is_file() && !line.starts_with(['b', 'c', 'p', 's']) {
+    } else if file.is_file() && !special {
         Kind::File
     } else {
         Kind::Other
     };
-    Some(Item { name: file.name().to_string(), kind, size: file.size() as u64, mtime: None })
+    Ok(Some(Item { name: file.name().to_string(), kind, size: file.size() as u64, mtime: None }))
+}
+
+/// Todas las líneas de un listado. Una que no se entiende lo invalida entero: saltarla haría creer
+/// que ese archivo no está en el servidor.
+fn items(lines: &[String], parse: fn(&str) -> Result<Option<Item>, RemoteError>) -> Result<Vec<Item>, RemoteError> {
+    lines.iter().filter(|l| !l.trim().is_empty()).filter_map(|l| parse(l).transpose()).collect()
 }
 
 pub(super) struct Ftps {
@@ -198,7 +211,7 @@ impl Ftps {
         let mut items = None;
         if self.mlsd {
             match self.ftp.mlsd((!full.is_empty()).then_some(full.as_str())) {
-                Ok(lines) => items = Some(lines.iter().filter_map(|l| mlsd_line(l)).collect::<Vec<_>>()),
+                Ok(lines) => items = Some(self::items(&lines, mlsd_line)?),
                 Err(e) if matches!(code(&e), Some(500 | 501 | 502 | 504)) => self.mlsd = false,
                 Err(e) => return Err(Self::list_error(e)),
             }
@@ -226,7 +239,7 @@ impl Ftps {
         if !full.is_empty() {
             self.ftp.cwd(&self.home).map_err(ftp_error)?;
         }
-        Ok(lines.map_err(Self::list_error)?.iter().filter_map(|l| list_line(l)).collect())
+        items(&lines.map_err(Self::list_error)?, list_line)
     }
 
     fn cached(&mut self, dir: &str) -> Result<&[Item], RemoteError> {
@@ -376,5 +389,23 @@ impl Remote for Ftps {
 impl Drop for Ftps {
     fn drop(&mut self) {
         let _ = self.ftp.quit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_is_not_understood_invalidates_the_whole_listing() {
+        let lines = |all: &[&str]| all.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        let good = "-rw-r--r-- 1 ana ana 12 Jan 02 10:00 a b.html";
+        let names = |r: Result<Vec<Item>, RemoteError>| r.map(|v| v.into_iter().map(|i| i.name).collect::<Vec<_>>());
+        assert_eq!(names(items(&lines(&["total 8", good, ""]), list_line)), Ok(vec!["a b.html".to_string()]));
+        let pipe = items(&lines(&["prw-r--r-- 1 ana ana 0 Jan 02 10:00 tubo"]), list_line).unwrap();
+        assert_eq!((pipe[0].name.as_str(), pipe[0].kind), ("tubo", Kind::Other));
+        assert_eq!(names(items(&lines(&[good, "algo raro.html"]), list_line)), Err(other("listing")));
+        assert_eq!(names(items(&lines(&["type=cdir; .", "type=file;size=3; x.css"]), mlsd_line)), Ok(vec!["x.css".to_string()]));
+        assert_eq!(names(items(&lines(&["type=file;size=3; x.css", "roto"]), mlsd_line)), Err(other("listing")));
     }
 }

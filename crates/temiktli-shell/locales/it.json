@@ -834,6 +834,7 @@
         "lost": "La connessione con il server è caduta.",
         "timeout": "Il server non risponde.",
         "refused": "Il server ha rifiutato l’operazione (codice {code}).",
+        "listing": "L’elenco dei file inviato dal server non è comprensibile.",
         "too_big": "Il file sul server è troppo grande.",
         "upload": "Il caricamento non è terminato. Il file precedente non è stato toccato.",
         "connect": "Impossibile connettersi: {error}",

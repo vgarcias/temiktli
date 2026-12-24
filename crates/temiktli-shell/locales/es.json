@@ -834,6 +834,7 @@
         "lost": "Se perdió la conexión con el servidor.",
         "timeout": "El servidor no responde.",
         "refused": "El servidor rechazó la operación (código {code}).",
+        "listing": "No se entiende la lista de archivos que manda el servidor.",
         "too_big": "El archivo del servidor es demasiado grande.",
         "upload": "La subida no se completó. El archivo anterior no se ha tocado.",
         "connect": "No se pudo conectar: {error}",

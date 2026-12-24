@@ -851,6 +851,7 @@
         "lost": "Utracono połączenie z serwerem.",
         "timeout": "Serwer nie odpowiada.",
         "refused": "Serwer odrzucił operację (kod {code}).",
+        "listing": "Nie można zrozumieć listy plików wysłanej przez serwer.",
         "too_big": "Plik na serwerze jest za duży.",
         "upload": "Wysyłanie nie zostało ukończone. Poprzedni plik nie został naruszony.",
         "connect": "Nie udało się połączyć: {error}",

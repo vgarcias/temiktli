@@ -834,6 +834,7 @@
         "lost": "Die Verbindung zum Server ging verloren.",
         "timeout": "Der Server antwortet nicht.",
         "refused": "Der Server hat den Vorgang abgelehnt (Code {code}).",
+        "listing": "Die vom Server gesendete Dateiliste ist nicht lesbar.",
         "too_big": "Die Datei auf dem Server ist zu groß.",
         "upload": "Das Hochladen wurde nicht abgeschlossen. Die alte Datei blieb unverändert.",
         "connect": "Verbindung fehlgeschlagen: {error}",

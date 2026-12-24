@@ -834,6 +834,7 @@
         "lost": "The connection to the server was lost.",
         "timeout": "The server is not responding.",
         "refused": "The server rejected the operation (code {code}).",
+        "listing": "The file list sent by the server cannot be understood.",
         "too_big": "The file on the server is too large.",
         "upload": "The upload did not finish. The previous file has not been touched.",
         "connect": "Could not connect: {error}",
