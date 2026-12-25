@@ -236,14 +236,15 @@
       for (const el of ops.elements(text)) if (el.close) found.push([el.start, el.end - 1, el.open.name]);
       for (const c of ops.scan(text).comments) if (c.closed) found.push([c.start, c.end - 1, '']);
     } else {
-      const open = [];
+      const open = [], count = { '{': 0, '[': 0 };
       ops.walkCode(text, 0, text.length, BRACES[mode], (a, b, closed) => { if (closed) found.push([a, b - 1, '']); }, (i, c) => {
-        if (c === '{' || c === '[') { open.push([c, i]); return; }
+        if (c === '{' || c === '[') { open.push([c, i]); count[c]++; return; }
         if (c !== '}' && c !== ']') return;
         const want = c === '}' ? '{' : '[';
+        if (!count[want]) return;
         let k = open.length - 1;
-        while (k >= 0 && open[k][0] !== want) k--;
-        if (k < 0) return;
+        while (open[k][0] !== want) k--;
+        for (let j = k; j < open.length; j++) count[open[j][0]]--;
         found.push([open[k][1], i, '']);
         open.length = k;
       });

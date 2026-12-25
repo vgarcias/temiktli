@@ -96,7 +96,16 @@
   // end, nameStart, nameEnd }, con `kind` 'open', 'close' o 'void' (vacía, o cerrada con «/>») y
   // el nombre en minúsculas. Un comentario o un tramo sin cerrar llega hasta el final, y en una
   // etiqueta a medio escribir se deja de leer.
+  // Para la vista de código, que pide lo mismo varias veces, guarda la última lectura: no se cambia.
+  let lastScan = null;
   function scan(text) {
+    if (lastScan && lastScan.text === text) return lastScan.found;
+    const found = readTags(text);
+    if (text.length <= PAIR_LIMIT) lastScan = { text, found };
+    return found;
+  }
+
+  function readTags(text) {
     const tags = [], comments = [], blocks = [];
     let i = text.indexOf('<');
     while (i >= 0) {
@@ -155,27 +164,38 @@
 
   // ---------- Etiquetas: pareja, padre e hija ----------
 
-  // Por encima de este tamaño no se busca la pareja de una etiqueta ni se pliega (fold.js). Las dos
-  // cosas leen el texto entero en cada pausa: con 3 MB, unos 70 y 120 ms.
+  // Por encima de este tamaño no se busca la pareja de una etiqueta ni se pliega (fold.js): las dos
+  // cosas leen el texto entero en cada pausa.
   const PAIR_LIMIT = 3000000;
+
+  // Cuánto se espera a que pare de escribir antes de leerlo: en un archivo grande, más.
+  const settle = (length, ms) => (length > 1000000 ? ms * 4 : ms);
 
   // Los elementos de un HTML, en el orden en que empiezan: { start, end, open, close }. Un cierre
   // se lleva la apertura más cercana con su nombre; las que quedan sin cierre, como las vacías,
   // ocupan solo su etiqueta. Un cierre sin apertura no cuenta.
   function elements(text) {
+    const found = scan(text);
+    return found.elements || (found.elements = pairUp(found.tags));
+  }
+
+  function pairUp(tags) {
     const out = [], stack = [];
-    for (const tag of scanTags(text)) {
+    const open = new Map(); // cuántas hay abiertas de cada nombre
+    const count = (name, by) => open.set(name, (open.get(name) || 0) + by);
+    for (const tag of tags) {
       if (tag.kind === 'close') {
+        if (!open.get(tag.name)) continue;
         let k = stack.length - 1;
-        while (k >= 0 && stack[k].open.name !== tag.name) k--;
-        if (k < 0) continue;
+        while (stack[k].open.name !== tag.name) k--;
+        for (let i = k; i < stack.length; i++) count(stack[i].open.name, -1);
         stack[k].close = tag;
         stack[k].end = tag.end;
         stack.length = k;
       } else {
         const el = { start: tag.start, end: tag.end, open: tag, close: null };
         out.push(el);
-        if (tag.kind === 'open') stack.push(el);
+        if (tag.kind === 'open') { stack.push(el); count(tag.name, 1); }
       }
     }
     return out;
@@ -424,7 +444,7 @@
 
   root.codeOps = {
     pairFor, lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
-    PAIR_LIMIT, scan, elements, walkCode, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
+    PAIR_LIMIT, settle, scan, elements, walkCode, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
   };
   if (typeof module !== 'undefined') module.exports = root.codeOps;
 })(typeof window !== 'undefined' ? window : globalThis);

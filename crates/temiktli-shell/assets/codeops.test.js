@@ -263,6 +263,16 @@ const span = (text, needle, word) => {
   assert.equal(C.PAIR_LIMIT, 3000000);
   assert.notEqual(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT), 1), null);
   assert.equal(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT + 1), 1), null);
+  // Muchos cierres sin apertura no obligan a recorrer cada vez todo lo abierto.
+  const loose = '<p>x\n</span>\n'.repeat(40000), before = Date.now();
+  assert.equal(C.elements(loose).length, 40000);
+  assert.ok(Date.now() - before < 800, `${Date.now() - before} ms`);
+  // El mismo texto no se vuelve a leer: el plegado y la pareja lo piden uno detrás de otro.
+  assert.equal(C.scan(loose), C.scan(loose.slice(0, 9) + loose.slice(9)));
+  assert.equal(C.elements(loose), C.elements(loose));
+  assert.notEqual(C.elements(loose), C.elements(H));
+  // En un archivo grande se espera más a que pare de escribir.
+  assert.deepEqual([C.settle(1000000, 150), C.settle(1000001, 150)], [150, 600]);
 }
 
 // --- Seleccionar etiqueta padre e hija ---

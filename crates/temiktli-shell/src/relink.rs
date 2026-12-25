@@ -206,53 +206,91 @@ fn in_base_tag(text: &str, start: usize) -> bool {
     tag.len() > 4 && tag[..4].eq_ignore_ascii_case(b"base") && !tag[4].is_ascii_alphanumeric()
 }
 
-/// La carpeta (acabada en `/`; vacía, la raíz) que fija la `<base>` de la página `rel`. `None` si no la
-/// fija; `Some(None)` si está fuera del sitio o no se sabe (la escribe el servidor).
-fn base_dir(text: &str, rel: &str) -> Option<Option<String>> {
+/// ¿Es una carpeta del sitio esta ruta? Este módulo no toca el disco: lo dice quien llama.
+pub type Folders<'a> = &'a dyn Fn(&str) -> bool;
+
+/// La carpeta del sitio desde la que cuentan los enlaces relativos de una página con `<base>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BaseDir {
+    /// Acabada en `/`; vacía, la raíz.
+    dir: String,
+    /// La `<base>` la nombra tal cual: si la carpeta cambia de nombre, cambia ella.
+    exact: bool,
+    /// No es una suposición: con otro dominio, o escrita por el servidor, puede no ser del sitio.
+    sure: bool,
+}
+
+/// La carpeta del sitio que corresponde a la de una dirección. Lo que no existe aquí es donde está
+/// publicado el sitio: con `/misitio/blog/` y solo `blog` en él, `blog`.
+fn mounted(mut parts: Vec<String>, folders: Folders) -> Vec<String> {
+    while !parts.is_empty() && !folders(&parts.join("/")) {
+        parts.remove(0);
+    }
+    parts
+}
+
+/// La ruta de una dirección completa (`https://sitio/blog/`, `//sitio`), sin su dominio.
+fn url_path(href: &str) -> Option<&str> {
+    let scheme = |s: &str| href.get(..s.len()).is_some_and(|h| h.eq_ignore_ascii_case(s)).then_some(s.len());
+    let rest = &href[scheme("https://").or_else(|| scheme("http://")).or_else(|| scheme("//"))?..];
+    Some(rest.find('/').map_or("/", |i| &rest[i..]))
+}
+
+/// ¿Fija la página desde dónde se leen sus enlaces relativos, sea donde sea?
+fn has_base(text: &str, kind: Kind) -> bool {
+    kind == Kind::Html
+        && text.as_bytes().windows(5).any(|w| w.eq_ignore_ascii_case(b"<base"))
+        && temiktli_core::apply::base_href(text).is_some_and(|href| !href.split(['?', '#']).next().unwrap_or("").is_empty())
+}
+
+/// La que fija la `<base>` de la página `rel`. `None` si no la fija.
+fn base_dir(text: &str, rel: &str, folders: Folders) -> Option<BaseDir> {
     // Leer la página entera solo si puede haberla.
     if !text.as_bytes().windows(5).any(|w| w.eq_ignore_ascii_case(b"<base")) {
         return None;
     }
     let href = temiktli_core::apply::base_href(text)?;
+    // La escribe el servidor: casi siempre, la raíz del sitio.
     if href.contains("<%") {
-        return Some(None);
+        return Some(BaseDir { dir: String::new(), exact: false, sure: false });
     }
     let path = href.split(['?', '#']).next().unwrap_or("");
     if path.is_empty() {
         return None;
     }
-    let dir = resolve_parts(rel, path).map(|mut parts| {
-        if !matches!(path.rsplit('/').next(), Some("" | "." | "..")) {
-            parts.pop();
-        }
-        parts.iter().map(|p| format!("{p}/")).collect()
-    });
-    Some(dir)
+    let outside = url_path(path);
+    let path = outside.unwrap_or(path);
+    let mut parts = resolve_parts(rel, path)?;
+    if !matches!(path.rsplit('/').next(), Some("" | "." | "..")) {
+        parts.pop();
+    }
+    let written = parts.len();
+    let parts = if path.starts_with(['/', '~']) { mounted(parts, folders) } else { parts };
+    Some(BaseDir {
+        dir: parts.iter().map(|p| format!("{p}/")).collect(),
+        exact: outside.is_none() && parts.len() == written,
+        sure: outside.is_none(),
+    })
 }
 
-/// Desde dónde se leen los enlaces relativos de la página `rel`: ella misma o la carpeta de su `<base>`.
-/// `None` si es un sitio externo o no se sabe.
-pub fn base_of(text: &str, rel: &str) -> Option<String> {
-    base_dir(text, rel).unwrap_or_else(|| Some(rel.to_string()))
+/// Desde dónde se leen y se escriben los enlaces relativos de la página `rel`: ella misma o la carpeta
+/// de su `<base>`.
+pub fn base_of(text: &str, rel: &str, folders: Folders) -> String {
+    base_dir(text, rel, folders).map_or_else(|| rel.to_string(), |base| base.dir)
 }
 
-/// Desde dónde se leen y se escriben los enlaces relativos de una página.
+/// `base_of` de una página, para usarla muchas veces.
 #[derive(Clone, Debug)]
-pub struct LinkBase {
-    page: String,
-    /// La de la `<base>` o la propia página; `None` si es un sitio externo o no se sabe.
-    base: Option<String>,
-}
+pub struct LinkBase(String);
 
 impl LinkBase {
-    pub fn of(text: &str, rel: &str) -> LinkBase {
-        LinkBase { page: rel.to_string(), base: base_of(text, rel) }
+    pub fn of(text: &str, rel: &str, folders: Folders) -> LinkBase {
+        LinkBase(base_of(text, rel, folders))
     }
 
-    /// Para `href_from`. Con una `<base>` de fuera no hay ruta relativa que lleve a un archivo del sitio:
-    /// se escribe como si no estuviera.
+    /// Para `href_from`.
     pub fn from(&self) -> &str {
-        self.base.as_deref().unwrap_or(&self.page)
+        &self.0
     }
 
     /// El `href` que enlaza con el archivo del sitio `target`.
@@ -260,37 +298,40 @@ impl LinkBase {
         href_from(self.from(), target)
     }
 
-    /// `resolve` de un enlace de la página. `~/` lo resuelve el servidor, no la `<base>`.
+    /// `resolve` de un enlace de la página.
     pub fn resolve(&self, value: &str) -> Option<String> {
-        if self.base.is_none() && !value.trim_start().starts_with("~/") {
-            return None;
-        }
         resolve(self.from(), value)
     }
 }
 
-/// La ruta del sitio de cada enlace `refs` del archivo `rel`, contando su `<base>` (`resolve_parts`).
-fn resolve_all(text: &str, kind: Kind, refs: Vec<LinkRef>, rel: &str) -> Vec<(LinkRef, Option<String>)> {
-    let base = if kind == Kind::Html { base_dir(text, rel) } else { None };
-    let from = |r: &LinkRef| match &base {
-        Some(dir) if !in_base_tag(text, r.start) => match dir {
-            Some(dir) => Some(dir.as_str()),
-            // `~/` lo resuelve el servidor, no la `<base>`.
-            None => r.value.trim_start().starts_with("~/").then_some(rel),
-        },
-        _ => Some(rel),
-    };
-    refs.into_iter()
-        .map(|r| {
-            let to = from(&r).and_then(|at| resolve_parts(at, &r.value)).map(|parts| parts.join("/"));
-            (r, to)
-        })
-        .collect()
+/// Un enlace a algo del sitio, con su ruta en él.
+#[derive(Clone, Debug)]
+pub struct SiteLink {
+    pub at: LinkRef,
+    pub to: String,
+    /// `false` si depende de una `<base>` que puede no ser de este sitio.
+    pub sure: bool,
 }
 
-/// Los enlaces del archivo `rel` que apuntan a algo del sitio, con su ruta en él.
-pub fn site_links(text: &str, kind: Kind, rel: &str) -> Vec<(LinkRef, String)> {
-    resolve_all(text, kind, scan(text, kind), rel).into_iter().filter_map(|(r, to)| Some((r, to.filter(|t| !t.is_empty())?))).collect()
+/// El enlace `r` de la página `rel`, contando su `<base>`: a qué apunta (vacío, la raíz).
+fn follow(text: &str, base: Option<&BaseDir>, r: LinkRef, rel: &str) -> Option<SiteLink> {
+    let itself = in_base_tag(text, r.start);
+    // La propia `<base>`, si dice dónde está publicado el sitio, no es un enlace a algo de él.
+    let published = itself && base.is_some_and(|b| !b.exact);
+    let base = base.filter(|_| !itself);
+    let to = resolve_parts(base.map_or(rel, |b| &b.dir), &r.value)?.join("/");
+    let sure = !published && base.is_none_or(|b| b.sure) || r.value.trim_start().starts_with("~/");
+    Some(SiteLink { at: r, to, sure })
+}
+
+fn base_in(text: &str, kind: Kind, rel: &str, folders: Folders) -> Option<BaseDir> {
+    if kind == Kind::Html { base_dir(text, rel, folders) } else { None }
+}
+
+/// Los enlaces del archivo `rel` que apuntan a algo del sitio.
+pub fn site_links(text: &str, kind: Kind, rel: &str, folders: Folders) -> Vec<SiteLink> {
+    let base = base_in(text, kind, rel, folders);
+    scan(text, kind).into_iter().filter_map(|r| follow(text, base.as_ref(), r, rel)).filter(|l| !l.to.is_empty()).collect()
 }
 
 /// Ruta del sitio a la que apunta `value` visto desde el archivo `from_rel`: relativa a su
@@ -359,7 +400,9 @@ pub fn points_into(resolved: &str, target: &str, is_dir: bool) -> bool {
 
 /// Reescribe los enlaces de `text` (el archivo `from_old`, que pasará a llamarse/estar en
 /// `from_new`) que apuntan a `old` —o dentro, si `is_dir`— para que apunten a `new`.
-/// Devuelve el texto nuevo y cuántos enlaces cambió.
+/// Devuelve el texto nuevo y cuántos enlaces cambió. `folders`, las carpetas del sitio (vale antes o
+/// después de renombrar en el disco).
+#[allow(clippy::too_many_arguments)]
 pub fn retarget(
     text: &str,
     kind: Kind,
@@ -368,9 +411,11 @@ pub fn retarget(
     old: &str,
     new: &str,
     is_dir: bool,
+    folders: Folders,
 ) -> (String, usize) {
     let old_len = old.split('/').count();
-    rewrite(text, kind, from_old, from_new, |resolved| {
+    let base = base_in(text, kind, from_old, &|dir| (is_dir && points_into(dir, old, true)) || folders(dir));
+    rewrite(text, base, scan(text, kind), from_old, from_new, |resolved| {
         if !points_into(resolved, old, is_dir) {
             return None;
         }
@@ -388,29 +433,19 @@ pub fn rebase(text: &str, kind: Kind, from_old: &str, from_new: &str) -> (String
         Kind::Html => scan_html(text, true),
         Kind::Css => scan_css(text),
     };
-    if kind == Kind::Html && base_dir(text, from_old).is_some() {
+    // Da igual a qué carpeta lleve: solo si la hay.
+    if has_base(text, kind) {
         refs.retain(|r| in_base_tag(text, r.start));
     }
-    rewrite_refs(text, kind, refs, from_old, from_new, |resolved| Some(resolved.to_string()))
+    rewrite(text, None, refs, from_old, from_new, |resolved| Some(resolved.to_string()))
 }
 
-/// Reescribe cada enlace que, visto desde `from_old`, apunta a una ruta para la que `target`
-/// da un destino nuevo; el valor se escribe visto desde `from_new`, conservando si era
-/// relativo o desde la raíz, un `./` inicial y la `?consulta`/`#ancla`.
+/// Reescribe cada enlace de `refs` (en orden) que, visto desde `from_old` o desde la `<base>`, apunta
+/// a una ruta para la que `target` da un destino nuevo; el valor se escribe visto desde `from_new`,
+/// conservando si era relativo o desde la raíz, un `./` inicial y la `?consulta`/`#ancla`.
 fn rewrite(
     text: &str,
-    kind: Kind,
-    from_old: &str,
-    from_new: &str,
-    target: impl Fn(&str) -> Option<String>,
-) -> (String, usize) {
-    rewrite_refs(text, kind, scan(text, kind), from_old, from_new, target)
-}
-
-/// `rewrite` sobre los enlaces `refs` de `text`, en orden.
-fn rewrite_refs(
-    text: &str,
-    kind: Kind,
+    base: Option<BaseDir>,
     refs: Vec<LinkRef>,
     from_old: &str,
     from_new: &str,
@@ -419,12 +454,16 @@ fn rewrite_refs(
     let mut out = text.to_string();
     let mut changed = 0;
     // Con `<base>` se escriben vistos desde su carpeta, que también puede cambiar de nombre.
-    let base = if kind == Kind::Html { base_dir(text, from_old).flatten() } else { None };
-    let base = base.map(|dir| target(dir.trim_end_matches('/')).map_or(dir, |new| if new.is_empty() { new } else { format!("{new}/") }));
+    let written_from = base.as_ref().map(|base| match target(base.dir.trim_end_matches('/')).filter(|_| base.exact) {
+        Some(new) if new.is_empty() => new,
+        Some(new) => format!("{new}/"),
+        None => base.dir.clone(),
+    });
     // De atrás hacia delante: reescribir un valor no mueve los rangos de los anteriores.
-    for (r, resolved) in resolve_all(text, kind, refs, from_old).into_iter().rev() {
+    for link in refs.into_iter().rev().filter_map(|r| follow(text, base.as_ref(), r, from_old)) {
         // La raíz del sitio (`../` desde una subcarpeta) es la ruta vacía.
-        let Some(target) = resolved.and_then(|to| target(&to)) else { continue };
+        let Some(target) = target(&link.to) else { continue };
+        let r = link.at;
         let suffix = &r.value[r.value.find(['?', '#']).unwrap_or(r.value.len())..];
         let lead = r.value.trim_start();
         let path = if lead.starts_with("~/") {
@@ -432,7 +471,7 @@ fn rewrite_refs(
         } else if lead.starts_with('/') {
             format!("/{}", encode_path(&target))
         } else {
-            let from = base.as_deref().filter(|_| !in_base_tag(text, r.start)).unwrap_or(from_new);
+            let from = written_from.as_deref().filter(|_| !in_base_tag(text, r.start)).unwrap_or(from_new);
             let rel = relative_from(from, &target);
             let dot = if lead.starts_with("./") && !rel.starts_with("..") && !rel.is_empty() { "./" } else { "" };
             format!("{dot}{}", encode_path(&rel))
@@ -501,6 +540,10 @@ fn encode_path(path: &str) -> String {
 mod tests {
     use super::*;
 
+    fn none(_: &str) -> bool {
+        false
+    }
+
     const PLAIN_HTML: &str = concat!(
         "<!DOCTYPE html><html><head><link href=\"css/a.css?v=1\" rel=stylesheet>",
         "<style>@import 'x.css'; body { background: url(img/bg.png) } p::after { content: \"<b>\" }</style>",
@@ -531,7 +574,7 @@ mod tests {
                 (570, 587, "unterminated.html"),
             ]
         );
-        let (out, n) = retarget(PLAIN_HTML, Kind::Html, "blog/p.html", "p.html", "blog/img/a b.png", "blog/img/n.png", false);
+        let (out, n) = retarget(PLAIN_HTML, Kind::Html, "blog/p.html", "p.html", "blog/img/a b.png", "blog/img/n.png", false, &none);
         assert_eq!(n, 1);
         assert_eq!(out, PLAIN_HTML.replace("src=\"img/a b.png\"", "src=\"blog/img/n.png\""));
         let (out, n) = rebase(PLAIN_HTML, Kind::Html, "blog/p.html", "x/y/p.html");
@@ -594,22 +637,22 @@ mod tests {
 
     #[test]
     fn retarget_keeps_the_tilde_form_and_every_byte_of_the_blocks() {
-        let (out, n) = retarget(r#"<img src="~/img/a.png">"#, Kind::Html, "blog/p.aspx", "blog/p.aspx", "img/a.png", "img/b.png", false);
+        let (out, n) = retarget(r#"<img src="~/img/a.png">"#, Kind::Html, "blog/p.aspx", "blog/p.aspx", "img/a.png", "img/b.png", false, &none);
         assert_eq!((out.as_str(), n), (r#"<img src="~/img/b.png">"#, 1));
         // Conserva la consulta y el ancla, y codifica como los demás.
-        let (out, _) = retarget("<img src='~/img/a.png?v=1#x'>", Kind::Html, "p.aspx", "p.aspx", "img/a.png", "img/mi foto.png", false);
+        let (out, _) = retarget("<img src='~/img/a.png?v=1#x'>", Kind::Html, "p.aspx", "p.aspx", "img/a.png", "img/mi foto.png", false, &none);
         assert_eq!(out, "<img src='~/img/mi%20foto.png?v=1#x'>");
         // Una carpeta: lo de dentro sigue desde `~/`.
-        let (out, _) = retarget("<img src=~/img/x/a.png>", Kind::Html, "blog/p.aspx", "blog/p.aspx", "img", "pics", true);
+        let (out, _) = retarget("<img src=~/img/x/a.png>", Kind::Html, "blog/p.aspx", "blog/p.aspx", "img", "pics", true, &none);
         assert_eq!(out, "<img src=~/pics/x/a.png>");
         // Un bloque con comillas antes de un enlace no lo oculta, y el bloque queda intacto.
         let text = r#"<% var s = "x>"; %><a href="c.html"><%= "href='c.html'" %><a href="~/c.html">"#;
-        let (out, n) = retarget(text, Kind::Html, "p.aspx", "p.aspx", "c.html", "d.html", false);
+        let (out, n) = retarget(text, Kind::Html, "p.aspx", "p.aspx", "c.html", "d.html", false, &none);
         assert_eq!(out, r#"<% var s = "x>"; %><a href="d.html"><%= "href='c.html'" %><a href="~/d.html">"#);
         assert_eq!(n, 2);
         // Un comentario de servidor con bloques dentro queda byte a byte.
         let text = r#"<%-- <% if (x) { %><a href="viejo.html">v</a><% } %> --%><a href="viejo.html">"#;
-        let (out, n) = retarget(text, Kind::Html, "p.aspx", "p.aspx", "viejo.html", "nuevo.html", false);
+        let (out, n) = retarget(text, Kind::Html, "p.aspx", "p.aspx", "viejo.html", "nuevo.html", false, &none);
         assert_eq!(out, r#"<%-- <% if (x) { %><a href="viejo.html">v</a><% } %> --%><a href="nuevo.html">"#);
         assert_eq!(n, 1);
         // Mover la página no cambia un `~/`; lo relativo sí.
@@ -670,7 +713,8 @@ mod tests {
 
     #[test]
     fn links_are_written_and_read_from_the_base_tag() {
-        let of = |base: &str| LinkBase::of(&format!("<head>{base}</head>"), "p/x.html");
+        let there = |dir: &str| ["t", "img", "img/b", "blog"].contains(&dir);
+        let of = |base: &str| LinkBase::of(&format!("<head>{base}</head>"), "p/x.html", &there);
         for (base, href) in [("", "../img/a.png"), ("<base href=\"/t/\">", "../img/a.png"), ("<base href=\"/\">", "img/a.png"), ("<base href=\"/img/x.html\">", "a.png"), ("<base href=\"../img/b/\">", "../a.png")] {
             let links = of(base);
             assert_eq!(links.href("img/a.png"), href, "{base}");
@@ -678,13 +722,26 @@ mod tests {
             assert_eq!(links.resolve("/img/a.png").as_deref(), Some("img/a.png"), "{base}");
         }
         assert_eq!(of("<base href=\"/t/\">").resolve("css/b.css").as_deref(), Some("t/css/b.css"));
-        // De fuera: nada relativo es del sitio, y lo nuevo se escribe como sin ella.
-        for out in ["<base href=\"https://x.example/\">", "<base href=\"<%= Raiz %>\">"] {
-            let links = of(out);
-            assert_eq!((links.resolve("css/b.css"), links.resolve("/css/b.css")), (None, None), "{out}");
+        // Donde está publicado el sitio, que aquí no es una carpeta: la raíz, no la carpeta de la página.
+        for (base, href) in [("/misitio/", "img/a.png"), ("/misitio/index.html", "img/a.png"), ("/misitio/blog/", "../img/a.png"), ("https://www.misitio.example/", "img/a.png"), ("https://www.misitio.example", "img/a.png"), ("//misitio.example/blog/x.html?a#b", "../img/a.png"), ("<%= Raiz %>", "img/a.png")] {
+            let links = of(&format!("<base href=\"{base}\">"));
+            assert_eq!(links.href("img/a.png"), href, "{base}");
+            assert_eq!(links.resolve(href).as_deref(), Some("img/a.png"), "{base}");
             assert_eq!(links.resolve("~/css/b.css").as_deref(), Some("css/b.css"));
-            assert_eq!(links.href("img/a.png"), "../img/a.png");
         }
+        // Lo que el navegador no admite como `<base>`: como sin ella.
+        assert_eq!(of("<base href=\"javascript:x\">").href("img/a.png"), "../img/a.png");
+    }
+
+    #[test]
+    fn a_link_under_a_base_of_another_domain_is_a_guess() {
+        let sure = |base: &str| -> Vec<bool> {
+            let page = format!("<base href=\"{base}\"><img src=\"a.png\"><img src=\"/a.png\">");
+            site_links(&page, Kind::Html, "x.html", &none).iter().filter(|l| l.to == "a.png").map(|l| l.sure).collect()
+        };
+        assert_eq!(sure("/misitio/"), [true, true]);
+        assert_eq!(sure("https://x.example/"), [false, false]);
+        assert_eq!(sure("<%= Raiz %>"), [false, false]);
     }
 
     #[test]
@@ -696,11 +753,15 @@ mod tests {
         // Si lo que cambia de nombre es la carpeta de la `<base>`, cambia ella.
         assert_eq!(fix(page, Kind::Html, "t", "u", true).0, page.replace("/t/", "/u/"));
         let out = "<base href=\"https://x.example/\"><link href=\"css/a.css\">";
-        assert_eq!(fix(out, Kind::Html, "css/a.css", "css/b.css", false), (out.to_string(), 0));
+        assert_eq!(fix(out, Kind::Html, "css/a.css", "css/b.css", false), (out.replace("a.css", "b.css"), 1));
+        // Publicado en `/w/`: renombrar `blog` no toca la `<base>`, y lo de dentro se sigue encontrando.
+        let page = "<base href=\"/w/blog/\"><link href=\"a.css\">";
+        let out = retarget(page, Kind::Html, "index.html", "index.html", "blog", "diario", true, &|dir| dir == "diario").0;
+        assert_eq!(out, page.replace("\"a.css", "\"../diario/a.css"));
     }
 
     fn fix(text: &str, kind: Kind, old: &str, new: &str, is_dir: bool) -> (String, usize) {
-        retarget(text, kind, "index.html", "index.html", old, new, is_dir)
+        retarget(text, kind, "index.html", "index.html", old, new, is_dir, &|dir| dir == "t")
     }
 
     #[test]
@@ -738,8 +799,7 @@ mod tests {
     fn retarget_relative_from_a_subfolder() {
         let (out, n) = retarget(
             "<img src=\"../img/a.png\">", Kind::Html, "blog/p.html", "blog/p.html",
-            "img/a.png", "img/b.png", false,
-        );
+            "img/a.png", "img/b.png", false, &none);
         assert_eq!((out.as_str(), n), ("<img src=\"../img/b.png\">", 1));
     }
 
@@ -747,7 +807,7 @@ mod tests {
     fn retarget_moves_with_its_own_folder() {
         // La carpeta `a` pasa a llamarse `b`: el archivo `a/p.html` pasa a ser `b/p.html`.
         let text = "<img src=\"/a/x.png\"><img src=\"x.png\">";
-        let (out, n) = retarget(text, Kind::Html, "a/p.html", "b/p.html", "a", "b", true);
+        let (out, n) = retarget(text, Kind::Html, "a/p.html", "b/p.html", "a", "b", true, &none);
         assert_eq!(out, "<img src=\"/b/x.png\"><img src=\"x.png\">");
         assert_eq!(n, 1, "el enlace relativo sigue siendo válido y no se toca");
     }

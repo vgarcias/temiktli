@@ -1359,9 +1359,9 @@ fn move_buffers(files: &mut [TextBuf], root: &Path, rels: &[(PathBuf, String)], 
 /// `old_rel` y `new_rel` son la ruta de la pestaña antes y después del renombrado. `None` si su
 /// tipo no lleva enlaces que el editor entienda (un `.js`, un `.svg`: no se tocan) o si ninguno
 /// cambió; si no, el texto nuevo y cuántos enlaces cambió.
-fn retarget_tab(text: &str, old_rel: &str, new_rel: &str, from: &str, to: &str, is_dir: bool) -> Option<(String, usize)> {
+fn retarget_tab(text: &str, old_rel: &str, new_rel: &str, from: &str, to: &str, is_dir: bool, folders: relink::Folders) -> Option<(String, usize)> {
     let kind = relink::kind_of(new_rel)?;
-    let (new_text, n) = relink::retarget(text, kind, old_rel, new_rel, from, to, is_dir);
+    let (new_text, n) = relink::retarget(text, kind, old_rel, new_rel, from, to, is_dir, folders);
     (n > 0).then_some((new_text, n))
 }
 
@@ -1505,18 +1505,18 @@ fn referrer_lines(referrers: &[fileops::Referrer]) -> String {
 /// El texto `page` de la página `page_rel` con las copias del elemento de biblioteca `item_rel` al
 /// día de su archivo (`lbi`): sus enlaces, vistos desde la página, y el fin de línea de ella. `None`
 /// si no hay ninguna copia o ya lo estaban.
-fn library_update(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Option<String> {
-    library::update(page, item_rel, &library_content(page, page_rel, lbi, item_rel))
+fn library_update(page: &str, page_rel: &str, lbi: &str, item_rel: &str, folders: relink::Folders) -> Option<String> {
+    library::update(page, item_rel, &library_content(page, page_rel, lbi, item_rel, folders))
 }
 
 /// Una copia del elemento de biblioteca `item_rel` (`lbi`, el texto de su archivo) lista para
 /// insertar en `page`, con sus marcas. `None` si es una página entera, si contiene otro (o marcas
 /// sueltas) o si su ruta no cabe en una marca.
-fn library_copy(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Option<String> {
+fn library_copy(page: &str, page_rel: &str, lbi: &str, item_rel: &str, folders: relink::Folders) -> Option<String> {
     if !library::is_fragment(lbi) {
         return None;
     }
-    let copy = library::wrap(&library_content(page, page_rel, lbi, item_rel), &format!("/{item_rel}"));
+    let copy = library::wrap(&library_content(page, page_rel, lbi, item_rel, folders), &format!("/{item_rel}"));
     let found = library::items(&copy);
     (found.len() == 1 && found[0].outer == (0..copy.len())).then_some(copy)
 }
@@ -1525,15 +1525,14 @@ fn library_copy(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> Option
 /// página con sus marcas alrededor y el texto del archivo, que declara la codificación `charset`.
 /// `None` si no vale: contiene marcas de plantilla, toca otro elemento o suelto pierde etiquetas
 /// (una fila sin su tabla).
-fn make_library_item(html: &str, range: std::ops::Range<usize>, page_rel: &str, item_rel: &str, charset: &str) -> Option<(String, String)> {
+fn make_library_item(html: &str, range: std::ops::Range<usize>, page_rel: &str, item_rel: &str, charset: &str, folders: relink::Folders) -> Option<(String, String)> {
     let content = html.get(range.clone())?;
     let touches = library::items(html).iter().any(|i| i.outer.start < range.end && range.start < i.outer.end);
     let template_marks = content.split("<!--").skip(1).any(|c| ["Template", "Instance"].iter().any(|w| c.trim_start().starts_with(w)));
     if touches || template_marks {
         return None;
     }
-    // Con una `<base>` de fuera del sitio, los enlaces relativos no apuntan a archivos suyos: tal cual.
-    let moved = relink::base_of(html, page_rel).map_or_else(|| content.to_string(), |from| relink::rebase(content, relink::Kind::Html, &from, item_rel).0);
+    let moved = relink::rebase(content, relink::Kind::Html, &relink::base_of(html, page_rel, folders), item_rel).0;
     let eol = eol::eol_of(html);
     let file = format!("<meta charset=\"{}\">{}{moved}", charset.to_ascii_lowercase(), eol::to_disk("\n", eol));
     // Tal como quedará en una página: si el analizador pierde algo, ni se abriría bien ni se vería.
@@ -1545,9 +1544,9 @@ fn make_library_item(html: &str, range: std::ops::Range<usize>, page_rel: &str, 
 }
 
 /// Lo que el elemento de biblioteca `item_rel` (`lbi`, el texto de su archivo) pone en `page`.
-fn library_content(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> String {
+fn library_content(page: &str, page_rel: &str, lbi: &str, item_rel: &str, folders: relink::Folders) -> String {
     let body = library::body_of(lbi);
-    let content = relink::base_of(page, page_rel).map_or_else(|| body.to_string(), |to| relink::rebase(body, relink::Kind::Html, item_rel, &to).0);
+    let content = relink::rebase(body, relink::Kind::Html, item_rel, &relink::base_of(page, page_rel, folders)).0;
     eol::to_disk(&lf(&content), eol::eol_of(page))
 }
 
@@ -2541,7 +2540,7 @@ impl App {
         {
             return base.clone();
         }
-        let base = relink::LinkBase::of(&self.page.doc.to_saved_html().html, &rel);
+        let base = relink::LinkBase::of(&self.page.doc.to_saved_html().html, &rel, &fileops::site_folders(self.site_root().as_deref()));
         *cache = Some((self.page.doc_version, rel, base.clone()));
         base
     }
@@ -2549,6 +2548,10 @@ impl App {
     fn refresh_files(&mut self) {
         self.site_files = self.site_root().map(|r| site::list_site(&r)).unwrap_or_default();
         self.files_dirty = true;
+        // Desde dónde cuentan los enlaces depende de qué carpetas hay.
+        for page in self.all_pages() {
+            page.base_cache.take();
+        }
     }
 
     /// Deja en `Shared` el contenido de las hojas de estilo abiertas, para que el lienzo vea lo
@@ -3664,7 +3667,7 @@ impl App {
             self.status = t!("status.cannot_open", path = rel);
             return;
         };
-        let Some(copy) = library_copy(&page, &page_rel, &lbi, rel) else {
+        let Some(copy) = library_copy(&page, &page_rel, &lbi, rel, &fileops::site_folders(Some(&root))) else {
             self.status = t("status.library_only_page");
             return;
         };
@@ -3860,7 +3863,7 @@ impl App {
             let index = self.page.doc.source_index(&html)?;
             if self.page.doc.tag(id).as_deref() == Some("body") { index.inner_range(id) } else { index.outer_range(id) }
         });
-        let made = range.and_then(|range| make_library_item(&html, range, &self.doc_rel(), &rel, self.page.encoding.name()));
+        let made = range.and_then(|range| make_library_item(&html, range, &self.doc_rel(), &rel, self.page.encoding.name(), &fileops::site_folders(self.site_root().as_deref())));
         let Some((page, text)) = made else {
             self.status = t("status.library_cannot_make");
             return;
@@ -3943,17 +3946,18 @@ impl App {
         let item = self.page.doc.to_saved_html().html;
         let (page_rels, open) = self.open_elsewhere(&root);
         let pages = fileops::library_pages(&root, &item_rel, &open);
+        let folders = fileops::site_folders(Some(&root));
         if pages.is_empty() {
             return;
         }
-        if library_copy("", &item_rel, &item, &item_rel).is_none() {
+        if library_copy("", &item_rel, &item, &item_rel, &folders).is_none() {
             let why = if library::is_fragment(&item) { "status.library_nested" } else { "status.library_full_page" };
             self.status.push_str(&t(why));
             return;
         }
         let (mut updated, mut failed) = (0, Vec::new());
         for (rel, text) in pages {
-            let Some(html) = library_update(&text, &rel, &item, &item_rel) else { continue };
+            let Some(html) = library_update(&text, &rel, &item, &item_rel, &folders) else { continue };
             if self.apply_to_page(&page_rels, &rel, html, StepName::new("step.update_from_library").arg("file", &item_rel)) {
                 updated += 1;
             } else {
@@ -6692,13 +6696,14 @@ impl App {
             );
             // Cada archivo que se reescribe en disco guarda antes su original, como al guardar.
             let store = backup_store();
+            let folders = fileops::site_folders(Some(&root));
             report = fileops::relink_site(&root, &plan, &skip, &mut |p| {
                 backups::keep_original(store.as_deref(), p).map_err(relink_copy_failed)
             });
             for c in &mut self.text_files {
                 let Some(m) = moves.iter().find(|m| m.key == c.key) else { continue };
                 // Cada pestaña según su tipo: las que no son hoja ni página no se tocan.
-                if let Some((text, n)) = retarget_tab(&c.text, &m.old, &m.now, from, to, is_dir) {
+                if let Some((text, n)) = retarget_tab(&c.text, &m.old, &m.now, from, to, is_dir, &folders) {
                     c.text = text;
                     in_memory += n;
                 }
@@ -6706,7 +6711,7 @@ impl App {
             for (id, old, now) in &live {
                 if *id == self.page.id {
                     let html = self.page.doc.to_saved_html().html;
-                    let (new_html, n) = relink::retarget(&html, relink::Kind::Html, old, now, from, to, is_dir);
+                    let (new_html, n) = relink::retarget(&html, relink::Kind::Html, old, now, from, to, is_dir, &folders);
                     // Reajustar enlaces no es editar lo que fija la plantilla: la plantilla y las
                     // demás páginas reciben el mismo cambio.
                     if n > 0 && self.run_unlocked(Box::new(ReplaceDocument::new(&new_html, self.page.doc.dialect()).named(StepName::new("step.relink")))).is_some() {
@@ -6714,7 +6719,7 @@ impl App {
                     }
                 } else if let Some(i) = self.pages.iter().position(|p| p.id == *id) {
                     // Una inactiva: como un paso de su propio deshacer.
-                    in_memory += retarget_page(&mut self.pages[i], old, now, from, to, is_dir);
+                    in_memory += retarget_page(&mut self.pages[i], old, now, from, to, is_dir, &folders);
                 }
             }
         }
@@ -7022,6 +7027,11 @@ impl App {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    /// La única carpeta del sitio de estas pruebas.
+    fn in_t(dir: &str) -> bool {
+        dir == "t"
+    }
+
     /// La barra y los menús no reciben lo que solo pinta el panel: en una página grande el árbol
     /// son megas de JSON.
     #[test]
@@ -7702,7 +7712,7 @@ pub(crate) mod tests {
     #[test]
     fn a_renamed_file_is_followed_by_sheets_and_pages_only() {
         // Se renombra img/a.png a img/b.png con varias pestañas abiertas que no se mueven.
-        let go = |rel: &str, text: &str| retarget_tab(text, rel, rel, "img/a.png", "img/b.png", false);
+        let go = |rel: &str, text: &str| retarget_tab(text, rel, rel, "img/a.png", "img/b.png", false, &in_t);
         assert_eq!(
             go("css/main.css", "a { background: url(../img/a.png) }"),
             Some(("a { background: url(../img/b.png) }".to_string(), 1))
@@ -10031,19 +10041,19 @@ pub(crate) mod tests {
     fn an_inactive_page_gets_its_links_retargeted_as_an_undoable_step() {
         let html = "<!DOCTYPE html>\n<html><head><link rel=\"stylesheet\" href=\"../css/a.css\"></head>\n<body><p>x</p></body></html>\n";
         let mut page = Page::new(7, Document::parse(html), Some(PathBuf::from("blog/x.html")), None, FileEncoding::UTF8, Eol::Lf);
-        assert_eq!(retarget_page(&mut page, "blog/x.html", "blog/x.html", "css/a.css", "css/b.css", false), 1);
+        assert_eq!(retarget_page(&mut page, "blog/x.html", "blog/x.html", "css/a.css", "css/b.css", false, &in_t), 1);
         assert!(page.doc.to_saved_html().html.contains("href=\"../css/b.css\""));
         assert!(page.dirty && matches!(page.undo_log.last(), Some(Step::Doc)));
         page.history.undo(&mut page.doc).expect("se deshace");
         assert!(page.doc.to_saved_html().html.contains("../css/a.css"));
         // Sin enlaces que cambien no hay paso.
         let mut other = Page::new(8, Document::parse(html), None, None, FileEncoding::UTF8, Eol::Lf);
-        assert_eq!(retarget_page(&mut other, "blog/x.html", "blog/x.html", "img/a.png", "img/b.png", false), 0);
+        assert_eq!(retarget_page(&mut other, "blog/x.html", "blog/x.html", "img/a.png", "img/b.png", false, &in_t), 0);
         assert!(!other.dirty && other.undo_log.is_empty());
         // Lo que fija la plantilla también se reajusta (no es editarlo).
         let locked = INSTANCE.replace("<head><title>A</title></head>", "<head><title>A</title><link rel=\"stylesheet\" href=\"../css/a.css\"></head>");
         let mut inst = Page::new(9, Document::parse(&locked), Some(PathBuf::from("blog/x.html")), None, FileEncoding::UTF8, Eol::Lf);
-        assert_eq!(retarget_page(&mut inst, "blog/x.html", "blog/x.html", "css/a.css", "css/b.css", false), 1);
+        assert_eq!(retarget_page(&mut inst, "blog/x.html", "blog/x.html", "css/a.css", "css/b.css", false, &in_t), 1);
     }
 
     #[test]
@@ -10062,20 +10072,20 @@ pub(crate) mod tests {
         let old = "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><p>Viejo</p><!-- #EndLibraryItem -->";
         let html = INSTANCE.replace("<footer>Pie común</footer>", &format!("<footer>{old}</footer>"));
         let mut page = Page::new(11, Document::parse(&html), Some(PathBuf::from("a.html")), None, FileEncoding::UTF8, Eol::Lf);
-        let new = library_update(&html, "a.html", "<meta charset=\"utf-8\">\n<p>Nuevo</p>", "Library/pie.lbi").expect("cambia");
+        let new = library_update(&html, "a.html", "<meta charset=\"utf-8\">\n<p>Nuevo</p>", "Library/pie.lbi", &in_t).expect("cambia");
         assert_eq!(new, html.replace("Viejo", "Nuevo"));
         assert!(replace_page_unlocked(&mut page, &new, StepName::new("step.update_from_library").arg("file", "Library/pie.lbi")));
         assert_eq!(page.doc.to_saved_html().html, new);
         page.history.undo(&mut page.doc).expect("se deshace");
         assert_eq!(page.doc.to_saved_html().html, html);
-        assert_eq!(library_update(&new, "a.html", "<p>Nuevo</p>", "Library/pie.lbi"), None);
+        assert_eq!(library_update(&new, "a.html", "<p>Nuevo</p>", "Library/pie.lbi", &in_t), None);
     }
 
     #[test]
     fn an_item_reaches_each_page_with_its_links_and_its_line_ends() {
         let page = "<body>\r\n<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><!-- #EndLibraryItem -->\r\n</body>\r\n";
         let item = "<p>\n<img src=\"../img/a.png\"><a href=\"/x.html\">x</a></p>";
-        let at = |rel: &str| library_update(page, rel, item, "Library/pie.lbi").expect("cambia");
+        let at = |rel: &str| library_update(page, rel, item, "Library/pie.lbi", &in_t).expect("cambia");
         assert!(at("blog/p.html").contains("--><p>\r\n<img src=\"../img/a.png\"><a href=\"/x.html\">x</a></p><!--"), "{}", at("blog/p.html"));
         assert!(at("index.html").contains("<img src=\"img/a.png\">"));
         assert!(at("a/b/p.html").contains("<img src=\"../../img/a.png\">"));
@@ -10086,33 +10096,33 @@ pub(crate) mod tests {
         let html = "<html><head></head><body>\r\n<h1>Uno</h1>\r\n<footer>\r\n<img src=\"../img/a.png\"></footer>\r\n<table><tr><td>x</td></tr></table></body></html>";
         let doc = Document::parse(html);
         let range = |doc: &Document, html: &str, tag: &str| doc.source_index(html).unwrap().outer_range(doc.find_tag(tag).unwrap()).unwrap();
-        let (page, file) = make_library_item(html, range(&doc, html, "footer"), "blog/x.html", "Library/pie.lbi", "utf-8").expect("vale");
+        let (page, file) = make_library_item(html, range(&doc, html, "footer"), "blog/x.html", "Library/pie.lbi", "utf-8", &in_t).expect("vale");
         assert_eq!(page, html.replace("<footer>", "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><footer>").replace("</footer>", "</footer><!-- #EndLibraryItem -->"));
         assert_eq!(file, "<meta charset=\"utf-8\">\r\n<footer>\r\n<img src=\"../img/a.png\"></footer>");
         // Desde una página de la raíz, el enlace se reescribe; y al volver a ella es el de antes.
         let root = html.replace("../img", "img");
         let at = range(&Document::parse(&root), &root, "footer");
-        let (page, file) = make_library_item(&root, at, "index.html", "Library/pie.lbi", "utf-8").expect("vale");
+        let (page, file) = make_library_item(&root, at, "index.html", "Library/pie.lbi", "utf-8", &in_t).expect("vale");
         assert!(file.contains("src=\"../img/a.png\""));
-        assert_eq!(library_update(&page, "index.html", &file, "Library/pie.lbi"), None);
-        // Con `<base>`, desde donde ella dice; si está fuera del sitio, tal cual.
-        for (base, in_page, in_item) in [("/t/", "img/a.png", "../t/img/a.png"), ("https://x.example/", "img/a.png", "img/a.png")] {
+        assert_eq!(library_update(&page, "index.html", &file, "Library/pie.lbi", &in_t), None);
+        // Con `<base>`, desde donde ella dice; si no es una carpeta del sitio, desde la raíz.
+        for (base, in_page, in_item) in [("/t/", "img/a.png", "../t/img/a.png"), ("https://x.example/", "img/a.png", "../img/a.png"), ("/misitio/", "img/a.png", "../img/a.png")] {
             let based = root.replace("<head>", &format!("<head><base href=\"{base}\">"));
             let at = range(&Document::parse(&based), &based, "footer");
-            let (page, file) = make_library_item(&based, at, "blog/x.html", "Library/pie.lbi", "utf-8").expect("vale");
+            let (page, file) = make_library_item(&based, at, "blog/x.html", "Library/pie.lbi", "utf-8", &in_t).expect("vale");
             assert!(file.contains(&format!("src=\"{in_item}\"")), "{file}");
             assert!(page.contains(&format!("src=\"{in_page}\"")));
-            assert_eq!(library_update(&page, "blog/x.html", &file, "Library/pie.lbi"), None, "{base}");
+            assert_eq!(library_update(&page, "blog/x.html", &file, "Library/pie.lbi", &in_t), None, "{base}");
         }
         // Una fila suelta no se podría abrir: el analizador la pierde fuera de su tabla.
-        assert_eq!(make_library_item(html, range(&doc, html, "tr"), "a.html", "Library/f.lbi", "utf-8"), None);
+        assert_eq!(make_library_item(html, range(&doc, html, "tr"), "a.html", "Library/f.lbi", "utf-8", &in_t), None);
         // Ni con otro elemento dentro, ni dentro de otro, ni con una región de plantilla.
         let all = page.find("<body>").unwrap() + 6..page.find("</body>").unwrap();
-        assert_eq!(make_library_item(&page, all, "index.html", "Library/z.lbi", "utf-8"), None);
+        assert_eq!(make_library_item(&page, all, "index.html", "Library/z.lbi", "utf-8", &in_t), None);
         let img = range(&Document::parse(&page), &page, "img");
-        assert_eq!(make_library_item(&page, img, "index.html", "Library/z.lbi", "utf-8"), None);
+        assert_eq!(make_library_item(&page, img, "index.html", "Library/z.lbi", "utf-8", &in_t), None);
         let body = range(&Document::parse(INSTANCE), INSTANCE, "body");
-        assert_eq!(make_library_item(INSTANCE, body, "a.html", "Library/z.lbi", "utf-8"), None);
+        assert_eq!(make_library_item(INSTANCE, body, "a.html", "Library/z.lbi", "utf-8", &in_t), None);
     }
 
     #[test]
@@ -10131,15 +10141,15 @@ pub(crate) mod tests {
     fn an_item_is_inserted_with_its_marks_and_its_links() {
         let lbi = "<meta charset=\"utf-8\">\n<footer><img src=\"../img/a.png\"></footer>";
         let html = "<!DOCTYPE html>\n<html><head><title>x</title></head><body>\n<h1>Uno</h1>\n</body></html>\n";
-        let fragment = library_copy(html, "blog/p.html", lbi, "Library/pie.lbi").expect("vale");
+        let fragment = library_copy(html, "blog/p.html", lbi, "Library/pie.lbi", &in_t).expect("vale");
         assert_eq!(fragment, "<!-- #BeginLibraryItem \"/Library/pie.lbi\" --><footer><img src=\"../img/a.png\"></footer><!-- #EndLibraryItem -->");
         let doc = Document::parse(html);
         let new = doc.with_pasted(html, doc.find_tag("h1").unwrap(), &fragment, 2).expect("se pega");
         // Las marcas sobreviven al documento.
         assert_eq!(library::items(&Document::parse(&new).to_saved_html().html).len(), 1);
-        assert_eq!(library_copy(html, "p.html", &fragment, "Library/otro.lbi"), None, "no se anidan");
-        assert_eq!(library_copy(html, "p.html", html, "Library/otro.lbi"), None, "ni una página entera");
-        assert_eq!(library_copy(html, "p.html", "<p>x</p><!-- #EndLibraryItem -->", "Library/otro.lbi"), None, "ni marcas sueltas");
+        assert_eq!(library_copy(html, "p.html", &fragment, "Library/otro.lbi", &in_t), None, "no se anidan");
+        assert_eq!(library_copy(html, "p.html", html, "Library/otro.lbi", &in_t), None, "ni una página entera");
+        assert_eq!(library_copy(html, "p.html", "<p>x</p><!-- #EndLibraryItem -->", "Library/otro.lbi", &in_t), None, "ni marcas sueltas");
     }
 
     #[test]
@@ -10246,7 +10256,7 @@ pub(crate) mod tests {
         fs::write(root.join("css").join("a.css"), "").unwrap();
         fs::write(base.join("fuera.css"), "").unwrap();
         let names = ["../css/a.css", "../css/./a.css", "/css/a.css", "../../fuera.css", "../css/no.css"];
-        let got = linked_entries(names.iter().map(|n| n.to_string()).collect(), &relink::LinkBase::of("", "blog/x.html"), &root, &root.join("blog"), Path::is_file);
+        let got = linked_entries(names.iter().map(|n| n.to_string()).collect(), &relink::LinkBase::of("", "blog/x.html", &in_t), &root, &root.join("blog"), Path::is_file);
         let shown: Vec<(&str, Linked)> = got.iter().map(|(n, _, state)| (n.as_str(), *state)).collect();
         // La subcarpeta sube a css/a.css (una vez, aunque se escriba de tres maneras); lo de fuera de
         // la raíz existe pero no se abre; lo que no existe, tampoco.

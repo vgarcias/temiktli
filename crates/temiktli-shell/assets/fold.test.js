@@ -246,4 +246,11 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   assert.deepEqual(F.blocks(page(140000), 'html'), []);
 }
 
+// --- Muchas llaves que no abre nadie no obligan a recorrer cada vez todo lo abierto ---
+{
+  const before = Date.now();
+  assert.deepEqual(F.blocks('[\n}\n'.repeat(60000) + '{\n\n}', 'js').length, 1);
+  assert.ok(Date.now() - before < 800, `${Date.now() - before} ms`);
+}
+
 console.log('fold: ok');

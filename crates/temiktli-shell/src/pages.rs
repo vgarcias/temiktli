@@ -409,9 +409,9 @@ pub(crate) fn replace_page_unlocked(page: &mut Page, html: &str, name: StepName)
 /// Reajusta en memoria los enlaces de una página abierta que no está en el lienzo cuando se
 /// renombra `from` a `to` (`old_rel` y `new_rel`: su ruta antes y después), como un paso de su
 /// deshacer. Devuelve cuántos enlaces cambió (0: no se tocó).
-pub(crate) fn retarget_page(page: &mut Page, old_rel: &str, new_rel: &str, from: &str, to: &str, is_dir: bool) -> usize {
+pub(crate) fn retarget_page(page: &mut Page, old_rel: &str, new_rel: &str, from: &str, to: &str, is_dir: bool, folders: relink::Folders) -> usize {
     let html = page.doc.to_saved_html().html;
-    let (new_html, n) = relink::retarget(&html, relink::Kind::Html, old_rel, new_rel, from, to, is_dir);
+    let (new_html, n) = relink::retarget(&html, relink::Kind::Html, old_rel, new_rel, from, to, is_dir, folders);
     if n > 0 && replace_page_unlocked(page, &new_html, StepName::new("step.relink")) { n } else { 0 }
 }
 

@@ -286,7 +286,8 @@ impl Ftps {
         let text = read_listing(&mut data);
         let finished = data.finish();
         match text {
-            Err(RemoteError::TooMuch) => Ok(Err(RemoteError::TooMuch)),
+            // Lo cortamos nosotros: lo que conteste a eso el servidor no es el motivo.
+            Err(e) if e == RemoteError::TooMuch || e == other("timeout") => Ok(Err(e)),
             // Si el servidor dice que no, eso explica también que cortara lo que mandaba.
             text => finished.map(|()| text.and_then(|text| items(&text, parse))),
         }

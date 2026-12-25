@@ -79,6 +79,11 @@ pub(crate) fn walk_within(
     true
 }
 
+/// Las carpetas del sitio, para `relink`.
+pub fn site_folders(root: Option<&Path>) -> impl Fn(&str) -> bool + '_ {
+    move |rel| root.is_some_and(|root| rel.split('/').fold(root.to_path_buf(), |p, seg| p.join(seg)).is_dir())
+}
+
 /// Qué archivos enlazan a `target_rel` (o a algo dentro, si `is_dir`) y qué contiene.
 /// `ignore_inside` (borrar) descarta los archivos que están dentro del propio destino:
 /// se van con él. No se revisa un `.html/.htm/.css` que no sea UTF-8 legible: se cuenta
@@ -87,6 +92,7 @@ pub fn impact(root: &Path, target_rel: &str, is_dir: bool, ignore_inside: bool) 
     let mut all = Vec::new();
     walk_all(root, "", &mut all);
     let mut im = Impact::default();
+    let folders = site_folders(Some(root));
     for (rel, entry_is_dir) in &all {
         let inside = relink::points_into(rel, target_rel, true) && !rel.eq_ignore_ascii_case(target_rel);
         if is_dir && inside {
@@ -107,7 +113,7 @@ pub fn impact(root: &Path, target_rel: &str, is_dir: bool, ignore_inside: bool) 
             im.not_checked += 1;
             continue;
         };
-        let links = relink::site_links(&text, kind, rel).iter().filter(|(_, to)| relink::points_into(to, target_rel, is_dir)).count();
+        let links = relink::site_links(&text, kind, rel, &folders).iter().filter(|l| relink::points_into(&l.to, target_rel, is_dir)).count();
         if links > 0 {
             im.referrers.push(Referrer { rel: rel.clone(), links });
         }
@@ -242,6 +248,7 @@ pub fn relink_site(
     let mut all = Vec::new();
     walk_all(root, "", &mut all);
     let mut report = RelinkReport::default();
+    let folders = site_folders(Some(root));
     for (rel, entry_is_dir) in all {
         let Some(kind) = relink::kind_of(&rel).filter(|_| !entry_is_dir) else { continue };
         if skip.iter().any(|s| site::rel_key(s) == site::rel_key(&rel)) {
@@ -252,7 +259,7 @@ pub fn relink_site(
         let abs = rel.split('/').fold(root.to_path_buf(), |p, s| p.join(s));
         let Ok(Some((text, encoding))) = encoding::read(&abs) else { continue };
         let from_old = location_before(plan, &rel);
-        let (new_body, n) = relink::retarget(&text, kind, &from_old, &rel, &plan.from_rel, &plan.to_rel, plan.is_dir);
+        let (new_body, n) = relink::retarget(&text, kind, &from_old, &rel, &plan.from_rel, &plan.to_rel, plan.is_dir, &folders);
         if n == 0 {
             continue;
         }
@@ -336,6 +343,8 @@ pub fn check_links(
     exists: &dyn Fn(&str) -> bool,
 ) -> LinkReport {
     let known: std::collections::HashSet<String> = entries.iter().map(|(r, _)| r.to_lowercase()).collect();
+    let dirs: std::collections::HashSet<String> = entries.iter().filter(|(_, is_dir)| *is_dir).map(|(r, _)| r.to_lowercase()).collect();
+    let folders = |rel: &str| dirs.contains(&rel.to_lowercase());
     let mut linked: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut report = LinkReport::default();
     let mut pages = Vec::new();
@@ -355,13 +364,14 @@ pub fn check_links(
             continue;
         };
         report.checked += 1;
-        for (r, target) in relink::site_links(&text, kind, rel) {
+        for relink::SiteLink { at: r, to: target, sure } in relink::site_links(&text, kind, rel, &folders) {
             let key = target.to_lowercase();
             // Un enlace de una página a sí misma no la saca de huérfana.
             if key != rel.to_lowercase() {
                 linked.insert(key.clone());
             }
-            if known.contains(&key) || exists(&target) {
+            // Con la `<base>` en otro dominio no se sabe si debería estar aquí.
+            if !sure || known.contains(&key) || exists(&target) {
                 continue;
             }
             let before = &text[..r.start];
@@ -956,6 +966,26 @@ mod tests {
         let im = impact(&root, "img", true, false);
         // `a.png` (relativo) y `/img/a.png` (absoluto) apuntan los dos a `img/a.png`.
         assert_eq!(im.referrers, [Referrer { rel: "img/leeme.html".into(), links: 2 }]);
+    }
+
+    /// Páginas cuya `<base>` dice dónde está publicado el sitio, no una carpeta suya.
+    #[test]
+    fn links_are_followed_under_the_base_where_the_site_is_published() {
+        for (base, broken) in [("/misitio/", 1), ("https://www.misitio.example/", 0)] {
+            let root = site("base-publicada");
+            fs::create_dir_all(root.join("img")).unwrap();
+            fs::write(root.join("img/logo.png"), "x").unwrap();
+            let page = format!("<base href=\"{base}\"><img src=\"img/logo.png\"><img src=\"img/falta.png\">");
+            fs::write(root.join("blog/p.html"), &page).unwrap();
+            assert_eq!(impact(&root, "img/logo.png", false, true).referrers, [Referrer { rel: "blog/p.html".into(), links: 1 }], "{base}");
+            let found: Vec<String> = check_site_links(&root, &[]).broken.into_iter().filter(|b| b.file == "blog/p.html").map(|b| b.value).collect();
+            assert_eq!(found, vec!["img/falta.png"; broken], "{base}");
+            let t = FakeTrash::new(&root, false);
+            let plan = plan_rename(&root, "img/logo.png", "marca.png").unwrap();
+            apply_rename(&plan, false, &t).unwrap();
+            relink_site(&root, &plan, &[], &mut |_| Ok(None));
+            assert_eq!(fs::read_to_string(root.join("blog/p.html")).unwrap(), page.replace("logo", "marca"), "{base}");
+        }
     }
 
     #[test]

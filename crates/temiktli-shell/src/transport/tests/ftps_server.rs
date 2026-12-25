@@ -160,6 +160,8 @@ fn serve(mut plain: TcpStream, setup: Setup, log: Arc<Mutex<Vec<String>>>) {
                 let refused = setup.late_refusal && arg == "-a";
                 let (stream, _) = data.accept().unwrap();
                 let mut data = StreamOwned::new(ServerConnection::new(config.clone()).unwrap(), stream);
+                // Como los de verdad cuando se les cierra el canal a medias.
+                let mut cut = false;
                 if verb == "STOR" {
                     let mut file = std::fs::File::create(&target).unwrap();
                     let mut buffer = [0; 4096];
@@ -180,6 +182,7 @@ fn serve(mut plain: TcpStream, setup: Setup, log: Arc<Mutex<Vec<String>>>) {
                 } else {
                     let long = setup.long.as_ref().filter(|_| verb != "RETR" && target.ends_with("largo"));
                     if let Some(long) = long.filter(|_| setup.drip) {
+                        cut = true;
                         for line in long.split_inclusive('\n') {
                             if data.write_all(line.as_bytes()).and_then(|()| data.flush()).is_err() {
                                 break;
@@ -199,7 +202,7 @@ fn serve(mut plain: TcpStream, setup: Setup, log: Arc<Mutex<Vec<String>>>) {
                 data.conn.send_close_notify();
                 let _ = data.flush();
                 drop(data);
-                reply(&mut control, if refused { "550 -a no está" } else { "226 hecho" });
+                reply(&mut control, if refused { "550 -a no está" } else if cut { "426 cortado" } else { "226 hecho" });
             }
             "SIZE" => match std::fs::metadata(at(arg)) {
                 Ok(m) if m.is_file() => reply(&mut control, &format!("213 {}", m.len())),
@@ -393,13 +396,32 @@ fn a_listing_that_is_too_long_is_cut_and_reported() {
 }
 
 #[test]
-fn a_listing_that_drips_forever_is_given_up() {
-    let root = site("ftps-gota");
-    std::fs::create_dir(root.join("web/largo")).unwrap();
-    let long = (0..60).map(|i| format!("type=file;size=1; a{i}\r\n")).collect();
-    let server = start(Setup { root, mlsd: true, long: Some(long), drip: true, ..Default::default() });
+fn a_listing_that_drips_forever_is_given_up_once() {
+    for mlsd in [true, false] {
+        let root = site("ftps-gota");
+        std::fs::create_dir(root.join("web/largo")).unwrap();
+        let line = |i: usize| if mlsd { format!("type=file;size=1; a{i}\r\n") } else { format!("-rw-r--r-- 1 ana ana 1 Jan 02 2026 a{i}\r\n") };
+        let server = start(Setup { root, mlsd, long: Some((0..60).map(line).collect()), drip: true, ..Default::default() });
+        let mut remote = connect(&ready(&server)).unwrap();
+        assert_eq!(remote.list("").map(|l| l.len()), Ok(4));
+        server.log.lock().unwrap().clear();
+        assert_eq!(remote.list("largo"), Err(RemoteError::Other(t("tool.connections.error.timeout"))), "mlsd={mlsd}");
+        let log = server.log.lock().unwrap();
+        assert_eq!(log.iter().filter(|l| l.starts_with("LIST")).count(), usize::from(!mlsd), "{log:?}");
+    }
+}
+
+#[test]
+fn the_permissions_are_kept_with_spaces_in_the_name() {
+    let root = site("ftps-permisos-espacios");
+    let setup = Setup { root: root.clone(), mlsd: true, ..Default::default() };
+    let modes = setup.modes.clone();
+    let path = root.join("web/sub/con espacios.txt");
+    modes.lock().unwrap().insert(path.clone(), 0o600);
+    let server = start(setup);
     let mut remote = connect(&ready(&server)).unwrap();
-    assert_eq!(remote.list("largo"), Err(RemoteError::Other(t("tool.connections.error.timeout"))));
+    remote.write("sub/con espacios.txt", b"nuevo").unwrap();
+    assert_eq!((modes.lock().unwrap().get(&path), remote.notes().len()), (Some(&0o600), 0));
 }
 
 #[test]

@@ -1217,7 +1217,7 @@
       if (JSON.stringify(next) === JSON.stringify(pairMark)) return;
       pairMark = next;
       renderMarks();
-    }, 120);
+    }, ops.settle(ta.value.length, 120));
   }
   // Cualquier movimiento del cursor, también los que hace el propio editor (ir a línea, Buscar).
   document.addEventListener('selectionchange', () => { if (document.activeElement === ta) updatePair(); });
@@ -1424,7 +1424,7 @@
     paint(true);
     refindIfOpen();
     clearTimeout(blockTimer);
-    blockTimer = setTimeout(readBlocks, 150);
+    blockTimer = setTimeout(readBlocks, ops.settle(whole.length, 150));
     setState(t('code.state_typing'), true);
     clearTimeout(timer);
     timer = setTimeout(flush, DELAY_MS);

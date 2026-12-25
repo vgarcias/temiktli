@@ -12,6 +12,10 @@ module.exports = {
     w('js/s.js', '// s\n');
     w('media/v.mp4', '');
     w('p/base.html', '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>B</title>\n<base href="/">\n<link rel="stylesheet" href="t/css/b.css">\n</head>\n<body>\n<p class="b">Hola</p>\n</body>\n</html>\n');
+    // Donde está publicado el sitio, que aquí no es ninguna carpeta.
+    for (const [name, href] of [['pub', '/misitio/'], ['dominio', 'https://www.misitio.example/']]) {
+      w(`p/${name}.html`, `<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>B</title>\n<base href="${href}">\n<link rel="stylesheet" href="t/css/b.css">\n</head>\n<body>\n<p class="${name}">Hola</p>\n</body>\n</html>\n`);
+    }
     // Desde una página de la raíz, para que el sitio sea la carpeta entera.
     const s = await launch(APP, path.join(site, 'about.html'), site);
     const post = (msg) => s.panel.evaluate((m) => window.ipc.postMessage(JSON.stringify(m)), msg);
@@ -39,6 +43,14 @@ module.exports = {
       ok('la fila de enlazados los encuentra todos', await until(async () => (await linked()) === 't/css/b.css,css/main.css,js/s.js', 4000), await linked());
       await s.toolbar.click('#linkedfiles button:has-text("t/css/b.css")', { force: true });
       ok('…y abre el archivo que es', await until(async () => (await codeText(s)).startsWith('.b {'), 4000));
+      for (const name of ['pub', 'dominio']) {
+        await post({ type: 'OpenPath', path: `p/${name}.html` });
+        await until(() => s.canvas.$(`p.${name}`));
+        ok(`${name}: la hoja del sitio sale como existente`, await until(async () => (await linked()) === 't/css/b.css', 4000), await linked());
+        await s.canvas.click(`p.${name}`);
+        await post({ type: 'InsertImage', path: 'img/a.png' });
+        ok('…y la imagen se escribe para el sitio publicado', await has('src="img/a.png"'), await found('src'));
+      }
     } finally { await close(s); }
   },
 };
