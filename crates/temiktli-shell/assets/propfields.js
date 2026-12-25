@@ -88,11 +88,11 @@
   }
 
   /** Las rutas de los archivos (no carpetas) de `files` que encajan con `kind`, como mucho 2000,
-   *  escritas desde la página `docPath` (ruta del sitio) si se da. */
-  function suggest(files, kind, docPath) {
+   *  escritas desde `from` si se da: la página o la carpeta de su `<base>`, que vacía es la raíz. */
+  function suggest(files, kind, from) {
     const ext = (p) => (p.includes('.') ? p.slice(p.lastIndexOf('.') + 1).toLowerCase() : '');
     const fits = kind === 'image' ? (p) => IMAGE.includes(ext(p)) : kind === 'media' ? (p) => MEDIA.includes(ext(p)) : () => true;
-    return (files || []).filter((f) => !f.is_dir && fits(f.path)).map((f) => (docPath ? hrefFrom(docPath, f.path) : f.path)).slice(0, MAX_SUGGESTIONS);
+    return (files || []).filter((f) => !f.is_dir && fits(f.path)).map((f) => (from == null ? f.path : hrefFrom(from, f.path))).slice(0, MAX_SUGGESTIONS);
   }
 
   /** Formato: las etiquetas entre las que cambia un bloque, con su nombre. */

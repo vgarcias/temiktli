@@ -1384,13 +1384,13 @@ enum Linked {
     Outside,
 }
 
-/// Los enlazados de la página `doc_rel` (sus `names`, en orden): el texto escrito, la ruta
-/// absoluta (contra la carpeta de la página `dir`; con `/`, contra `root`) y cómo está. El mismo
+/// Los enlazados de una página (sus `names`, en orden): el texto escrito, la ruta absoluta (contra
+/// `links`; lo que no es del sitio, contra la carpeta de la página `dir`) y cómo está. El mismo
 /// archivo escrito de dos maneras sale una vez (`site::file_key`). Lo que sale de la raíz del
 /// sitio no se puede abrir como pestaña.
 fn linked_entries(
     names: Vec<String>,
-    doc_rel: &str,
+    links: &relink::LinkBase,
     root: &Path,
     dir: &Path,
     is_file: impl Fn(&Path) -> bool,
@@ -1398,7 +1398,7 @@ fn linked_entries(
     let mut seen = Vec::new();
     let mut out = Vec::new();
     for name in names {
-        let (abs, inside) = match relink::resolve(doc_rel, &name) {
+        let (abs, inside) = match links.resolve(&name) {
             Some(rel) => (rel.split('/').fold(root.to_path_buf(), |p, seg| p.join(seg)), true),
             None => (dir.join(&name), false),
         };
@@ -2245,6 +2245,7 @@ impl App {
             dirty: self.any_dirty(),
             file_name: self.file_name(),
             doc_path: self.doc_rel(),
+            links_from: self.link_base().from().to_string(),
             status: self.status.clone(),
             status_kind: status_kind(&self.status).to_string(),
             status_seq: self.status_seq,
@@ -2527,6 +2528,22 @@ impl App {
     /// guardada, su nombre provisional.
     fn doc_rel(&self) -> String {
         format!("{}{}", self.doc_layout().1, self.file_name())
+    }
+
+    /// Desde dónde cuentan los enlaces del documento, con su `<base>`. Se guarda por (versión del
+    /// documento, ruta): hace falta en cada envío al panel, y leerla es analizar la página.
+    fn link_base(&self) -> relink::LinkBase {
+        let rel = self.doc_rel();
+        let mut cache = self.page.base_cache.borrow_mut();
+        if let Some((version, of, base)) = cache.as_ref()
+            && *version == self.page.doc_version
+            && *of == rel
+        {
+            return base.clone();
+        }
+        let base = relink::LinkBase::of(&self.page.doc.to_saved_html().html, &rel);
+        *cache = Some((self.page.doc_version, rel, base.clone()));
+        base
     }
 
     fn refresh_files(&mut self) {
@@ -2817,15 +2834,15 @@ impl App {
     }
 
     /// Hojas de estilo de la página, en orden: cada `<style>` y cada `.css` del sitio enlazado
-    /// (el enlace se resuelve desde la carpeta del documento: en una plantilla, `../css/…`).
+    /// (el enlace se resuelve desde la carpeta del documento o la de su `<base>`).
     fn style_sources(&self) -> Vec<StyleSource> {
-        let doc_rel = self.doc_rel();
+        let links = self.link_base();
         self.page.doc
             .sheets()
             .into_iter()
             .filter_map(|sheet| match sheet {
                 Sheet::Inline { style, .. } => Some(StyleSource { style, file: None }),
-                Sheet::Linked { href } => relink::resolve(&doc_rel, &href)
+                Sheet::Linked { href } => links.resolve(&href)
                     .filter(|rel| rel.to_ascii_lowercase().ends_with(".css"))
                     .map(|rel| StyleSource { style: 0, file: Some(rel) }),
             })
@@ -3259,7 +3276,7 @@ impl App {
         }
         let html = self.page.doc.to_saved_html().html;
         // Desde la carpeta del documento (una plantilla está en Templates/).
-        let href = relink::href_from(&self.doc_rel(), rel);
+        let href = self.link_base().href(rel);
         if site::is_linked(&html, &href) {
             self.status = t!("status.css_already_linked", path = rel);
         } else if let Some(linked) = site::insert_link(&html, &href) {
@@ -3366,7 +3383,7 @@ impl App {
         let ext = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
         let tag = if matches!(ext.as_str(), "mp3" | "wav" | "m4a" | "oga" | "flac") { "audio" } else { "video" };
         let attrs = vec![
-            ("src".to_string(), relink::href_from(&self.doc_rel(), rel)),
+            ("src".to_string(), self.link_base().href(rel)),
             ("controls".to_string(), String::new()),
         ];
         if self.insert_with(tag.into(), attrs) {
@@ -3384,7 +3401,7 @@ impl App {
             return;
         }
         let html = self.page.doc.to_saved_html().html;
-        let src = relink::href_from(&self.doc_rel(), rel);
+        let src = self.link_base().href(rel);
         if site::has_script(&html, &src) {
             self.status = t!("status.script_already", path = rel);
         } else if let Some(out) = site::insert_script(&html, &src) {
@@ -4484,7 +4501,7 @@ impl App {
             self.status = t!("status.externalize_not_js", path = rel);
             return;
         }
-        let src = relink::href_from(&self.doc_rel(), &rel);
+        let src = self.link_base().href(&rel);
         let current = self.page.doc.to_saved_html().html;
         let new = match self.page.doc.with_script_externalized(&current, id, &src) {
             Ok(new) => new,
@@ -5008,14 +5025,14 @@ impl App {
     }
 
     /// Los archivos que enlaza la página activa (hojas y scripts locales): el texto escrito en el
-    /// documento, su ruta absoluta (resuelta contra la carpeta de la página, `relink::resolve`) y si
+    /// documento, su ruta absoluta (resuelta contra la carpeta de la página, `link_base`) y si
     /// existe dentro del sitio, sin repetir el mismo archivo (`linked_entries`). Una página sin
     /// guardar no tiene carpeta: no enlaza nada que se pueda abrir.
     fn linked_view(&self) -> Vec<(String, PathBuf, Linked)> {
         let (Some(root), Some(dir)) = (self.site_root(), self.page.path.as_deref().and_then(Path::parent)) else {
             return Vec::new();
         };
-        linked_entries(site::linked_files_in(&self.page.doc), &self.doc_rel(), &root, dir, Path::is_file)
+        linked_entries(site::linked_files_in(&self.page.doc), &self.link_base(), &root, dir, Path::is_file)
     }
 
     /// Manda a la fila de enlazados de la franja los de la página activa (solo si cambian). Se
@@ -6376,7 +6393,7 @@ impl App {
         }
         let attrs = vec![
             // Desde la carpeta del documento (una plantilla está en Templates/).
-            ("src".to_string(), relink::href_from(&self.doc_rel(), rel)),
+            ("src".to_string(), self.link_base().href(rel)),
             ("alt".to_string(), site::alt_from(rel)),
         ];
         if self.insert_with("img".into(), attrs) {
@@ -10229,7 +10246,7 @@ pub(crate) mod tests {
         fs::write(root.join("css").join("a.css"), "").unwrap();
         fs::write(base.join("fuera.css"), "").unwrap();
         let names = ["../css/a.css", "../css/./a.css", "/css/a.css", "../../fuera.css", "../css/no.css"];
-        let got = linked_entries(names.iter().map(|n| n.to_string()).collect(), "blog/x.html", &root, &root.join("blog"), Path::is_file);
+        let got = linked_entries(names.iter().map(|n| n.to_string()).collect(), &relink::LinkBase::of("", "blog/x.html"), &root, &root.join("blog"), Path::is_file);
         let shown: Vec<(&str, Linked)> = got.iter().map(|(n, _, state)| (n.as_str(), *state)).collect();
         // La subcarpeta sube a css/a.css (una vez, aunque se escriba de tres maneras); lo de fuera de
         // la raíz existe pero no se abre; lo que no existe, tampoco.

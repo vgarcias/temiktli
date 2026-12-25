@@ -1175,7 +1175,7 @@
     for (const kind of ['all', 'image', 'media']) {
       const dl = $('dl-' + kind);
       if (!dl) continue;
-      const list = PF.suggest(site, kind, propsState && propsState.doc_path);
+      const list = PF.suggest(site, kind, propsState && propsState.links_from);
       if (dl.dataset.key === list.join('\n')) continue;
       dl.dataset.key = list.join('\n');
       dl.replaceChildren(...list.map((p) => el('option', { value: p })));

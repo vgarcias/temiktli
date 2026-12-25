@@ -236,6 +236,39 @@ pub fn base_of(text: &str, rel: &str) -> Option<String> {
     base_dir(text, rel).unwrap_or_else(|| Some(rel.to_string()))
 }
 
+/// Desde dónde se leen y se escriben los enlaces relativos de una página.
+#[derive(Clone, Debug)]
+pub struct LinkBase {
+    page: String,
+    /// La de la `<base>` o la propia página; `None` si es un sitio externo o no se sabe.
+    base: Option<String>,
+}
+
+impl LinkBase {
+    pub fn of(text: &str, rel: &str) -> LinkBase {
+        LinkBase { page: rel.to_string(), base: base_of(text, rel) }
+    }
+
+    /// Para `href_from`. Con una `<base>` de fuera no hay ruta relativa que lleve a un archivo del sitio:
+    /// se escribe como si no estuviera.
+    pub fn from(&self) -> &str {
+        self.base.as_deref().unwrap_or(&self.page)
+    }
+
+    /// El `href` que enlaza con el archivo del sitio `target`.
+    pub fn href(&self, target: &str) -> String {
+        href_from(self.from(), target)
+    }
+
+    /// `resolve` de un enlace de la página. `~/` lo resuelve el servidor, no la `<base>`.
+    pub fn resolve(&self, value: &str) -> Option<String> {
+        if self.base.is_none() && !value.trim_start().starts_with("~/") {
+            return None;
+        }
+        resolve(self.from(), value)
+    }
+}
+
 /// La ruta del sitio de cada enlace `refs` del archivo `rel`, contando su `<base>` (`resolve_parts`).
 fn resolve_all(text: &str, kind: Kind, refs: Vec<LinkRef>, rel: &str) -> Vec<(LinkRef, Option<String>)> {
     let base = if kind == Kind::Html { base_dir(text, rel) } else { None };
@@ -632,6 +665,25 @@ mod tests {
         for none in ["<base target=\"_blank\">", "<base href=\"\">", "<!-- <base href=\"/t/\"> -->", "<script>var b = '<base href=\"/t/\">';</script>", "<basefont size=\"3\">"] {
             let (out, _) = rebase(&format!("{none}<img src=\"../c.png\">"), Kind::Html, "Templates/base.dwt", "blog/2026/post.html");
             assert!(out.ends_with("<img src=\"../../c.png\">"), "{out}");
+        }
+    }
+
+    #[test]
+    fn links_are_written_and_read_from_the_base_tag() {
+        let of = |base: &str| LinkBase::of(&format!("<head>{base}</head>"), "p/x.html");
+        for (base, href) in [("", "../img/a.png"), ("<base href=\"/t/\">", "../img/a.png"), ("<base href=\"/\">", "img/a.png"), ("<base href=\"/img/x.html\">", "a.png"), ("<base href=\"../img/b/\">", "../a.png")] {
+            let links = of(base);
+            assert_eq!(links.href("img/a.png"), href, "{base}");
+            assert_eq!(links.resolve(href).as_deref(), Some("img/a.png"), "{base}");
+            assert_eq!(links.resolve("/img/a.png").as_deref(), Some("img/a.png"), "{base}");
+        }
+        assert_eq!(of("<base href=\"/t/\">").resolve("css/b.css").as_deref(), Some("t/css/b.css"));
+        // De fuera: nada relativo es del sitio, y lo nuevo se escribe como sin ella.
+        for out in ["<base href=\"https://x.example/\">", "<base href=\"<%= Raiz %>\">"] {
+            let links = of(out);
+            assert_eq!((links.resolve("css/b.css"), links.resolve("/css/b.css")), (None, None), "{out}");
+            assert_eq!(links.resolve("~/css/b.css").as_deref(), Some("css/b.css"));
+            assert_eq!(links.href("img/a.png"), "../img/a.png");
         }
     }
 

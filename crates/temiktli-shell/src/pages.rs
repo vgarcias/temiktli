@@ -88,6 +88,8 @@ pub(crate) struct Page {
     /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
     /// servidor, para la versión del documento y el id dados (ver `selection_info`).
     pub(crate) inner_cache: std::cell::RefCell<Option<(u32, NodeId, InnerShown)>>,
+    /// Desde dónde cuentan los enlaces, con la versión del documento y la ruta de las que salió.
+    pub(crate) base_cache: std::cell::RefCell<Option<(u32, String, relink::LinkBase)>>,
     /// Elementos que fija la plantilla de la página, o que son de la copia de un elemento de
     /// biblioteca, y la versión del documento para la que se
     /// calcularon y enviaron al lienzo (`None`: hay que volver a enviarlos).
@@ -165,6 +167,7 @@ impl Page {
             classes: Vec::new(),
             doc_version: 0,
             inner_cache: std::cell::RefCell::new(None),
+            base_cache: std::cell::RefCell::new(None),
             locks: None,
             from_template: None,
             lock_told: false,

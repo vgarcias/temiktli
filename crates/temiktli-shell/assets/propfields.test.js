@@ -107,6 +107,9 @@ test('las sugerencias van relativas a la página, como href_from', () => {
   assert.strictEqual(P.hrefFrom('a/b/c.html', 'a/x(1)#.png'), '../x%281%29%23.png');
   const files = [{ path: 'img/logo.png', is_dir: false }, { path: 'blog/otra.html', is_dir: false }];
   assert.deepStrictEqual(P.suggest(files, 'all', 'blog/post.html'), ['../img/logo.png', 'otra.html']);
+  // Desde la carpeta que diga la `<base>`; vacía es la raíz del sitio.
+  assert.deepStrictEqual(P.suggest(files, 'all', 'blog/'), ['../img/logo.png', 'otra.html']);
+  assert.deepStrictEqual(P.suggest([{ path: 'a b.png' }], 'all', ''), ['a%20b.png']);
 });
 
 test('una etiqueta con nombre de propiedad de objeto no rompe nada', () => {

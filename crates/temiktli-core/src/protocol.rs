@@ -544,6 +544,8 @@ pub struct PanelState {
     pub file_name: String,
     /// Ruta del documento dentro del sitio (`index.html`, `Templates/base.dwt`).
     pub doc_path: String,
+    /// Desde dónde se escriben sus enlaces: `doc_path` o la carpeta de su `<base>` (vacía, la raíz).
+    pub links_from: String,
     /// Mensaje breve para la barra de estado (errores, avisos).
     pub status: String,
     /// Gravedad del aviso (`none`, `info`, `warning` o `error`): las vistas no la adivinan mirando el texto.
