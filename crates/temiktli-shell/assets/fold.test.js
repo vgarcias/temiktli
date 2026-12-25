@@ -17,7 +17,7 @@ assert.deepEqual(lines('a {\n  color: red;\n}\n@media x {\n  b {\n    c: "}";\n 
 assert.deepEqual(lines('f(() => {\n  // }\n  x = `}`;\n});', 'js'), [[0, 3]]);
 assert.deepEqual(lines('{\n "a": [\n  1\n ]\n}', 'json'), [[0, 4], [1, 3]]);
 for (const mode of ['cs', 'vb', 'php', 'text']) assert.deepEqual(lines('{\n\n}', mode), [], mode);
-assert.deepEqual(lines('<p>\n' + ' '.repeat(300001) + '\n</p>', 'html'), []);
+assert.deepEqual(lines('<p>\n' + ' '.repeat(3000001) + '\n</p>', 'html'), []);
 {
   const list = F.blocks('<div>\n<ul>\n<li>a\n</ul>\n<br>\n</div>', 'html');
   assert.deepEqual([F.blockAt(list, 2).first, F.blockAt(list, 4).first, F.blockAt(list, 9)], [1, 0, null]);
@@ -233,6 +233,17 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   // Lo que va detrás, la sangría, el salto y las demás líneas, no.
   for (const [a, b] of [[13, 14], [10, 11], [5, 6], [6, 7], [0, 1], [0, 0], [4, 6]]) assert.equal(F.withClosing(st, a, b), a, `${a}`);
   assert.equal(F.withClosing(F.unfoldAll(st), 8, 9), 8);
+}
+
+// --- Una página de servidor de 1 MB se pliega; una enorme no se lee ---
+{
+  const page = (n) => '<asp:Panel runat="server">\n' + '<tr>\n<td>a</td>\n</tr>\n'.repeat(n) + '</asp:Panel>';
+  const big = page(46000);
+  assert.ok(big.length > 1000000);
+  const list = F.blocks(big, 'html');
+  assert.equal(list.length, 46001);
+  assert.deepEqual(list[0], { first: 0, last: 138001, name: 'asp:panel' });
+  assert.deepEqual(F.blocks(page(140000), 'html'), []);
 }
 
 console.log('fold: ok');

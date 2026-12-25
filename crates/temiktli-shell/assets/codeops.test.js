@@ -260,7 +260,7 @@ const span = (text, needle, word) => {
   assert.equal(C.matchingTag(UL, UL.indexOf('li')), null);
   assert.equal(C.matchingTag(UL, UL.lastIndexOf('li') + 1), null);
   // Un documento enorme no se lee a cada movimiento del cursor.
-  assert.equal(C.PAIR_LIMIT, 300000);
+  assert.equal(C.PAIR_LIMIT, 3000000);
   assert.notEqual(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT), 1), null);
   assert.equal(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT + 1), 1), null);
 }

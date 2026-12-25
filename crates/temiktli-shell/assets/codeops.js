@@ -155,8 +155,9 @@
 
   // ---------- Etiquetas: pareja, padre e hija ----------
 
-  // Por encima de este tamaño no se busca la pareja a cada movimiento del cursor.
-  const PAIR_LIMIT = 300000;
+  // Por encima de este tamaño no se busca la pareja de una etiqueta ni se pliega (fold.js). Las dos
+  // cosas leen el texto entero en cada pausa: con 3 MB, unos 70 y 120 ms.
+  const PAIR_LIMIT = 3000000;
 
   // Los elementos de un HTML, en el orden en que empiezan: { start, end, open, close }. Un cierre
   // se lleva la apertura más cercana con su nombre; las que quedan sin cierre, como las vacías,
