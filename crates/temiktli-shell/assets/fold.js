@@ -177,6 +177,15 @@
     return st.folds.filter((f) => (from <= f.at && f.at < to) || (f.at === to && text.includes('\n'))).map((f) => f.at);
   }
 
+  // Desde dónde cuenta borrar el carácter [from, to) de lo visible. Si es lo primero de la última línea de
+  // un bloque plegado (su `}`), desde el salto de este: `touches` lo ve, y borrar solo lo despliega.
+  function withClosing(st, from, to) {
+    if (to - from !== 1 || from === 0 || /\s/.test(st.visible[from])) return from;
+    const line = st.visible.lastIndexOf('\n', from - 1);
+    const first = line >= 0 && !st.visible.slice(line + 1, from).trim();
+    return first && st.folds.some((f) => f.at === line) ? line : from;
+  }
+
   // `st` con todo lo que hace falta a la vista para cambiar [from, to) del texto entero por `text`.
   function opened(st, from, to, text = '') {
     st = reveal(st, from, to);
@@ -361,7 +370,7 @@
 
   root.codeFold = {
     create, full, toFull, toVisible, nearest, opened, lineNumbers, fold, unfoldAt, unfoldAll, reveal, ranges, fromRanges,
-    diff, touches, edit, rebase, canFold, blocks, blockAt, foldAll, history, record, seal, undo, redo, follow, clear,
+    diff, touches, withClosing, edit, rebase, canFold, blocks, blockAt, foldAll, history, record, seal, undo, redo, follow, clear,
   };
   if (typeof module !== 'undefined') module.exports = root.codeFold;
 })(typeof window !== 'undefined' ? window : globalThis);

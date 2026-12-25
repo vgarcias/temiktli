@@ -477,7 +477,9 @@ impl Document {
                 edits.out.push(edit);
                 for line in row..row + cell.rows {
                     let from = col + usize::from(line == row);
-                    let cells = vec![empty_cell(&cell.tag); cell.end_col() - from];
+                    // En una fila más corta, celdas vacías delante: si no, se correrían de columna.
+                    let holes = (0..col).filter(|&c| sec.at(line, c).is_none()).count();
+                    let cells = vec![empty_cell(&cell.tag); holes + cell.end_col() - from];
                     if !cells.is_empty() {
                         edits.put_cells(sec, line, from, &cells, cells.len())?;
                     }
@@ -898,6 +900,10 @@ mod tests {
         assert_eq!(run(t, "m", Split).unwrap(), (want.to_string(), "m".to_string(), Vec::new()));
         // Una fila sin celdas propias, y una alta hasta el final.
         assert_eq!(table("<table><tr><td rowspan=\"0\">a</td></tr><tr></tr></table>", "a", Split), "<table><tr><td>a</td></tr><tr><td></td></tr></table>");
+        // En una fila más corta, celdas vacías delante: si no, las nuevas se correrían de columna.
+        let t = "<table><tr><td>a</td><td>b</td><td rowspan=\"3\" colspan=\"2\">m</td></tr><tr><td>c</td></tr><tr></tr></table>";
+        let row = |n: usize| "<td></td>".repeat(n);
+        assert_eq!(table(t, "m", Split), format!("<table><tr><td>a</td><td>b</td><td>m</td><td></td></tr><tr><td>c</td>{}</tr><tr>{}</tr></table>", row(3), row(4)));
         // Una que se sale de su sección solo se divide en lo que ocupa.
         assert!(run("<table><tr><td rowspan=\"5\">a</td></tr></table>", "a", Split).is_err());
     }

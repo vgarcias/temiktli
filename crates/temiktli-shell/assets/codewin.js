@@ -33,15 +33,53 @@
     return { from, oldTo: a.length - tail, newTo: b.length - tail };
   }
 
-  // Los colores de `next` a partir de los de `prev`: solo se colorean las líneas cambiadas, cada una por
-  // su cuenta (`colorLine`) o, dentro de algo de varias líneas, con su color. Es provisional: abrir o
-  // cerrar un comentario cambia también lo que sigue, y eso lo pone la siguiente lectura completa.
-  function patch(colored, prev, next, colorLine) {
+  // El final de un CSS largo, desde una regla: tras un `}` a principio de línea.
+  const TAIL = 20000;
+  function cssTail(css) {
+    if (css.length <= TAIL) return css;
+    const end = css.slice(-TAIL), i = end.search(/\n\}/);
+    return i < 0 ? end : end.slice(i + 2);
+  }
+
+  // Lo que hay que leer delante de una línea para colorearla como en su sitio, según el texto anterior
+  // (sin su último salto): el CSS desde su `<style>`, una etiqueta a medias… Vacío si se basta sola.
+  // Es aproximado y barato: lo exacto lo pone la siguiente lectura completa.
+  function context(before, mode) {
+    if (mode === 'css') return cssTail(before);
+    if (mode !== 'html' && mode !== 'xml' && mode !== 'php') return '';
+    // De un código largo basta saber que lo es: su estado son comentarios y cadenas, y eso lo sabe `patch`.
+    const code = (from, short) => (before.length - from <= TAIL ? before.slice(from) : short);
+    const php = mode === 'php' ? before.lastIndexOf('<?') : -1;
+    if (php >= 0 && php > before.lastIndexOf('?>')) return code(php, '<?php ');
+    const asp = mode === 'html' ? before.lastIndexOf('<%') : -1;
+    if (asp >= 0 && asp > before.lastIndexOf('%>')) return code(asp, '');
+    const lower = before.toLowerCase();
+    for (const tag of ['style', 'script']) {
+      const open = lower.lastIndexOf('<' + tag);
+      if (open < 0 || lower.indexOf('</' + tag, open) >= 0) continue;
+      const body = lower.indexOf('>', open) + 1;
+      if (body) return tag === 'style' ? '<style>' + cssTail(before.slice(body)) : code(open, '<script>');
+    }
+    const tag = before.lastIndexOf('<');
+    return tag >= 0 && /^<[a-z]/i.test(before.slice(tag, tag + 2)) && before.indexOf('>', tag) < 0 ? before.slice(tag) : '';
+  }
+
+  // Los colores de `next` a partir de los de `prev`: solo se colorean las líneas cambiadas, detrás de su
+  // contexto (`context`), si lo tienen, o cada una por su cuenta; dentro de un comentario o una cadena de
+  // varias líneas, con su color. Es provisional: abrir o cerrar un comentario cambia también lo que
+  // sigue, y eso lo pone la siguiente lectura completa.
+  function patch(colored, prev, next, color, before = '') {
     const { from, oldTo, newTo } = changed(prev, next);
-    const inside = colored.open[Math.min(from, colored.open.length - 1)] || '';
-    const close = '</span>'.repeat((inside.match(/<span/g) || []).length);
-    const html = next.slice(from, newTo).map((l) => (inside ? inside + escapeHtml(l) + close : colorLine(l)));
+    const lines = next.slice(from, newTo);
     const splice = (list, middle) => list.slice(0, from).concat(middle, list.slice(oldTo));
+    const inside = colored.open[Math.min(from, colored.open.length - 1)] || '';
+    // Un comentario o una cadena abiertos no están en el contexto de un código largo.
+    if (before && lines.length && (!inside || !/^<(script>|\?php )$/.test(before))) {
+      const all = splitHtml(color(before + '\n' + lines.join('\n')));
+      return { html: splice(colored.html, all.html.slice(-lines.length)), open: splice(colored.open, all.open.slice(-lines.length)) };
+    }
+    const close = '</span>'.repeat((inside.match(/<span/g) || []).length);
+    const html = lines.map((l) => (inside ? inside + escapeHtml(l) + close : color(l)));
     return { html: splice(colored.html, html), open: splice(colored.open, html.map(() => inside)) };
   }
 
@@ -71,6 +109,6 @@
     return { marks, cur: now };
   }
 
-  root.codeWin = { splitHtml, changed, patch, range, clip };
+  root.codeWin = { splitHtml, changed, context, patch, range, clip };
   if (typeof module !== 'undefined') module.exports = root.codeWin;
 })(typeof window !== 'undefined' ? window : globalThis);

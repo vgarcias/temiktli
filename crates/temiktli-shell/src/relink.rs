@@ -200,6 +200,66 @@ fn scan_css(text: &str) -> Vec<LinkRef> {
     out
 }
 
+/// ¿Es de una `<base>` el atributo cuyo valor empieza en `start`?
+fn in_base_tag(text: &str, start: usize) -> bool {
+    let tag = &text.as_bytes()[text[..start].rfind('<').map_or(start, |i| i + 1)..start];
+    tag.len() > 4 && tag[..4].eq_ignore_ascii_case(b"base") && !tag[4].is_ascii_alphanumeric()
+}
+
+/// La carpeta (acabada en `/`; vacía, la raíz) que fija la `<base>` de la página `rel`. `None` si no la
+/// fija; `Some(None)` si está fuera del sitio o no se sabe (la escribe el servidor).
+fn base_dir(text: &str, rel: &str) -> Option<Option<String>> {
+    // Leer la página entera solo si puede haberla.
+    if !text.as_bytes().windows(5).any(|w| w.eq_ignore_ascii_case(b"<base")) {
+        return None;
+    }
+    let href = temiktli_core::apply::base_href(text)?;
+    if href.contains("<%") {
+        return Some(None);
+    }
+    let path = href.split(['?', '#']).next().unwrap_or("");
+    if path.is_empty() {
+        return None;
+    }
+    let dir = resolve_parts(rel, path).map(|mut parts| {
+        if !matches!(path.rsplit('/').next(), Some("" | "." | "..")) {
+            parts.pop();
+        }
+        parts.iter().map(|p| format!("{p}/")).collect()
+    });
+    Some(dir)
+}
+
+/// Desde dónde se leen los enlaces relativos de la página `rel`: ella misma o la carpeta de su `<base>`.
+/// `None` si es un sitio externo o no se sabe.
+pub fn base_of(text: &str, rel: &str) -> Option<String> {
+    base_dir(text, rel).unwrap_or_else(|| Some(rel.to_string()))
+}
+
+/// La ruta del sitio de cada enlace `refs` del archivo `rel`, contando su `<base>` (`resolve_parts`).
+fn resolve_all(text: &str, kind: Kind, refs: Vec<LinkRef>, rel: &str) -> Vec<(LinkRef, Option<String>)> {
+    let base = if kind == Kind::Html { base_dir(text, rel) } else { None };
+    let from = |r: &LinkRef| match &base {
+        Some(dir) if !in_base_tag(text, r.start) => match dir {
+            Some(dir) => Some(dir.as_str()),
+            // `~/` lo resuelve el servidor, no la `<base>`.
+            None => r.value.trim_start().starts_with("~/").then_some(rel),
+        },
+        _ => Some(rel),
+    };
+    refs.into_iter()
+        .map(|r| {
+            let to = from(&r).and_then(|at| resolve_parts(at, &r.value)).map(|parts| parts.join("/"));
+            (r, to)
+        })
+        .collect()
+}
+
+/// Los enlaces del archivo `rel` que apuntan a algo del sitio, con su ruta en él.
+pub fn site_links(text: &str, kind: Kind, rel: &str) -> Vec<(LinkRef, String)> {
+    resolve_all(text, kind, scan(text, kind), rel).into_iter().filter_map(|(r, to)| Some((r, to.filter(|t| !t.is_empty())?))).collect()
+}
+
 /// Ruta del sitio a la que apunta `value` visto desde el archivo `from_rel`: relativa a su
 /// carpeta, o a la raíz si empieza por `/` o `~/`. Sin `?consulta` ni `#ancla`, con `%XX`
 /// decodificado. `None` si no es un archivo del sitio: URL con esquema, `//host`, solo un
@@ -288,13 +348,17 @@ pub fn retarget(
 
 /// Reescribe los enlaces relativos de `text` (el archivo `from_old`) para que sigan apuntando
 /// a lo mismo cuando el texto pase a estar en `from_new` (p. ej. una plantilla de
-/// `Templates/base.dwt` copiada como `index.html`). Los que empiezan por `/` no cambian.
+/// `Templates/base.dwt` copiada como `index.html`). Los que empiezan por `/` no cambian. Con `<base>`
+/// solo cambia ella: los demás se leen desde donde dice.
 pub fn rebase(text: &str, kind: Kind, from_old: &str, from_new: &str) -> (String, usize) {
-    let refs = match kind {
+    let mut refs = match kind {
         Kind::Html => scan_html(text, true),
         Kind::Css => scan_css(text),
     };
-    rewrite_refs(text, refs, from_old, from_new, |resolved| Some(resolved.to_string()))
+    if kind == Kind::Html && base_dir(text, from_old).is_some() {
+        refs.retain(|r| in_base_tag(text, r.start));
+    }
+    rewrite_refs(text, kind, refs, from_old, from_new, |resolved| Some(resolved.to_string()))
 }
 
 /// Reescribe cada enlace que, visto desde `from_old`, apunta a una ruta para la que `target`
@@ -307,12 +371,13 @@ fn rewrite(
     from_new: &str,
     target: impl Fn(&str) -> Option<String>,
 ) -> (String, usize) {
-    rewrite_refs(text, scan(text, kind), from_old, from_new, target)
+    rewrite_refs(text, kind, scan(text, kind), from_old, from_new, target)
 }
 
 /// `rewrite` sobre los enlaces `refs` de `text`, en orden.
 fn rewrite_refs(
     text: &str,
+    kind: Kind,
     refs: Vec<LinkRef>,
     from_old: &str,
     from_new: &str,
@@ -320,11 +385,13 @@ fn rewrite_refs(
 ) -> (String, usize) {
     let mut out = text.to_string();
     let mut changed = 0;
+    // Con `<base>` se escriben vistos desde su carpeta, que también puede cambiar de nombre.
+    let base = if kind == Kind::Html { base_dir(text, from_old).flatten() } else { None };
+    let base = base.map(|dir| target(dir.trim_end_matches('/')).map_or(dir, |new| if new.is_empty() { new } else { format!("{new}/") }));
     // De atrás hacia delante: reescribir un valor no mueve los rangos de los anteriores.
-    for r in refs.into_iter().rev() {
+    for (r, resolved) in resolve_all(text, kind, refs, from_old).into_iter().rev() {
         // La raíz del sitio (`../` desde una subcarpeta) es la ruta vacía.
-        let Some(resolved) = resolve_parts(from_old, &r.value).map(|parts| parts.join("/")) else { continue };
-        let Some(target) = target(&resolved) else { continue };
+        let Some(target) = resolved.and_then(|to| target(&to)) else { continue };
         let suffix = &r.value[r.value.find(['?', '#']).unwrap_or(r.value.len())..];
         let lead = r.value.trim_start();
         let path = if lead.starts_with("~/") {
@@ -332,7 +399,8 @@ fn rewrite_refs(
         } else if lead.starts_with('/') {
             format!("/{}", encode_path(&target))
         } else {
-            let rel = relative_from(from_new, &target);
+            let from = base.as_deref().filter(|_| !in_base_tag(text, r.start)).unwrap_or(from_new);
+            let rel = relative_from(from, &target);
             let dot = if lead.starts_with("./") && !rel.starts_with("..") && !rel.is_empty() { "./" } else { "" };
             format!("{dot}{}", encode_path(&rel))
         };
@@ -542,6 +610,41 @@ mod tests {
         let (deep, _) = rebase(&page, Kind::Html, "index.html", "blog/2026/post.html");
         assert!(deep.contains(r#"href="../../css/main.css""#));
         assert_eq!(rebase(&deep, Kind::Html, "blog/2026/post.html", "Templates/base.dwt").0, tpl);
+    }
+
+    /// Con `<base>`, los enlaces relativos se leen desde ella y no desde el archivo: al llevar el texto a
+    /// otra carpeta solo cambia la propia `<base>`, si es relativa.
+    #[test]
+    fn rebase_reads_relative_links_from_the_base_tag() {
+        let to = |base: &str| {
+            let page = format!("<head>{base}<link href=\"css/a.css\"></head><img src=\"/img/b.png\"><img src=\"../c.png\">");
+            let (out, _) = rebase(&page, Kind::Html, "Templates/base.dwt", "blog/2026/post.html");
+            let (head, rest) = out.split_once("<link").unwrap();
+            assert_eq!(rest, page.split_once("<link").unwrap().1, "{base}");
+            head["<head>".len()..].to_string()
+        };
+        for same in ["<base href=\"/t/\">", "<base href=\"https://x.example/\">", "<base href=\"//x.example/a/\">", "<BASE HREF='/'>", "<base href=\"<%= Raiz %>\">", "<base target=\"_top\"><base href=\"/t/\">"] {
+            assert_eq!(to(same), same);
+        }
+        assert_eq!(to("<base href=\"../\">"), "<base href=\"../../\">");
+        assert_eq!(to("<base href=\"sub/x.html\">"), "<base href=\"../../Templates/sub/x.html\">");
+        // Sin `href`, vacía, en un comentario o en un script no cuenta.
+        for none in ["<base target=\"_blank\">", "<base href=\"\">", "<!-- <base href=\"/t/\"> -->", "<script>var b = '<base href=\"/t/\">';</script>", "<basefont size=\"3\">"] {
+            let (out, _) = rebase(&format!("{none}<img src=\"../c.png\">"), Kind::Html, "Templates/base.dwt", "blog/2026/post.html");
+            assert!(out.ends_with("<img src=\"../../c.png\">"), "{out}");
+        }
+    }
+
+    #[test]
+    fn retarget_reads_relative_links_from_the_base_tag() {
+        let page = "<base href=\"/t/\"><link href=\"css/a.css\"><a href=\"../css/a.css\">a</a>";
+        // `css/a.css` es aquí `t/css/a.css`: renombrar el de la raíz solo toca el otro.
+        assert_eq!(fix(page, Kind::Html, "css/a.css", "css/b.css", false), (page.replace("../css/a.css", "../css/b.css"), 1));
+        assert_eq!(fix(page, Kind::Html, "t/css/a.css", "t/x/b.css", false), (page.replace("\"css/a.css", "\"x/b.css"), 1));
+        // Si lo que cambia de nombre es la carpeta de la `<base>`, cambia ella.
+        assert_eq!(fix(page, Kind::Html, "t", "u", true).0, page.replace("/t/", "/u/"));
+        let out = "<base href=\"https://x.example/\"><link href=\"css/a.css\">";
+        assert_eq!(fix(out, Kind::Html, "css/a.css", "css/b.css", false), (out.to_string(), 0));
     }
 
     fn fix(text: &str, kind: Kind, old: &str, new: &str, is_dir: bool) -> (String, usize) {

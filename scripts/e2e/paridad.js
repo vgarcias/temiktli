@@ -729,6 +729,15 @@ async function scenarioApply(root) {
       ok(`con ${file} delante, Aplicar plantilla está desactivada`, !!(await until(() => s.popup.$eval('#i-tpl-apply', (b) => b.disabled), 3000)));
       await s.popup.keyboard.press('Escape');
     }
+    // Con solo el lienzo a la vista, lo que hay delante es su página, aunque la pestaña activa sea otra.
+    await post({ type: 'SetLayout', layout: 'canvas' });
+    await form();
+    await s.popup.selectOption('#at-template', 'Templates/dos.dwt');
+    await ready();
+    await s.popup.click('#at-apply');
+    ok('con solo el lienzo a la vista se aplica a su página', await until(() => s.canvas.$eval('h1', (h) => h.textContent === 'Dos'), 5000), await status());
+    await post({ type: 'SetLayout', layout: 'below' });
+    ok('…y el archivo de la pestaña activa queda igual', await code(/^\/\/ nada\n$/), JSON.stringify(await codeText(s)));
 
     // Lo que hay que saber antes de aplicar: un <base> que mueve los enlaces, y texto suelto en el <head>.
     write('Templates/conbase.dwt', base.replace('<head>', '<head><base href="/">'));
@@ -2556,6 +2565,17 @@ async function scenarioFold(root) {
     await codeCaret(s, '.dos {\n}', 8);
     await key('Control+Backspace');
     ok('Ctrl+Retroceso tras el } de lo plegado solo despliega', await shows(cssA), JSON.stringify(await codeText(s)));
+    for (const [k, col, name] of [['Backspace', 8, 'Retroceso tras'], ['Delete', 7, 'Supr justo antes de']]) {
+      await arrow('.dos');
+      await shows(foldA);
+      await codeCaret(s, '.dos {\n}', col);
+      await key(k);
+      ok(`${name} la llave final de lo plegado solo despliega`, await shows(cssA), JSON.stringify(await codeText(s)));
+      await key(k);
+      ok('…y otra vez, lo borra', await shows(cssA.slice(0, -2) + '\n'), JSON.stringify(await codeText(s)));
+      await key('Control+Z');
+      await shows(cssA);
+    }
     await arrow('.dos');
     await shows(foldA);
     await showFileTab(s, 'plegar.html').catch(() => showDocTab(s));
@@ -2707,6 +2727,20 @@ async function scenarioCells(root) {
     await until(() => s.canvas.$('td.fija'));
     await s.canvas.click('td.fija');
     ok('en una celda que fija la plantilla, Tabla está apagada', await until(() => s.popup.$eval('#i-table', (b) => b.disabled), 3000));
+
+    // En tablas anidadas, la pestaña de la selección tampoco tapa las celdas de la de fuera.
+    fs.writeFileSync(path.join(root, 'anidadas.html'), '<!DOCTYPE html>\n<html lang="es"><head><meta charset="utf-8"><title>A</title></head><body>\n<p>Aire</p>\n<table id="fuera"><tr><td id="alta">alta</td></tr><tr><td><table id="otra"><tr><td id="dentro">dentro</td></tr></table></td></tr></table>\n</body></html>\n');
+    await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'OpenPath', path: 'anidadas.html' })));
+    await until(() => s.canvas.$('#dentro'), 8000);
+    await s.canvas.click('#dentro');
+    const tab = () => s.canvas.evaluate(() => {
+      const box = [...document.querySelectorAll('[data-tk-overlay]')].find((x) => x.style.outline), l = box && box.querySelector('span');
+      if (!l || box.style.display === 'none') return null;
+      const r = l.getBoundingClientRect(), o = document.querySelector('#fuera').getBoundingClientRect();
+      return { text: l.textContent, free: r.bottom <= o.top || r.top >= o.bottom, seen: r.top >= 0 && r.bottom <= innerHeight };
+    });
+    let at = null;
+    ok('en una tabla anidada, la pestaña no tapa las celdas de fuera', await until(async () => { at = await tab(); return at && at.text.includes('dentro') && at.free && at.seen; }, 4000), JSON.stringify(at));
   } finally { await close(s); }
 }
 

@@ -45,6 +45,33 @@ assert.deepStrictEqual(W.changed(['a'], ['a']), { from: 1, oldTo: 1, newTo: 1 })
   }
 }
 
+// Lo que se escribe toma enseguida los colores de donde está: los mismos que al leer el archivo entero.
+{
+  const PAGE = '<p>a</p>\n<div\n  class="x"\n  id=y>\n</div>\n<style>\n/* uno\ndos */\n@media print {\n  p {\n    color: red;\n  }\n}\nb { margin: 0 }\n</style>\n<p>b</p>\n<script>\nlet a = 1;\nif (a < 2) return "x";\n/* tres\ncuatro */\n</script>\n<p>c &amp; d</p>';
+  const CSS = 'p {\n  color: red;\n}\n@media print {\n  a, b {\n    margin: 0 4px;\n  }\n}\n';
+  const PHP = '<p>a</p>\n<?php\n$a = 1;\nif ($a) echo "x"; // no\n?>\n<p>b</p>\n<style>\np {\n  color: red;\n}\n</style>';
+  const ASP = '<%@ Page %>\n<%\nint a = 1;\n%>\n<style>\np {\n  color: <%= C %>;\n}\n</style>\n<p>a</p>';
+  for (const [mode, src, read] of [['html', PAGE, (t) => H.highlight(t)], ['css', CSS, H.highlightCss], ['php', PHP, H.highlightPhp], ['html', ASP, (t) => H.highlight(t, { server: true })]]) {
+    const lines = src.split('\n');
+    lines.forEach((l, i) => {
+      if (!l) return;
+      for (const now of [[l + ' z'], [l, 'let z: 5;']]) {
+        const next = lines.slice(0, i).concat(now, lines.slice(i + 1));
+        const got = W.patch(W.splitHtml(read(src)), lines, next, read, W.context(next.slice(0, i).join('\n'), mode));
+        const want = W.splitHtml(read(next.join('\n')));
+        for (let k = i; k < i + now.length; k++) assert.strictEqual(plain(got.html[k]), next[k]);
+        // Partir la etiqueta o el bloque cambia también lo de después, que no toca aquí.
+        assert.strictEqual(got.html[i], want.html[i], `${mode}, línea ${i}: ${now.join(' | ')}`);
+      }
+    });
+  }
+  // Un bloque enorme no se relee entero.
+  const big = '<style>\n' + 'p {\n  color: red;\n}\n'.repeat(20000) + 'p {';
+  assert.ok(W.context(big, 'html').length < 40000);
+  assert.strictEqual(W.patch({ html: ['x', 'y'], open: ['', ''] }, ['x', 'y'], ['x', 'color: red;'], (t) => H.highlight(t), W.context(big, 'html')).html[1],
+    W.splitHtml(H.highlight('<style>p {\ncolor: red;')).html[1]);
+}
+
 // Qué líneas se pintan: las que se ven y un margen, sin salirse.
 assert.deepStrictEqual(W.range({ top: 0, height: 400, lineH: 20, count: 5000, margin: 50 }), { first: 0, last: 71, seenFirst: 0, seenLast: 21 });
 {

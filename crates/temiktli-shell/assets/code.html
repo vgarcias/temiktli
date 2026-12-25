@@ -617,6 +617,9 @@
   }
   function readWindow(text, typing) {
     const lines = text.split('\n'), sig = [mode, server, P.coloring].join();
+    const at = [];
+    let p = 0;
+    for (const l of lines) { at.push(p); p += l.length + 1; }
     // Con el mismo texto valen los colores que hay, salvo que sean los provisionales.
     let colors = win && !colorTimer && win.sig === sig && win.text === text ? win.colors : null;
     clearTimeout(colorTimer);
@@ -625,7 +628,8 @@
       // Al escribir, las líneas tocadas enseguida; el archivo entero, en una pausa.
       const c = CW.changed(win.lines, lines);
       if (c.newTo - c.from <= 200) {
-        colors = CW.patch(win.colors, win.lines, lines, colored);
+        colors = CW.patch(win.colors, win.lines, lines, colored,
+          P.coloring && c.from ? CW.context(text.slice(0, at[c.from] - 1), mode) : '');
         colorTimer = setTimeout(() => {
           colorTimer = null;
           if (!win || ta.value !== text) return;
@@ -634,9 +638,6 @@
         }, RECOLOR_MS);
       }
     }
-    const at = [];
-    let p = 0;
-    for (const l of lines) { at.push(p); p += l.length + 1; }
     win = { text, lines, at, sig, colors: colors || CW.splitHtml(colored(text)), first: 0, last: -1, nums: null };
   }
   const seen = () => CW.range({ top: ta.scrollTop, height: ta.clientHeight, lineH: LINE_H, count: win.lines.length, margin: MARGIN, tops: wrapOn ? tops : null });
@@ -1440,8 +1441,9 @@
   // llevarse también los espacios y el salto de al lado: se cuentan todos.
   function doomed(type, a) {
     const text = ta.value;
-    if (type === 'deleteContentBackward') return [Math.max(0, a - 1), a];
-    if (type === 'deleteContentForward') return [a, Math.min(text.length, a + 1)];
+    const one = (from, to) => [F.withClosing(doc, from, to), to];
+    if (type === 'deleteContentBackward') return one(Math.max(0, a - 1), a);
+    if (type === 'deleteContentForward') return one(a, Math.min(text.length, a + 1));
     if (!/^delete/.test(type)) return [a, a];
     let from = a, to = a;
     if (/Forward$/.test(type)) {

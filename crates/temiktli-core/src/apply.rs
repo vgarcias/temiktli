@@ -208,7 +208,7 @@ fn head_intruder(html: &str) -> Option<String> {
 }
 
 /// El `href` del primer `<base>` que lo lleva: el que rige los enlaces relativos de la página.
-fn base_href(html: &str) -> Option<String> {
+pub fn base_href(html: &str) -> Option<String> {
     let doc = Document::parse_plain(html);
     let found = doc.element_tree().into_iter().filter(|(id, _)| doc.tag(*id).as_deref() == Some("base"));
     found.into_iter().find_map(|(id, _)| doc.attrs(id).into_iter().find(|(n, _)| n == "href").map(|(_, v)| v.trim().to_string()))

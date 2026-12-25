@@ -222,4 +222,17 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   assert.ok(folded > 8000 && undone > 500, `${folded} ${undone}`);
 }
 
+// Borrar lo primero de la última línea de un bloque plegado cuenta desde su salto: solo despliega.
+{
+  const text = 'a {\n  x\n}\nb {\n  y\n  };\n';
+  let st = F.fold(F.fold(F.create(text), 3, 5), 0, 2);
+  assert.equal(st.visible, 'a {\n}\nb {\n  };\n');
+  assert.equal(F.withClosing(st, 4, 5), 3);
+  assert.equal(F.withClosing(st, 12, 13), 9);
+  assert.deepEqual(F.touches(st, F.withClosing(st, 4, 5), 5), [3]);
+  // Lo que va detrás, la sangría, el salto y las demás líneas, no.
+  for (const [a, b] of [[13, 14], [10, 11], [5, 6], [6, 7], [0, 1], [0, 0], [4, 6]]) assert.equal(F.withClosing(st, a, b), a, `${a}`);
+  assert.equal(F.withClosing(F.unfoldAll(st), 8, 9), 8);
+}
+
 console.log('fold: ok');

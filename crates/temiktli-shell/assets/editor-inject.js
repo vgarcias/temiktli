@@ -210,19 +210,20 @@
     label.style.left = inside ? '0' : '-2px';
     label.style.marginBottom = inside ? '0' : '2px';
     // Encima de una celda o una fila taparía la de arriba (en una fila baja, entera): va encima de la
-    // tabla y, si ahí no hay página, debajo. Si ese sitio no se ve, se queda donde siempre.
-    const table = /^(TD|TH|TR)$/.test(box.el.tagName) && box.el.closest('table');
-    const outer = table && table.getBoundingClientRect();
-    if (outer && outer.top >= 22) {
-      label.style.bottom = 'calc(100% + ' + (r.top - outer.top) + 'px)';
-      label.style.top = 'auto';
+    // tabla y, si ahí no hay página, debajo. En tablas anidadas, primero la de fuera, que si no taparía
+    // las celdas de esta. Si ningún sitio se ve, se queda donde siempre.
+    const tables = [];
+    const inTable = /^(TD|TH|TR)$/.test(box.el.tagName) ? box.el : box.el.tagName === 'TABLE' && box.el.parentElement;
+    for (let e = inTable && inTable.closest('table'); e; e = e.parentElement && e.parentElement.closest('table')) tables.unshift(e);
+    for (const table of tables) {
+      const outer = table.getBoundingClientRect();
+      const above = outer.top >= 22;
+      if (!above && !(outer.top + window.scrollY < 22 && outer.bottom + 22 <= window.innerHeight)) continue;
+      label.style.bottom = above ? 'calc(100% + ' + (r.top - outer.top) + 'px)' : 'auto';
+      label.style.top = above ? 'auto' : 'calc(100% + ' + (outer.bottom - r.bottom + 2) + 'px)';
       label.style.left = '-2px';
-      label.style.marginBottom = '2px';
-    } else if (outer && outer.top + window.scrollY < 22 && outer.bottom + 22 <= window.innerHeight) {
-      label.style.bottom = 'auto';
-      label.style.top = 'calc(100% + ' + (outer.bottom - r.bottom + 2) + 'px)';
-      label.style.left = '-2px';
-      label.style.marginBottom = '0';
+      label.style.marginBottom = above ? '2px' : '0';
+      break;
     }
     label.textContent = box.el === el ? describe(el) : t('canvas.no_box', { element: describe(el), container: describe(box.el) });
   }

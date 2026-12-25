@@ -1532,7 +1532,8 @@ fn make_library_item(html: &str, range: std::ops::Range<usize>, page_rel: &str, 
     if touches || template_marks {
         return None;
     }
-    let (moved, _) = relink::rebase(content, relink::Kind::Html, page_rel, item_rel);
+    // Con una `<base>` de fuera del sitio, los enlaces relativos no apuntan a archivos suyos: tal cual.
+    let moved = relink::base_of(html, page_rel).map_or_else(|| content.to_string(), |from| relink::rebase(content, relink::Kind::Html, &from, item_rel).0);
     let eol = eol::eol_of(html);
     let file = format!("<meta charset=\"{}\">{}{moved}", charset.to_ascii_lowercase(), eol::to_disk("\n", eol));
     // Tal como quedará en una página: si el analizador pierde algo, ni se abriría bien ni se vería.
@@ -1545,7 +1546,8 @@ fn make_library_item(html: &str, range: std::ops::Range<usize>, page_rel: &str, 
 
 /// Lo que el elemento de biblioteca `item_rel` (`lbi`, el texto de su archivo) pone en `page`.
 fn library_content(page: &str, page_rel: &str, lbi: &str, item_rel: &str) -> String {
-    let (content, _) = relink::rebase(library::body_of(lbi), relink::Kind::Html, item_rel, page_rel);
+    let body = library::body_of(lbi);
+    let content = relink::base_of(page, page_rel).map_or_else(|| body.to_string(), |to| relink::rebase(body, relink::Kind::Html, item_rel, &to).0);
     eol::to_disk(&lf(&content), eol::eol_of(page))
 }
 
@@ -3665,10 +3667,16 @@ impl App {
         self.paste_fragment(target, &copy, elements, &t!("status.library_inserted", file = rel), StepName::new("step.insert_library").arg("file", rel));
     }
 
+    /// El archivo de la pestaña de texto activa, si se ve: con solo el lienzo a la vista, lo que hay
+    /// delante es su página.
+    fn shown_file(&self) -> Option<&Path> {
+        self.active_file.as_deref().filter(|_| self.code_open)
+    }
+
     /// La pestaña de texto activa, si es una página (y no de servidor): lo que se ve no es entonces la
     /// página del lienzo.
     fn active_html_tab(&self) -> Option<usize> {
-        let i = self.find_buf(self.active_file.as_deref()?)?;
+        let i = self.find_buf(self.shown_file()?)?;
         let rel = &self.text_files[i].rel;
         (filekind::tab_lang(rel) == filekind::Lang::Html && !site::is_server_page(rel)).then_some(i)
     }
@@ -3686,7 +3694,7 @@ impl App {
     fn template_taker(&self) -> Option<(PathBuf, String, Option<usize>)> {
         let tab = self.active_html_tab();
         // Con delante una pestaña que no es una página (CSS, JS, de servidor) no se actúa sobre la del lienzo.
-        if tab.is_none() && self.active_file.is_some() {
+        if tab.is_none() && self.shown_file().is_some() {
             return None;
         }
         let rel = match tab {
@@ -10070,6 +10078,15 @@ pub(crate) mod tests {
         let (page, file) = make_library_item(&root, at, "index.html", "Library/pie.lbi", "utf-8").expect("vale");
         assert!(file.contains("src=\"../img/a.png\""));
         assert_eq!(library_update(&page, "index.html", &file, "Library/pie.lbi"), None);
+        // Con `<base>`, desde donde ella dice; si está fuera del sitio, tal cual.
+        for (base, in_page, in_item) in [("/t/", "img/a.png", "../t/img/a.png"), ("https://x.example/", "img/a.png", "img/a.png")] {
+            let based = root.replace("<head>", &format!("<head><base href=\"{base}\">"));
+            let at = range(&Document::parse(&based), &based, "footer");
+            let (page, file) = make_library_item(&based, at, "blog/x.html", "Library/pie.lbi", "utf-8").expect("vale");
+            assert!(file.contains(&format!("src=\"{in_item}\"")), "{file}");
+            assert!(page.contains(&format!("src=\"{in_page}\"")));
+            assert_eq!(library_update(&page, "blog/x.html", &file, "Library/pie.lbi"), None, "{base}");
+        }
         // Una fila suelta no se podría abrir: el analizador la pierde fuera de su tabla.
         assert_eq!(make_library_item(html, range(&doc, html, "tr"), "a.html", "Library/f.lbi", "utf-8"), None);
         // Ni con otro elemento dentro, ni dentro de otro, ni con una región de plantilla.

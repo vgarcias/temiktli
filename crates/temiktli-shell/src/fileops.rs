@@ -107,10 +107,7 @@ pub fn impact(root: &Path, target_rel: &str, is_dir: bool, ignore_inside: bool) 
             im.not_checked += 1;
             continue;
         };
-        let links = relink::scan(&text, kind)
-            .iter()
-            .filter(|r| relink::resolve(rel, &r.value).is_some_and(|p| relink::points_into(&p, target_rel, is_dir)))
-            .count();
+        let links = relink::site_links(&text, kind, rel).iter().filter(|(_, to)| relink::points_into(to, target_rel, is_dir)).count();
         if links > 0 {
             im.referrers.push(Referrer { rel: rel.clone(), links });
         }
@@ -358,8 +355,7 @@ pub fn check_links(
             continue;
         };
         report.checked += 1;
-        for r in relink::scan(&text, kind) {
-            let Some(target) = relink::resolve(rel, &r.value) else { continue };
+        for (r, target) in relink::site_links(&text, kind, rel) {
             let key = target.to_lowercase();
             // Un enlace de una página a sí misma no la saca de huérfana.
             if key != rel.to_lowercase() {
@@ -1310,6 +1306,18 @@ mod tests {
         let report = relink_site(&root, &plan, &[], &mut |_| Ok(None));
         assert_eq!(report.updated, ["blog/p.html"]);
         assert_eq!(fs::read_to_string(root.join("blog").join("p.html")).unwrap(), "<link href=\"../css/tema.css\">");
+    }
+
+    #[test]
+    fn links_are_checked_from_the_base_tag() {
+        let all: Vec<(String, bool)> = [("p.html", false), ("fuera.html", false), ("t", true), ("t/a.css", false)].map(|(r, d)| (r.to_string(), d)).to_vec();
+        let mut read = |rel: &str| match rel {
+            "p.html" => Some("<base href=\"/t/\"><link href=\"a.css\"><img src=\"no.png\"><a href=\"../fuera.html\">f</a>".to_string()),
+            "fuera.html" => Some("<base href=\"https://x.example/\"><a href=\"no.html\">n</a>".to_string()),
+            _ => Some(String::new()),
+        };
+        let broken = check_links(&all, &mut read, &|_| false).broken;
+        assert_eq!(broken.iter().map(|b| (b.file.as_str(), b.value.as_str())).collect::<Vec<_>>(), [("p.html", "no.png")]);
     }
 
     #[test]
