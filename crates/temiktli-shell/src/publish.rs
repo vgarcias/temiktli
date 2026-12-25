@@ -107,7 +107,7 @@ fn connect(to: &Connection) -> Result<Box<dyn Remote>, RemoteError> {
 
 /// Un «servidor» que es una carpeta de este equipo, para la prueba de extremo a extremo. Solo en
 /// compilaciones de depuración y con `TEMIKTLI_REMOTE_DIR`. Con un archivo `.sin-acceso` dentro,
-/// rechaza la entrada.
+/// rechaza la entrada; con `.sin-permisos`, dice que no pudo conservarlos.
 #[cfg(debug_assertions)]
 mod folder {
     use super::*;
@@ -125,10 +125,10 @@ mod folder {
             return None;
         }
         let dir = PathBuf::from(&to.host);
-        Some(if dir.join(".sin-acceso").exists() { Err(RemoteError::Auth) } else { Ok(Box::new(Folder(dir))) })
+        Some(if dir.join(".sin-acceso").exists() { Err(RemoteError::Auth) } else { Ok(Box::new(Folder(dir, Vec::new()))) })
     }
 
-    struct Folder(PathBuf);
+    struct Folder(PathBuf, Vec<String>);
 
     fn fail(e: std::io::Error) -> RemoteError {
         if e.kind() == std::io::ErrorKind::NotFound { RemoteError::NotFound } else { RemoteError::Other(e.to_string()) }
@@ -153,7 +153,14 @@ mod folder {
         }
 
         fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), RemoteError> {
+            if self.0.join(".sin-permisos").exists() {
+                self.1.push(t!("tool.remote.note_mode", mode = "755"));
+            }
             sass::write_whole(&self.0.join(path), bytes).map_err(fail)
+        }
+
+        fn notes(&mut self) -> Vec<String> {
+            std::mem::take(&mut self.1)
         }
 
         fn mkdir(&mut self, path: &str) -> Result<(), RemoteError> {
@@ -351,7 +358,7 @@ impl App {
             "busy": p.busy.map(|b| match b { Busy::Compare => "compare", Busy::Sync => "sync", Busy::Diff => "diff" }),
             "plan": p.plan.as_ref().map(|plan| json!({ "id": plan.id, "rows": plan.found.rows, "warnings": plan.found.warnings })),
             "report": p.report.as_ref().map(|r| json!({
-                "summary": summary(r), "done": r.done, "failed": r.failed, "pending": r.pending })),
+                "summary": summary(r), "done": r.done, "failed": r.failed, "notes": r.notes, "pending": r.pending })),
             "note": p.note.0,
             "fix": p.note.1,
         });

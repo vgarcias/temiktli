@@ -18,6 +18,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 8 } else {
 const IO_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 8 } else { 30 });
 /// De un archivo del servidor, como mucho: se lee entero en memoria.
 const MAX_READ: u64 = 512 * 1024 * 1024;
+/// De un solo listado, como mucho: lo que ocupa, lo que trae y lo que tarda. Un servidor que no
+/// acabara nunca llenaría la memoria.
+pub(crate) const MAX_LISTING: usize = if cfg!(test) { 1 << 20 } else { 16 << 20 };
+pub(crate) const MAX_ENTRIES: usize = if cfg!(test) { 5_000 } else { 100_000 };
+const LIST_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 120 });
 
 /// Algo que hay en el servidor. `path`, relativo a la carpeta remota del sitio y con `/`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -35,6 +40,8 @@ pub(crate) enum RemoteError {
     HostKey { found: String, known: Option<String> },
     Auth,
     NotFound,
+    /// La lista de archivos del servidor pasa de lo que se admite.
+    TooMuch,
     /// Un motivo ya redactado para enseñarlo. Nunca lleva la contraseña.
     Other(String),
 }
@@ -53,6 +60,10 @@ pub(crate) trait Remote: Send {
     /// Crear una carpeta que ya está no es un error.
     fn mkdir(&mut self, path: &str) -> Result<(), RemoteError>;
     fn remove_file(&mut self, path: &str) -> Result<(), RemoteError>;
+    /// Lo que hay que contar de lo último que se escribió aunque saliera bien. Cada aviso sale una vez.
+    fn notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -206,6 +217,7 @@ fn reason(error: &RemoteError) -> String {
     match error {
         RemoteError::Other(text) => text.clone(),
         RemoteError::NotFound => t("tool.connections.error.not_found"),
+        RemoteError::TooMuch => t("tool.connections.error.too_much"),
         RemoteError::Auth => t("tool.connections.error.auth"),
         RemoteError::HostKey { .. } => t("tool.connections.error.host_key"),
     }
@@ -233,6 +245,11 @@ fn swap_in(fs: &mut impl Swap, temp: &str, target: &str, backup: &str) -> Result
     }
     let _ = fs.delete(backup);
     Ok(())
+}
+
+/// El aviso de que un archivo sustituido no conserva los permisos que tenía.
+fn mode_note(mode: u32) -> String {
+    t!("tool.remote.note_mode", mode = format!("{mode:03o}"))
 }
 
 /// Segundos desde 1970 de una fecha UTC del calendario gregoriano.

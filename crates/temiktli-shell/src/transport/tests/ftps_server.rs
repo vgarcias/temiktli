@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::transport::ftps::TEST_ROOT;
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -18,6 +19,17 @@ struct Setup {
     other_name: bool,
     /// Corta las dos conexiones al pasar de tantos bytes subidos.
     cut_after: Option<usize>,
+    /// Lo que contesta al listar `largo`, en vez de lo que hay.
+    long: Option<String>,
+    /// Manda `long` poco a poco, una línea cada vez.
+    drip: bool,
+    /// Los permisos de cada archivo; los que no están tienen 644.
+    modes: Arc<Mutex<HashMap<PathBuf, u32>>>,
+    /// No dice los permisos en `MLSD`.
+    hide_modes: bool,
+    refuse_chmod: bool,
+    /// Empieza a contestar a `LIST -a` y al final dice que no.
+    late_refusal: bool,
 }
 
 struct Server {
@@ -145,6 +157,7 @@ fn serve(mut plain: TcpStream, setup: Setup, log: Arc<Mutex<Vec<String>>>) {
                     continue;
                 }
                 reply(&mut control, "150 voy");
+                let refused = setup.late_refusal && arg == "-a";
                 let (stream, _) = data.accept().unwrap();
                 let mut data = StreamOwned::new(ServerConnection::new(config.clone()).unwrap(), stream);
                 if verb == "STOR" {
@@ -165,16 +178,28 @@ fn serve(mut plain: TcpStream, setup: Setup, log: Arc<Mutex<Vec<String>>>) {
                         file.write_all(&buffer[..n]).unwrap();
                     }
                 } else {
+                    let long = setup.long.as_ref().filter(|_| verb != "RETR" && target.ends_with("largo"));
+                    if let Some(long) = long.filter(|_| setup.drip) {
+                        for line in long.split_inclusive('\n') {
+                            if data.write_all(line.as_bytes()).and_then(|()| data.flush()).is_err() {
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                    }
                     let bytes = match verb {
+                        _ if refused => Vec::new(),
+                        _ if setup.drip && long.is_some() => Vec::new(),
+                        _ if long.is_some() => long.unwrap().clone().into_bytes(),
                         "RETR" => std::fs::read(&target).unwrap(),
-                        _ => listing(&target, verb == "MLSD", arg == "-a").into_bytes(),
+                        _ => listing(&setup, &target, verb == "MLSD", arg == "-a").into_bytes(),
                     };
                     let _ = data.write_all(&bytes);
                 }
                 data.conn.send_close_notify();
                 let _ = data.flush();
                 drop(data);
-                reply(&mut control, "226 hecho");
+                reply(&mut control, if refused { "550 -a no está" } else { "226 hecho" });
             }
             "SIZE" => match std::fs::metadata(at(arg)) {
                 Ok(m) if m.is_file() => reply(&mut control, &format!("213 {}", m.len())),
@@ -188,11 +213,27 @@ fn serve(mut plain: TcpStream, setup: Setup, log: Arc<Mutex<Vec<String>>>) {
             "RNTO" => {
                 let to = at(arg);
                 let ok = (setup.rename_over || !to.exists()) && std::fs::rename(&rename_from, &to).is_ok();
+                if ok {
+                    let mut modes = setup.modes.lock().unwrap();
+                    let mode = modes.remove(&rename_from).unwrap_or(0o644);
+                    modes.insert(to, mode);
+                }
                 reply(&mut control, if ok { "250 vale" } else { "550 ya está" });
             }
             "DELE" => {
                 let ok = std::fs::remove_file(at(arg)).is_ok();
                 reply(&mut control, if ok { "250 vale" } else { "550 no está" });
+            }
+            "SITE" => {
+                let words: Vec<&str> = arg.splitn(3, ' ').collect();
+                assert_eq!(words[0], "CHMOD");
+                let file = at(words[2]);
+                if setup.refuse_chmod || !file.is_file() {
+                    reply(&mut control, "504 no");
+                } else {
+                    setup.modes.lock().unwrap().insert(file, u32::from_str_radix(words[1], 8).unwrap());
+                    reply(&mut control, "200 vale");
+                }
             }
             "MKD" => {
                 let ok = std::fs::create_dir(at(arg)).is_ok();
@@ -203,7 +244,7 @@ fn serve(mut plain: TcpStream, setup: Setup, log: Arc<Mutex<Vec<String>>>) {
     }
 }
 
-fn listing(dir: &Path, mlsd: bool, all: bool) -> String {
+fn listing(setup: &Setup, dir: &Path, mlsd: bool, all: bool) -> String {
     let mut out = String::new();
     if mlsd {
         out.push_str("type=cdir; .\r\ntype=pdir; ..\r\ntype=file;size=1; ../fuera\r\n");
@@ -219,6 +260,7 @@ fn listing(dir: &Path, mlsd: bool, all: bool) -> String {
         }
         let link = name.starts_with("enlace");
         let special = name.starts_with("especial");
+        let mode = setup.modes.lock().unwrap().get(&e.path()).copied().unwrap_or(0o644);
         if mlsd {
             let kind = match () {
                 _ if link => "OS.unix=slink:x",
@@ -226,7 +268,8 @@ fn listing(dir: &Path, mlsd: bool, all: bool) -> String {
                 _ if meta.is_dir() => "dir",
                 _ => "file",
             };
-            out.push_str(&format!("Type={kind};Size={};Modify=20260102030405; {name}\r\n", meta.len()));
+            let mode = if setup.hide_modes { String::new() } else { format!("UNIX.mode=0{mode:o};") };
+            out.push_str(&format!("Type={kind};Size={};{mode}Modify=20260102030405; {name}\r\n", meta.len()));
         } else {
             let kind = match () {
                 _ if link => 'l',
@@ -235,7 +278,8 @@ fn listing(dir: &Path, mlsd: bool, all: bool) -> String {
                 _ => '-',
             };
             let shown = if link { format!("{name} -> x") } else { name };
-            out.push_str(&format!("{kind}rw-r--r--    1 ana      ana  {:>10} Jan 02  2026 {shown}\r\n", meta.len()));
+            let rwx: String = (0..9).map(|i| if mode & (0o400 >> i) == 0 { '-' } else { ['r', 'w', 'x'][i % 3] }).collect();
+            out.push_str(&format!("{kind}{rwx}    1 ana      ana  {:>10} Jan 02  2026 {shown}\r\n", meta.len()));
         }
     }
     out
@@ -326,4 +370,91 @@ fn a_site_is_published_over_ftps_from_end_to_end() {
         let server = start(Setup { root: root.clone(), mlsd, rename_over, ..Default::default() });
         publish(connect(&ready(&server)).unwrap().as_mut(), &root);
     }
+}
+
+/// Si el servidor nunca acabara, esto llenaría la memoria: se corta y se dice.
+#[test]
+fn a_listing_that_is_too_long_is_cut_and_reported() {
+    for mlsd in [true, false] {
+        let line = |i: usize| if mlsd { format!("type=file;size=1; a{i}\r\n") } else { format!("-rw-r--r-- 1 ana ana 1 Jan 02 2026 a{i}\r\n") };
+        let at_most: String = (0..MAX_ENTRIES).map(line).collect();
+        let many: String = (0..=MAX_ENTRIES).map(line).collect();
+        let endless_line = format!("type=file;size=1; {}", "a".repeat(3 * MAX_LISTING));
+        for (long, expected) in [(at_most, Ok(MAX_ENTRIES)), (many, Err(RemoteError::TooMuch)), (endless_line, Err(RemoteError::TooMuch))] {
+            let root = site("ftps-largo");
+            std::fs::create_dir(root.join("web/largo")).unwrap();
+            let server = start(Setup { root, mlsd, long: Some(long), ..Default::default() });
+            let mut remote = connect(&ready(&server)).unwrap();
+            assert_eq!(remote.list("sub").map(|l| l.len()), Ok(1));
+            let found = remote.list("largo").map(|l| l.len());
+            assert_eq!(found, expected, "mlsd={mlsd}");
+        }
+    }
+}
+
+#[test]
+fn a_listing_that_drips_forever_is_given_up() {
+    let root = site("ftps-gota");
+    std::fs::create_dir(root.join("web/largo")).unwrap();
+    let long = (0..60).map(|i| format!("type=file;size=1; a{i}\r\n")).collect();
+    let server = start(Setup { root, mlsd: true, long: Some(long), drip: true, ..Default::default() });
+    let mut remote = connect(&ready(&server)).unwrap();
+    assert_eq!(remote.list("largo"), Err(RemoteError::Other(t("tool.connections.error.timeout"))));
+}
+
+#[test]
+fn the_replaced_file_keeps_its_permissions_over_ftps() {
+    for (mlsd, rename_over) in [(true, true), (false, false)] {
+        let root = site("ftps-permisos");
+        let server_setup = Setup { root: root.clone(), mlsd, rename_over, ..Default::default() };
+        let modes = server_setup.modes.clone();
+        modes.lock().unwrap().insert(root.join("web/index.html"), 0o755);
+        let server = start(server_setup);
+        let mut remote = connect(&ready(&server)).unwrap();
+        remote.write("index.html", b"nuevo").unwrap();
+        remote.write("de-nuevas.html", b"x").unwrap();
+        assert_eq!(modes.lock().unwrap().get(&root.join("web/index.html")), Some(&0o755), "mlsd={mlsd}");
+        assert_eq!(remote.notes(), Vec::<String>::new());
+        // Antes de ponerlo en su sitio, no después; y uno que no estaba se deja como lo cree el servidor.
+        let log = server.log.lock().unwrap();
+        let sent: Vec<&String> = log.iter().filter(|l| l.starts_with("SITE")).collect();
+        assert!(sent.len() == 1 && sent[0].starts_with("SITE CHMOD 755 web/.index.html.temiktli-") && sent[0].ends_with(".tmp"), "{sent:?}");
+    }
+}
+
+#[test]
+fn a_server_that_refuses_the_permissions_still_gets_the_file_and_it_is_told() {
+    for mlsd in [true, false] {
+        let root = site("ftps-sin-permisos");
+        let setup = Setup { root: root.clone(), mlsd, rename_over: true, refuse_chmod: true, ..Default::default() };
+        setup.modes.lock().unwrap().insert(root.join("web/index.html"), 0o755);
+        let server = start(setup);
+        let mut remote = connect(&ready(&server)).unwrap();
+        remote.write("index.html", b"nuevo").unwrap();
+        assert_eq!(std::fs::read(root.join("web/index.html")).unwrap(), b"nuevo");
+        assert_eq!(remote.notes(), [t!("tool.remote.note_mode", mode = "755")], "mlsd={mlsd}");
+        assert_eq!(remote.notes(), Vec::<String>::new());
+        // Si de todos modos quedan iguales, no hay nada que contar.
+        remote.write(".htaccess", b"y").unwrap();
+        assert_eq!(remote.notes(), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn without_known_permissions_none_are_set() {
+    let root = site("ftps-permisos-ocultos");
+    let server = start(Setup { root, mlsd: true, hide_modes: true, ..Default::default() });
+    let mut remote = connect(&ready(&server)).unwrap();
+    remote.write("index.html", b"nuevo").unwrap();
+    assert_eq!(remote.notes(), Vec::<String>::new());
+    assert!(!server.log.lock().unwrap().iter().any(|l| l.starts_with("SITE")));
+}
+
+#[test]
+fn a_server_that_refuses_the_option_only_at_the_end_is_asked_again_without_it() {
+    let server = start(Setup { root: site("ftps-sin-a"), late_refusal: true, ..Default::default() });
+    let mut remote = connect(&ready(&server)).unwrap();
+    let mut names: Vec<String> = remote.list("").unwrap().into_iter().map(|e| e.path).collect();
+    names.sort();
+    assert_eq!(names, ["index.html", "sub"]);
 }

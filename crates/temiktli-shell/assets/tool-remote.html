@@ -143,7 +143,7 @@
     const r = state.report;
     if (r) {
       out.push(el('p', r.failed.length || r.pending.length ? 'bad' : '', r.summary));
-      for (const [key, list] of [['report_failed', r.failed], ['report_pending', r.pending], ['report_done', r.done]]) {
+      for (const [key, list] of [['report_failed', r.failed], ['report_pending', r.pending], ['report_notes', r.notes], ['report_done', r.done]]) {
         if (!list.length) continue;
         const ul = el('ul');
         ul.id = key;

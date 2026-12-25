@@ -6,7 +6,7 @@
 
 use crate::fileops::Trash;
 use crate::sass::{fingerprint, preserve};
-use crate::transport::{Entry, Remote, RemoteError};
+use crate::transport::{Entry, MAX_ENTRIES, MAX_LISTING, Remote, RemoteError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -132,6 +132,7 @@ pub(crate) fn remote_reason(e: &RemoteError) -> String {
         RemoteError::Auth => t!("tool.remote.err_auth"),
         RemoteError::HostKey { .. } => t!("tool.remote.err_hostkey"),
         RemoteError::NotFound => t!("tool.remote.err_not_found"),
+        RemoteError::TooMuch => t!("tool.connections.error.too_much"),
         RemoteError::Other(why) => why.clone(),
     }
 }
@@ -292,6 +293,8 @@ fn walk_remote(remote: &mut dyn Remote, excl: Exclusions, cancel: &AtomicBool, p
     let mut out = Listing::default();
     let mut pending = vec![(String::new(), 0)];
     let mut listed = 0;
+    // Todo lo que nombra el servidor, se sincronice o no: es lo que se guarda en memoria.
+    let (mut named, mut letters) = (0, 0);
     while let Some((dir, depth)) = pending.pop() {
         // Un enlace a una carpeta de más arriba haría listar sin fin.
         listed += 1;
@@ -304,13 +307,18 @@ fn walk_remote(remote: &mut dyn Remote, excl: Exclusions, cancel: &AtomicBool, p
         progress(out.files.len(), 0, &dir);
         let entries = match remote.list(&dir) {
             Ok(entries) => entries,
-            Err(e @ (RemoteError::Auth | RemoteError::HostKey { .. })) => return Err(Stop::Remote(e)),
+            Err(e @ (RemoteError::Auth | RemoteError::HostKey { .. } | RemoteError::TooMuch)) => return Err(Stop::Remote(e)),
             Err(e) if dir.is_empty() || !alive(remote) => return Err(Stop::Remote(e)),
             Err(_) => {
                 out.blocked.insert(dir, "incomplete");
                 continue;
             }
         };
+        named += entries.len();
+        letters += entries.iter().map(|e| e.path.len()).sum::<usize>();
+        if named > MAX_ENTRIES || letters > MAX_LISTING {
+            return Err(Stop::Remote(RemoteError::TooMuch));
+        }
         for entry in entries {
             let name = if dir.is_empty() { Some(entry.path.as_str()) } else { entry.path.strip_prefix(&dir).and_then(|r| r.strip_prefix('/')) };
             // Un nombre que se sale de su carpeta no se sigue ni se escribe.
@@ -460,7 +468,7 @@ pub(crate) fn compare(
         let next = match (local, there.files.get(rel)) {
             (Some((hash, size)), Some(entry)) => match both(remote, entry, &hash, size, base, &mut out.learned) {
                 Ok(next) => next,
-                Err(e @ (RemoteError::Auth | RemoteError::HostKey { .. })) => return Err(Stop::Remote(e)),
+                Err(e @ (RemoteError::Auth | RemoteError::HostKey { .. } | RemoteError::TooMuch)) => return Err(Stop::Remote(e)),
                 Err(e) if !alive(remote) => return Err(Stop::Remote(e)),
                 Err(_) => row(rel, Status::Blocked, &[], None, "unreadable"),
             },
@@ -588,6 +596,9 @@ pub(crate) struct Report {
     pub done: Vec<(Action, String)>,
     /// Se intentó y no se pudo, o no se quiso pisar: qué y por qué.
     pub failed: Vec<(Action, String, String)>,
+    /// Se hizo, pero hay algo que contar.
+    #[serde(default)]
+    pub notes: Vec<(Action, String, String)>,
     /// Ni se intentó.
     pub pending: Vec<(Action, String)>,
     pub cancelled: bool,
@@ -734,7 +745,9 @@ pub(crate) fn execute(
             continue;
         }
         progress(i, todo.len(), &row.path);
-        let why = match act(root, remote, row, *action, local) {
+        let result = act(root, remote, row, *action, local);
+        report.notes.extend(remote.notes().into_iter().map(|note| (*action, row.path.clone(), note)));
+        let why = match result {
             Ok(base) => {
                 record(&row.path, base);
                 report.done.push((*action, row.path.clone()));

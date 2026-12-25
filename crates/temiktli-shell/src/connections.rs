@@ -38,6 +38,7 @@ fn test(connection: &Connection) -> Value {
         Err(RemoteError::Auth) => json!({ "id": id, "status": "auth" }),
         Err(RemoteError::HostKey { found, known }) => json!({ "id": id, "status": "hostkey", "found": found, "known": known }),
         Err(RemoteError::NotFound) => json!({ "id": id, "status": "error", "message": t("tool.connections.error.remote_missing") }),
+        Err(RemoteError::TooMuch) => json!({ "id": id, "status": "error", "message": t("tool.connections.error.too_much") }),
         Err(RemoteError::Other(message)) => json!({ "id": id, "status": "error", "message": message }),
     }
 }

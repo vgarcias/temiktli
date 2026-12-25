@@ -9,8 +9,10 @@ use russh_sftp::client::SftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags, StatusCode};
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::runtime::Runtime;
 
 const CHUNK: usize = 64 * 1024;
@@ -48,6 +50,52 @@ fn sftp_error(error: SftpError) -> RemoteError {
         },
         SftpError::Timeout => other("timeout"),
         _ => other("lost"),
+    }
+}
+
+/// Lo que queda por recibir. La biblioteca lee un listado hasta el final por largo que sea: al
+/// pasarse, se corta la conexión.
+#[derive(Clone)]
+struct Allowance(Arc<AtomicU64>);
+
+impl Allowance {
+    fn set(&self, bytes: u64) {
+        self.0.store(bytes, Ordering::Relaxed);
+    }
+    fn spent(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == 0
+    }
+}
+
+struct Metered<S> {
+    inner: S,
+    left: Allowance,
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Metered<S> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        std::task::ready!(Pin::new(&mut self.inner).poll_read(cx, buf))?;
+        let left = self.left.0.load(Ordering::Relaxed);
+        if left != u64::MAX {
+            self.left.set(left.saturating_sub((buf.filled().len() - before) as u64));
+            if self.left.spent() {
+                return Poll::Ready(Err(std::io::ErrorKind::OutOfMemory.into()));
+            }
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Metered<S> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
 
@@ -122,9 +170,12 @@ pub(super) struct Sftp {
     /// Mantiene viva la conexión.
     _handle: client::Handle<Checker>,
     base: String,
+    allowance: Allowance,
+    /// Lo que hay que contar de lo último que se escribió.
+    notes: Vec<String>,
 }
 
-async fn open(to: &Connection, secret: Option<&str>) -> Result<(client::Handle<Checker>, SftpSession), RemoteError> {
+async fn open(to: &Connection, secret: Option<&str>, allowance: Allowance) -> Result<(client::Handle<Checker>, SftpSession), RemoteError> {
     let seen = Arc::new(Mutex::new(None));
     let checker = Checker { known: to.fingerprint.clone(), seen: seen.clone() };
     let mut config = client::Config::default();
@@ -148,7 +199,7 @@ async fn open(to: &Connection, secret: Option<&str>) -> Result<(client::Handle<C
     let session = limit(async {
         let channel = handle.channel_open_session().await.map_err(|_| other("no_sftp"))?;
         channel.request_subsystem(true, "sftp").await.map_err(|_| other("no_sftp"))?;
-        SftpSession::new(channel.into_stream()).await.map_err(|_| other("no_sftp"))
+        SftpSession::new(Metered { inner: channel.into_stream(), left: allowance }).await.map_err(|_| other("no_sftp"))
     })
     .await??;
     session.set_timeout(IO_TIMEOUT.as_secs());
@@ -158,8 +209,9 @@ async fn open(to: &Connection, secret: Option<&str>) -> Result<(client::Handle<C
 impl Sftp {
     pub(super) fn connect(to: &Connection, secret: Option<&str>) -> Result<Sftp, RemoteError> {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| RemoteError::Other(e.to_string()))?;
-        let (handle, session) = runtime.block_on(open(to, secret))?;
-        Ok(Sftp { runtime, session, _handle: handle, base: to.remote_dir.clone() })
+        let allowance = Allowance(Arc::new(AtomicU64::new(u64::MAX)));
+        let (handle, session) = runtime.block_on(open(to, secret, allowance.clone()))?;
+        Ok(Sftp { runtime, session, _handle: handle, base: to.remote_dir.clone(), allowance, notes: Vec::new() })
     }
 
     fn full(&self, rel: &str) -> String {
@@ -206,8 +258,18 @@ impl Sftp {
 
     async fn list_dir(&self, dir: &str) -> Result<Vec<Entry>, RemoteError> {
         self.check_dirs(dir).await?;
+        self.allowance.set(MAX_LISTING as u64);
+        let found = limit(self.session.read_dir(self.full(dir))).await;
+        // Si se pasó, se queda a cero: esta conexión ya no sirve.
+        if self.allowance.spent() {
+            return Err(RemoteError::TooMuch);
+        }
+        self.allowance.set(u64::MAX);
         let mut out = Vec::new();
-        for item in limit(self.session.read_dir(self.full(dir))).await?.map_err(sftp_error)? {
+        for (i, item) in found?.map_err(sftp_error)?.enumerate() {
+            if i >= MAX_ENTRIES {
+                return Err(RemoteError::TooMuch);
+            }
             // Un nombre que no es UTF-8 llega alterado y no se podría volver a pedir.
             let name = item.file_name();
             if !ok_name(&name) || name.contains('\u{FFFD}') {
@@ -255,8 +317,9 @@ impl Sftp {
         Ok(out)
     }
 
-    /// Sube `bytes` a un archivo nuevo y comprueba que llegó entero.
-    async fn upload(&self, temp: &str, bytes: &[u8], mode: Option<u32>) -> Result<(), RemoteError> {
+    /// Sube `bytes` a un archivo nuevo y comprueba que llegó entero. Devuelve `false` si no se le
+    /// pudieron dar los permisos `mode`.
+    async fn upload(&self, temp: &str, bytes: &[u8], mode: Option<u32>) -> Result<bool, RemoteError> {
         let mut attrs = FileAttributes::empty();
         attrs.permissions = mode.map(|m| m & 0o7777);
         let flags = OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE;
@@ -270,10 +333,9 @@ impl Sftp {
             return Err(other("upload"));
         }
         // La máscara del servidor puede haber quitado permisos que el anterior tenía.
-        if mode.is_some() {
-            let _ = limit(self.session.set_metadata(self.full(temp), attrs)).await?;
-        }
-        Ok(())
+        let Some(mode) = attrs.permissions else { return Ok(true) };
+        let set = limit(self.session.set_metadata(self.full(temp), attrs)).await?.is_ok();
+        Ok(set || written.permissions.is_some_and(|m| m & 0o7777 == mode))
     }
 }
 
@@ -305,17 +367,30 @@ impl Remote for Sftp {
     }
 
     fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), RemoteError> {
+        self.notes.clear();
         let (temp, backup) = side_names(path);
-        let replaced = self.runtime.block_on(async {
-            let old = self.file(path).await?;
-            if let Err(e) = self.upload(&temp, bytes, old.and_then(|a| a.permissions)).await {
-                let _ = limit(self.session.remove_file(self.full(&temp))).await;
-                return Err(e);
-            }
+        let (replaced, lost_mode) = self.runtime.block_on(async {
+            let mode = self.file(path).await?.and_then(|a| a.permissions);
+            let kept = match self.upload(&temp, bytes, mode).await {
+                Ok(kept) => kept,
+                Err(e) => {
+                    let _ = limit(self.session.remove_file(self.full(&temp))).await;
+                    return Err(e);
+                }
+            };
             // Con `posix-rename@openssh.com` el cambio es de una sola vez.
-            Ok(matches!(limit(self.session.posix_rename(self.full(&temp), self.full(path))).await, Ok(Ok(true))))
+            let replaced = matches!(limit(self.session.posix_rename(self.full(&temp), self.full(path))).await, Ok(Ok(true)));
+            Ok((replaced, mode.filter(|_| !kept)))
         })?;
-        if replaced { Ok(()) } else { swap_in(&mut Files(self), &temp, path, &backup) }
+        if !replaced {
+            swap_in(&mut Files(self), &temp, path, &backup)?;
+        }
+        self.notes.extend(lost_mode.map(|m| mode_note(m & 0o7777)));
+        Ok(())
+    }
+
+    fn notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
     }
 
     fn mkdir(&mut self, path: &str) -> Result<(), RemoteError> {

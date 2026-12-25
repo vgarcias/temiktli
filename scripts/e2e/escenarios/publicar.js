@@ -79,6 +79,8 @@ module.exports = {
       ok('publicar: lo demás se sube', read(remote, 'css/main.css') === read(site, 'css/main.css'));
       ok('publicar: lo desmarcado no se baja', !fs.existsSync(path.join(site, 'del-servidor.txt')));
 
+      ok('publicar: sin avisos, no hay lista de avisos', !(await page.$('#report_notes')));
+
       // Segunda vuelta: bajar sobre la pestaña abierta.
       await compare();
       await page.selectOption(`${row('normal.html')} select`, 'down');
@@ -100,11 +102,15 @@ module.exports = {
       await page.selectOption(`${row('normal.html')} select`, 'down');
       for (const rel of ['distinto.txt']) await page.selectOption(`${row(rel)} select`, 'up');
       const before = read(site, 'normal.html');
+      put(remote, '.sin-permisos', '');
       await page.click('#sync');
       ok('publicar: no pisa una pestaña con cambios', await until(async () => /normal\.html — Está abierto con cambios/.test(await report()), 15000), await report());
       ok('publicar: el archivo y la pestaña siguen igual',
         read(site, 'normal.html') === before && (await s.code.inputValue('#src')).includes('sin guardar'));
       ok('publicar: el conflicto elegido se sube', read(remote, 'distinto.txt') === 'aquí');
+      ok('publicar: y se avisa de que no conserva los permisos',
+        /distinto\.txt — El servidor no deja conservar los permisos.*755/.test(await page.textContent('#report_notes').catch(() => '')), await report());
+      fs.rmSync(path.join(remote, '.sin-permisos'));
 
       await compare();
       await page.selectOption(`${row('normal.html')} select`, 'up');

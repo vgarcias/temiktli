@@ -21,6 +21,10 @@ struct Setup {
     interactive_only: bool,
     /// Corta la conexión al pasar de tantos bytes subidos.
     cut_after: Option<u64>,
+    /// Lo que hay en `largo`: cuántos archivos y lo que mide cada nombre.
+    long: Option<(usize, usize)>,
+    /// Crea los archivos con 644 y no deja cambiarlo; `index.html` tiene 755.
+    refuse_chmod: bool,
 }
 
 /// Lo que se apunta para comprobarlo después.
@@ -150,7 +154,7 @@ impl server::Handler for Ssh {
 
 enum Open {
     File(std::fs::File),
-    Dir(Option<Vec<File>>),
+    Dir(Vec<File>),
 }
 
 struct Sftpd {
@@ -265,7 +269,11 @@ impl russh_sftp::server::Handler for Sftpd {
     }
 
     async fn lstat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
-        Ok(Attrs { id, attrs: attrs_of(&self.at(&path))? })
+        let mut attrs = attrs_of(&self.at(&path))?;
+        if self.setup.refuse_chmod && path.ends_with("/index.html") {
+            attrs.permissions = Some(FileMode::REG.bits() | 0o755);
+        }
+        Ok(Attrs { id, attrs })
     }
 
     async fn stat(&mut self, id: u32, path: SftpString) -> Result<Attrs, Self::Error> {
@@ -273,6 +281,9 @@ impl russh_sftp::server::Handler for Sftpd {
     }
 
     async fn setstat(&mut self, id: u32, _: SftpString, _: FileAttributes) -> Result<Status, Self::Error> {
+        if self.setup.refuse_chmod {
+            return Err(StatusCode::PermissionDenied);
+        }
         Ok(ok(id))
     }
 
@@ -286,16 +297,22 @@ impl russh_sftp::server::Handler for Sftpd {
                 File { longname: String::new(), attrs: attrs_of(&e.path()).unwrap(), filename: name }
             })
             .collect();
+        if let Some((count, width)) = self.setup.long.filter(|_| path.ends_with("largo")) {
+            let attrs = attrs_of(&self.setup.root.join("web/index.html")).unwrap();
+            files = (0..count).map(|i| File { longname: String::new(), attrs: attrs.clone(), filename: format!("{i:0width$}") }).collect();
+        }
         // Nombres que un servidor no debería dar: no salen en la lista.
         for name in ["..", "../fuera", "a\\b", "a\nb"] {
             files.push(File { longname: String::new(), attrs: FileAttributes::dummy(), filename: name.to_string() });
         }
-        Ok(self.handle(id, path, Open::Dir(Some(files))))
+        Ok(self.handle(id, path, Open::Dir(files)))
     }
 
     async fn readdir(&mut self, id: u32, handle: SftpHandle) -> Result<Name, Self::Error> {
         let Some((_, Open::Dir(files))) = self.handles.get_mut(&name_of(&handle)) else { return Err(StatusCode::Failure) };
-        files.take().map(|files| Name { id, files }).ok_or(StatusCode::Eof)
+        // Por partes, como hacen los de verdad.
+        let some: Vec<File> = files.drain(..files.len().min(500)).collect();
+        if some.is_empty() { Err(StatusCode::Eof) } else { Ok(Name { id, files: some }) }
     }
 
     async fn remove(&mut self, id: u32, filename: SftpString) -> Result<Status, Self::Error> {
@@ -445,4 +462,31 @@ fn a_site_is_published_over_sftp_from_end_to_end() {
         let server = start(Setup { root: root.clone(), posix_rename, ..Default::default() });
         publish(connect(&ready(&server)).unwrap().as_mut(), &root);
     }
+}
+
+/// Lo mismo que por FTPS: un servidor que no acabara nunca llenaría la memoria.
+#[test]
+fn a_listing_that_is_too_long_is_cut_and_reported_over_sftp() {
+    // Los cuatro nombres que no valen, que manda siempre, también cuentan.
+    let cases = [((MAX_ENTRIES - 4, 8), Ok(MAX_ENTRIES - 4)), ((MAX_ENTRIES, 8), Err(RemoteError::TooMuch)), ((MAX_ENTRIES - 100, 250), Err(RemoteError::TooMuch))];
+    for (long, expected) in cases {
+        let root = site("sftp-largo");
+        std::fs::create_dir(root.join("web/largo")).unwrap();
+        let server = start(Setup { root, long: Some(long), ..Default::default() });
+        let mut remote = connect(&ready(&server)).unwrap();
+        assert_eq!(remote.list("sub").map(|l| l.len()), Ok(1));
+        assert_eq!(remote.list("largo").map(|l| l.len()), expected, "{long:?}");
+    }
+}
+
+#[test]
+fn permissions_that_cannot_be_kept_are_told_over_sftp() {
+    let root = site("sftp-sin-permisos");
+    let server = start(Setup { root: root.clone(), posix_rename: true, refuse_chmod: true, ..Default::default() });
+    let mut remote = connect(&ready(&server)).unwrap();
+    remote.write("index.html", b"nuevo").unwrap();
+    assert_eq!(std::fs::read(root.join("web/index.html")).unwrap(), b"nuevo");
+    assert_eq!(remote.notes(), [t!("tool.remote.note_mode", mode = "755")]);
+    remote.write(".htaccess", b"y").unwrap();
+    assert_eq!(remote.notes(), Vec::<String>::new());
 }

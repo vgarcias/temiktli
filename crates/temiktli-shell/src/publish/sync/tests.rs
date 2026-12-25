@@ -17,6 +17,11 @@ pub(crate) struct Memory {
     pub log: Vec<String>,
     /// Lo que un servidor mentiroso mete en el listado de la raíz.
     pub lies: Vec<String>,
+    /// Las carpetas cuya lista no acaba nunca.
+    pub endless: Vec<String>,
+    /// El aviso que deja escribir cada archivo.
+    pub note: BTreeMap<String, String>,
+    pub noted: Vec<String>,
 }
 
 impl Memory {
@@ -43,6 +48,9 @@ impl Memory {
 impl Remote for Memory {
     fn list(&mut self, dir: &str) -> Result<Vec<Entry>, RemoteError> {
         self.op(&format!("list {dir}"))?;
+        if self.endless.iter().any(|d| d == dir) {
+            return Err(RemoteError::TooMuch);
+        }
         if !dir.is_empty() && !self.dirs.contains(dir) {
             return Err(RemoteError::NotFound);
         }
@@ -61,7 +69,12 @@ impl Remote for Memory {
     fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), RemoteError> {
         self.op(&format!("write {path}"))?;
         self.put(path, bytes);
+        self.noted.extend(self.note.get(path).cloned());
         Ok(())
+    }
+
+    fn notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.noted)
     }
 
     fn mkdir(&mut self, path: &str) -> Result<(), RemoteError> {
@@ -439,4 +452,38 @@ fn what_a_cut_upload_left_aside_is_told() {
     let found = s.compare();
     assert_eq!(found.warnings.len(), 1, "{:?}", found.warnings);
     assert!(found.warnings[0].starts_with("sub/.falta.html.temiktli-1a.old: ") && found.warnings[0].contains("sub/falta.html"));
+}
+
+#[test]
+fn a_server_that_lists_too_much_stops_the_comparison() {
+    use crate::transport::{MAX_ENTRIES, MAX_LISTING};
+    let stopped = |site: &mut Site| {
+        let found = compare(&site.root, &mut site.remote, &site.synced, Exclusions::default(), &AtomicBool::new(false), &mut |_, _, _| {});
+        matches!(found, Err(Stop::Remote(RemoteError::TooMuch)))
+    };
+    let mut site = Site::new("sin-fin");
+    site.remote.put("a.txt", b"a");
+    site.remote.put("sub/b.txt", b"b");
+    assert!(!stopped(&mut site));
+    // Una carpeta cuya lista no acaba: no es una carpeta más que no se puede leer.
+    site.remote.endless = vec!["sub".into()];
+    assert!(stopped(&mut site));
+    site.remote.endless.clear();
+    // Entre todas las carpetas también hay un tope, y cuenta lo que no se sincroniza.
+    site.remote.lies = (0..=MAX_ENTRIES).map(|i| format!("x{i}.temiktli-tmp")).collect();
+    assert!(stopped(&mut site));
+    site.remote.lies = (0..20).map(|i| format!("{i}{}", "a".repeat(MAX_LISTING / 10))).collect();
+    assert!(stopped(&mut site));
+}
+
+#[test]
+fn what_a_good_upload_leaves_to_tell_goes_with_its_file() {
+    let mut site = Site::new("avisos");
+    site.file("a.txt", b"a");
+    site.file("b.txt", b"b");
+    site.remote.note.insert("a.txt".into(), "ojo".into());
+    let todo = site.marked();
+    let report = site.run(&todo);
+    assert_eq!(report.done.len(), 2);
+    assert_eq!(report.notes, [(Action::Up, "a.txt".to_string(), "ojo".to_string())]);
 }
