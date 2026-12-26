@@ -5,6 +5,15 @@
     "decimal_separator": ",",
     "note": "Inventario de todo lo que la interfaz de Temiktli dice hoy en español. Marcadores: {nombre}. Plurales: clave_one / clave_other. Los saltos de línea de los diálogos van como \\n."
   },
+  "shortcuts": {
+    "close_tab": "Cerrar pestaña",
+    "next_tab": "Pestaña siguiente",
+    "prev_tab": "Pestaña anterior",
+    "prev_match": "Coincidencia anterior",
+    "cut": "Cortar",
+    "paste_text": "Pegar solo el texto",
+    "select_all": "Seleccionar todo"
+  },
 
   "spell": {
     "add": "Añadir al diccionario",

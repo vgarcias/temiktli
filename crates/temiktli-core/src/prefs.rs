@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// Las secciones del panel, en su orden; `Prefs::hidden_sections` es un subconjunto.
 pub const SECTIONS: [&str; 7] = ["props", "dom", "styles", "insert", "assets", "files", "history"];
@@ -57,6 +58,8 @@ pub struct Prefs {
     pub canvas_zoom: u16,
     /// En la vista dividida, el código va antes que el lienzo (arriba o a la izquierda).
     pub code_first: bool,
+    /// Los atajos que no son los de fábrica: orden → combinación (`""`: sin atajo). Ver `shortcuts`.
+    pub shortcuts: BTreeMap<String, String>,
 }
 
 impl Default for Prefs {
@@ -93,6 +96,7 @@ impl Default for Prefs {
             ui_scale: 100,
             canvas_zoom: 100,
             code_first: false,
+            shortcuts: BTreeMap::new(),
         }
     }
 }
@@ -190,6 +194,7 @@ impl Prefs {
             ui_scale: percent(v, "ui_scale", 80..=160, d.ui_scale),
             canvas_zoom: percent(v, "canvas_zoom", 50..=150, d.canvas_zoom),
             code_first: boolean(v, "code_first", d.code_first),
+            shortcuts: v.get("shortcuts").map(crate::shortcuts::sanitize).unwrap_or_default(),
         }
     }
 

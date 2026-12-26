@@ -5,6 +5,15 @@
     "decimal_separator": ",",
     "note": "Wstępne tłumaczenie z hiszpańskiego, do sprawdzenia przez osobę polskojęzyczną. Formy _other używają liczby mnogiej dla 5+ (pliki/plików: zob. specyfikację). Symbole: {nazwa}. Liczba mnoga: klucz_one / klucz_other. Podziały wierszy w oknach dialogowych zapisuje się jako \\n."
   },
+  "shortcuts": {
+    "close_tab": "Zamknij kartę",
+    "next_tab": "Następna karta",
+    "prev_tab": "Poprzednia karta",
+    "prev_match": "Poprzednie dopasowanie",
+    "cut": "Wytnij",
+    "paste_text": "Wklej jako zwykły tekst",
+    "select_all": "Zaznacz wszystko"
+  },
 
   "spell": {
     "add": "Dodaj do słownika",

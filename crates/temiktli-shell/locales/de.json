@@ -5,6 +5,15 @@
     "decimal_separator": ",",
     "note": "Erste Übersetzung aus dem Spanischen, von einer deutschsprachigen Person zu prüfen. Platzhalter: {name}. Plural: schlüssel_one / schlüssel_other. Zeilenumbrüche in Dialogen werden als \\n geschrieben."
   },
+  "shortcuts": {
+    "close_tab": "Tab schließen",
+    "next_tab": "Nächster Tab",
+    "prev_tab": "Vorheriger Tab",
+    "prev_match": "Vorheriger Treffer",
+    "cut": "Ausschneiden",
+    "paste_text": "Als reinen Text einfügen",
+    "select_all": "Alles auswählen"
+  },
 
   "spell": {
     "add": "Zum Wörterbuch hinzufügen",

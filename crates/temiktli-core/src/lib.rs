@@ -20,6 +20,7 @@ mod fmtcss;
 mod fmtjson;
 mod reformat;
 pub mod server;
+pub mod shortcuts;
 mod source;
 mod spanparse;
 mod tagcheck;

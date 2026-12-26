@@ -5,6 +5,15 @@
     "decimal_separator": ",",
     "note": "Traduzione iniziale dallo spagnolo, da rivedere da un madrelingua. Segnaposto: {nome}. Plurali: chiave_one / chiave_other. Gli a capo delle finestre di dialogo si scrivono \\n."
   },
+  "shortcuts": {
+    "close_tab": "Chiudi scheda",
+    "next_tab": "Scheda successiva",
+    "prev_tab": "Scheda precedente",
+    "prev_match": "Corrispondenza precedente",
+    "cut": "Taglia",
+    "paste_text": "Incolla come testo semplice",
+    "select_all": "Seleziona tutto"
+  },
 
   "spell": {
     "add": "Aggiungi al dizionario",

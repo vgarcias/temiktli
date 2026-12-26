@@ -5,6 +5,15 @@
     "decimal_separator": ",",
     "note": "Traduction initiale depuis l'espagnol, à relire par un francophone. Variables : {nom}. Pluriels : clé_one / clé_other. Les retours à la ligne des dialogues s'écrivent \\n."
   },
+  "shortcuts": {
+    "close_tab": "Fermer l’onglet",
+    "next_tab": "Onglet suivant",
+    "prev_tab": "Onglet précédent",
+    "prev_match": "Correspondance précédente",
+    "cut": "Couper",
+    "paste_text": "Coller en texte brut",
+    "select_all": "Tout sélectionner"
+  },
 
   "spell": {
     "add": "Ajouter au dictionnaire",

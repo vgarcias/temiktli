@@ -5,6 +5,15 @@
     "decimal_separator": ",",
     "note": "Tradução inicial a partir do espanhol, a rever por um falante nativo. Marcadores: {nome}. Plurais: chave_one / chave_other. As quebras de linha dos diálogos escrevem-se como \\n."
   },
+  "shortcuts": {
+    "close_tab": "Fechar aba",
+    "next_tab": "Próxima aba",
+    "prev_tab": "Aba anterior",
+    "prev_match": "Correspondência anterior",
+    "cut": "Recortar",
+    "paste_text": "Colar como texto simples",
+    "select_all": "Selecionar tudo"
+  },
 
   "spell": {
     "add": "Adicionar ao dicionário",

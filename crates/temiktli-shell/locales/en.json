@@ -5,6 +5,15 @@
     "decimal_separator": ".",
     "note": "Default and fallback language. Placeholders: {name}. Plurals: key_one / key_other. Dialog line breaks are written as \\n."
   },
+  "shortcuts": {
+    "close_tab": "Close tab",
+    "next_tab": "Next tab",
+    "prev_tab": "Previous tab",
+    "prev_match": "Previous match",
+    "cut": "Cut",
+    "paste_text": "Paste as plain text",
+    "select_all": "Select all"
+  },
 
   "spell": {
     "add": "Add to dictionary",
