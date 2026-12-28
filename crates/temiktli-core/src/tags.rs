@@ -256,6 +256,20 @@ impl Document {
         Ok((parent, index))
     }
 
+    /// ¿Puede ir un `<p>` detrás de `id`? Donde no cabe un bloque (una lista, una tabla, un título) no, ni
+    /// siquiera a través de un enlace, que admite lo que admita su padre.
+    pub fn takes_paragraph_after(&self, id: NodeId) -> bool {
+        let mut at = self.parent_and_index(id);
+        while let Some((parent, _)) = at {
+            let Some(tag) = self.tag(parent) else { break };
+            if !matches!(tag.as_str(), "a" | "ins" | "del") {
+                return accepts_child(&tag, "p").is_ok();
+            }
+            at = self.parent_and_index(parent);
+        }
+        true
+    }
+
     /// ¿Se puede duplicar `id` (`can_duplicate`)?
     pub fn duplicate_allowed(&self, id: NodeId) -> bool {
         self.tag(id).is_some_and(|tag| can_duplicate(&tag, self.attr(id, "charset").is_some()))
@@ -482,6 +496,20 @@ mod tests {
         let head = d.find_tag("head").unwrap();
         assert_eq!(d.insertion_point("meta", None).unwrap(), (head, d.child_count(head)));
         assert_eq!(d.insertion_point("style", Some(id(&d, "p"))).unwrap().0, head);
+    }
+
+    #[test]
+    fn a_paragraph_only_goes_after_what_sits_where_a_block_fits() {
+        let d = Document::parse(concat!(
+            "<h1 id=h>a <em id=em>b</em> <a href=x><b id=enlazado>c</b></a></h1><div><a href=x><b id=libre>d</b></a></div>",
+            "<button><span id=boton>e</span></button><ul><li id=li>f</li></ul><table><tbody><tr><td id=td>g</td></tr></tbody></table>",
+            "<video><source id=fuente src=v.mp4></video><blockquote><p id=cita>h</p></blockquote>"
+        ));
+        let fits: Vec<&str> = ["h", "em", "enlazado", "libre", "boton", "li", "td", "fuente", "cita"]
+            .into_iter()
+            .filter(|dom_id| d.takes_paragraph_after(id(&d, dom_id)))
+            .collect();
+        assert_eq!(fits, ["h", "libre", "cita"]);
     }
 
     #[test]

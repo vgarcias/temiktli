@@ -1163,8 +1163,8 @@
   },
 
   "status": {
+    "paste_no_paragraph": "⚠ Luźny akapit tam nie pasuje: wybierz element poza listą, tabelą i nagłówkiem lub edytuj tekst",
     "file_cannot_insert": "⚠ Nie można wstawić „{path}”: nie ma go już w folderze witryny",
-    "paste_no_paragraph": "⚠ Luźny akapit nie może być bezpośrednio na liście ani w tabeli: wybierz element poza nią lub edytuj tekst",
     "text_pasted": "Wklejono tekst",
     "indent_failed": "Nie udało się wciąć: {what}",
     "minify_failed": "Nie udało się zmniejszyć: {what}",

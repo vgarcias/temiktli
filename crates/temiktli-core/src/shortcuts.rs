@@ -95,7 +95,8 @@ pub fn allowed(combo: &str, mac: bool) -> bool {
         _ => {
             let mut chars = key.chars();
             let (Some(c), None) = (chars.next(), chars.next()) else { return false };
-            if c.is_whitespace() || c.is_control() || c.is_lowercase() {
+            // Las letras, en mayúscula; `º` y `ª` no la tienen y valen como están.
+            if c.is_whitespace() || c.is_control() || !c.to_uppercase().eq([c]) {
                 return false;
             }
             // Un signo se guarda por lo que escribe: el Mayús que haga falta para escribirlo no cuenta.

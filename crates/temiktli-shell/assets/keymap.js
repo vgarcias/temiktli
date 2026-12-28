@@ -53,7 +53,7 @@
     if (key === 'Tab') return ctrl && !alt;
     if (key === 'Space') return ctrl;
     if (/^(Up|Down|Left|Right|Home|End|PageUp|PageDown)$/.test(key)) return alt;
-    if ([...key].length !== 1 || /[\s\p{Cc}\p{Ll}]/u.test(key)) return false;
+    if ([...key].length !== 1 || /[\s\p{Cc}]/u.test(key) || key.toUpperCase() !== key) return false;
     return !(shift && !LETTER.test(key)) && !(mac && ctrl && !alt && key === 'Q');
   }
 

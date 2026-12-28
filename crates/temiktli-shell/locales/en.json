@@ -1146,8 +1146,8 @@
   },
 
   "status": {
+    "paste_no_paragraph": "⚠ A loose paragraph doesn’t fit there: select an element that isn’t inside a list, table or heading, or edit the text",
     "file_cannot_insert": "⚠ “{path}” can’t be inserted: it’s no longer in the site folder",
-    "paste_no_paragraph": "⚠ A loose paragraph can’t go directly in a list or table: select an element outside it or edit the text",
     "text_pasted": "Text pasted",
     "indent_failed": "Could not indent: {what}",
     "minify_failed": "Could not minify: {what}",

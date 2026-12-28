@@ -1139,14 +1139,6 @@ fn detach_template_step(doc: &Document) -> Option<(Box<dyn Command>, String)> {
     Some((Box::new(ReplaceDocument::new(&new, doc.dialect()).named(detach_template_name(&from))), from))
 }
 
-/// ¿Puede ir un `<p>` detrás de `id`? El lector de HTML lo dejaría en una lista, donde no es válido.
-fn takes_paragraph_after(doc: &Document, id: NodeId) -> bool {
-    const NOT_IN: [&str; 14] =
-        ["ul", "ol", "menu", "dl", "table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "picture", "video"];
-    let parent = doc.parent_and_index(id).and_then(|(p, _)| doc.tag(p));
-    !parent.is_some_and(|tag| NOT_IN.contains(&tag.as_str()))
-}
-
 /// Por qué no puede pasar de `before` a `after` el texto de la pestaña `rel`: el de una página (una
 /// puesta al día que no estaba abierta queda así) respeta lo mismo que abierta en el lienzo.
 fn tab_refuses(rel: &str, before: &str, after: &str) -> Option<String> {
@@ -4266,7 +4258,7 @@ impl App {
             self.status = t("status.paste_select");
             return;
         };
-        if !takes_paragraph_after(&self.page.doc, target) {
+        if !self.page.doc.takes_paragraph_after(target) {
             self.status = t("status.paste_no_paragraph");
             return;
         }
@@ -5828,6 +5820,8 @@ impl App {
             }
             FromWebview::InsertFileAtCursor { path } => {
                 self.show_code();
+                // Si estaba oculta, primero el texto de ahora: la vista pregunta por el que tiene.
+                self.push_code();
                 let _ = self.code.focus();
                 let json = serde_json::to_string(&path).expect("json");
                 eval(&self.code, &format!("window.__code && window.__code.fileAtCursor({json})"));

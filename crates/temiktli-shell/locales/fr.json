@@ -1146,8 +1146,8 @@
   },
 
   "status": {
+    "paste_no_paragraph": "⚠ Un paragraphe seul n’a pas sa place ici : sélectionnez un élément hors d’une liste, d’un tableau ou d’un titre, ou modifiez le texte",
     "file_cannot_insert": "⚠ Impossible d’insérer « {path} » : il n’est plus dans le dossier du site",
-    "paste_no_paragraph": "⚠ Un paragraphe seul ne peut pas être placé dans une liste ou un tableau : sélectionnez un élément extérieur ou modifiez le texte",
     "text_pasted": "Texte collé",
     "indent_failed": "Impossible d’indenter : {what}",
     "minify_failed": "Impossible de réduire : {what}",

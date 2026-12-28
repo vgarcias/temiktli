@@ -34,6 +34,15 @@ module.exports = {
       await s.canvas.keyboard.press('Control+s');
       ok('Ctrl+S mientras se escribe en la página guarda lo escrito', !!(await until(() => fs.readFileSync(file, 'utf8').includes('<h1>Hola mundo</h1>'), 4000)), fs.readFileSync(file, 'utf8'));
 
+      // …y se sigue escribiendo donde se estaba, sin que Retroceso toque el elemento.
+      await s.canvas.keyboard.type(' yy');
+      await s.canvas.keyboard.press('Backspace');
+      ok('…y se sigue escribiendo en el mismo sitio', (await s.canvas.evaluate(() => { const h = document.querySelector('h1'); return !!h && h.isContentEditable && h.textContent; })) === 'Hola mundo y');
+      await s.canvas.keyboard.press('Control+s');
+      ok('…y otra vez Ctrl+S', !!(await until(() => fs.readFileSync(file, 'utf8').includes('<h1>Hola mundo y</h1>'), 4000)), fs.readFileSync(file, 'utf8'));
+      await s.canvas.keyboard.press('Escape');
+      ok('…y Esc deja lo guardado', !!(await until(() => s.canvas.evaluate(() => { const h = document.querySelector('h1'); return !!h && !h.isContentEditable && h.textContent === 'Hola mundo y'; }), 3000)));
+
       // Y en un campo del panel.
       await s.canvas.click('p');
       const field = await until(() => s.panel.$('#props input[type="text"], #props input:not([type])'), 4000);

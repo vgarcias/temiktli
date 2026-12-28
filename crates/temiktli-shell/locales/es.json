@@ -1146,8 +1146,8 @@
   },
 
   "status": {
+    "paste_no_paragraph": "⚠ Ahí no cabe un párrafo suelto: elige un elemento que no esté dentro de una lista, una tabla o un título, o edita el texto",
     "file_cannot_insert": "⚠ No se puede insertar «{path}»: ya no está en la carpeta del sitio",
-    "paste_no_paragraph": "⚠ Dentro de una lista o de una tabla no puede ir un párrafo suelto: elige un elemento de fuera o edita el texto",
     "text_pasted": "Texto pegado",
     "indent_failed": "No se pudo indentar: {what}",
     "minify_failed": "No se pudo reducir: {what}",

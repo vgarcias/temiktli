@@ -1146,8 +1146,8 @@
   },
 
   "status": {
+    "paste_no_paragraph": "⚠ Lì non può stare un paragrafo isolato: scegli un elemento fuori da elenchi, tabelle e titoli o modifica il testo",
     "file_cannot_insert": "⚠ Impossibile inserire «{path}»: non è più nella cartella del sito",
-    "paste_no_paragraph": "⚠ Un paragrafo isolato non può stare in un elenco o in una tabella: scegli un elemento esterno o modifica il testo",
     "text_pasted": "Testo incollato",
     "indent_failed": "Impossibile indentare: {what}",
     "minify_failed": "Impossibile ridurre: {what}",

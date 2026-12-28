@@ -240,7 +240,8 @@
     },
     SetText(p) {
       const el = byId(p.id);
-      if (el) el.textContent = p.text;
+      // Sin tocarlo si ya es ese: al guardar mientras se escribe se perdería el cursor.
+      if (el && el.textContent !== p.text) el.textContent = p.text;
     },
     Insert(p) {
       const parent = byId(p.parent);
@@ -732,6 +733,14 @@
     highlight();
   }
 
+  // Manda lo escrito hasta ahora sin dejar de editar. Esc vuelve desde aquí.
+  function sendEdit() {
+    const { el, original } = editing, text = el.textContent;
+    if (text === original) return;
+    editing.original = text;
+    send({ type: 'EditText', id: idOf(el), text });
+  }
+
   function cancelEdit() {
     if (!editing) return;
     const { el, original } = editing;
@@ -810,11 +819,14 @@
   document.addEventListener('keydown', (e) => {
     if (drag && e.key === 'Escape') { e.preventDefault(); finishDrag(false); return; } // cancelar
     // Los atajos valen también mientras se edita un texto: antes llega lo escrito (Ctrl+S lo guarda y F5
-    // recarga el lienzo). El zoom no lo da por terminado.
+    // recarga el lienzo). Ni guardar ni el zoom lo dan por terminado: se sigue escribiendo.
     const order = keymap.match(e);
     if (order !== null) {
       e.preventDefault();
-      if (order && editing && order.msg.type !== 'ZoomCanvas') commitEdit();
+      if (order && editing) {
+        if (/^(Save|SaveAll)$/.test(order.msg.type)) sendEdit();
+        else if (order.msg.type !== 'ZoomCanvas') commitEdit();
+      }
       if (order) send(order.msg);
       return;
     }

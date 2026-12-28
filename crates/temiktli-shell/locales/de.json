@@ -1146,8 +1146,8 @@
   },
 
   "status": {
+    "paste_no_paragraph": "⚠ Dort passt kein loser Absatz: Wählen Sie ein Element außerhalb von Listen, Tabellen und Überschriften oder bearbeiten Sie den Text",
     "file_cannot_insert": "⚠ „{path}“ kann nicht eingefügt werden: Die Datei liegt nicht mehr im Site-Ordner",
-    "paste_no_paragraph": "⚠ In einer Liste oder Tabelle kann kein loser Absatz stehen: Wähle ein Element außerhalb oder bearbeite den Text",
     "text_pasted": "Text eingefügt",
     "indent_failed": "Einrücken nicht möglich: {what}",
     "minify_failed": "Verkleinern nicht möglich: {what}",

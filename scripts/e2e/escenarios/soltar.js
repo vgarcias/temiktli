@@ -115,6 +115,14 @@ module.exports = {
       ok('…y una carpeta no lo ofrece', await s.panel.$eval('#ctx-insert', (b) => b.hidden));
       await s.panel.keyboard.press('Escape');
 
+      // Con el código oculto y sin la página de ahora.
+      await post({ type: 'SetLayout', layout: 'canvas' });
+      await post({ type: 'OpenPath', path: 'p/con-base.html' });
+      await until(() => s.canvas.$('p.dos').catch(() => null), 5000);
+      await post({ type: 'InsertFileAtCursor', path: 'j/s.js' });
+      ok('Insertar en el código con el código oculto', await has('<script src="j/s.js"></script>'), await codeText(s));
+      await s.code.keyboard.press('Control+z');
+
       await open('p/con-base.html', 'p.dos');
       await drag('img/a.png', 'Hola');
       ok('con <base>, desde donde dice ella', await has('<img src="img/a.png" alt="a">Hola'));

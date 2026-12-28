@@ -1,6 +1,6 @@
 [
   ["Ctrl+K", true], ["Ctrl+Shift+K", true], ["Ctrl+Alt+K", true], ["Alt+K", true], ["F6", true], ["Shift+F6", true],
-  ["Ctrl+/", true], ["Ctrl++", true], ["Ctrl+Ñ", true], ["Ctrl+Space", true], ["Ctrl+Tab", true], ["Ctrl+Shift+Tab", true],
+  ["Ctrl+/", true], ["Ctrl++", true], ["Ctrl+Ñ", true], ["Ctrl+º", true], ["Ctrl+ª", true], ["Ctrl+ß", false], ["Ctrl+Space", true], ["Ctrl+Tab", true], ["Ctrl+Shift+Tab", true],
   ["Alt+PageUp", true], ["Alt+Left", true], ["Ctrl+Alt+Left", true], ["F24", true],
   ["K", false], ["Shift+K", false], ["Ctrl+k", false], ["", false], ["Ctrl+", false], ["Shift+Ctrl+K", false], ["Ctrl+Ctrl+K", false],
   ["Ctrl+Left", false], ["Ctrl+Shift+End", false], ["Ctrl+Delete", false], ["Ctrl+Backspace", false], ["Ctrl+Enter", false], ["Alt+Enter", false],

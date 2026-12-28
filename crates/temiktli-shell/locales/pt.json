@@ -1146,8 +1146,8 @@
   },
 
   "status": {
+    "paste_no_paragraph": "⚠ Um parágrafo solto não cabe ali: escolha um elemento fora de listas, tabelas e títulos ou edite o texto",
     "file_cannot_insert": "⚠ Não é possível inserir “{path}”: não está mais na pasta do site",
-    "paste_no_paragraph": "⚠ Um parágrafo solto não pode ficar em uma lista ou tabela: escolha um elemento de fora ou edite o texto",
     "text_pasted": "Texto colado",
     "indent_failed": "Não foi possível indentar: {what}",
     "minify_failed": "Não foi possível reduzir: {what}",

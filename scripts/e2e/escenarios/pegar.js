@@ -7,7 +7,7 @@ module.exports = {
   nombre: 'pegar',
   async run(site, { APP, APP_DIR, close, codeText, launch, ok, until }) {
     console.log('\n● Pegar texto en la página (pegar.html)');
-    fs.writeFileSync(path.join(site, 'pegar.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>P</title>\n</head>\n<body>\n<h1>Uno</h1>\n<h2>Dos</h2>\n<ul><li>punto</li></ul>\n<table><tbody><tr><td>celda</td></tr></tbody></table>\n</body>\n</html>\n');
+    fs.writeFileSync(path.join(site, 'pegar.html'), '<!DOCTYPE html>\n<html lang="es">\n<head>\n<meta charset="utf-8">\n<title>P</title>\n</head>\n<body>\n<h1>Uno</h1>\n<h2>Dos <em>tres</em></h2>\n<ul><li>punto</li></ul>\n<table><tbody><tr><td>celda</td></tr></tbody></table>\n</body>\n</html>\n');
     fs.rmSync(path.join(APP_DIR, 'data'), { recursive: true, force: true });
     const s = await launch(APP, path.join(site, 'pegar.html'), site);
     const status = () => s.toolbar.textContent('#status');
@@ -35,17 +35,17 @@ module.exports = {
       await s.canvas.keyboard.press('Control+z');
       ok('…y se deshace de una vez', !!(await until(async () => (await codeText(s)) === before, 3000)));
 
-      await s.canvas.click('h2');
+      await s.canvas.click('h2', { position: { x: 5, y: 10 } });
       await s.canvas.keyboard.press('Control+c');
       await until(async () => /opiado/.test(await status()), 3000);
       await s.canvas.click('h1');
       await paste('de fuera');
-      ok('con un elemento copiado, Ctrl+V pega el elemento', await has('<h1>Uno</h1><h2>Dos</h2>') && !(await codeText(s)).includes('de fuera'), await codeText(s));
+      ok('con un elemento copiado, Ctrl+V pega el elemento', await has('<h1>Uno</h1><h2>Dos <em>tres</em></h2>') && !(await codeText(s)).includes('de fuera'), await codeText(s));
       await s.canvas.keyboard.press('Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
       await s.canvas.click('h1');
       await paste(null);
-      ok('…también si el sistema no tiene nada', await has('<h1>Uno</h1><h2>Dos</h2>'));
+      ok('…también si el sistema no tiene nada', await has('<h1>Uno</h1><h2>Dos <em>tres</em></h2>'));
       await s.canvas.keyboard.press('Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
       await s.canvas.click('h1');
@@ -54,7 +54,7 @@ module.exports = {
       await s.canvas.keyboard.press('Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
 
-      for (const [sel, name] of [['li', 'una lista'], ['td', 'una tabla']]) {
+      for (const [sel, name] of [['li', 'una lista'], ['td', 'una tabla'], ['h2 em', 'un título']]) {
         await s.canvas.click(sel);
         await paste('x', true);
         ok(`en ${name} avisa y no cambia nada`, !!(await until(async () => /párrafo suelto/.test(await status()), 3000)) && (await codeText(s)) === before, await status());
