@@ -198,37 +198,37 @@
 <div class="menu compact" id="m-file" hidden>
   <div class="list">
     <button class="item sub" data-sub="new"><span class="grow" data-i18n="menu.file.new"></span><span class="arrow"></span></button>
-    <button class="item" data-msg="Open"><span class="grow" data-i18n="menu.file.open"></span><kbd>Ctrl+O</kbd></button>
+    <button class="item" data-order="open" data-msg="Open"><span class="grow" data-i18n="menu.file.open"></span></button>
     <button class="item sub" data-sub="recent"><span class="grow" data-i18n="menu.file.recent"></span><span class="arrow"></span></button>
-    <button class="item" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span><kbd>Ctrl+S</kbd></button>
-    <button class="item" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span><kbd data-i18n="keys.save_as"></kbd></button>
-    <button class="item" data-msg="SaveAll"><span class="grow" data-i18n="menu.file.save_all"></span><kbd data-i18n="keys.save_all"></kbd></button>
+    <button class="item" data-order="save" data-msg="Save"><span class="grow" data-i18n="menu.file.save"></span></button>
+    <button class="item" data-order="save_as" data-msg="SaveAs"><span class="grow" data-i18n="menu.file.save_as"></span></button>
+    <button class="item" data-order="save_all" data-msg="SaveAll"><span class="grow" data-i18n="menu.file.save_all"></span></button>
     <button class="item" id="i-recover" hidden><span class="grow" data-i18n="recovery.menu"></span></button>
     <button class="item" data-msg="Revert" data-i18n-title="menu.file.revert_title"><span class="grow" data-i18n="menu.file.revert"></span></button>
     <button class="item" data-msg="ConvertToUtf8" id="i-utf8" data-i18n-title="menu.file.to_utf8_title"><span class="grow" data-i18n="menu.file.to_utf8"></span></button>
-    <button class="item" data-msg="PreviewInBrowser" id="i-preview"><span class="grow" data-i18n="menu.file.preview"></span><kbd>F12</kbd></button>
+    <button class="item" data-order="preview" data-msg="PreviewInBrowser" id="i-preview"><span class="grow" data-i18n="menu.file.preview"></span></button>
     <div class="rule"></div>
     <!-- Los valores los manda Rust al pedirlos (ver `propsForm`); el formulario sale debajo. -->
     <button class="item" id="i-props" data-i18n-title="menu.file.props_title"><span class="grow" data-i18n="menu.file.props"></span></button>
     <div class="rule"></div>
-    <button class="item" data-msg="OpenBackups" id="i-bak-open" data-i18n-title="menu.file.backups_open_title"><span class="grow" data-i18n="menu.file.backups_open"></span></button>
+    <button class="item" data-order="backups" data-msg="OpenBackups" id="i-bak-open" data-i18n-title="menu.file.backups_open_title"><span class="grow" data-i18n="menu.file.backups_open"></span></button>
     <!-- El texto lo pone el JS: lleva entre paréntesis cuántas copias quedan (ver `refreshBackups`).
          Sin `data-msg`: pide una segunda pulsación antes de enviar la orden. -->
     <button class="item" id="i-bak-move" data-i18n-title="menu.file.backups_move_title" disabled><span class="grow"></span></button>
     <div class="rule"></div>
-    <button class="item" data-msg="NewFromTemplate" data-i18n-title="menu.file.new_from_template_title"><span class="grow" data-i18n="menu.file.new_from_template"></span></button>
-    <button class="item" data-msg="SaveAsTemplate" data-i18n-title="menu.file.save_template_title"><span class="grow" data-i18n="menu.file.save_template"></span></button>
+    <button class="item" data-order="new_from_template" data-msg="NewFromTemplate" data-i18n-title="menu.file.new_from_template_title"><span class="grow" data-i18n="menu.file.new_from_template"></span></button>
+    <button class="item" data-order="save_template" data-msg="SaveAsTemplate" data-i18n-title="menu.file.save_template_title"><span class="grow" data-i18n="menu.file.save_template"></span></button>
     <!-- Las plantillas las manda Rust al pedirlas (ver `applyForm`); el formulario sale debajo. -->
     <button class="item" id="i-tpl-apply"><span class="grow" data-i18n="menu.file.apply_template"></span></button>
     <div class="rule"></div>
     <!-- Ventanas de herramienta (ver `tools.rs`). -->
-    <button class="item" data-tool="remote"><span class="grow" data-i18n="menu.file.publish"></span></button>
-    <button class="item" data-tool="connections"><span class="grow" data-i18n="menu.file.connections"></span></button>
-    <button class="item" data-tool="git"><span class="grow" data-i18n="menu.file.git"></span></button>
-    <button class="item" data-tool="diff"><span class="grow" data-i18n="menu.file.compare"></span></button>
-    <button class="item" data-compile><span class="grow" data-i18n="menu.file.compile"></span></button>
+    <button class="item" data-order="publish" data-tool="remote"><span class="grow" data-i18n="menu.file.publish"></span></button>
+    <button class="item" data-order="connections" data-tool="connections"><span class="grow" data-i18n="menu.file.connections"></span></button>
+    <button class="item" data-order="git" data-tool="git"><span class="grow" data-i18n="menu.file.git"></span></button>
+    <button class="item" data-order="compare" data-tool="diff"><span class="grow" data-i18n="menu.file.compare"></span></button>
+    <button class="item" data-order="compile" data-compile><span class="grow" data-i18n="menu.file.compile"></span></button>
     <div class="rule"></div>
-    <button class="item" data-msg="OpenPreferences"><span class="grow" data-i18n="menu.file.preferences"></span><kbd>Ctrl+,</kbd></button>
+    <button class="item" data-order="preferences" data-msg="OpenPreferences"><span class="grow" data-i18n="menu.file.preferences"></span></button>
     <div class="rule"></div>
     <button class="item" data-msg="CloseDocument" data-i18n-title="menu.file.close_title"><span class="grow" data-i18n="menu.file.close"></span></button>
   </div>
@@ -256,23 +256,23 @@
 
 <div class="menu compact" id="m-edit" hidden>
   <div class="list">
-    <button class="item" data-msg="Copy" id="i-copy" data-i18n-title="menu.edit.copy_title"><span class="grow" data-i18n="menu.edit.copy"></span><kbd>Ctrl+C</kbd></button>
-    <button class="item" data-msg="Paste" id="i-paste" data-i18n-title="menu.edit.paste_title"><span class="grow" data-i18n="menu.edit.paste"></span><kbd>Ctrl+V</kbd></button>
+    <button class="item" data-fixed="menu.edit.copy" data-msg="Copy" id="i-copy" data-i18n-title="menu.edit.copy_title"><span class="grow" data-i18n="menu.edit.copy"></span></button>
+    <button class="item" data-fixed="menu.edit.paste" data-msg="Paste" id="i-paste" data-i18n-title="menu.edit.paste_title"><span class="grow" data-i18n="menu.edit.paste"></span></button>
     <div class="rule"></div>
-    <button class="item" data-msg="Undo" id="i-undo"><span class="grow" data-i18n="menu.edit.undo"></span><kbd>Ctrl+Z</kbd></button>
-    <button class="item" data-msg="Redo" id="i-redo"><span class="grow" data-i18n="menu.edit.redo"></span><kbd>Ctrl+Y</kbd></button>
+    <button class="item" data-fixed="menu.edit.undo" data-msg="Undo" id="i-undo"><span class="grow" data-i18n="menu.edit.undo"></span></button>
+    <button class="item" data-fixed="menu.edit.redo" data-msg="Redo" id="i-redo"><span class="grow" data-i18n="menu.edit.redo"></span></button>
     <div class="rule"></div>
     <!-- Comandos de la vista de código: actúan sobre lo que haya seleccionado allí (ver `refreshCommands`). -->
     <button class="item sub" data-sub="code" id="i-code"><span class="grow" data-i18n="menu.edit.code"></span><span class="arrow"></span></button>
     <div class="rule"></div>
     <!-- Órdenes que reescriben el código del documento (antes estaban en Revisión, que solo comprueba). -->
-    <button class="item" data-msg="CleanHtml" id="cleanhtml" data-i18n-title="menu.review.clean_title"><span class="grow" data-i18n="menu.review.clean"></span></button>
-    <button class="item" data-msg="IndentHtml" id="indenthtml" data-i18n-title="menu.review.indent_title"><span class="grow" data-i18n="menu.review.indent"></span></button>
-    <button class="item" data-msg="MinifyHtml" id="minifyhtml" data-i18n-title="menu.review.minify_title"><span class="grow" data-i18n="menu.review.minify"></span></button>
+    <button class="item" data-order="clean" data-msg="CleanHtml" id="cleanhtml" data-i18n-title="menu.review.clean_title"><span class="grow" data-i18n="menu.review.clean"></span></button>
+    <button class="item" data-order="indent" data-msg="IndentHtml" id="indenthtml" data-i18n-title="menu.review.indent_title"><span class="grow" data-i18n="menu.review.indent"></span></button>
+    <button class="item" data-order="minify" data-msg="MinifyHtml" id="minifyhtml" data-i18n-title="menu.review.minify_title"><span class="grow" data-i18n="menu.review.minify"></span></button>
     <div class="rule"></div>
     <!-- Sobre la celda seleccionada: lo que se puede hacer lo dice Rust (`table_ops`). -->
     <button class="item sub" data-sub="table" id="i-table"><span class="grow" data-i18n="menu.edit.table"></span><span class="arrow"></span></button>
-    <button class="item" data-msg="ExportTableCsv" id="i-export-csv" data-i18n-title="menu.edit.export_csv_title"><span class="grow" data-i18n="menu.edit.export_csv"></span></button>
+    <button class="item" data-order="export_table" data-msg="ExportTableCsv" id="i-export-csv" data-i18n-title="menu.edit.export_csv_title"><span class="grow" data-i18n="menu.edit.export_csv"></span></button>
     <button class="item" data-msg="ExternalizeScript" id="i-externalize" data-i18n-title="menu.edit.externalize_title"><span class="grow" data-i18n="menu.edit.externalize"></span></button>
     <div class="rule"></div>
     <!-- Solo en plantillas (.dwt): el nombre se pide ahí mismo (ver `nameForm`). -->
@@ -285,36 +285,36 @@
     <button class="item" data-msg="DetachLibraryItem" id="i-lib-detach"><span class="grow" data-i18n="menu.edit.library_detach"></span></button>
   </div>
   <div class="sublist" id="sub-table" hidden>
-    <button class="item" data-table="RowAbove"><span class="grow" data-i18n="menu.table.row_above"></span></button>
-    <button class="item" data-table="RowBelow"><span class="grow" data-i18n="menu.table.row_below"></span></button>
-    <button class="item" data-table="ColumnLeft"><span class="grow" data-i18n="menu.table.column_left"></span></button>
-    <button class="item" data-table="ColumnRight"><span class="grow" data-i18n="menu.table.column_right"></span></button>
+    <button class="item" data-order="row_above" data-table="RowAbove"><span class="grow" data-i18n="menu.table.row_above"></span></button>
+    <button class="item" data-order="row_below" data-table="RowBelow"><span class="grow" data-i18n="menu.table.row_below"></span></button>
+    <button class="item" data-order="column_left" data-table="ColumnLeft"><span class="grow" data-i18n="menu.table.column_left"></span></button>
+    <button class="item" data-order="column_right" data-table="ColumnRight"><span class="grow" data-i18n="menu.table.column_right"></span></button>
     <div class="rule"></div>
-    <button class="item" data-table="DeleteRow"><span class="grow" data-i18n="menu.table.delete_row"></span></button>
-    <button class="item" data-table="DeleteColumn"><span class="grow" data-i18n="menu.table.delete_column"></span></button>
+    <button class="item" data-order="delete_row" data-table="DeleteRow"><span class="grow" data-i18n="menu.table.delete_row"></span></button>
+    <button class="item" data-order="delete_column" data-table="DeleteColumn"><span class="grow" data-i18n="menu.table.delete_column"></span></button>
     <div class="rule"></div>
-    <button class="item" data-table="MergeRight"><span class="grow" data-i18n="menu.table.merge_right"></span></button>
-    <button class="item" data-table="MergeDown"><span class="grow" data-i18n="menu.table.merge_down"></span></button>
-    <button class="item" data-table="Split"><span class="grow" data-i18n="menu.table.split"></span></button>
+    <button class="item" data-order="merge_right" data-table="MergeRight"><span class="grow" data-i18n="menu.table.merge_right"></span></button>
+    <button class="item" data-order="merge_down" data-table="MergeDown"><span class="grow" data-i18n="menu.table.merge_down"></span></button>
+    <button class="item" data-order="split_cell" data-table="Split"><span class="grow" data-i18n="menu.table.split"></span></button>
   </div>
   <!-- Código: cada opción lleva en `data-code` el nombre del comando, el mismo que usan las
        teclas de la vista de código. -->
   <div class="sublist" id="sub-code" hidden>
-    <button class="item" data-code="comment" id="c-comment"><span class="grow" data-i18n="menu.code.comment"></span><kbd>Ctrl+/</kbd></button>
-    <button class="item" data-code="duplicate" id="c-duplicate"><span class="grow" data-i18n="menu.code.duplicate"></span><kbd>Ctrl+D</kbd></button>
-    <button class="item" data-code="upper" id="c-upper"><span class="grow" data-i18n="menu.code.upper"></span><kbd data-i18n="keys.to_upper"></kbd></button>
-    <button class="item" data-code="lower" id="c-lower"><span class="grow" data-i18n="menu.code.lower"></span><kbd>Ctrl+U</kbd></button>
+    <button class="item" data-order="comment" data-code="comment" id="c-comment"><span class="grow" data-i18n="menu.code.comment"></span></button>
+    <button class="item" data-order="duplicate" data-code="duplicate" id="c-duplicate"><span class="grow" data-i18n="menu.code.duplicate"></span></button>
+    <button class="item" data-order="upper" data-code="upper" id="c-upper"><span class="grow" data-i18n="menu.code.upper"></span></button>
+    <button class="item" data-order="lower" data-code="lower" id="c-lower"><span class="grow" data-i18n="menu.code.lower"></span></button>
     <div class="rule"></div>
-    <button class="item" data-code="goto" id="c-goto"><span class="grow" data-i18n="menu.code.goto"></span><kbd>Ctrl+G</kbd></button>
+    <button class="item" data-order="goto" data-code="goto" id="c-goto"><span class="grow" data-i18n="menu.code.goto"></span></button>
     <div class="rule"></div>
-    <button class="item" data-code="parent" id="c-parent"><span class="grow" data-i18n="menu.code.parent"></span><kbd>Alt+↑</kbd></button>
-    <button class="item" data-code="child" id="c-child"><span class="grow" data-i18n="menu.code.child"></span><kbd>Alt+↓</kbd></button>
-    <button class="item" data-code="balance" id="c-balance"><span class="grow" data-i18n="menu.code.balance"></span><kbd>Ctrl+M</kbd></button>
+    <button class="item" data-order="parent" data-code="parent" id="c-parent"><span class="grow" data-i18n="menu.code.parent"></span></button>
+    <button class="item" data-order="child" data-code="child" id="c-child"><span class="grow" data-i18n="menu.code.child"></span></button>
+    <button class="item" data-order="balance" data-code="balance" id="c-balance"><span class="grow" data-i18n="menu.code.balance"></span></button>
     <div class="rule"></div>
-    <button class="item" data-code="fold" id="c-fold"><span class="grow" data-i18n="menu.code.fold"></span><kbd class="nomac">Alt+←</kbd></button>
-    <button class="item" data-code="unfold" id="c-unfold"><span class="grow" data-i18n="menu.code.unfold"></span><kbd class="nomac">Alt+→</kbd></button>
-    <button class="item" data-code="fold_all" id="c-fold-all"><span class="grow" data-i18n="menu.code.fold_all"></span></button>
-    <button class="item" data-code="unfold_all" id="c-unfold-all"><span class="grow" data-i18n="menu.code.unfold_all"></span></button>
+    <button class="item" data-order="fold" data-code="fold" id="c-fold"><span class="grow" data-i18n="menu.code.fold"></span></button>
+    <button class="item" data-order="unfold" data-code="unfold" id="c-unfold"><span class="grow" data-i18n="menu.code.unfold"></span></button>
+    <button class="item" data-order="fold_all" data-code="fold_all" id="c-fold-all"><span class="grow" data-i18n="menu.code.fold_all"></span></button>
+    <button class="item" data-order="unfold_all" data-code="unfold_all" id="c-unfold-all"><span class="grow" data-i18n="menu.code.unfold_all"></span></button>
   </div>
 </div>
 
@@ -331,8 +331,8 @@
     <button class="item sub" data-sub="theme"><span class="grow" data-i18n="menu.view.theme"></span><span class="arrow"></span></button>
     <button class="item sub" data-sub="zoom"><span class="grow" data-i18n="menu.view.zoom"></span><span class="arrow"></span></button>
     <div class="rule"></div>
-    <button class="item" id="panel-toggle" role="menuitemcheckbox" aria-checked="true"><span class="grow" data-i18n="menu.view.panel"></span><kbd>F4</kbd></button>
-    <button class="item" id="codefirst-toggle" role="menuitemcheckbox" aria-checked="false" data-i18n-title="menu.view.code_first_title"><span class="grow" data-i18n="menu.view.code_first"></span></button>
+    <button class="item" data-order="panel" id="panel-toggle" role="menuitemcheckbox" aria-checked="true"><span class="grow" data-i18n="menu.view.panel"></span></button>
+    <button class="item" data-order="code_first" id="codefirst-toggle" role="menuitemcheckbox" aria-checked="false" data-i18n-title="menu.view.code_first_title"><span class="grow" data-i18n="menu.view.code_first"></span></button>
   </div>
   <div class="sublist" id="sub-viewport" hidden data-i18n-title="menu.view.viewport_title">
     <button class="item" data-value=""><span class="grow" data-i18n="menu.view.viewport_full"></span></button>
@@ -343,20 +343,20 @@
     <button class="item" data-value="1280"><span class="grow" data-i18n="menu.view.viewport_desktop_wide"></span><kbd>1280</kbd></button>
   </div>
   <div class="sublist" id="sub-layout" hidden data-i18n-title="menu.view.layout_title">
-    <button class="item" data-value="below"><span class="grow" data-i18n="menu.view.layout_below"></span></button>
-    <button class="item" data-value="side"><span class="grow" data-i18n="menu.view.layout_side"></span></button>
-    <button class="item" data-value="code"><span class="grow" data-i18n="menu.view.layout_code"></span></button>
-    <button class="item" data-value="canvas"><span class="grow" data-i18n="menu.view.layout_canvas"></span></button>
+    <button class="item" data-order="layout_below" data-value="below"><span class="grow" data-i18n="menu.view.layout_below"></span></button>
+    <button class="item" data-order="layout_side" data-value="side"><span class="grow" data-i18n="menu.view.layout_side"></span></button>
+    <button class="item" data-order="layout_code" data-value="code"><span class="grow" data-i18n="menu.view.layout_code"></span></button>
+    <button class="item" data-order="layout_canvas" data-value="canvas"><span class="grow" data-i18n="menu.view.layout_canvas"></span></button>
   </div>
   <div class="sublist" id="sub-theme" hidden data-i18n-title="menu.view.theme_title">
-    <button class="item" data-value="system"><span class="grow" data-i18n="menu.view.theme_system"></span></button>
-    <button class="item" data-value="light"><span class="grow" data-i18n="menu.view.theme_light"></span></button>
-    <button class="item" data-value="dark"><span class="grow" data-i18n="menu.view.theme_dark"></span></button>
+    <button class="item" data-order="theme_system" data-value="system"><span class="grow" data-i18n="menu.view.theme_system"></span></button>
+    <button class="item" data-order="theme_light" data-value="light"><span class="grow" data-i18n="menu.view.theme_light"></span></button>
+    <button class="item" data-order="theme_dark" data-value="dark"><span class="grow" data-i18n="menu.view.theme_dark"></span></button>
   </div>
   <div class="sublist" id="sub-zoom" hidden data-i18n-title="menu.view.zoom_title">
-    <button class="item" data-step="1"><span class="grow" data-i18n="menu.view.zoom_in"></span><kbd>Ctrl++</kbd></button>
-    <button class="item" data-step="-1"><span class="grow" data-i18n="menu.view.zoom_out"></span><kbd>Ctrl+-</kbd></button>
-    <button class="item" data-step="0"><span class="grow" data-i18n="menu.view.zoom_reset"></span><kbd>Ctrl+0</kbd></button>
+    <button class="item" data-order="zoom_in" data-step="1"><span class="grow" data-i18n="menu.view.zoom_in"></span></button>
+    <button class="item" data-order="zoom_out" data-step="-1"><span class="grow" data-i18n="menu.view.zoom_out"></span></button>
+    <button class="item" data-order="zoom_reset" data-step="0"><span class="grow" data-i18n="menu.view.zoom_reset"></span></button>
   </div>
 </div>
 
@@ -451,16 +451,19 @@
     return e;
   }
 
-  // Los atajos se escriben con el nombre de las teclas en el idioma activo y, en un Mac, con sus símbolos.
-  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
-  if (MAC) document.querySelectorAll('.nomac').forEach((k) => k.remove());
-  const CTRL = t('keys.ctrl'), SHIFT = t('keys.shift');
-  const keys = (text) => {
-    text = text.split('Ctrl+').join(CTRL + '+');
-    if (!MAC) return text;
-    return text.split(CTRL + '+').join('⌘').split(SHIFT + '+').join('⇧').split('Alt+').join('⌥');
-  };
-  document.querySelectorAll('.item kbd').forEach((k) => { if (!/^\d+$/.test(k.textContent)) k.textContent = keys(k.textContent); });
+  // Cada orden enseña la tecla que tiene ahora (`data-order`: su id en la tabla) o, si es fija, la suya
+  // (`data-fixed`: la clave de su texto). La tabla y cómo se escriben, en `keymap.js`.
+  const K = window.__keys;
+  function showKeys(root) {
+    root.querySelectorAll('[data-order], [data-fixed]').forEach((b) => {
+      const combo = b.dataset.order ? K.key(b.dataset.order) : K.table.fixed.find((f) => f.label === b.dataset.fixed).keys[0];
+      const old = b.querySelector('kbd');
+      if (old) old.remove();
+      if (combo) b.append(el('kbd', { textContent: K.text(combo, t) }));
+    });
+  }
+  K.listen(() => showKeys(document));
+
   // Los botones de un solo signo (Aa, .*) y los campos se nombran con su descripción.
   document.querySelectorAll('button[title]:not(.item)').forEach((b) => { if (b.textContent.trim().length <= 2) b.setAttribute('aria-label', b.title); });
   document.querySelectorAll('input[placeholder]').forEach((i) => i.setAttribute('aria-label', i.placeholder));
@@ -753,6 +756,7 @@
   const STARTERS = /*STARTERS_JSON*/[];
   function starterItem([layout, name]) {
     const b = el('button', { className: 'item starter' }, el('span', { className: 'grow', textContent: name }));
+    if (layout === 'blank') b.dataset.order = 'new_page';
     b.addEventListener('click', () => { close(); send({ type: 'NewDocument', layout }); });
     return b;
   }
@@ -771,9 +775,11 @@
     else box.append(disabledLine(t('menu.start.no_recent')));
     box.append(el('div', { className: 'group-label', textContent: t('menu.start.new') }));
     STARTERS.forEach((s) => box.append(starterItem(s)));
-    const open = el('button', { className: 'item' }, el('span', { className: 'grow', textContent: t('menu.start.open') }), el('kbd', { textContent: keys('Ctrl+O') }));
+    const open = el('button', { className: 'item' }, el('span', { className: 'grow', textContent: t('menu.start.open') }));
+    open.dataset.order = 'open';
     open.addEventListener('click', () => { close(); send({ type: 'Open' }); });
     box.append(el('div', { className: 'rule' }), open);
+    showKeys(box);
     roles(box);
   }
 
@@ -1594,44 +1600,26 @@
 
 
   // ---------- Ayuda: los atajos de teclado, agrupados por dónde actúan ----------
-  (function buildHelp() {
+  // Sale entera de la tabla: las órdenes que ahora tienen tecla y las teclas fijas de cada sitio.
+  function buildHelp() {
     const list = $('help-list');
-    const plain = (label) => label.replace(/…$/, '');
-    const group = (title, rows) => {
+    list.replaceChildren();
+    const group = (title, orders, scope) => {
+      const rows = orders.filter((o) => K.key(o.id)).map((o) => [K.label(o, t), K.text(K.key(o.id), t)])
+        .concat(K.table.fixed.filter((f) => f.scope === scope).map((f) => [t(f.label), K.texts(f.keys, t)]));
       list.append(el('div', { className: 'group-label', textContent: title }));
-      rows.forEach(([label, combo]) => list.append(el('div', { className: 'keyrow' },
-        el('span', { className: 'grow', textContent: plain(label) }), el('kbd', { textContent: keys(combo) }))));
+      rows.forEach(([label, keys]) => list.append(el('div', { className: 'keyrow' },
+        el('span', { className: 'grow', textContent: label }), el('kbd', { textContent: keys }))));
     };
-    group(t('menu.help.general'), [
-      [t('menu.file.open'), 'Ctrl+O'], [t('menu.file.save'), 'Ctrl+S'], [t('menu.file.save_as'), t('keys.save_as')],
-      [t('menu.file.save_all'), t('keys.save_all')], [t('menu.file.preview'), 'F12'],
-      [t('menu.edit.undo'), 'Ctrl+Z'], [t('menu.edit.redo'), 'Ctrl+Y'],
-      [t('menu.file.preferences'), 'Ctrl+,'],
-      [t('menu.view.zoom_in'), 'Ctrl++'], [t('menu.view.zoom_out'), 'Ctrl+-'], [t('menu.view.zoom_reset'), 'Ctrl+0'],
-    ]);
-    group(t('menu.help.canvas'), [
-      [t('menu.edit.copy'), 'Ctrl+C'], [t('menu.edit.paste'), 'Ctrl+V'], [t('panel.props.delete'), t('keys.delete')],
-      [t('menu.help.select_parent'), 'Alt+↑'], [t('menu.help.select_child'), 'Alt+↓'], [t('menu.help.select_sibling'), 'Alt+← →'],
-      [t('menu.help.move'), 'Alt+' + SHIFT + '+← ↑ ↓ →'],
-    ]);
-    group(t('menu.help.code'), [
-      [t('menu.help.find'), 'Ctrl+F'], [t('menu.help.replace'), 'Ctrl+H'], [t('menu.help.next_match'), 'F3'],
-      [t('menu.help.complete'), 'Ctrl+' + t('keys.space')], [t('menu.help.expand'), 'Tab'], [t('menu.help.outdent'), SHIFT + '+Tab'],
-      [t('menu.help.leave_editor'), t('keys.esc') + ' · Tab'],
-      [t('menu.code.comment'), 'Ctrl+/'], [t('menu.code.duplicate'), 'Ctrl+D'],
-      [t('menu.code.upper'), t('keys.to_upper')], [t('menu.code.lower'), 'Ctrl+U'], [t('menu.code.goto'), 'Ctrl+G'],
-      [t('menu.code.parent'), 'Alt+↑'], [t('menu.code.child'), 'Alt+↓'], [t('menu.code.balance'), 'Ctrl+M'],
-      // En macOS esas teclas mueven el cursor por palabras: allí se pliega con el menú y las flechas.
-      ...(MAC ? [] : [[t('menu.code.fold'), 'Alt+←'], [t('menu.code.unfold'), 'Alt+→']]),
-    ]);
-    group(t('panel.files.title'), [[t('panel.files.rename'), 'F2'], [t('panel.files.delete'), t('keys.delete')]]);
-    // Las teclas F de los paneles (la regla, `fkeys.js`).
-    group(t('menu.help.panels'), [
-      [t('toolbar.help'), 'F1'], [t('menu.view.panel'), 'F4'], [t('menu.help.refresh'), 'F5'],
-      [t('panel.files.title'), 'F8'], [t('panel.insert.title'), 'Ctrl+F2'], [t('panel.props.title'), 'Ctrl+F3'],
-      [t('panel.dom.title'), 'Ctrl+F7'], [t('panel.styles.title'), SHIFT + '+F11'], [t('toolbar.snippets'), SHIFT + '+F9'],
-    ]);
-  })();
+    const orders = K.table.orders;
+    group(t('menu.help.general'), orders.filter((o) => o.scope === 'general' && !o.group), 'all');
+    group(t('menu.help.canvas'), [], 'page');
+    group(t('menu.help.code'), orders.filter((o) => o.scope === 'code'), 'code');
+    group(t('panel.files.title'), [], 'files');
+    group(t('menu.help.panels'), orders.filter((o) => o.group === 'panels'), 'panels');
+  }
+  buildHelp();
+  K.listen(buildHelp);
 
   // ---------- Abrir, medir y cerrar ----------
   const MENUS = ['file', 'edit', 'tags', 'snippets', 'view', 'search', 'review', 'help', 'start', 'recovery', 'spell'];
@@ -1874,39 +1862,31 @@
 
   $('help-list').setAttribute('aria-label', t('toolbar.help'));
   // Guardar y deshacer funcionan también con un menú abierto (se cierra y se ejecuta la orden).
-  // Con el editor de un fragmento abierto, Ctrl+S guarda el fragmento (como su botón) y no el
+  // Con el editor de un fragmento abierto, la tecla de Guardar guarda el fragmento (como su botón) y no el
   // documento: el menú sigue abierto y lo escrito no se pierde.
   document.addEventListener('keydown', (e) => {
+    const order = K.match(e);
+    if (order !== null) {
+      e.preventDefault();
+      if (!order) return;
+      const writing = current === 'snippets' && formOpen();
+      if (order.id === 'save' && editing && editorSubmit && current === 'snippets') { editorSubmit(); return; }
+      // Con el editor de fragmentos abierto solo vale además el zoom: cerrarlo perdería lo escrito.
+      if (writing && order.msg.type !== 'ZoomCanvas') return;
+      if (!writing) close();
+      send(order.msg);
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
-    if (mod && k === 's' && editing && editorSubmit && current === 'snippets') { e.preventDefault(); editorSubmit(); return; }
     const typing = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
-    // Ctrl+, abre la ventana Preferencias: primero se cierra el menú.
-    if (mod && e.key === ',') { e.preventDefault(); close(); send({ type: 'OpenPreferences' }); return; }
-    // Ctrl + `+`, `-` y `0`: el zoom del lienzo (la regla, `zoom-key.js`). Un menú simple se cierra
-    // antes; con un formulario abierto (el editor de fragmentos), como Ctrl+S, sigue abierto.
-    const zoom = window.__zoomKey(e);
-    if (zoom !== null) {
-      e.preventDefault();
-      if (!(current === 'snippets' && formOpen())) close();
-      send({ type: 'ZoomCanvas', step: zoom });
-      return;
-    }
-    // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`): el menú se cierra antes. Con el
-    // editor de fragmentos abierto no hacen nada: cerrarlo perdería lo escrito.
-    const fk = window.__fKey(e);
-    if (fk !== null) {
-      e.preventDefault();
-      if (fk && !(current === 'snippets' && formOpen())) { close(); send(fk); }
-      return;
-    }
     let msg = null;
-    if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
-    else if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
+    if (!typing && mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (!typing && mod && k === 'y') msg = 'Redo';
     if (msg) { e.preventDefault(); close(); send({ type: msg }); }
   });
   roles(document);
+  showKeys(document);
   renderRecent();
   send({ type: 'Ready' });
   // Si se arrancó sin documento, Rust responde abriendo la pantalla de inicio.

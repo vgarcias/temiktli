@@ -6,6 +6,20 @@
     "note": "Tradução inicial a partir do espanhol, a rever por um falante nativo. Marcadores: {nome}. Plurais: chave_one / chave_other. As quebras de linha dos diálogos escrevem-se como \\n."
   },
   "shortcuts": {
+    "search": "Buscar um comando ou uma tecla",
+    "change": "Alterar",
+    "reset": "Voltar à tecla padrão",
+    "reset_all": "Restaurar todos",
+    "reset_all_confirm": "Restaurar todos os atalhos padrão?",
+    "press": "Pressione a nova combinação. Esc: cancelar. Backspace: sem atalho.",
+    "none": "Sem atalho",
+    "was": "(era {keys})",
+    "taken": "{keys} já é de “{name}”",
+    "fixed_key": "{keys} é uma tecla fixa ({name}): escolha outra",
+    "not_allowed": "{keys} não pode ser usada: escolha uma combinação com Ctrl ou Alt, ou uma tecla F",
+    "use_here": "Usar aqui",
+    "fixed": "Fixas",
+    "empty": "Nenhum atalho corresponde",
     "close_tab": "Fechar aba",
     "next_tab": "Próxima aba",
     "prev_tab": "Aba anterior",
@@ -29,16 +43,16 @@
   },
 
   "keys": {
-    "save_all": "Ctrl+Alt+S",
-    "to_upper": "Ctrl+Shift+U",
+    "home": "Home",
+    "end": "End",
+    "page_up": "PgUp",
+    "page_down": "PgDn",
     "space": "Espaço",
     "ctrl": "Ctrl",
     "shift": "Shift",
     "delete": "Del",
     "enter": "Enter",
-    "esc": "Esc",
-    "save_as": "Ctrl+Shift+S",
-    "prev_match": "Shift+F3"
+    "esc": "Esc"
   },
 
   "toolbar": {
@@ -608,8 +622,8 @@
       "case": "Diferenciar maiúsculas",
       "word": "Palavra inteira",
       "regex": "Expressão regular",
-      "prev": "Anterior (Shift+F3)",
-      "next": "Seguinte (F3)",
+      "prev": "Anterior",
+      "next": "Seguinte",
       "close": "Fechar (Esc)",
       "replace_placeholder": "Substituir por",
       "replace": "Substituir",
@@ -732,6 +746,7 @@
     "title": "Preferências",
     "cancel": "Cancelar",
     "sections": {
+      "shortcuts": "Atalhos",
       "general": "Geral",
       "code": "Código",
       "css": "CSS",

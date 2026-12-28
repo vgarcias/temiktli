@@ -162,8 +162,8 @@
     <button class="opt" id="fcase" aria-pressed="false" data-i18n-title="code.find.case">Aa</button>
     <button class="opt" id="fword" aria-pressed="false" data-i18n-title="code.find.word">ab</button>
     <button class="opt" id="fregex" aria-pressed="false" data-i18n-title="code.find.regex">.*</button>
-    <button id="fprev" data-i18n-title="code.find.prev">↑</button>
-    <button id="fnext" data-i18n-title="code.find.next">↓</button>
+    <button id="fprev">↑</button>
+    <button id="fnext">↓</button>
     <span id="fcount" class="fcount" role="status"></span>
     <button id="fclose" data-i18n-title="code.find.close">×</button>
   </div>
@@ -1121,18 +1121,23 @@
   fq.addEventListener('input', () => { runFind(); if (cur >= 0) reveal(cur); });
   $('fnext').addEventListener('click', () => step(1));
   $('fprev').addEventListener('click', () => step(-1));
+  // Su descripción lleva la tecla que tengan.
+  function showFindKeys() {
+    for (const [id, order, key] of [['fnext', 'next_match', 'code.find.next'], ['fprev', 'prev_match', 'code.find.prev']]) {
+      const combo = window.__keys.text(window.__keys.key(order), t);
+      $(id).title = t(key) + (combo && ` (${combo})`);
+    }
+  }
+  showFindKeys();
+  window.__keys.listen(showFindKeys);
   $('frep').addEventListener('click', replaceOne);
   $('frepall').addEventListener('click', replaceEverything);
   $('fclose').addEventListener('click', closeFind);
   for (const box of [fq, fr]) {
     box.addEventListener('keydown', (e) => {
-      const mod = e.ctrlKey || e.metaKey;
       if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
-      else if (e.key === 'F3' || (e.key === 'Enter' && box === fq)) { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Enter' && box === fq) { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
       else if (e.key === 'Enter' && box === fr) { e.preventDefault(); replaceOne(); }
-      else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
-      else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); }
-      else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); openGoto(); }
     });
   }
 
@@ -1156,8 +1161,6 @@
   }
 
   const FOLD_COMMANDS = new Set(['fold', 'unfold', 'fold_all', 'unfold_all']);
-  // En macOS, Opción+← y → mueven el cursor por palabras.
-  const MAC = /Mac/.test(navigator.platform);
 
   // Ejecuta un comando por su nombre (el mismo que usan el menú y Rust) sobre la selección.
   function runCommand(name) {
@@ -1181,22 +1184,16 @@
     } else applyEdit(r);
   }
 
-  // El comando de una tecla, o null. Con Alt pulsado no hay atajos de Ctrl (AltGr es Ctrl+Alt y
-  // escribe caracteres), y Alt+flecha lo es solo sin Ctrl ni Mayús. La barra se mira por lo que
-  // escribe, no por su tecla: en muchos teclados es Mayús+7.
-  function codeKey(e) {
-    const mod = e.ctrlKey || e.metaKey;
-    if (e.altKey) {
-      if (mod || e.shiftKey) return null;
-      if (!MAC && e.key === 'ArrowLeft') return 'fold';
-      if (!MAC && e.key === 'ArrowRight') return 'unfold';
-      return e.key === 'ArrowUp' ? 'parent' : e.key === 'ArrowDown' ? 'child' : null;
-    }
-    if (!mod) return null;
-    const k = e.key.toLowerCase();
-    if (k === '/') return 'comment';
-    if (e.shiftKey) return k === 'u' ? 'upper' : null;
-    return { d: 'duplicate', u: 'lower', g: 'goto', m: 'balance' }[k] || null;
+  // Una orden de código pedida con su tecla. Las de buscar e ir a línea valen también en sus barras;
+  // las que cambian o eligen texto, solo con el foco en él.
+  function runKey(id, target) {
+    if (id === 'find' || id === 'replace') openFind(id === 'replace');
+    else if (id === 'next_match' || id === 'prev_match') { if (fbar.hidden) openFind(false); else step(id === 'prev_match' ? -1 : 1); }
+    else if (id === 'goto' && target === gq) gq.select();
+    else if (id === 'goto') openGoto();
+    else if (target !== ta) return;
+    else if (id === 'complete') updatePopup(true);
+    else runCommand(id);
   }
 
   // Etiqueta pareja: se busca un momento después de que el cursor pare, solo en HTML y sin
@@ -1237,7 +1234,6 @@
 
   $('gclose').addEventListener('click', closeGoto);
   gq.addEventListener('keydown', (e) => {
-    const mod = e.ctrlKey || e.metaKey;
     if (e.key === 'Escape') { e.preventDefault(); closeGoto(); }
     else if (e.key === 'Enter') {
       e.preventDefault();
@@ -1249,9 +1245,6 @@
       bringIntoView(ta.selectionStart);
       reportCursor();
     }
-    else if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); }
-    else if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); }
-    else if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); gq.select(); }
   });
 
   // ---------- Corrector ortográfico ----------
@@ -1562,32 +1555,26 @@
   let leaveNext = false;
   ta.addEventListener('blur', () => { leaveNext = false; });
 
-  // Ctrl+, y el zoom valen con el foco en cualquier parte de la vista (el texto, buscar, reemplazar,
-  // ir a línea): se miran en `document`, en captura, antes que nadie.
+  // Los atajos (la regla y la tabla, `keymap.js`) valen con el foco en cualquier parte de la vista (el
+  // texto, buscar, reemplazar, ir a línea): se miran en `document`, en captura, antes que nadie; también
+  // antes que la lista de sugerencias, que usa las flechas.
   document.addEventListener('keydown', (e) => {
-    // Ctrl+, abre la ventana Preferencias; primero llega lo escrito.
-    // Lo que se ataja aquí no llega al texto: el Esc de antes ya no vale para salir con Tab.
-    if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'OpenPreferences' }); return; }
-    // Ctrl + `+`, `-` y `0`: el zoom del lienzo, no el de esta vista (la regla, `zoom-key.js`). No toca el texto.
-    const zoom = window.__zoomKey(e);
-    if (zoom !== null) { e.preventDefault(); e.stopPropagation(); leaveNext = false; send({ type: 'ZoomCanvas', step: zoom }); return; }
-    // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas de la fila y Ctrl+W cierra la activa
-    // (la fila vive en la franja superior); primero llega lo escrito.
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') { e.preventDefault(); e.stopPropagation(); leaveNext = false; flush(); send({ type: 'CloseActiveTab' }); return; }
-    // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`); primero llega lo escrito (F12
-    // guarda con lo último). F3 y Mayús+F3 no son de la regla: siguen siendo de buscar.
-    const fk = window.__fKey(e);
-    if (fk !== null) { e.preventDefault(); e.stopPropagation(); leaveNext = false; if (fk) { flush(); send(fk); } }
+    const order = window.__keys.match(e, true);
+    if (order === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    leaveNext = false;   // lo que se ataja aquí no llega al texto: el Esc de antes ya no vale para salir con Tab
+    if (!order) return;
+    if (!order.msg) { runKey(order.id, e.target); return; }
+    // Primero llega lo escrito (guardar o F12 van con lo último). El zoom no lo necesita.
+    if (order.msg.type !== 'ZoomCanvas') flush();
+    send(order.msg);
   }, true);
 
   ta.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const leaving = leaveNext;
     if (e.key !== 'Shift') leaveNext = false;
-    // Los comandos de código van antes que la lista de sugerencias: Alt+flecha usa sus flechas.
-    const command = codeKey(e);
-    if (command) { e.preventDefault(); runCommand(command); return; }
     if (own && mod && !e.altKey && (e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 'y' && !e.shiftKey))) {
       e.preventDefault();
       ownUndo(e.key.toLowerCase() === 'z' && !e.shiftKey);
@@ -1602,18 +1589,6 @@
       }
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); accept(items[sel]); return; }
       if (e.key === 'Escape') { e.preventDefault(); hidePopup(); return; }
-    }
-    if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(false); return; }
-    if (mod && e.key.toLowerCase() === 'h') { e.preventDefault(); openFind(true); return; }
-    if (e.key === 'F3') { e.preventDefault(); if (fbar.hidden) openFind(false); else step(e.shiftKey ? -1 : 1); return; }
-    if (mod && e.code === 'Space') { e.preventDefault(); updatePopup(true); return; }
-    // Abrir funciona igual que en el resto de la ventana (antes, aquí Ctrl+O no hacía nada).
-    if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); flush(); send({ type: 'Open' }); return; }
-    if (mod && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      flush();
-      send({ type: e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save' });
-      return;
     }
     if (e.key === 'Escape') { leaveNext = true; return; }
     if (e.key === 'Tab' && !mod && !e.altKey) {

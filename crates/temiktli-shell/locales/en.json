@@ -6,6 +6,20 @@
     "note": "Default and fallback language. Placeholders: {name}. Plurals: key_one / key_other. Dialog line breaks are written as \\n."
   },
   "shortcuts": {
+    "search": "Search for a command or key",
+    "change": "Change",
+    "reset": "Restore the default key",
+    "reset_all": "Reset all",
+    "reset_all_confirm": "Restore all default shortcuts?",
+    "press": "Press the new combination. Esc: cancel. Backspace: no shortcut.",
+    "none": "No shortcut",
+    "was": "(was {keys})",
+    "taken": "{keys} already belongs to “{name}”",
+    "fixed_key": "{keys} is a fixed key ({name}): choose another",
+    "not_allowed": "{keys} can’t be used: choose a combination with Ctrl or Alt, or an F key",
+    "use_here": "Use it here",
+    "fixed": "Fixed",
+    "empty": "No matching shortcuts",
     "close_tab": "Close tab",
     "next_tab": "Next tab",
     "prev_tab": "Previous tab",
@@ -29,16 +43,16 @@
   },
 
   "keys": {
-    "save_all": "Ctrl+Alt+S",
-    "to_upper": "Ctrl+Shift+U",
+    "home": "Home",
+    "end": "End",
+    "page_up": "PgUp",
+    "page_down": "PgDn",
     "space": "Space",
     "ctrl": "Ctrl",
     "shift": "Shift",
     "delete": "Del",
     "enter": "Enter",
-    "esc": "Esc",
-    "save_as": "Ctrl+Shift+S",
-    "prev_match": "Shift+F3"
+    "esc": "Esc"
   },
 
   "toolbar": {
@@ -608,8 +622,8 @@
       "case": "Match case",
       "word": "Whole word",
       "regex": "Regular expression",
-      "prev": "Previous (Shift+F3)",
-      "next": "Next (F3)",
+      "prev": "Previous",
+      "next": "Next",
       "close": "Close (Esc)",
       "replace_placeholder": "Replace with",
       "replace": "Replace",
@@ -732,6 +746,7 @@
     "title": "Preferences",
     "cancel": "Cancel",
     "sections": {
+      "shortcuts": "Shortcuts",
       "general": "General",
       "code": "Code",
       "css": "CSS",

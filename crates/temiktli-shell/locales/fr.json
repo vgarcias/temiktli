@@ -6,6 +6,20 @@
     "note": "Traduction initiale depuis l'espagnol, à relire par un francophone. Variables : {nom}. Pluriels : clé_one / clé_other. Les retours à la ligne des dialogues s'écrivent \\n."
   },
   "shortcuts": {
+    "search": "Chercher une commande ou une touche",
+    "change": "Modifier",
+    "reset": "Rétablir la touche par défaut",
+    "reset_all": "Tout rétablir",
+    "reset_all_confirm": "Rétablir tous les raccourcis par défaut ?",
+    "press": "Appuyez sur la nouvelle combinaison. Échap : annuler. Retour arrière : aucun raccourci.",
+    "none": "Aucun raccourci",
+    "was": "(était {keys})",
+    "taken": "{keys} est déjà utilisé par « {name} »",
+    "fixed_key": "{keys} est une touche fixe ({name}) : choisissez-en une autre",
+    "not_allowed": "{keys} ne peut pas être utilisé : choisissez une combinaison avec Ctrl ou Alt, ou une touche F",
+    "use_here": "L’utiliser ici",
+    "fixed": "Fixes",
+    "empty": "Aucun raccourci ne correspond",
     "close_tab": "Fermer l’onglet",
     "next_tab": "Onglet suivant",
     "prev_tab": "Onglet précédent",
@@ -29,16 +43,16 @@
   },
 
   "keys": {
-    "save_all": "Ctrl+Alt+S",
-    "to_upper": "Ctrl+Maj+U",
+    "home": "Début",
+    "end": "Fin",
+    "page_up": "Pg préc.",
+    "page_down": "Pg suiv.",
     "space": "Espace",
     "ctrl": "Ctrl",
     "shift": "Maj",
     "delete": "Suppr",
     "enter": "Entrée",
-    "esc": "Échap",
-    "save_as": "Ctrl+Maj+S",
-    "prev_match": "Maj+F3"
+    "esc": "Échap"
   },
 
   "toolbar": {
@@ -608,8 +622,8 @@
       "case": "Respecter la casse",
       "word": "Mot entier",
       "regex": "Expression régulière",
-      "prev": "Précédent (Maj+F3)",
-      "next": "Suivant (F3)",
+      "prev": "Précédent",
+      "next": "Suivant",
       "close": "Fermer (Échap)",
       "replace_placeholder": "Remplacer par",
       "replace": "Remplacer",
@@ -732,6 +746,7 @@
     "title": "Préférences",
     "cancel": "Annuler",
     "sections": {
+      "shortcuts": "Raccourcis",
       "general": "Général",
       "code": "Code",
       "css": "CSS",

@@ -6,6 +6,20 @@
     "note": "Erste Übersetzung aus dem Spanischen, von einer deutschsprachigen Person zu prüfen. Platzhalter: {name}. Plural: schlüssel_one / schlüssel_other. Zeilenumbrüche in Dialogen werden als \\n geschrieben."
   },
   "shortcuts": {
+    "search": "Befehl oder Taste suchen",
+    "change": "Ändern",
+    "reset": "Standardtaste wiederherstellen",
+    "reset_all": "Alle zurücksetzen",
+    "reset_all_confirm": "Alle Standard-Tastenkürzel wiederherstellen?",
+    "press": "Neue Kombination drücken. Esc: abbrechen. Rücktaste: kein Kürzel.",
+    "none": "Kein Kürzel",
+    "was": "(war {keys})",
+    "taken": "{keys} gehört schon zu „{name}“",
+    "fixed_key": "{keys} ist eine feste Taste ({name}): wähle eine andere",
+    "not_allowed": "{keys} ist nicht möglich: wähle eine Kombination mit Strg oder Alt oder eine F-Taste",
+    "use_here": "Hier verwenden",
+    "fixed": "Fest",
+    "empty": "Keine passenden Kürzel",
     "close_tab": "Tab schließen",
     "next_tab": "Nächster Tab",
     "prev_tab": "Vorheriger Tab",
@@ -29,16 +43,16 @@
   },
 
   "keys": {
-    "save_all": "Strg+Alt+S",
-    "to_upper": "Strg+Umschalt+U",
+    "home": "Pos1",
+    "end": "Ende",
+    "page_up": "Bild↑",
+    "page_down": "Bild↓",
     "space": "Leertaste",
     "ctrl": "Strg",
     "shift": "Umschalt",
     "delete": "Entf",
     "enter": "Eingabe",
-    "esc": "Esc",
-    "save_as": "Strg+Umschalt+S",
-    "prev_match": "Umschalt+F3"
+    "esc": "Esc"
   },
 
   "toolbar": {
@@ -608,8 +622,8 @@
       "case": "Groß-/Kleinschreibung beachten",
       "word": "Ganzes Wort",
       "regex": "Regulärer Ausdruck",
-      "prev": "Vorheriger (Umschalt+F3)",
-      "next": "Nächster (F3)",
+      "prev": "Vorheriger",
+      "next": "Nächster",
       "close": "Schließen (Esc)",
       "replace_placeholder": "Ersetzen durch",
       "replace": "Ersetzen",
@@ -732,6 +746,7 @@
     "title": "Einstellungen",
     "cancel": "Abbrechen",
     "sections": {
+      "shortcuts": "Tastenkürzel",
       "general": "Allgemein",
       "code": "Code",
       "css": "CSS",

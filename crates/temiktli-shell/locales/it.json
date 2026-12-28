@@ -6,6 +6,20 @@
     "note": "Traduzione iniziale dallo spagnolo, da rivedere da un madrelingua. Segnaposto: {nome}. Plurali: chiave_one / chiave_other. Gli a capo delle finestre di dialogo si scrivono \\n."
   },
   "shortcuts": {
+    "search": "Cerca un comando o un tasto",
+    "change": "Cambia",
+    "reset": "Ripristina il tasto predefinito",
+    "reset_all": "Ripristina tutti",
+    "reset_all_confirm": "Ripristinare tutte le scorciatoie predefinite?",
+    "press": "Premi la nuova combinazione. Esc: annulla. Backspace: nessuna scorciatoia.",
+    "none": "Nessuna scorciatoia",
+    "was": "(era {keys})",
+    "taken": "{keys} è già di «{name}»",
+    "fixed_key": "{keys} è un tasto fisso ({name}): scegline un altro",
+    "not_allowed": "{keys} non si può usare: scegli una combinazione con Ctrl o Alt, o un tasto F",
+    "use_here": "Usalo qui",
+    "fixed": "Fissi",
+    "empty": "Nessuna scorciatoia corrisponde",
     "close_tab": "Chiudi scheda",
     "next_tab": "Scheda successiva",
     "prev_tab": "Scheda precedente",
@@ -29,16 +43,16 @@
   },
 
   "keys": {
-    "save_all": "Ctrl+Alt+S",
-    "to_upper": "Ctrl+Maiusc+U",
+    "home": "Inizio",
+    "end": "Fine",
+    "page_up": "Pag↑",
+    "page_down": "Pag↓",
     "space": "Spazio",
     "ctrl": "Ctrl",
     "shift": "Maiusc",
     "delete": "Canc",
     "enter": "Invio",
-    "esc": "Esc",
-    "save_as": "Ctrl+Maiusc+S",
-    "prev_match": "Maiusc+F3"
+    "esc": "Esc"
   },
 
   "toolbar": {
@@ -608,8 +622,8 @@
       "case": "Maiuscole/minuscole",
       "word": "Parola intera",
       "regex": "Espressione regolare",
-      "prev": "Precedente (Maiusc+F3)",
-      "next": "Successivo (F3)",
+      "prev": "Precedente",
+      "next": "Successivo",
       "close": "Chiudi (Esc)",
       "replace_placeholder": "Sostituisci con",
       "replace": "Sostituisci",
@@ -732,6 +746,7 @@
     "title": "Preferenze",
     "cancel": "Annulla",
     "sections": {
+      "shortcuts": "Scorciatoie",
       "general": "Generale",
       "code": "Codice",
       "css": "CSS",

@@ -54,6 +54,7 @@ use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::library;
 use temiktli_core::markers;
 use temiktli_core::prefs::Prefs;
+use temiktli_core::shortcuts;
 use temiktli_core::template;
 use temiktli_core::tagsearch::SearchFilter;
 use temiktli_core::{
@@ -81,11 +82,9 @@ fn blank_html() -> String {
         .to_string()
 }
 const INJECT_JS: &str = include_str!("../assets/editor-inject.js");
-/// La regla de teclas del zoom (Ctrl + `+`, `-`, `0`), una sola expresión de función: cada vista la
-/// recibe en `window.__zoomKey` y el lienzo en su `const zoomKey`.
-const ZOOM_KEY_JS: &str = include_str!("../assets/zoom-key.js");
-/// La regla de las teclas F (paneles y órdenes), común a todas las vistas.
-const FKEYS_JS: &str = include_str!("../assets/fkeys.js");
+/// La regla de los atajos, una sola expresión de función: cada vista la recibe en `window.__keys` y el
+/// lienzo en su `const keymap`, ya con la tabla y las teclas de las preferencias (`keymap_js`).
+const KEYMAP_JS: &str = include_str!("../assets/keymap.js");
 const I18N_JS: &str = include_str!("../assets/i18n.js");
 const THEME_CSS: &str = include_str!("../assets/theme.css");
 const PANEL_HTML_SRC: &str = include_str!("../assets/panel.html");
@@ -297,24 +296,37 @@ fn i18n_js() -> String {
 /// Una página de webview con su `i18n.js` puesto en el marcador `/*I18N_JS*/` y los colores
 /// compartidos (`theme.css`) en el marcador `/*THEME_CSS*/`. Delante del diccionario, en el mismo
 /// `<script>` del `<head>`, lleva el tema y el acento de las preferencias (`accent::theme_js`): la
-/// página nace ya con ellos y no parpadea. Detrás del diccionario va la regla de teclas del zoom
-/// (`window.__zoomKey`) y la de las teclas F (`window.__fKey`).
+/// página nace ya con ellos y no parpadea. Detrás del diccionario van los atajos (`window.__keys`).
 fn with_i18n(page: &str, prefs: &Prefs) -> String {
     let head = format!(
-        "{}\n{}\nwindow.__zoomKey = {ZOOM_KEY_JS};\nwindow.__fKey = {FKEYS_JS};",
+        "{}\n{}\nwindow.__keys = {};",
         accent::theme_js(prefs),
-        i18n_js()
+        i18n_js(),
+        keymap_js(prefs)
     );
     page.replacen("/*THEME_CSS*/", THEME_CSS, 1).replacen("/*I18N_JS*/", &head, 1)
 }
 
-/// El script del lienzo con sus (pocos) textos en el idioma activo y las reglas de teclas del
-/// zoom y de las teclas F.
-fn inject_js() -> String {
+/// La tecla de cada orden con estas preferencias, en JSON.
+fn keys_json(prefs: &Prefs) -> String {
+    serde_json::to_string(&shortcuts::effective(&prefs.shortcuts, cfg!(target_os = "macos"))).expect("json")
+}
+
+/// La regla de los atajos (`keymap.js`) lista para usar.
+fn keymap_js(prefs: &Prefs) -> String {
+    format!("({KEYMAP_JS})({}, {}, {})", shortcuts::TABLE, cfg!(target_os = "macos"), keys_json(prefs))
+}
+
+/// El JS que cambia las teclas del lienzo ya cargado.
+fn canvas_keys_js(prefs: &Prefs) -> String {
+    format!("window.__tk && window.__tk.setKeys({})", keys_json(prefs))
+}
+
+/// El script del lienzo con sus (pocos) textos en el idioma activo y los atajos.
+fn inject_js(prefs: &Prefs) -> String {
     let script = INJECT_JS
         .replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1)
-        .replacen("/*ZOOM_KEY*/null", ZOOM_KEY_JS, 1)
-        .replacen("/*FKEY*/null", FKEYS_JS, 1);
+        .replacen("/*KEYMAP*/null", &keymap_js(prefs), 1);
     // El lector de palabras del corrector, delante. El `;` evita que su 'use strict' valga para todo.
     format!(";{SPELLWORDS_JS}\n{script}")
 }
@@ -2288,13 +2300,14 @@ impl App {
             let data = prefs_window_json(&self.prefs, self.config_path.is_some(), &self.language, self.languages_dir.is_some());
             eval(view, &format!("window.__prefs && window.__prefs.update({data})"));
         }
-        // El tema y el acento de la aplicación, en cada vista propia. El lienzo solo recibe el acento
-        // de la selección: la página del usuario no cambia de tema.
-        let theme = accent::theme_js(&self.prefs);
+        // El tema, el acento y los atajos, en cada vista propia. El lienzo solo recibe los atajos y el
+        // acento de la selección: la página del usuario no cambia de tema.
+        let theme = format!("{};window.__keys && window.__keys.set({});", accent::theme_js(&self.prefs), keys_json(&self.prefs));
         for view in [&self.panel, &self.toolbar, &self.code, &self.popup].into_iter().chain(self.prefs_view.as_ref()).chain(self.tools.iter().map(|t| &t.view)) {
             eval(view, &theme);
         }
         eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
+        eval(&self.canvas, &canvas_keys_js(&self.prefs));
         self.apply_zoom();
     }
 
@@ -5650,8 +5663,10 @@ impl App {
             // `push_locks`, al final de `handle`, le manda las marcas a la página ya cargada.
             FromWebview::CanvasLoaded => {
                 self.page.locks = None;
-                // El documento nuevo nace con el acento con que se creó el lienzo: se le pone el de ahora.
+                // El documento nuevo nace con el acento y las teclas con que se creó el lienzo: se le
+                // ponen los de ahora.
                 eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
+                eval(&self.canvas, &canvas_keys_js(&self.prefs));
                 self.spell_loaded();
                 // Una revisión pedida justo antes de recargar se midió en el lienzo anterior.
                 if self.page.contrast.is_none() && self.review_counts().is_some() {
@@ -5930,6 +5945,12 @@ impl App {
             FromWebview::SetCodeFirst { on } => {
                 self.close_menu();
                 self.note_pref(PrefChange::CodeFirst(on));
+            }
+            FromWebview::TogglePref { name } => {
+                self.close_menu();
+                if let Some(change) = toggled_pref(&self.prefs, &name) {
+                    self.note_pref(change);
+                }
             }
             FromWebview::SetPrefs { prefs } => self.set_prefs(Prefs::from_value(&prefs)),
             FromWebview::ResetPrefs => {
@@ -7883,7 +7904,7 @@ pub(crate) mod tests {
         }
         assert!(page.contains("root.highlightHtml") && page.contains("root.htmlComplete"));
         assert!(page.contains("root.htmlFind") && page.contains("root.codeOps") && page.contains("root.codeFold") && page.contains("root.codeWin"));
-        assert!(page.contains("root.spellWords") && inject_js().contains("root.spellWords"));
+        assert!(page.contains("root.spellWords") && inject_js(&Prefs::default()).contains("root.spellWords"));
         // Nueve bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado,
         // líneas a la vista, corrector y lógica): otro cierre dentro del JS insertado rompería la página.
         assert_eq!(page.matches("</script").count(), 9);
@@ -8048,7 +8069,7 @@ pub(crate) mod tests {
         assert!(PREFS_HTML_SRC.contains("type: 'SetLanguage'") && PREFS_HTML_SRC.contains("data-lang"));
         assert!(PREFS_HTML_SRC.contains("data.language"));
         // Cada página lleva su diccionario incrustado: ni marcador ni claves sin resolver.
-        for page in [code_page(&Prefs::default()), panel_page(&Prefs::default()), popup_page(&Prefs::default()), toolbar_page(&Prefs::default()), prefs_page(&Prefs::default()), inject_js()] {
+        for page in [code_page(&Prefs::default()), panel_page(&Prefs::default()), popup_page(&Prefs::default()), toolbar_page(&Prefs::default()), prefs_page(&Prefs::default()), inject_js(&Prefs::default())] {
             assert!(!page.contains("/*I18N_JS*/") && !page.contains("/*I18N_JSON*/"), "marcador sin sustituir");
             assert!(page.contains("\"menu.file.open\":\"Open…\"") || page.contains("\"canvas.no_box\""), "sin diccionario");
         }
@@ -8358,16 +8379,6 @@ pub(crate) mod tests {
         ] {
             assert!(serde_json::from_str::<FromWebview>(json).is_ok(), "{json}");
         }
-        // Cada sección y menú que manda la regla existe.
-        for s in ["files", "insert", "props", "dom", "styles"] {
-            assert!(FKEYS_JS.contains(&format!("'{s}'")) && temiktli_core::prefs::SECTIONS.contains(&s), "{s}");
-        }
-        for m in ["help", "snippets"] {
-            assert!(FKEYS_JS.contains(&format!("'{m}'")) && is_key_menu(m), "{m}");
-        }
-        assert!(!is_key_menu("file"));
-        // Las vistas reciben la regla en `window.__fKey`.
-        assert!(with_i18n(TOOLBAR_HTML, &Prefs::default()).contains("window.__fKey = (e) =>"));
     }
 
     #[test]
@@ -8544,38 +8555,20 @@ pub(crate) mod tests {
     fn the_tabs_row_is_drawn_by_the_toolbar_and_not_by_the_code_view() {
         assert!(TOOLBAR_HTML.contains("__toolbar.tabs") && TOOLBAR_HTML.contains("type: 'ActivateTab'"));
         assert!(TOOLBAR_HTML.contains("type: 'CloseTab'") && TOOLBAR_HTML.contains("type: 'NewTab'"));
-        // Ctrl+Tab y Ctrl+W valen con el foco en cualquier vista.
-        for (name, src) in [("toolbar", TOOLBAR_HTML), ("code", CODE_HTML), ("panel", PANEL_HTML_SRC), ("canvas", include_str!("../assets/editor-inject.js"))] {
-            assert!(src.contains("type: 'CycleTab'") && src.contains("type: 'CloseActiveTab'"), "{name}: sin los atajos de pestañas");
-        }
         assert!(!CODE_HTML.contains("CloseFile") && !CODE_HTML.contains("ActivateFile") && !CODE_HTML.contains("id=\"tabs\""));
         assert!(!CODE_HTML.contains("__code.tabs") && !CODE_HTML.contains("tabs(data)"));
     }
 
     #[test]
-    fn save_all_is_in_the_file_menu_and_on_ctrl_alt_s_in_every_view() {
+    fn save_all_is_in_the_file_menu() {
         // Archivo → Guardar todo, justo después de Guardar como, con su atajo.
         let menu = &POPUP_HTML_SRC[POPUP_HTML_SRC.find("id=\"m-file\"").expect("menú Archivo")..];
         let menu = &menu[..menu.find("id=\"sub-recent\"").expect("fin de la lista de Archivo")];
         let save_as = menu.find("data-msg=\"SaveAs\"").expect("Guardar como");
         let save_all = menu.find("data-msg=\"SaveAll\"").expect("Guardar todo en Archivo");
         assert!(save_as < save_all && !menu[save_as + 1..save_all].contains("data-msg"), "Guardar todo va tras Guardar como");
-        assert!(menu[save_all..].contains("data-i18n=\"menu.file.save_all\"") && menu[save_all..].contains("data-i18n=\"keys.save_all\""));
-        assert_eq!(t("keys.save_all"), "Ctrl+Alt+S");
+        assert!(menu[save_all..].contains("data-i18n=\"menu.file.save_all\""));
         assert!(serde_json::from_str::<FromWebview>(r#"{"type":"SaveAll"}"#).is_ok());
-        // Ctrl+Alt+S, con el foco en cualquier vista (antes que Ctrl+S, que también lleva la S).
-        let views = [
-            ("toolbar", TOOLBAR_HTML),
-            ("code", CODE_HTML),
-            ("panel", PANEL_HTML_SRC),
-            ("popup", POPUP_HTML_SRC),
-            ("canvas", include_str!("../assets/editor-inject.js")),
-        ];
-        for (name, src) in views {
-            assert!(src.contains("e.altKey ? 'SaveAll'"), "{name}: sin Ctrl+Alt+S");
-        }
-        // La Ayuda lo lista entre los atajos generales.
-        assert!(POPUP_HTML_SRC.contains("[t('menu.file.save_all'), t('keys.save_all')]"));
     }
 
     #[test]
@@ -9273,15 +9266,15 @@ pub(crate) mod tests {
     fn the_preferences_window_has_its_sections_and_controls() {
         // Forma A: la lista de secciones (un tablist vertical) y un tabpanel por sección.
         assert!(PREFS_HTML_SRC.contains(r#"<nav id="prefs-sections" role="tablist" aria-orientation="vertical">"#));
-        for section in ["general", "code", "css", "view", "panels"] {
+        for section in ["general", "code", "css", "view", "panels", "shortcuts"] {
             assert!(PREFS_HTML_SRC.contains(&format!(r#"data-section="{section}""#)), "{section}");
         }
-        assert_eq!(PREFS_HTML_SRC.matches(r#"role="tab""#).count(), 5);
-        assert_eq!(PREFS_HTML_SRC.matches(r#"role="tabpanel""#).count(), 5);
-        // Un control por cada preferencia; la disposición y las secciones ocultas van aparte.
+        assert_eq!(PREFS_HTML_SRC.matches(r#"role="tab""#).count(), 6);
+        assert_eq!(PREFS_HTML_SRC.matches(r#"role="tabpanel""#).count(), 6);
+        // Un control por cada preferencia; la disposición, las secciones ocultas y los atajos van aparte.
         let fields = serde_json::to_value(Prefs::default()).unwrap();
         for field in fields.as_object().unwrap().keys() {
-            if field == "layout" || field == "hidden_sections" {
+            if ["layout", "hidden_sections", "shortcuts"].contains(&field.as_str()) {
                 continue;
             }
             assert!(PREFS_HTML_SRC.contains(&format!(r#"data-pref="{field}""#)), "falta el control de {field}");
@@ -9413,21 +9406,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn every_view_opens_preferences_with_ctrl_comma() {
-        for (name, src) in [
-            ("editor-inject.js", INJECT_JS),
-            ("panel.html", PANEL_HTML_SRC),
-            ("toolbar.html", TOOLBAR_HTML),
-            ("popup.html", POPUP_HTML_SRC),
-            ("code.html", CODE_HTML),
-        ] {
-            let at = src.find("e.key === ','").unwrap_or_else(|| panic!("{name}: sin Ctrl+,"));
-            let near = &src[at..(at + 160).min(src.len())];
-            assert!(near.contains("type: 'OpenPreferences'"), "{name}: Ctrl+, no abre Preferencias");
-        }
-    }
-
-    #[test]
     fn zoom_and_code_first_are_noted_and_saved() {
         let mut p = Prefs::default();
         assert!(note_pref(&mut p, PrefChange::Zoom(1)));
@@ -9485,24 +9463,86 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn every_view_uses_the_f_key_rule() {
-        // Una sola regla (`fkeys.js`): las vistas la reciben en `window.__fKey` y el lienzo en el
-        // marcador `/*FKEY*/null`. Ninguna atiende F12 por su cuenta.
+    fn every_view_uses_the_key_table() {
+        // Una sola regla (`keymap.js`): las vistas la reciben en `window.__keys` y el lienzo en su marcador.
         for (name, src) in [
             ("panel.html", PANEL_HTML_SRC),
             ("toolbar.html", TOOLBAR_HTML),
             ("popup.html", POPUP_HTML_SRC),
             ("code.html", CODE_HTML),
+            ("prefs.html", PREFS_HTML_SRC),
+            ("tool.js", include_str!("../assets/tool.js")),
         ] {
-            assert!(src.contains("window.__fKey(e)"), "{name}: sin la regla de las teclas F");
-            assert!(!src.contains("e.key === 'F12'"), "{name}: atiende F12 por su cuenta");
+            assert!(src.contains("window.__keys") && src.contains(".match(e"), "{name}: sin la regla de los atajos");
         }
-        assert!(INJECT_JS.contains("/*FKEY*/null") && !INJECT_JS.contains("e.key === 'F12'"));
-        assert!(inject_js().contains("'RefreshView'") && !inject_js().contains("/*FKEY*/"));
-        // En el panel, lo escrito en un campo llega antes que la orden (F12 guarda con ello), y el
-        // campo de renombrar deja pasar las teclas F a la regla (si no, F5 recargaría el panel).
-        assert!(PANEL_HTML_SRC.contains("if (fk) { commitField(); send(fk); }"), "el panel no confirma el campo antes de una tecla F");
+        assert!(INJECT_JS.contains("/*KEYMAP*/null") && INJECT_JS.contains("keymap.match(e)"));
+        let mine = Prefs::from_value(&serde_json::json!({ "shortcuts": { "duplicate": "Ctrl+K" } }));
+        for page in [inject_js(&mine), with_i18n(TOOLBAR_HTML, &mine)] {
+            assert!(page.contains(r#""duplicate":"Ctrl+K""#) && page.contains("BY_PLACE") && !page.contains("/*KEYMAP*/"));
+        }
+        assert!(canvas_keys_js(&mine).contains(r#""duplicate":"Ctrl+K""#));
+        // El campo de renombrar deja pasar las teclas F a la regla.
         assert!(PANEL_HTML_SRC.contains("if (!/^F\\d+$/.test(e.key)) e.stopPropagation();"), "el campo de renombrar se traga las teclas F");
+    }
+
+    #[test]
+    fn no_key_is_written_outside_the_table() {
+        // Los menús, la Ayuda y los textos sacan las teclas de `shortcuts.json`.
+        let menus = POPUP_HTML_SRC.replace(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], "");
+        assert_eq!(menus.matches("<kbd>").count(), menus.matches("<kbd></kbd>").count(), "un <kbd> con la tecla escrita");
+        let tools = [include_str!("../assets/tool.js")];
+        for src in [PANEL_HTML_SRC, TOOLBAR_HTML, POPUP_HTML_SRC, CODE_HTML, PREFS_HTML_SRC, INJECT_JS].into_iter().chain(tools) {
+            let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+            for key in ["'Ctrl+", "'Alt+", "=== 's'", "=== 'o'", "=== 'w'", "=== 'f'", "=== 'h'", "=== 'g'", "=== 'd'", "=== 'u'", "=== 'm'", "'Tab')"] {
+                let found = code.lines().find(|l| l.contains(key) && l.contains("mod ") && !l.contains("!mod"));
+                assert!(found.is_none(), "{key}: {found:?}");
+            }
+            for n in [1, 3, 4, 5, 7, 8, 9, 11, 12] {
+                assert!(!code.contains(&format!("'F{n}'")), "F{n} escrita en una vista");
+            }
+        }
+        for (lang, text) in [("es", include_str!("../locales/es.json")), ("en", include_str!("../locales/en.json"))] {
+            assert!(!text.contains("F3)") && !text.contains("F12"), "{lang}: una tecla en un texto");
+        }
+    }
+
+    #[test]
+    fn every_order_can_be_carried_out_and_is_in_a_menu() {
+        // Buscar y las sugerencias no están en ningún menú: las hace la vista de código (`runKey`).
+        const IN_THE_CODE: [&str; 5] = ["find", "replace", "next_match", "prev_match", "complete"];
+        for o in &shortcuts::table().orders {
+            match &o.msg {
+                Some(msg) => {
+                    let msg: FromWebview = serde_json::from_value(msg.clone()).unwrap_or_else(|e| panic!("{}: {e}", o.id));
+                    match msg {
+                        FromWebview::OpenMenuByKey { name } => assert!(is_key_menu(&name) && TOOLBAR_HTML.contains(&format!("data-menu=\"{name}\"")), "{name}"),
+                        FromWebview::ShowSection { section } => assert!(temiktli_core::prefs::SECTIONS.contains(&section.as_str())),
+                        FromWebview::OpenTool { tool } => assert!(tools::TOOLS.iter().any(|(t, _)| *t == tool), "{tool}"),
+                        FromWebview::SetLayout { layout } => assert!(Arrangement::parse(&layout).is_some()),
+                        FromWebview::TogglePref { name } => assert!(toggled_pref(&Prefs::default(), &name).is_some(), "{name}"),
+                        FromWebview::CloseActiveTab | FromWebview::CycleTab { .. } | FromWebview::RefreshView => {}
+                        _ => {
+                            let shown = POPUP_HTML_SRC.contains(&format!("data-order=\"{}\"", o.id)) || POPUP_HTML_SRC.contains(&format!("dataset.order = '{}'", o.id));
+                            assert!(shown, "{} no enseña su tecla en su menú", o.id);
+                        }
+                    }
+                }
+                None if IN_THE_CODE.contains(&o.id.as_str()) => assert!(CODE_HTML.contains(&format!("'{}'", o.id)), "{}", o.id),
+                None => {
+                    assert!(code_command_js(&o.id).is_some(), "{}", o.id);
+                    assert!(POPUP_HTML_SRC.contains(&format!("data-order=\"{}\"", o.id)), "{}", o.id);
+                }
+            }
+        }
+        // Y al revés: un menú no nombra una orden que no existe.
+        for id in POPUP_HTML_SRC.split("data-order=\"").skip(1).filter_map(|s| s.split('"').next()) {
+            assert!(shortcuts::table().orders.iter().any(|o| o.id == id), "{id}");
+        }
+        assert!(!is_key_menu("file"));
+    }
+
+    #[test]
+    fn the_focus_goes_where_a_key_asks() {
         // El foco del sistema: la sección recibe el foco después de recolocar las vistas (con el
         // panel recién encendido aún no se ve), y al apagar el panel el foco vuelve a la vista principal.
         let src = include_str!("main.rs");
@@ -9518,31 +9558,10 @@ pub(crate) mod tests {
         // Lo que Rust llama en el panel y en la barra existe.
         assert!(PANEL_HTML_SRC.contains("showSection(name)"));
         assert!(TOOLBAR_HTML.contains("openMenuNamed(name)"));
-        // Ayuda lista las teclas F de los paneles.
-        for combo in ["'F1'", "'F4'", "'F5'", "'F8'", "'Ctrl+F2'", "'Ctrl+F3'", "'Ctrl+F7'", "SHIFT + '+F11'", "SHIFT + '+F9'"] {
-            assert!(POPUP_HTML_SRC.contains(combo), "Ayuda no lista {combo}");
-        }
     }
 
     #[test]
-    fn every_view_zooms_the_canvas_with_ctrl_plus() {
-        // Una sola regla de teclas (`zoom-key.js`): las vistas la reciben en `window.__zoomKey` y el
-        // lienzo en su `const zoomKey`. Ninguna lleva su propia copia.
-        for (name, src) in [
-            ("panel.html", PANEL_HTML_SRC),
-            ("toolbar.html", TOOLBAR_HTML),
-            ("popup.html", POPUP_HTML_SRC),
-            ("code.html", CODE_HTML),
-            ("prefs.html", PREFS_HTML_SRC),
-        ] {
-            assert!(src.contains("__zoomKey(e)") && src.contains("type: 'ZoomCanvas'"), "{name}: sin la regla común");
-            assert!(!src.contains("NumpadAdd"), "{name}: lleva su propia copia de la regla");
-        }
-        assert!(INJECT_JS.contains("zoomKey(e)") && INJECT_JS.contains("/*ZOOM_KEY*/null") && INJECT_JS.contains("type: 'ZoomCanvas'"));
-        assert!(!INJECT_JS.contains("NumpadAdd"), "editor-inject.js: lleva su propia copia de la regla");
-        // La regla llega entera a la página final y al lienzo.
-        assert!(with_i18n(TOOLBAR_HTML, &Prefs::default()).contains("NumpadAdd"));
-        assert!(inject_js().contains("NumpadAdd") && !inject_js().contains("/*ZOOM_KEY*/"));
+    fn the_wheel_zooms_only_the_canvas() {
         // Ctrl + rueda, solo en el lienzo.
         assert!(INJECT_JS.contains("'wheel'") && INJECT_JS.contains("deltaY"));
         for (name, src) in [("panel.html", PANEL_HTML_SRC), ("toolbar.html", TOOLBAR_HTML), ("code.html", CODE_HTML)] {
@@ -10704,6 +10723,14 @@ enum PrefChange {
     CodeFirst(bool),
 }
 
+/// El cambio que da la vuelta a la preferencia `name`, o `None` si no es una de las que tienen tecla.
+fn toggled_pref(prefs: &Prefs, name: &str) -> Option<PrefChange> {
+    match name {
+        "code_first" => Some(PrefChange::CodeFirst(!prefs.code_first)),
+        _ => None,
+    }
+}
+
 /// Anota `change` en `prefs`. Devuelve si cambió algo (y entonces hay que guardar y repartir).
 fn note_pref(prefs: &mut Prefs, change: PrefChange) -> bool {
     match change {
@@ -10948,9 +10975,9 @@ fn show_section_prefs(prefs: &mut Prefs, section: &str) -> bool {
     unhide_section(prefs, section) | was_off
 }
 
-/// Los menús que abre una tecla F (`OpenMenuByKey`): F1 Ayuda y Mayús+F9 Fragmentos.
+/// Los menús que se abren con una tecla (`OpenMenuByKey`).
 fn is_key_menu(name: &str) -> bool {
-    matches!(name, "help" | "snippets")
+    matches!(name, "help" | "snippets" | "search" | "review")
 }
 
 /// Quita `section` de las secciones ocultas. Devuelve si estaba oculta.
@@ -11051,9 +11078,14 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> (Option<String>, Option
 /// cinco WebView comparten entorno, así que todas llevan los mismos argumentos.
 fn webview_builder<'a>() -> WebViewBuilder<'a> {
     let builder = WebViewBuilder::new();
+    // Las teclas propias del navegador interno (Ctrl+P, F5, Ctrl+F…), apagadas: las que valen son las
+    // de Temiktli. Copiar, pegar, deshacer y mover el cursor no son de esas.
+    #[cfg(windows)]
+    use wry::WebViewBuilderExtWindows;
+    #[cfg(windows)]
+    let builder = builder.with_browser_accelerator_keys(false);
     #[cfg(all(windows, debug_assertions))]
     if let Some(port) = devtools_port(std::env::var("TEMIKTLI_DEVTOOLS_PORT").ok().as_deref()) {
-        use wry::WebViewBuilderExtWindows;
         // Los que wry pone por omisión se sustituyen al dar otros: se repiten.
         const WRY_DEFAULT_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
         return builder.with_additional_browser_args(format!("{WRY_DEFAULT_ARGS} --remote-debugging-port={port}"));
@@ -11286,7 +11318,7 @@ fn run() -> wry::Result<()> {
         .with_bounds(lay.canvas)
         .with_custom_protocol("tk".into(), move |_id, req| serve(&shared_for_protocol, &req))
         .with_url(canvas_url(&canvas_dir, 0))
-        .with_initialization_script(format!("{}{}", accent::canvas_accent_init(&cfg.prefs), inject_js()))
+        .with_initialization_script(format!("{}{}", accent::canvas_accent_init(&cfg.prefs), inject_js(&cfg.prefs)))
         // Nunca salir del documento: enlaces y redirecciones de la página no navegan.
         .with_navigation_handler(|url| url.starts_with(ORIGIN))
         // Cada recarga del lienzo estrena un documento sin marcas: un `eval` mandado al pedir la

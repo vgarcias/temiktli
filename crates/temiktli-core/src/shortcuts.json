@@ -86,7 +86,7 @@
     { "scope": "page", "keys": ["Alt+Shift+Left", "Alt+Shift+Up", "Alt+Shift+Down", "Alt+Shift+Right"], "label": "menu.help.move" },
     { "scope": "code", "keys": ["Tab"], "label": "menu.help.expand" },
     { "scope": "code", "keys": ["Shift+Tab"], "label": "menu.help.outdent" },
-    { "scope": "code", "keys": ["Esc", "Tab"], "label": "menu.help.leave_editor", "sequence": true },
+    { "scope": "code", "keys": ["Esc", "Tab"], "label": "menu.help.leave_editor" },
     { "scope": "files", "keys": ["F2"], "label": "panel.files.rename" },
     { "scope": "files", "keys": ["Delete"], "label": "panel.files.delete" }
   ]

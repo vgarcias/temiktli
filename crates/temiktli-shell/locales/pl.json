@@ -6,6 +6,20 @@
     "note": "Wstępne tłumaczenie z hiszpańskiego, do sprawdzenia przez osobę polskojęzyczną. Formy _other używają liczby mnogiej dla 5+ (pliki/plików: zob. specyfikację). Symbole: {nazwa}. Liczba mnoga: klucz_one / klucz_other. Podziały wierszy w oknach dialogowych zapisuje się jako \\n."
   },
   "shortcuts": {
+    "search": "Szukaj polecenia lub klawisza",
+    "change": "Zmień",
+    "reset": "Przywróć domyślny klawisz",
+    "reset_all": "Przywróć wszystkie",
+    "reset_all_confirm": "Przywrócić wszystkie domyślne skróty?",
+    "press": "Naciśnij nową kombinację. Esc: anuluj. Backspace: bez skrótu.",
+    "none": "Bez skrótu",
+    "was": "(było {keys})",
+    "taken": "{keys} należy już do „{name}”",
+    "fixed_key": "{keys} to klawisz stały ({name}): wybierz inny",
+    "not_allowed": "Nie można użyć {keys}: wybierz kombinację z Ctrl lub Alt albo klawisz F",
+    "use_here": "Użyj tutaj",
+    "fixed": "Stałe",
+    "empty": "Brak pasujących skrótów",
     "close_tab": "Zamknij kartę",
     "next_tab": "Następna karta",
     "prev_tab": "Poprzednia karta",
@@ -29,16 +43,16 @@
   },
 
   "keys": {
-    "save_all": "Ctrl+Alt+S",
-    "to_upper": "Ctrl+Shift+U",
+    "home": "Home",
+    "end": "End",
+    "page_up": "PgUp",
+    "page_down": "PgDn",
     "space": "Spacja",
     "ctrl": "Ctrl",
     "shift": "Shift",
     "delete": "Del",
     "enter": "Enter",
-    "esc": "Esc",
-    "save_as": "Ctrl+Shift+S",
-    "prev_match": "Shift+F3"
+    "esc": "Esc"
   },
 
   "toolbar": {
@@ -614,8 +628,8 @@
       "case": "Rozróżniaj wielkość liter",
       "word": "Całe słowo",
       "regex": "Wyrażenie regularne",
-      "prev": "Poprzedni (Shift+F3)",
-      "next": "Następny (F3)",
+      "prev": "Poprzedni",
+      "next": "Następny",
       "close": "Zamknij (Esc)",
       "replace_placeholder": "Zamień na",
       "replace": "Zamień",
@@ -749,6 +763,7 @@
     "title": "Preferencje",
     "cancel": "Anuluj",
     "sections": {
+      "shortcuts": "Skróty",
       "general": "Ogólne",
       "code": "Kod",
       "css": "CSS",

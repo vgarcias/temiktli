@@ -60,6 +60,17 @@
                      color: var(--warn); font-weight: 600; }
   #accent-adjusted { color: var(--muted); font-size: 12px; }
 
+  .sc-top { display: flex; gap: 8px; margin-bottom: 4px; }
+  .sc-top input { flex: 1; min-width: 0; background: var(--field); border: 1px solid var(--line-ctl); border-radius: var(--radius); height: 26px; padding: 0 8px; }
+  .sc-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; font-weight: 600; }
+  .sc-ask span { flex: 1; min-width: 180px; }
+  #sc-list kbd { font: 12px ui-monospace, Consolas, monospace; white-space: nowrap; }
+  #sc-list .row { flex-wrap: wrap; gap: 4px 12px; }
+  #sc-list .row.busy { background: var(--accent-soft); outline: 1px solid var(--accent); padding: 4px 6px; }
+  #sc-list .row .sc-ask { flex-basis: 100%; }
+  #sc-list .bad { color: var(--danger); }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+
   .ctl.wrap { flex-wrap: wrap; justify-content: flex-end; }
   .btn:disabled { opacity: .5; cursor: default; }
   .btn:disabled:hover { background: var(--field); }
@@ -93,6 +104,7 @@
   <button type="button" role="tab" id="tab-css" data-section="css" aria-controls="sec-css" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.css"></button>
   <button type="button" role="tab" id="tab-view" data-section="view" aria-controls="sec-view" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.view"></button>
   <button type="button" role="tab" id="tab-panels" data-section="panels" aria-controls="sec-panels" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.panels"></button>
+  <button type="button" role="tab" id="tab-shortcuts" data-section="shortcuts" aria-controls="sec-shortcuts" aria-selected="false" tabindex="-1" data-i18n="prefs.sections.shortcuts"></button>
 </nav>
 
 <main id="main-area">
@@ -302,6 +314,22 @@
       <div class="ctl"><input type="checkbox" id="p-show_snippets" data-pref="show_snippets"></div>
     </div>
   </section>
+
+  <!-- Los atajos: la lista sale de la tabla (`shortcuts.json`); ver `renderShortcuts`. -->
+  <section role="tabpanel" id="sec-shortcuts" aria-labelledby="tab-shortcuts" hidden>
+    <h2 data-i18n="prefs.sections.shortcuts"></h2>
+    <div class="sc-top">
+      <input type="search" id="sc-search" data-i18n-placeholder="shortcuts.search" spellcheck="false" autocomplete="off">
+      <button type="button" class="btn" id="sc-reset" data-i18n="shortcuts.reset_all"></button>
+    </div>
+    <div class="sc-ask" id="sc-confirm" role="group" aria-labelledby="sc-confirm-text" hidden>
+      <span id="sc-confirm-text" data-i18n="shortcuts.reset_all_confirm"></span>
+      <button type="button" class="btn danger" id="sc-reset-yes" data-i18n="shortcuts.reset_all"></button>
+      <button type="button" class="btn" id="sc-reset-no" data-i18n="prefs.cancel"></button>
+    </div>
+    <div id="sc-list"></div>
+    <p id="sc-live" class="unseen" role="status"></p>
+  </section>
 </main>
 
 <footer id="prefs-footer">
@@ -339,11 +367,14 @@
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const $ = (id) => document.getElementById(id);
 
-  // Ctrl + `+` (o `=`), `-` y `0`, sin Alt: el zoom del lienzo, desde cualquier vista (+1, -1, 0).
-  // La regla es la de todas las vistas (`zoom-key.js`).
+  // De los atajos (la regla, `keymap.js`), aquí solo vale el zoom del lienzo: los demás actúan sobre la
+  // página, que está en otra ventana. Ninguno llega al navegador interno.
+  const K = window.__keys;
   document.addEventListener('keydown', (e) => {
-    const zoom = window.__zoomKey(e);
-    if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); }
+    const order = K.match(e);
+    if (order === null) return;
+    e.preventDefault();
+    if (order && order.msg.type === 'ZoomCanvas') send(order.msg);
   });
 
   // Las secciones del panel, en su orden (como `SECTIONS` en Rust).
@@ -525,6 +556,135 @@
   $('prefs-reset-no').addEventListener('click', () => askReset(false));
   $('prefs-reset-yes').addEventListener('click', () => { send({ type: 'ResetPrefs' }); askReset(false); });
 
+  // ---------- Atajos ----------
+  // La lista sale de la tabla que comparten todas las vistas (`K.table`) y enseña la tecla que cada orden
+  // tiene ahora. `editing` es la fila en marcha: esperando una tecla, con un aviso (`note`) o preguntando
+  // si se le quita la tecla a otra orden (`combo` y `other`).
+  let editing = null;
+  const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const byId = (id) => K.table.orders.find((o) => o.id === id);
+  const node = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+  function shortcutRow(o) {
+    const now = K.key(o.id), factory = K.factory(o.id), name = K.label(o, t, true);
+    const mine = editing && editing.id === o.id ? editing : null;
+    const keys = node('kbd', { textContent: now ? K.text(now, t) : '—' });
+    if (!now) keys.title = t('shortcuts.none');
+    const ctl = node('div', { className: 'ctl' }, keys);
+    if (now !== factory && factory) ctl.append(node('span', { className: 'hint', textContent: t('shortcuts.was', { keys: K.text(factory, t) }) }));
+    const set = node('button', { type: 'button', className: 'btn', textContent: t('shortcuts.change') });
+    set.dataset.part = 'change';
+    set.setAttribute('aria-label', t('shortcuts.change') + ': ' + name);
+    set.addEventListener('click', () => edit({ id: o.id }, 'change'));
+    ctl.append(set);
+    if (now !== factory) {
+      const back = node('button', { type: 'button', className: 'btn', textContent: '↺', title: t('shortcuts.reset') });
+      back.dataset.part = 'reset';
+      back.setAttribute('aria-label', t('shortcuts.reset') + ': ' + name);
+      back.addEventListener('click', () => give(o.id, factory));
+      ctl.append(back);
+    }
+    const row = node('div', { className: 'row' + (mine ? ' busy' : '') }, node('span', { className: 'label', textContent: name }), ctl);
+    row.dataset.id = o.id;
+    if (mine) {
+      const ask = node('div', { className: 'sc-ask' }, node('span', { className: mine.note ? 'bad' : '', textContent: mine.note || t('shortcuts.press') }));
+      if (mine.other) {
+        const use = node('button', { type: 'button', className: 'btn', textContent: t('shortcuts.use_here') });
+        use.dataset.part = 'use';
+        use.addEventListener('click', () => assign(o.id, mine.combo, mine.other));
+        const no = node('button', { type: 'button', className: 'btn', textContent: t('prefs.cancel') });
+        no.addEventListener('click', () => edit(null, 'change'));
+        ask.append(use, no);
+      }
+      row.append(ask);
+    }
+    return row;
+  }
+
+  function renderShortcuts() {
+    const wanted = plain($('sc-search').value.trim());
+    const list = $('sc-list'), rows = [];
+    const group = (title, items) => { if (items.length) rows.push(node('h3', { textContent: title }), ...items); };
+    const found = (...texts) => texts.some((s) => plain(s).includes(wanted));
+    const orders = K.table.orders.filter((o) => (editing && editing.id === o.id) || found(K.label(o, t, true), K.text(K.key(o.id), t)));
+    group(t('menu.help.general'), orders.filter((o) => o.scope === 'general').map(shortcutRow));
+    group(t('menu.help.code'), orders.filter((o) => o.scope === 'code').map(shortcutRow));
+    group(t('shortcuts.fixed'), K.table.fixed.filter((f) => found(t(f.label), K.texts(f.keys, t))).map((f) =>
+      node('div', { className: 'row' }, node('span', { className: 'label', textContent: t(f.label) }), node('kbd', { textContent: K.texts(f.keys, t) }))));
+    list.replaceChildren(...(rows.length ? rows : [node('p', { className: 'note', textContent: t('shortcuts.empty') })]));
+  }
+
+  // Cambia la fila en marcha (null: ninguna) y deja el foco en el botón `part` de la que se tocaba.
+  function edit(next, part) {
+    const id = (next || editing || {}).id;
+    editing = next;
+    renderShortcuts();
+    $('sc-live').textContent = next ? next.note || t('shortcuts.press') : '';
+    const row = id && $('sc-list').querySelector(`[data-id="${id}"]`);
+    const button = row && (row.querySelector(`[data-part="${part}"]`) || row.querySelector('[data-part="change"]'));
+    if (button) button.focus();
+  }
+
+  // Darle `combo` a la orden `id`: si es de otra, se pregunta.
+  function give(id, combo) {
+    const busy = combo && K.clash(combo, id);
+    const keys = K.text(combo, t);
+    if (busy && busy.order) edit({ id, combo, other: busy.order.id, note: t('shortcuts.taken', { keys, name: K.label(busy.order, t, true) }) }, 'use');
+    else if (busy) edit({ id, note: t('shortcuts.fixed_key', { keys, name: t(busy.fixed.label) }) }, 'change');
+    else assign(id, combo);
+  }
+
+  function assign(id, combo, other) {
+    const map = Object.assign({}, current && current.shortcuts);
+    if (combo === K.factory(id)) delete map[id]; else map[id] = combo;
+    if (other) map[other] = '';
+    change('shortcuts', map);
+    edit(null, 'change');   // la tecla nueva se ve al volver de Rust (`K.listen`)
+    $('sc-live').textContent = K.label(byId(id), t, true) + ': ' + (combo ? K.text(combo, t) : t('shortcuts.none'));
+  }
+
+  // Las teclas, mientras se espera una: antes que nadie, para que ni el zoom ni Esc hagan lo suyo.
+  addEventListener('keydown', (e) => {
+    if (!editing) return;
+    const waiting = !editing.other, bare = !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); edit(null, 'change'); return; }
+    if (!waiting) return;   // preguntando: Tab e Intro eligen el botón
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) { editing = null; setTimeout(renderKeepingFocus); return; }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat || /^(Control|Shift|Alt|AltGraph|Meta|CapsLock|NumLock|Fn)$/.test(e.key)) return;
+    if (bare && (e.key === 'Backspace' || e.key === 'Delete')) { assign(editing.id, ''); return; }
+    const combo = K.combo(e);
+    if (!combo || !K.allowed(combo)) { edit({ id: editing.id, note: t('shortcuts.not_allowed', { keys: combo ? K.text(combo, t) : e.key }) }, 'change'); return; }
+    give(editing.id, combo);
+  }, true);
+  // Ir a otra parte es dejarlo.
+  addEventListener('blur', () => { if (editing) { editing = null; renderKeepingFocus(); } });
+  addEventListener('mousedown', (e) => {
+    if (editing && !(e.target.closest && e.target.closest(`[data-id="${editing.id}"]`))) { editing = null; setTimeout(renderKeepingFocus); }
+  }, true);
+
+  function renderKeepingFocus() {
+    const at = document.activeElement, row = at && at.closest && at.closest('#sc-list [data-id]');
+    const spot = row && [row.dataset.id, at.dataset.part];
+    renderShortcuts();
+    if (!spot) return;
+    const again = $('sc-list').querySelector(`[data-id="${spot[0]}"]`);
+    const button = again && (again.querySelector(`[data-part="${spot[1]}"]`) || again.querySelector('[data-part="change"]'));
+    if (button) button.focus();
+  }
+  K.listen(renderKeepingFocus);
+  $('sc-search').setAttribute('aria-label', t('shortcuts.search'));
+  $('sc-search').addEventListener('input', () => { editing = null; renderShortcuts(); });
+  function askShortcuts(open) {
+    $('sc-confirm').hidden = !open;
+    (open ? $('sc-reset-no') : $('sc-reset')).focus();
+  }
+  $('sc-reset').addEventListener('click', () => { editing = null; renderShortcuts(); askShortcuts(true); });
+  $('sc-reset-no').addEventListener('click', () => askShortcuts(false));
+  $('sc-reset-yes').addEventListener('click', () => { change('shortcuts', {}); askShortcuts(false); });
+  renderShortcuts();
+
   // ---------- Archivos de idioma ----------
   const dialog = $('prefs-template');
   const behind = ['prefs-sections', 'main-area', 'prefs-footer'].map($);
@@ -578,6 +738,7 @@
     e.preventDefault();
     if (!dialog.hidden) closeTemplate();
     else if (!$('prefs-confirm').hidden) askReset(false);
+    else if (!$('sc-confirm').hidden) askShortcuts(false);
     else {
       // Un número tecleado sin confirmar se confirma antes de cerrar: `blur` dispara su `change`.
       const a = document.activeElement;

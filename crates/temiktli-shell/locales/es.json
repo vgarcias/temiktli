@@ -6,6 +6,20 @@
     "note": "Inventario de todo lo que la interfaz de Temiktli dice hoy en español. Marcadores: {nombre}. Plurales: clave_one / clave_other. Los saltos de línea de los diálogos van como \\n."
   },
   "shortcuts": {
+    "search": "Buscar una orden o una tecla",
+    "change": "Cambiar",
+    "reset": "Volver a la tecla de fábrica",
+    "reset_all": "Restablecer todos",
+    "reset_all_confirm": "¿Volver a poner todos los atajos de fábrica?",
+    "press": "Pulsa la combinación nueva. Esc: cancelar. Retroceso: dejarla sin atajo.",
+    "none": "Sin atajo",
+    "was": "(era {keys})",
+    "taken": "{keys} ya es de «{name}»",
+    "fixed_key": "{keys} es una tecla fija ({name}): elige otra",
+    "not_allowed": "{keys} no se puede usar: elige una combinación con Ctrl o Alt, o una tecla F",
+    "use_here": "Usarla aquí",
+    "fixed": "Fijas",
+    "empty": "Ningún atajo coincide",
     "close_tab": "Cerrar pestaña",
     "next_tab": "Pestaña siguiente",
     "prev_tab": "Pestaña anterior",
@@ -29,16 +43,16 @@
   },
 
   "keys": {
-    "save_all": "Ctrl+Alt+S",
-    "to_upper": "Ctrl+Mayús+U",
+    "home": "Inicio",
+    "end": "Fin",
+    "page_up": "RePág",
+    "page_down": "AvPág",
     "space": "Espacio",
     "ctrl": "Ctrl",
     "shift": "Mayús",
     "delete": "Supr",
     "enter": "Enter",
-    "esc": "Esc",
-    "save_as": "Ctrl+Mayús+S",
-    "prev_match": "Mayús+F3"
+    "esc": "Esc"
   },
 
   "toolbar": {
@@ -608,8 +622,8 @@
       "case": "Distinguir mayúsculas",
       "word": "Palabra completa",
       "regex": "Expresión regular",
-      "prev": "Anterior (Mayús+F3)",
-      "next": "Siguiente (F3)",
+      "prev": "Anterior",
+      "next": "Siguiente",
       "close": "Cerrar (Esc)",
       "replace_placeholder": "Reemplazar con",
       "replace": "Reemplazar",
@@ -732,6 +746,7 @@
     "title": "Preferencias",
     "cancel": "Cancelar",
     "sections": {
+      "shortcuts": "Atajos",
       "general": "General",
       "code": "Código",
       "css": "CSS",

@@ -437,23 +437,13 @@
   };
 
   document.addEventListener('keydown', (e) => {
+    // Los atajos (la regla y la tabla, `keymap.js`).
+    const order = window.__keys.match(e);
+    if (order !== null) { e.preventDefault(); if (order) send(order.msg); return; }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
-    // Ctrl+, abre la ventana Preferencias, desde cualquier vista.
-    if (mod && e.key === ',') { e.preventDefault(); send({ type: 'OpenPreferences' }); return; }
-    // Ctrl + `+`, `-` y `0`: el zoom del lienzo, desde cualquier vista (la regla, `zoom-key.js`).
-    const zoom = window.__zoomKey(e);
-    if (zoom !== null) { e.preventDefault(); send({ type: 'ZoomCanvas', step: zoom }); return; }
-    // Ctrl+Tab / Ctrl+Mayús+Tab recorren las pestañas; Ctrl+W cierra la activa.
-    if (mod && e.key === 'Tab') { e.preventDefault(); send({ type: 'CycleTab', step: e.shiftKey ? -1 : 1 }); return; }
-    if (mod && k === 'w') { e.preventDefault(); send({ type: 'CloseActiveTab' }); return; }
-    // Las teclas F de los paneles y órdenes (la regla, `fkeys.js`).
-    const fk = window.__fKey(e);
-    if (fk !== null) { e.preventDefault(); if (fk) send(fk); return; }
     let msg = null;
-    if (mod && k === 's') msg = e.altKey ? 'SaveAll' : e.shiftKey ? 'SaveAs' : 'Save';
-    else if (mod && k === 'o') msg = 'Open';
-    else if (mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
+    if (mod && k === 'z') msg = e.shiftKey ? 'Redo' : 'Undo';
     else if (mod && k === 'y') msg = 'Redo';
     if (msg) { e.preventDefault(); send({ type: msg }); }
   });
