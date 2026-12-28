@@ -1,0 +1,18 @@
+{
+  "field": {"light": "#fffdf7", "dark": "#0a1525"},
+  "text": {"light": "#1d1b16", "dark": "#f1ebda"},
+  "themes": {
+    "default": {
+      "light": {"tag": "#0968c6", "attr": "#8f4a06", "str": "#1f6b3a", "comment": "#566b5c", "doctype": "#7a2e9e", "ent": "#7a2e9e", "punct": "#6b6557", "prop": "#0b6577", "sel": "#a3261a", "num": "#a8400a", "at": "#7a2e9e", "fn": "#075f8f", "kw": "#7a2e9e", "server": "#a8266a"},
+      "dark": {"tag": "#7fb8f7", "attr": "#e5b45a", "str": "#9ed08a", "comment": "#8696b0", "doctype": "#c9a5f2", "ent": "#c9a5f2", "punct": "#9aa7bd", "prop": "#7fd0e6", "sel": "#ff9a8c", "num": "#f7a66b", "at": "#c9a5f2", "fn": "#7fd6c2", "kw": "#c9a5f2", "server": "#ff9ccf"}
+    },
+    "contrast": {
+      "light": {"tag": "#004994", "attr": "#773900", "str": "#13562b", "comment": "#475c4d", "doctype": "#712297", "ent": "#712297", "punct": "#5c5649", "prop": "#025161", "sel": "#93190d", "num": "#862d00", "at": "#712297", "fn": "#004e7a", "kw": "#712297", "server": "#8c1654"},
+      "dark": {"tag": "#a6cdf9", "attr": "#ebc47d", "str": "#a9d597", "comment": "#a3afc3", "doctype": "#d8bef6", "ent": "#d8bef6", "punct": "#a3afc3", "prop": "#8ad4e8", "sel": "#ffb8ae", "num": "#f9bc90", "at": "#d8bef6", "fn": "#86d8c5", "kw": "#d8bef6", "server": "#ffb2da"}
+    },
+    "soft": {
+      "light": {"tag": "#3d70a3", "attr": "#906235", "str": "#447756", "comment": "#6a766d", "doctype": "#885a9e", "ent": "#885a9e", "punct": "#77736b", "prop": "#367582", "sel": "#a5554d", "num": "#9c5d3c", "at": "#885a9e", "fn": "#387394", "kw": "#885a9e", "server": "#9f537b"},
+      "dark": {"tag": "#78a0cb", "attr": "#b59861", "str": "#82a574", "comment": "#788292", "doctype": "#ad91cd", "ent": "#ad91cd", "punct": "#788292", "prop": "#6aa5b5", "sel": "#d4887e", "num": "#c69069", "at": "#ad91cd", "fn": "#69a799", "kw": "#ad91cd", "server": "#d582ad"}
+    }
+  }
+}

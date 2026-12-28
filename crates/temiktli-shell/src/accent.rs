@@ -21,6 +21,12 @@ fn parse(hex: &str) -> Option<[f64; 3]> {
     Some([(n >> 16) & 255, (n >> 8) & 255, n & 255].map(|c| c as f64 / 255.0))
 }
 
+/// El contraste entre dos colores `#rrggbb`.
+#[cfg(test)]
+pub fn ratio(a: &str, b: &str) -> Option<f64> {
+    Some(contrast(parse(a)?, parse(b)?))
+}
+
 fn to_hex(rgb: [f64; 3]) -> String {
     let [r, g, b] = rgb.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u32);
     format!("#{r:02x}{g:02x}{b:02x}")
@@ -117,7 +123,7 @@ pub fn accent_colors(hex: &str) -> AccentColors {
     }
 }
 
-/// El JS que pone el tema y el acento en una vista: `data-theme` en `<html>` (con "system" se quita,
+/// El JS que pone el tema, el acento y los colores del código (`codecolors`) en una vista: `data-theme` en `<html>` (con "system" se quita,
 /// y manda el sistema) y, si hay acento, las cuatro variables que usa `theme.css`.
 pub fn theme_js(prefs: &Prefs) -> String {
     let theme = match prefs.ui_theme.as_str() {
@@ -133,7 +139,7 @@ pub fn theme_js(prefs: &Prefs) -> String {
         }
         None => "['accent-l','on-accent-l','accent-d','on-accent-d'].forEach(function(n){r.style.removeProperty('--'+n)});".to_string(),
     };
-    format!("(function(){{var r=document.documentElement;{theme}{accent}}})();")
+    format!("(function(){{var r=document.documentElement;{theme}{accent}{}}})();", crate::codecolors::css_js(prefs))
 }
 
 /// El acento que ve el lienzo: solo el color de la selección, el del tema claro (la página del usuario

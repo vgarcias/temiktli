@@ -333,6 +333,7 @@
     <div class="rule"></div>
     <button class="item" data-order="panel" id="panel-toggle" role="menuitemcheckbox" aria-checked="true"><span class="grow" data-i18n="menu.view.panel"></span></button>
     <button class="item" data-order="code_first" id="codefirst-toggle" role="menuitemcheckbox" aria-checked="false" data-i18n-title="menu.view.code_first_title"><span class="grow" data-i18n="menu.view.code_first"></span></button>
+    <button class="item" data-order="invisibles" id="invisibles-toggle" role="menuitemcheckbox" aria-checked="false" data-i18n-title="prefs.show_invisibles_title"><span class="grow" data-i18n="menu.view.invisibles"></span></button>
   </div>
   <div class="sublist" id="sub-viewport" hidden data-i18n-title="menu.view.viewport_title">
     <button class="item" data-value=""><span class="grow" data-i18n="menu.view.viewport_full"></span></button>
@@ -942,6 +943,9 @@
     send({ type: 'SetCodeFirst', on: !state.prefs.code_first });
   });
 
+  // Vista → Caracteres invisibles, igual.
+  $('invisibles-toggle').addEventListener('click', () => { close(); send({ type: 'TogglePref', name: 'show_invisibles' }); });
+
   function markChoices() {
     if (!state) return;
     const shown = !state.prefs || state.prefs.show_panel !== false;
@@ -950,6 +954,9 @@
     const first = !!(state.prefs && state.prefs.code_first);
     $('codefirst-toggle').classList.toggle('on', first);
     $('codefirst-toggle').setAttribute('aria-checked', String(first));
+    const invisibles = !!(state.prefs && state.prefs.show_invisibles);
+    $('invisibles-toggle').classList.toggle('on', invisibles);
+    $('invisibles-toggle').setAttribute('aria-checked', String(invisibles));
     const now = {
       viewport: state.viewport === null ? '' : String(state.viewport),
       layout: state.layout,

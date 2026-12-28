@@ -215,6 +215,7 @@
       "redo": "Rehacer"
     },
     "view": {
+      "invisibles": "Caracteres invisibles",
       "zoom": "Zoom",
       "zoom_title": "Acerca o aleja la página que se edita, sin cambiarla",
       "zoom_in": "Acercar",
@@ -528,6 +529,8 @@
       "delete": "Eliminar elemento"
     },
     "files": {
+      "insert_code": "Insertar en el código",
+      "insert_code_title": "Escribe en el cursor la etiqueta o la ruta de este archivo",
       "open_code": "Abrir en el código",
       "open_code_title": "Abre el archivo como texto en una pestaña de la vista de código",
       "locate": "Localizar el documento en el árbol",
@@ -721,6 +724,33 @@
   },
 
   "prefs": {
+    "kinds": {
+      "tag": "Etiquetas",
+      "attr": "Atributos",
+      "str": "Textos entre comillas",
+      "comment": "Comentarios",
+      "doctype": "Tipo de documento",
+      "ent": "Entidades",
+      "punct": "Signos",
+      "prop": "Propiedades CSS",
+      "sel": "Selectores",
+      "num": "Números",
+      "at": "Reglas @",
+      "fn": "Funciones",
+      "kw": "Palabras clave",
+      "server": "Bloques de servidor"
+    },
+    "show_invisibles": "Mostrar los caracteres invisibles",
+    "show_invisibles_title": "Espacios, tabulaciones y finales de línea. No cambia el archivo.",
+    "code_colors": "Colores del código",
+    "code_theme": "Tema de colores",
+    "code_theme_contrast": "Contraste alto",
+    "code_theme_soft": "Suave",
+    "code_side": "Cambiar los del tema",
+    "code_sample": "Muestra de código con estos colores",
+    "code_colors_reset": "Restablecer colores",
+    "code_color_reset": "Volver al color del tema",
+    "code_color_low": "Se lee mal sobre este fondo: contraste {ratio}, y conviene 4,5",
     "languages_open_failed": "No se pudo abrir la carpeta «{path}»: {error}",
     "ui_scale": "Escala de la interfaz",
     "ui_scale_title": "Hace más grande o más pequeña toda la interfaz",
@@ -1116,6 +1146,9 @@
   },
 
   "status": {
+    "file_cannot_insert": "⚠ No se puede insertar «{path}»: ya no está en la carpeta del sitio",
+    "paste_no_paragraph": "⚠ Dentro de una lista o de una tabla no puede ir un párrafo suelto: elige un elemento de fuera o edita el texto",
+    "text_pasted": "Texto pegado",
     "indent_failed": "No se pudo indentar: {what}",
     "minify_failed": "No se pudo reducir: {what}",
     "style_skipped": "El <style> de la línea {line} se dejó como estaba: {why}{more}",
@@ -1426,6 +1459,7 @@
   },
 
   "step": {
+    "paste_text": "Pegar texto",
     "indent_css": "Indentar CSS",
     "minify_css": "Reducir CSS",
     "indent_json": "Indentar JSON",

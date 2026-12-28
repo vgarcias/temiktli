@@ -208,6 +208,9 @@ pub enum FromWebview {
     Copy,
     /// Pega lo copiado justo después del elemento seleccionado.
     Paste,
+    /// Ctrl+V (o Ctrl+Mayús+V, `plain`) en la página, con el texto que hay en el portapapeles del sistema:
+    /// pega lo copiado en Temiktli o, si no hay nada o es `plain`, ese texto en párrafos.
+    PasteText { text: String, plain: bool },
     /// La barra de herramientas abre un menú desplegable (`insert`, `view`, `search` o
     /// `review`) bajo el botón cuyo borde izquierdo está en `x` (píxeles lógicos).
     OpenMenu { name: String, x: f64 },
@@ -272,7 +275,8 @@ pub enum FromWebview {
     ZoomCanvas { step: i32 },
     /// Vista → Código primero: el código va antes que el lienzo (arriba o a la izquierda).
     SetCodeFirst { on: bool },
-    /// La tecla de una casilla del menú Vista: la preferencia `name` (`code_first`) pasa a lo contrario.
+    /// La tecla de una casilla del menú Vista: la preferencia `name` (`code_first`, `show_invisibles`)
+    /// pasa a lo contrario.
     TogglePref { name: String },
     /// Preferencias → General: escribe `languages/<code>.json` con los textos del idioma activo,
     /// listo para traducir (no sobrescribe un archivo que exista).
@@ -336,6 +340,13 @@ pub enum FromWebview {
     AddStyleBlock,
     /// Inserta un `<video>` o `<audio>` con el archivo del sitio `path`.
     InsertMedia { path: String },
+    /// Se empieza a arrastrar del panel el archivo del sitio `path`; `None`: se ha soltado.
+    DragFile { path: Option<String> },
+    /// Archivos → Insertar en el código: el archivo `path`, en el cursor.
+    InsertFileAtCursor { path: String },
+    /// La vista de código pregunta qué escribir para el archivo `path` en `at` (UTF-16) de su pestaña
+    /// `tab`, que es un sitio `context` (`dropfile.js`).
+    FilePiece { path: String, context: String, at: usize, tab: String },
     /// Añade `<script src>` con el archivo del sitio `path` antes de `</body>`.
     AddScript { path: String },
     /// Convierte el documento en una plantilla `.dwt` (Rust pregunta dónde guardarla).

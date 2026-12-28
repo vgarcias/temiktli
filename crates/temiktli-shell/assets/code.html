@@ -27,7 +27,7 @@
 
   /* Columna de números de línea + editor */
   .body { display: flex; flex: 1; min-height: 0; background: var(--field); }
-  .mono, #hl, #src, #gn, #ga, #mk, #sp {
+  .mono, #hl, #src, #gn, #ga, #mk, #sp, #iv {
     /* Fuentes con nombre propio y la misma lista en el cuadro y en la capa de colores: con
        `ui-monospace` Chromium elegía una fuente distinta en cada una y el cursor se desfasaba. */
     font: var(--code-font, 13px)/var(--code-line, 20px) "Cascadia Mono", Consolas, "Courier New", monospace;
@@ -50,6 +50,9 @@
     background: var(--panel); color: var(--muted); font: 12px/14px system-ui, sans-serif;
   }
   #fm button:hover { border-color: var(--accent); color: var(--fg); }
+  /* Dónde caerá el archivo que se arrastra desde el panel. */
+  #dropmark { position: absolute; width: 2px; background: var(--accent); pointer-events: none; }
+  #dropmark[hidden] { display: none; }
   /* Sin números de línea la columna desaparece y el editor ocupa su sitio. */
   body.no-gutter .gutter { display: none; }
 
@@ -80,12 +83,22 @@
   /* Coincidencias de la búsqueda: una capa detrás del texto, con la misma geometría. */
   #mk { position: absolute; inset: 0; margin: 0; padding: 8px 10px; border: 0; overflow: hidden;
         pointer-events: none; color: transparent; }
-  #mkc, #spc { display: block; font: inherit; }
+  #mkc, #spc, #ivc { display: block; font: inherit; }
   /* Corrector: otra capa igual, solo con el subrayado ondulado. */
-  #sp { position: absolute; inset: 0; margin: 0; padding: 8px 10px; border: 0; overflow: hidden;
+  #sp, #iv { position: absolute; inset: 0; margin: 0; padding: 8px 10px; border: 0; overflow: hidden;
         pointer-events: none; color: transparent; }
   mark.sp { background: none; color: transparent; text-decoration: underline wavy var(--danger); text-underline-offset: 2px; }
-  body.wrap #sp { white-space: pre-wrap; overflow-wrap: break-word; right: var(--sbw, 0px); }
+  /* Caracteres invisibles: otra capa igual, con las marcas dibujadas detrás o encima de cada uno, sin
+     ocupar sitio. */
+  #iv i { font-style: normal; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  #iv .s { background: radial-gradient(circle, var(--off) 1px, transparent 1.6px) 0 0 / 1ch 100% repeat-x; }
+  #iv .t, #iv .n, #iv .z { position: relative; }
+  #iv .t::before, #iv .n::before { position: absolute; left: 0; top: 0; line-height: normal; color: var(--off); }
+  #iv .t::before { content: '→'; }
+  #iv .n::before { content: '¶'; }
+  #iv .x { background: color-mix(in srgb, var(--danger) 45%, transparent); border-radius: 2px; }
+  #iv .z::before { content: ''; position: absolute; left: -1px; top: 0; bottom: 0; width: 3px; background: var(--danger); border-radius: 1px; }
+  body.wrap #sp, body.wrap #iv { white-space: pre-wrap; overflow-wrap: break-word; right: var(--sbw, 0px); }
   #spm {
     position: fixed; z-index: 6; min-width: 170px; max-width: 340px; max-height: 80vh; overflow-y: auto; padding: 2px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 4px; box-shadow: var(--shadow);
@@ -186,9 +199,11 @@
   <div class="editor">
     <pre id="mk" aria-hidden="true"><code id="mkc"></code></pre>
     <pre id="sp" aria-hidden="true"><code id="spc"></code></pre>
+    <pre id="iv" aria-hidden="true"><code id="ivc"></code></pre>
     <pre id="hl" aria-hidden="true"><code id="hlc"></code></pre>
     <textarea id="src" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
     <div id="fm" aria-hidden="true"></div>
+    <div id="dropmark" aria-hidden="true" hidden></div>
     <span id="probe" class="mono"></span>
     <div id="mirror" class="mono" aria-hidden="true"></div>
     <div id="ac" role="listbox" hidden></div>
@@ -215,6 +230,12 @@
 /*CODEWIN_JS*/
 </script>
 <script>
+/*INVISIBLES_JS*/
+</script>
+<script>
+/*DROPFILE_JS*/
+</script>
+<script>
 /*SPELLWORDS_JS*/
 </script>
 <script>
@@ -224,6 +245,7 @@
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const $ = (id) => document.getElementById(id);
   const ta = $('src'), state = $('state'), hlc = $('hlc'), gn = $('gn'), gutter = $('gutter');
+  const ivc = $('ivc');
   const ac = $('ac'), probe = $('probe'), mkc = $('mkc'), mirror = $('mirror'), wrapBox = $('wrap'), ga = $('ga'), fm = $('fm');
   ta.setAttribute('aria-label', t('code.editor_label'));
   // Los botones de un solo signo (Aa, ↑, ×) y los campos se nombran con su descripción.
@@ -590,7 +612,7 @@
   function placeLayers() {
     // Lo pintado de un archivo largo empieza en su primera línea, no en la del texto.
     const x = -ta.scrollLeft, y = -ta.scrollTop, from = y + (win ? lineTop(win.first) : 0);
-    hlc.style.transform = mkc.style.transform = spc.style.transform = 'translate(' + x + 'px,' + from + 'px)';
+    hlc.style.transform = mkc.style.transform = spc.style.transform = ivc.style.transform = 'translate(' + x + 'px,' + from + 'px)';
     fm.style.transform = 'translate(' + x + 'px,' + y + 'px)';
     gn.style.transform = ga.style.transform = 'translateY(' + from + 'px)';
   }
@@ -972,7 +994,20 @@
     paintMarks();
     scrollSync();
   }
+  // Los caracteres invisibles de lo que se ve, si se pidió verlos.
+  function paintInvisibles() {
+    if (!P.show_invisibles) { if (ivc.firstChild) ivc.textContent = ''; return; }
+    let text = ta.value, folded = doc.folds.map((f) => f.at);
+    if (win) {
+      if (win.last < 0 || win.text !== text) return;
+      const a = win.at[win.first], b = win.at[win.last] + win.lines[win.last].length;
+      text = text.slice(a, b);
+      folded = folded.map((at) => at - a);
+    }
+    ivc.innerHTML = window.invisibles.html(text, new Set(folded)) + '\n';
+  }
   function paintMarks() {
+    paintInvisibles();
     paintSpell();
     // Las marcas son posiciones del texto entero: se pintan las que se ven.
     const shown = (list) => (doc.folds.length ? list.map((m) => ({ ...m, start: F.nearest(doc, m.start), end: F.nearest(doc, m.end) })) : list);
@@ -1762,6 +1797,96 @@
     },
   };
 
+  // ---------- Un archivo del panel, al código ----------
+  // El panel es otra vista: Rust dice qué archivo se arrastra (`fileDrag`). Al soltarlo se le pregunta qué
+  // escribir ahí, y contesta con `insertFile`, si no toca una parte bloqueada.
+  const dropmark = $('dropmark');
+  let fromPanel = null;      // la ruta del archivo que se arrastra
+  let asked = null;        // el texto y la pestaña por los que se ha preguntado
+
+  // La posición de `ta.value` más cercana a un punto de la ventana.
+  function posAt(clientX, clientY) {
+    const box = ta.getBoundingClientRect(), text = ta.value;
+    const x = clientX - box.left + ta.scrollLeft - PAD_L, y = Math.max(0, clientY - box.top + ta.scrollTop - PAD_T);
+    if (wrapOn && (mirrorValue !== text || mirrorWidth !== ta.clientWidth)) measure();
+    const lines = win && win.text === text ? win.lines : text.split('\n');
+    let n = Math.min(lines.length - 1, Math.floor(y / LINE_H));
+    if (wrapOn) for (n = lines.length - 1; n > 0 && tops[n] > y; n--);
+    let start = n;
+    for (let i = 0; i < n; i++) start += lines[i].length;
+    const line = lines[n];
+    if (!wrapOn) {
+      const w = charW();
+      let col = 0;
+      for (let i = 0; i < line.length; i++) {
+        const next = col + (line[i] === '\t' ? TAB - (col % TAB) : 1);
+        if (x < (col + next) / 2 * w) return start + i;
+        col = next;
+      }
+      return start + line.length;
+    }
+    const d = mirror.children[n], node = d && d.firstChild;
+    if (!node || !line) return start;
+    // La primera letra que queda después del punto: en su fila, a la derecha; o en una de más abajo.
+    const at = d.getBoundingClientRect(), px = at.left + x, py = at.top + y - (tops[n] || 0), r = document.createRange();
+    let a = 0, b = line.length;
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      r.setStart(node, mid); r.setEnd(node, mid + 1);
+      const c = r.getBoundingClientRect();
+      if (c.top > py || (c.bottom > py && (c.left + c.right) / 2 > px)) b = mid; else a = mid + 1;
+    }
+    return start + a;
+  }
+  // Ni en medio de un dibujo de dos unidades.
+  const whole16 = (text, p) => (/[\ud800-\udbff]/.test(text[p - 1] || '') && /[\udc00-\udfff]/.test(text[p] || '') ? p + 1 : p);
+
+  function askFile(path, at) {
+    flush();   // Rust contesta con lo último escrito
+    const spot = window.dropFile.place(whole, whole16(whole, at), mode);
+    asked = { text: whole, tab: textTab };
+    send({ type: 'FilePiece', path, context: spot.context, at: spot.at, tab: textTab });
+  }
+  function endDrag() { fromPanel = null; dropmark.hidden = true; }
+  ta.addEventListener('dragover', (e) => {
+    if (fromPanel === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const p = locate(posAt(e.clientX, e.clientY));
+    dropmark.style.left = p.x - ta.scrollLeft - 1 + 'px';
+    dropmark.style.top = PAD_T + p.y - ta.scrollTop + 'px';
+    dropmark.style.height = LINE_H + 'px';
+    dropmark.hidden = false;
+  });
+  ta.addEventListener('dragleave', () => { dropmark.hidden = true; });
+  ta.addEventListener('drop', (e) => {
+    if (fromPanel === null) return;
+    e.preventDefault();
+    const path = fromPanel, at = F.toFull(doc, posAt(e.clientX, e.clientY));
+    endDrag();
+    ta.focus();
+    askFile(path, at);
+  });
+  Object.assign(window.__code, {
+    fileDrag(path) { if (path === null) endDrag(); else fromPanel = path; },
+    // «Insertar en el código»: en el cursor, detrás de lo seleccionado.
+    fileAtCursor(path) { ta.focus(); askFile(path, fullSel()[1]); },
+    insertFile({ text, at, name }) {
+      if (!asked || asked.text !== whole || asked.tab !== textTab) return;   // ya no es lo de antes
+      asked = null;
+      hidePopup();
+      setDoc(F.opened(F.reveal(doc, at), at, at, text));
+      suppress = true;
+      selectFull(at, at);
+      insert(text);
+      suppress = false;
+      selectFull(at + text.length, at + text.length);
+      bringIntoView(ta.selectionStart);
+      flush();
+      send({ type: 'PieceInserted', name });
+    },
+  });
+
   // Aplica las preferencias. Solo se rehace la maqueta si cambió algo que la afecta (Rust las manda
   // enteras con cada cambio, también los de otras secciones y el tema).
   function applyPrefs(p) {
@@ -1789,6 +1914,8 @@
     }
     if (!P.hints) hidePopup();
     updatePair();
+    paintInvisibles();
+    placeLayers();
     if (spellOn()) spellSoon();
     else { spellMarks = []; hideSpellMenu(); paintSpell(); }
   }

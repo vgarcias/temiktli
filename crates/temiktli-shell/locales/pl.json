@@ -215,6 +215,7 @@
       "redo": "Ponów"
     },
     "view": {
+      "invisibles": "Znaki niewidoczne",
       "zoom": "Powiększenie",
       "zoom_title": "Powiększa lub pomniejsza edytowaną stronę, nie zmieniając jej",
       "zoom_in": "Powiększ",
@@ -534,6 +535,8 @@
       "delete": "Usuń element"
     },
     "files": {
+      "insert_code": "Wstaw do kodu",
+      "insert_code_title": "Wpisuje przy kursorze znacznik lub ścieżkę tego pliku",
       "open_code": "Otwórz w kodzie",
       "open_code_title": "Otwiera plik jako tekst na karcie widoku kodu",
       "locate": "Pokaż dokument w drzewie plików",
@@ -738,6 +741,33 @@
   },
 
   "prefs": {
+    "kinds": {
+      "tag": "Znaczniki",
+      "attr": "Atrybuty",
+      "str": "Teksty w cudzysłowie",
+      "comment": "Komentarze",
+      "doctype": "Typ dokumentu",
+      "ent": "Encje",
+      "punct": "Znaki",
+      "prop": "Właściwości CSS",
+      "sel": "Selektory",
+      "num": "Liczby",
+      "at": "Reguły @",
+      "fn": "Funkcje",
+      "kw": "Słowa kluczowe",
+      "server": "Bloki serwera"
+    },
+    "show_invisibles": "Pokazuj znaki niewidoczne",
+    "show_invisibles_title": "Spacje, tabulatory i końce wierszy. Plik się nie zmienia.",
+    "code_colors": "Kolory kodu",
+    "code_theme": "Motyw kolorów",
+    "code_theme_contrast": "Wysoki kontrast",
+    "code_theme_soft": "Łagodny",
+    "code_side": "Zmień kolory motywu",
+    "code_sample": "Przykład kodu w tych kolorach",
+    "code_colors_reset": "Przywróć kolory",
+    "code_color_reset": "Przywróć kolor motywu",
+    "code_color_low": "Słabo czytelny na tym tle: kontrast {ratio}, zalecane 4,5",
     "languages_open_failed": "Nie można otworzyć folderu „{path}”: {error}",
     "ui_scale": "Skala interfejsu",
     "ui_scale_title": "Powiększa lub zmniejsza cały interfejs",
@@ -1133,6 +1163,9 @@
   },
 
   "status": {
+    "file_cannot_insert": "⚠ Nie można wstawić „{path}”: nie ma go już w folderze witryny",
+    "paste_no_paragraph": "⚠ Luźny akapit nie może być bezpośrednio na liście ani w tabeli: wybierz element poza nią lub edytuj tekst",
+    "text_pasted": "Wklejono tekst",
     "indent_failed": "Nie udało się wciąć: {what}",
     "minify_failed": "Nie udało się zmniejszyć: {what}",
     "style_skipped": "<style> w wierszu {line} zostawiono bez zmian: {why}{more}",
@@ -1444,6 +1477,7 @@
   },
 
   "step": {
+    "paste_text": "Wklejenie tekstu",
     "indent_css": "Wcięcia CSS",
     "minify_css": "Zmniejszenie CSS",
     "indent_json": "Wcięcia JSON",

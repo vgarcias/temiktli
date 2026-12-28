@@ -322,6 +322,7 @@
 <!-- Un solo menú contextual: `data-menu` dice si la orden es de la lista de archivos o del árbol DOM. -->
 <div id="ctx" role="menu" hidden>
   <button id="ctx-open" role="menuitem" data-menu="files" data-i18n-title="panel.files.open_code_title"><span data-i18n="panel.files.open_code"></span></button>
+  <button id="ctx-insert" role="menuitem" data-menu="files" data-i18n-title="panel.files.insert_code_title"><span data-i18n="panel.files.insert_code"></span></button>
   <button id="ctx-link" role="menuitem" data-menu="files" data-i18n-title="panel.files.link_title"><span data-i18n="panel.files.link"></span></button>
   <button id="ctx-rename" role="menuitem" data-menu="files" data-i18n-title="panel.files.rename_title"><span data-i18n="panel.files.rename"></span><span class="key">F2</span></button>
   <button id="ctx-delete" role="menuitem" data-menu="files" data-i18n-title="panel.files.delete_title"><span data-i18n="panel.files.delete"></span><span class="key" data-i18n="keys.delete"></span></button>
@@ -635,6 +636,7 @@
         selectRow(f.path);
         showMenu(e.clientX, e.clientY, f.path);
       });
+      if (!f.is_dir) dragsFile(row, f.path);
       if (f.is_dir) {
         const open = !collapsed.has(f.path);
         row.setAttribute('aria-expanded', String(open));
@@ -770,6 +772,18 @@
       ctx.style.top = Math.max(2, Math.min(y, window.innerHeight - ctx.offsetHeight - 4)) + 'px';
     };
   }
+  // Un archivo del sitio que se puede arrastrar hasta la vista de código, que está en otra vista: Rust le
+  // dice cuál es. El texto que viaja es solo su ruta.
+  function dragsFile(row, path) {
+    row.draggable = true;
+    row.addEventListener('dragstart', (e) => {
+      e.dataTransfer.effectAllowed = 'copy';
+      e.dataTransfer.setData('text/plain', path);
+      send({ type: 'DragFile', path });
+    });
+    row.addEventListener('dragend', () => send({ type: 'DragFile', path: null }));
+  }
+
   // La primera orden que se puede usar (para abrir el menú con el teclado).
   const firstMenuItem = () => ctx.querySelector('button:not([hidden]):not(:disabled)');
   function showMenu(x, y, path) {
@@ -777,6 +791,7 @@
     ctxPath = path;
     const entry = files.find((f) => f.path === path);
     $('ctx-open').hidden = !(entry && entry.tab);
+    $('ctx-insert').hidden = !entry || entry.is_dir;
     $('ctx-link').hidden = ext(path) !== 'css';
     place();
   }
@@ -790,6 +805,7 @@
     } else if (e.key === 'Escape') { e.preventDefault(); const back = ctxBack; hideMenu(); back(); }
   });
   $('ctx-open').addEventListener('click', () => { const p = ctxPath; hideMenu(); send({ type: 'OpenCss', path: p }); focusRow(); });
+  $('ctx-insert').addEventListener('click', () => { const p = ctxPath; hideMenu(); send({ type: 'InsertFileAtCursor', path: p }); });
   $('ctx-rename').addEventListener('click', () => { const p = ctxPath; hideMenu(); startRename(p); });
   $('ctx-delete').addEventListener('click', () => { const p = ctxPath; hideMenu(); deletePath(p); });
   $('ctx-link').addEventListener('click', () => { const p = ctxPath; hideMenu(); send({ type: 'LinkCss', path: p }); focusRow(); });
@@ -1659,6 +1675,8 @@
     styles: ['LinkCss', 'panel.files.link_title'],
     library: ['InsertLibraryItem', 'panel.assets.library_title'],
   };
+  // Los que son archivos del sitio y se pueden llevar al código.
+  const ASSET_FILES = ['images', 'media', 'scripts', 'styles', 'fonts'];
   let assets = null;
   let assetTab = recall('tk-assets-tab', 'images');
   if (!ASSET_TABS.includes(assetTab)) assetTab = 'images';
@@ -1698,6 +1716,7 @@
         row.append(sw);
       }
       row.append(el('span', { className: 'grow', textContent: v }));
+      if (ASSET_FILES.includes(assetTab) && !/^([a-z][a-z\d+.-]*:|\/\/)/i.test(v)) dragsFile(row, v);
       row.addEventListener('click', () => (action ? send({ type: action[0], path: v }) : copyText(v)));
       list.append(row);
     }

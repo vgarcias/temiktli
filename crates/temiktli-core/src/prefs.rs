@@ -11,6 +11,30 @@ use std::collections::BTreeMap;
 /// Las secciones del panel, en su orden; `Prefs::hidden_sections` es un subconjunto.
 pub const SECTIONS: [&str; 7] = ["props", "dom", "styles", "insert", "assets", "files", "history"];
 
+/// Lo que se colorea en el código, cada cosa con su color.
+pub const CODE_KINDS: [&str; 14] =
+    ["tag", "attr", "str", "comment", "doctype", "ent", "punct", "prop", "sel", "num", "at", "fn", "kw", "server"];
+/// Los temas de colores del código; el primero es el de fábrica.
+pub const CODE_THEMES: [&str; 3] = ["default", "contrast", "soft"];
+
+/// Los colores del código cambiados a mano: clase (`CODE_KINDS`) → `#rrggbb`, para cada tema de la
+/// aplicación. Solo los que se cambiaron.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct CodeColors {
+    pub light: BTreeMap<String, String>,
+    pub dark: BTreeMap<String, String>,
+}
+
+impl CodeColors {
+    fn from_value(v: &Value) -> CodeColors {
+        let side = |name: &str| {
+            let of = |k: &&str| Some((k.to_string(), v.get(name)?.get(*k)?.as_str().filter(|c| is_hex_color(c))?.to_string()));
+            CODE_KINDS.iter().filter_map(of).collect()
+        };
+        CodeColors { light: side("light"), dark: side("dark") }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Prefs {
     /// `"system"`, `"light"` o `"dark"`: el tema de la aplicación (no el de la página del usuario).
@@ -60,6 +84,11 @@ pub struct Prefs {
     pub code_first: bool,
     /// Los atajos que no son los de fábrica: orden → combinación (`""`: sin atajo). Ver `shortcuts`.
     pub shortcuts: BTreeMap<String, String>,
+    /// Uno de `CODE_THEMES`.
+    pub code_theme: String,
+    pub code_colors: CodeColors,
+    /// Ver los espacios, las tabulaciones y los finales de línea del código.
+    pub show_invisibles: bool,
 }
 
 impl Default for Prefs {
@@ -97,6 +126,9 @@ impl Default for Prefs {
             canvas_zoom: 100,
             code_first: false,
             shortcuts: BTreeMap::new(),
+            code_theme: "default".into(),
+            code_colors: CodeColors::default(),
+            show_invisibles: false,
         }
     }
 }
@@ -195,6 +227,9 @@ impl Prefs {
             canvas_zoom: percent(v, "canvas_zoom", 50..=150, d.canvas_zoom),
             code_first: boolean(v, "code_first", d.code_first),
             shortcuts: v.get("shortcuts").map(crate::shortcuts::sanitize).unwrap_or_default(),
+            code_theme: choice(v, "code_theme", &CODE_THEMES, &d.code_theme),
+            code_colors: v.get("code_colors").map(CodeColors::from_value).unwrap_or_default(),
+            show_invisibles: boolean(v, "show_invisibles", d.show_invisibles),
         }
     }
 
@@ -373,5 +408,18 @@ mod tests {
         assert_eq!(Prefs::from_value(&json!({"accent": "#12345"})).accent, None);
         assert_eq!(Prefs::from_value(&json!({"accent": "#12345g"})).accent, None);
         assert_eq!(Prefs::from_value(&json!({"new_file_eol": "xx"})).new_file_eol, None);
+    }
+
+    #[test]
+    fn bad_colors_are_ignored_alone() {
+        let p = Prefs::from_value(&serde_json::json!({
+            "code_theme": "soft",
+            "code_colors": { "light": { "tag": "#112233", "attr": "rojo", "otro": "#112233", "str": 5 }, "dark": [] },
+        }));
+        assert_eq!(p.code_theme, "soft");
+        assert_eq!(p.code_colors.light, BTreeMap::from([("tag".to_string(), "#112233".to_string())]));
+        assert!(p.code_colors.dark.is_empty());
+        let p = Prefs::from_value(&serde_json::json!({ "code_theme": "neon", "code_colors": 3, "wrap": true }));
+        assert_eq!((p.code_theme.as_str(), &p.code_colors, p.wrap), ("default", &CodeColors::default(), Some(true)));
     }
 }

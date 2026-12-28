@@ -790,6 +790,23 @@
     send({ type: 'ZoomCanvas', step: e.deltaY < 0 ? 1 : -1 });
   }, { passive: false, capture: true });
 
+  // Ctrl+V sobre un elemento: el texto del sistema solo se puede leer en el `paste` que viene detrás de la
+  // tecla, y se manda con ella para que Rust elija. Si no llega (no hay nada que leer), va sin texto.
+  let pasting = null;
+  function paste(text) {
+    if (!pasting) return;
+    const { plain, timer } = pasting;
+    pasting = null;
+    clearTimeout(timer);
+    send({ type: 'PasteText', text, plain });
+  }
+  document.addEventListener('paste', (e) => {
+    if (!pasting) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    paste((e.clipboardData && e.clipboardData.getData('text/plain')) || '');
+  }, true);
+
   document.addEventListener('keydown', (e) => {
     if (drag && e.key === 'Escape') { e.preventDefault(); finishDrag(false); return; } // cancelar
     // Los atajos valen también mientras se edita un texto: antes llega lo escrito (Ctrl+S lo guarda y F5
@@ -847,7 +864,10 @@
     else if (mod && k === 'y') msg = 'Redo';
     // Copiar y pegar elementos; si hay texto seleccionado en la página, Ctrl+C sigue siendo el nativo.
     else if (mod && k === 'c' && getSelection().toString() === '') msg = 'Copy';
-    else if (mod && k === 'v') msg = 'Paste';
+    else if (mod && k === 'v') {
+      if (!e.repeat && !pasting) pasting = { plain: e.shiftKey, timer: setTimeout(() => paste(''), 200) };
+      return;
+    }
     else if (e.key === 'Delete' || e.key === 'Backspace') msg = 'Delete';
     if (msg) { e.preventDefault(); send({ type: msg }); }
   }, true);

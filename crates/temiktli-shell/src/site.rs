@@ -269,7 +269,7 @@ pub fn file_key(p: &Path) -> PathBuf {
     if cfg!(windows) { PathBuf::from(key.to_string_lossy().to_lowercase()) } else { key }
 }
 
-fn escape_attr(v: &str) -> String {
+pub(crate) fn escape_attr(v: &str) -> String {
     v.replace('&', "&amp;").replace('"', "&quot;")
 }
 

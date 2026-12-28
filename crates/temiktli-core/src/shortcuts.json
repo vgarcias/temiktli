@@ -39,6 +39,7 @@
     { "id": "layout_code", "scope": "general", "key": "", "in": "menu.view.layout", "label": "menu.view.layout_code", "msg": { "type": "SetLayout", "layout": "code" } },
     { "id": "layout_canvas", "scope": "general", "key": "", "in": "menu.view.layout", "label": "menu.view.layout_canvas", "msg": { "type": "SetLayout", "layout": "canvas" } },
     { "id": "code_first", "scope": "general", "key": "", "label": "menu.view.code_first", "msg": { "type": "TogglePref", "name": "code_first" } },
+    { "id": "invisibles", "scope": "general", "key": "", "label": "menu.view.invisibles", "msg": { "type": "TogglePref", "name": "show_invisibles" } },
     { "id": "theme_system", "scope": "general", "key": "", "in": "menu.view.theme", "label": "menu.view.theme_system", "msg": { "type": "SetTheme", "theme": "system" } },
     { "id": "theme_light", "scope": "general", "key": "", "in": "menu.view.theme", "label": "menu.view.theme_light", "msg": { "type": "SetTheme", "theme": "light" } },
     { "id": "theme_dark", "scope": "general", "key": "", "in": "menu.view.theme", "label": "menu.view.theme_dark", "msg": { "type": "SetTheme", "theme": "dark" } },

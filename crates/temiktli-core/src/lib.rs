@@ -13,6 +13,7 @@ pub mod i18n;
 pub mod library;
 mod lint;
 pub mod markers;
+pub mod plaintext;
 pub mod prefs;
 mod pretty;
 mod protocol;

@@ -215,6 +215,7 @@
       "redo": "Wiederholen"
     },
     "view": {
+      "invisibles": "Unsichtbare Zeichen",
       "zoom": "Zoom",
       "zoom_title": "Vergrößert oder verkleinert die bearbeitete Seite, ohne sie zu ändern",
       "zoom_in": "Vergrößern",
@@ -528,6 +529,8 @@
       "delete": "Element löschen"
     },
     "files": {
+      "insert_code": "In den Code einfügen",
+      "insert_code_title": "Schreibt Tag oder Pfad dieser Datei an der Einfügemarke",
       "open_code": "Im Code öffnen",
       "open_code_title": "Öffnet die Datei als Text in einem Tab der Codeansicht",
       "locate": "Dokument in der Dateiliste anzeigen",
@@ -721,6 +724,33 @@
   },
 
   "prefs": {
+    "kinds": {
+      "tag": "Tags",
+      "attr": "Attribute",
+      "str": "Text in Anführungszeichen",
+      "comment": "Kommentare",
+      "doctype": "Dokumenttyp",
+      "ent": "Entitäten",
+      "punct": "Satzzeichen",
+      "prop": "CSS-Eigenschaften",
+      "sel": "Selektoren",
+      "num": "Zahlen",
+      "at": "@-Regeln",
+      "fn": "Funktionen",
+      "kw": "Schlüsselwörter",
+      "server": "Serverblöcke"
+    },
+    "show_invisibles": "Unsichtbare Zeichen anzeigen",
+    "show_invisibles_title": "Leerzeichen, Tabulatoren und Zeilenenden. Die Datei ändert sich nicht.",
+    "code_colors": "Code-Farben",
+    "code_theme": "Farbschema",
+    "code_theme_contrast": "Hoher Kontrast",
+    "code_theme_soft": "Sanft",
+    "code_side": "Farben ändern für das Design",
+    "code_sample": "Codebeispiel in diesen Farben",
+    "code_colors_reset": "Farben zurücksetzen",
+    "code_color_reset": "Farbe des Schemas wiederherstellen",
+    "code_color_low": "Auf diesem Hintergrund schlecht lesbar: Kontrast {ratio}, empfohlen 4,5",
     "languages_open_failed": "Der Ordner „{path}“ konnte nicht geöffnet werden: {error}",
     "ui_scale": "Skalierung der Oberfläche",
     "ui_scale_title": "Vergrößert oder verkleinert die gesamte Oberfläche",
@@ -1116,6 +1146,9 @@
   },
 
   "status": {
+    "file_cannot_insert": "⚠ „{path}“ kann nicht eingefügt werden: Die Datei liegt nicht mehr im Site-Ordner",
+    "paste_no_paragraph": "⚠ In einer Liste oder Tabelle kann kein loser Absatz stehen: Wähle ein Element außerhalb oder bearbeite den Text",
+    "text_pasted": "Text eingefügt",
     "indent_failed": "Einrücken nicht möglich: {what}",
     "minify_failed": "Verkleinern nicht möglich: {what}",
     "style_skipped": "Das <style> in Zeile {line} blieb unverändert: {why}{more}",
@@ -1426,6 +1459,7 @@
   },
 
   "step": {
+    "paste_text": "Text einfügen",
     "indent_css": "CSS einrücken",
     "minify_css": "CSS verkleinern",
     "indent_json": "JSON einrücken",

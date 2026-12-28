@@ -60,6 +60,16 @@
                      color: var(--warn); font-weight: 600; }
   #accent-adjusted { color: var(--muted); font-size: 12px; }
 
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  fieldset:disabled { opacity: .5; }
+  .colors { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; padding: 8px 0; align-items: start; }
+  .color { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+  .color label { flex: 1; min-width: 0; }
+  .color .btn { padding: 0 8px; }
+  .color .hint { color: var(--warn); }
+  #color-sample { margin: 0; padding: 10px; border: 1px solid var(--line-ctl); border-radius: var(--radius);
+                  font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; position: sticky; top: 0; }
+
   .sc-top { display: flex; gap: 8px; margin-bottom: 4px; }
   .sc-top input { flex: 1; min-width: 0; background: var(--field); border: 1px solid var(--line-ctl); border-radius: var(--radius); height: 26px; padding: 0 8px; }
   .sc-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; font-weight: 600; }
@@ -209,6 +219,10 @@
       <div class="ctl"><input type="checkbox" id="p-coloring" data-pref="coloring"></div>
     </div>
     <div class="row">
+      <label for="p-show_invisibles"><span data-i18n="prefs.show_invisibles"></span><span class="hint" data-i18n="prefs.show_invisibles_title"></span></label>
+      <div class="ctl"><input type="checkbox" id="p-show_invisibles" data-pref="show_invisibles"></div>
+    </div>
+    <div class="row">
       <label for="p-match_tags" data-i18n="prefs.match_tags"></label>
       <div class="ctl"><input type="checkbox" id="p-match_tags" data-pref="match_tags"></div>
     </div>
@@ -238,6 +252,34 @@
       <label for="p-abbreviations" data-i18n="prefs.abbreviations"></label>
       <div class="ctl"><input type="checkbox" id="p-abbreviations" data-pref="abbreviations"></div>
     </div>
+    <!-- Los colores del código: un tema y, sobre él, los cambiados uno a uno para el claro y el oscuro. -->
+    <h3 id="l-colors" data-i18n="prefs.code_colors"></h3>
+    <fieldset id="colors" aria-labelledby="l-colors">
+      <div class="row">
+        <label for="p-code_theme" data-i18n="prefs.code_theme"></label>
+        <div class="ctl">
+          <select id="p-code_theme" data-pref="code_theme">
+            <option value="default">Temiktli</option>
+            <option value="contrast" data-i18n="prefs.code_theme_contrast"></option>
+            <option value="soft" data-i18n="prefs.code_theme_soft"></option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <span class="label" id="l-side" data-i18n="prefs.code_side"></span>
+        <div class="ctl">
+          <div class="seg" role="radiogroup" aria-labelledby="l-side" id="color-side">
+            <button type="button" role="radio" data-value="light" data-i18n="prefs.theme_light"></button>
+            <button type="button" role="radio" data-value="dark" data-i18n="prefs.theme_dark"></button>
+          </div>
+        </div>
+      </div>
+      <div class="colors">
+        <div id="color-rows"></div>
+        <pre id="color-sample" role="img"></pre>
+      </div>
+      <div class="row"><span class="label"></span><div class="ctl"><button type="button" class="btn" id="colors-reset" data-i18n="prefs.code_colors_reset"></button></div></div>
+    </fieldset>
   </section>
 
   <section role="tabpanel" id="sec-css" aria-labelledby="tab-css" hidden>
@@ -366,6 +408,7 @@
   window.__i18n.apply(document);
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const $ = (id) => document.getElementById(id);
+  const node = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
   // De los atajos (la regla, `keymap.js`), aquí solo vale el zoom del lienzo: los demás actúan sobre la
   // página, que está en otra ventana. Ninguno llega al navegador interno.
@@ -512,6 +555,7 @@
       else input.value = v;
     });
     $('accent-reset').disabled = !current.accent;
+    renderColors();
     // Si el acento se corrigió para que se lea en un tema, se dice con qué dos colores se usa.
     const note = $('accent-adjusted');
     note.hidden = !(current.accent && accentColors);
@@ -556,6 +600,86 @@
   $('prefs-reset-no').addEventListener('click', () => askReset(false));
   $('prefs-reset-yes').addEventListener('click', () => { send({ type: 'ResetPrefs' }); askReset(false); });
 
+  // ---------- Colores del código ----------
+  // `code_base` (de Rust) es el tema elegido; encima van los de `code_colors`, solo los cambiados.
+  const PALETTE = /*CODE_THEMES*/null;
+  const KINDS = Object.keys(PALETTE.themes.default.light);
+  let base = PALETTE.themes.default;
+  const seen = document.documentElement.dataset.theme;
+  let side = seen || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  // El contraste de WCAG entre dos `#rrggbb`.
+  const luminance = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const own = () => ((current && current.code_colors) || {})[side] || {};
+
+  // La muestra: cada trozo con su clase de color (vacía: texto normal).
+  const SAMPLE = [['doctype', '<!DOCTYPE html>'], ['', '\n'], ['comment', '<!-- cabecera -->'], ['', '\n'], ['punct', '<'], ['tag', 'p'], ['', ' '],
+    ['attr', 'class'], ['punct', '='], ['str', '"nota"'], ['punct', '>'], ['', 'Hola'], ['ent', '&nbsp;'], ['punct', '</'], ['tag', 'p'], ['punct', '>'], ['', '\n\n'],
+    ['at', '@media'], ['', ' print '], ['punct', '{'], ['', '\n  '], ['sel', '.nota'], ['', ' '], ['punct', '{'], ['', ' '], ['prop', 'margin'], ['punct', ':'], ['', ' '],
+    ['num', '12px'], ['punct', ';'], ['', ' '], ['punct', '}'], ['', '\n'], ['punct', '}'], ['', '\n\n'], ['kw', 'const'], ['', ' x = '], ['fn', 'sumar'], ['punct', '('], ['num', '2'], ['punct', ');'],
+    ['', '\n'], ['server', '<% titulo %>']];
+
+  function setColor(kind, value) {
+    const all = Object.assign({ light: {}, dark: {} }, current && current.code_colors);
+    const mine = Object.assign({}, all[side]);
+    if (!value || value === base[side][kind]) delete mine[kind]; else mine[kind] = value;
+    all[side] = mine;
+    change('code_colors', all);
+    renderColors();
+  }
+  const colorRows = KINDS.map((kind) => {
+    const input = node('input', { type: 'color', id: 'color-' + kind });
+    input.addEventListener('change', () => setColor(kind, input.value));
+    const label = node('label', { htmlFor: input.id }, t('prefs.kinds.' + kind));
+    const note = node('span', { className: 'hint' });
+    label.append(note);
+    const back = node('button', { type: 'button', className: 'btn', textContent: '↺', title: t('prefs.code_color_reset') });
+    back.setAttribute('aria-label', t('prefs.code_color_reset') + ': ' + t('prefs.kinds.' + kind));
+    back.addEventListener('click', () => { setColor(kind, null); input.focus(); });
+    $('color-rows').append(node('div', { className: 'color' }, label, back, input));
+    return { kind, input, note, back };
+  });
+  const sideButtons = Array.from(document.querySelectorAll('#color-side [role="radio"]'));
+  sideButtons.forEach((b) => b.addEventListener('click', () => { side = b.dataset.value; renderColors(); }));
+  $('color-side').addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const other = sideButtons.find((b) => b !== document.activeElement);
+    other.focus();
+    other.click();
+  });
+  $('colors-reset').addEventListener('click', () => { change('code_colors', { light: {}, dark: {} }); renderColors(); $('p-code_theme').focus(); });
+
+  $('color-sample').setAttribute('aria-label', t('prefs.code_sample'));
+
+  function renderColors() {
+    const mine = own(), field = PALETTE.field[side];
+    $('colors').disabled = !!current && !current.coloring;
+    sideButtons.forEach((b) => { const on = b.dataset.value === side; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+    const now = (kind) => mine[kind] || base[side][kind];
+    colorRows.forEach(({ kind, input, note, back }) => {
+      input.value = now(kind);
+      back.hidden = !mine[kind];
+      const c = contrast(now(kind), field);
+      note.hidden = c >= 4.5;
+      note.textContent = note.hidden ? '' : t('prefs.code_color_low', { ratio: c.toLocaleString(window.__i18n.language, { maximumFractionDigits: 1 }) });
+    });
+    const all = (current && current.code_colors) || {};
+    $('colors-reset').disabled = !['light', 'dark'].some((s) => Object.keys(all[s] || {}).length);
+    const box = $('color-sample');
+    box.style.background = field;
+    box.style.color = PALETTE.text[side];
+    box.replaceChildren(...SAMPLE.map(([kind, text]) => {
+      const s = node('span', { textContent: text });
+      if (kind) s.style.color = now(kind);
+      if (kind === 'comment') s.style.fontStyle = 'italic';
+      return s;
+    }));
+  }
+  renderColors();
+
   // ---------- Atajos ----------
   // La lista sale de la tabla que comparten todas las vistas (`K.table`) y enseña la tecla que cada orden
   // tiene ahora. `editing` es la fila en marcha: esperando una tecla, con un aviso (`note`) o preguntando
@@ -563,7 +687,6 @@
   let editing = null;
   const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const byId = (id) => K.table.orders.find((o) => o.id === id);
-  const node = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
   function shortcutRow(o) {
     const now = K.key(o.id), factory = K.factory(o.id), name = K.label(o, t, true);
@@ -757,6 +880,7 @@
       if (data.prefs) current = data.prefs;
       if (typeof data.language === 'string') language = data.language;
       accentColors = data.accent_colors || null;
+      if (data.code_base) base = data.code_base;
       dictionaries(data.spell);
       $('prefs-nostorage').hidden = data.storage !== false;
       // Sin carpeta de datos no hay idiomas de archivo: los botones se apagan y se dice por qué.

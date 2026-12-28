@@ -49,11 +49,12 @@
   --shadow: 0 6px 18px rgba(49, 40, 16, .18);
   --radius: 4px;
 
-  /* Sintaxis (sobre --field) */
-  --c-tag: var(--accent-l, #0968c6); --c-attr: #8f4a06; --c-str: #1f6b3a; --c-comment: #566b5c;
-  --c-doctype: #7a2e9e; --c-ent: #7a2e9e; --c-punct: #6b6557; --c-prop: #0b6577;
-  --c-sel: #a3261a; --c-num: #a8400a; --c-at: #7a2e9e; --c-fn: #075f8f; --c-kw: #7a2e9e;
-  --c-server: #a8266a;   /* bloques de servidor <% … %> */
+  /* Sintaxis (sobre --field). `--cl-…` y `--cd-…` son los elegidos en Preferencias para el tema claro y
+     el oscuro (`codecolors.rs`); los de serie están también en `code-themes.json`. */
+  --c-tag: var(--cl-tag, var(--accent-l, #0968c6)); --c-attr: var(--cl-attr, #8f4a06); --c-str: var(--cl-str, #1f6b3a); --c-comment: var(--cl-comment, #566b5c);
+  --c-doctype: var(--cl-doctype, #7a2e9e); --c-ent: var(--cl-ent, #7a2e9e); --c-punct: var(--cl-punct, #6b6557); --c-prop: var(--cl-prop, #0b6577);
+  --c-sel: var(--cl-sel, #a3261a); --c-num: var(--cl-num, #a8400a); --c-at: var(--cl-at, #7a2e9e); --c-fn: var(--cl-fn, #075f8f); --c-kw: var(--cl-kw, #7a2e9e);
+  --c-server: var(--cl-server, #a8266a);   /* bloques de servidor <% … %> */
 }
 /* Oscuro: el del sistema (salvo que la aplicación fuerce el claro) o el forzado en Preferencias. Las
    dos copias llevan lo mismo. */
@@ -85,10 +86,10 @@
 
     --shadow: 0 6px 18px rgba(0, 0, 0, .45);
 
-    --c-tag: var(--accent-d, #7fb8f7); --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
-    --c-doctype: #c9a5f2; --c-ent: #c9a5f2; --c-punct: #9aa7bd; --c-prop: #7fd0e6;
-    --c-sel: #ff9a8c; --c-num: #f7a66b; --c-at: #c9a5f2; --c-fn: #7fd6c2; --c-kw: #c9a5f2;
-    --c-server: #ff9ccf;
+    --c-tag: var(--cd-tag, var(--accent-d, #7fb8f7)); --c-attr: var(--cd-attr, #e5b45a); --c-str: var(--cd-str, #9ed08a); --c-comment: var(--cd-comment, #8696b0);
+    --c-doctype: var(--cd-doctype, #c9a5f2); --c-ent: var(--cd-ent, #c9a5f2); --c-punct: var(--cd-punct, #9aa7bd); --c-prop: var(--cd-prop, #7fd0e6);
+    --c-sel: var(--cd-sel, #ff9a8c); --c-num: var(--cd-num, #f7a66b); --c-at: var(--cd-at, #c9a5f2); --c-fn: var(--cd-fn, #7fd6c2); --c-kw: var(--cd-kw, #c9a5f2);
+    --c-server: var(--cd-server, #ff9ccf);
   }
 }
 :root[data-theme="dark"] {
@@ -118,10 +119,10 @@
 
   --shadow: 0 6px 18px rgba(0, 0, 0, .45);
 
-  --c-tag: var(--accent-d, #7fb8f7); --c-attr: #e5b45a; --c-str: #9ed08a; --c-comment: #8696b0;
-  --c-doctype: #c9a5f2; --c-ent: #c9a5f2; --c-punct: #9aa7bd; --c-prop: #7fd0e6;
-  --c-sel: #ff9a8c; --c-num: #f7a66b; --c-at: #c9a5f2; --c-fn: #7fd6c2; --c-kw: #c9a5f2;
-  --c-server: #ff9ccf;
+  --c-tag: var(--cd-tag, var(--accent-d, #7fb8f7)); --c-attr: var(--cd-attr, #e5b45a); --c-str: var(--cd-str, #9ed08a); --c-comment: var(--cd-comment, #8696b0);
+  --c-doctype: var(--cd-doctype, #c9a5f2); --c-ent: var(--cd-ent, #c9a5f2); --c-punct: var(--cd-punct, #9aa7bd); --c-prop: var(--cd-prop, #7fd0e6);
+  --c-sel: var(--cd-sel, #ff9a8c); --c-num: var(--cd-num, #f7a66b); --c-at: var(--cd-at, #c9a5f2); --c-fn: var(--cd-fn, #7fd6c2); --c-kw: var(--cd-kw, #c9a5f2);
+  --c-server: var(--cd-server, #ff9ccf);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }

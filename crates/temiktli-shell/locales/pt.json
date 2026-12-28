@@ -215,6 +215,7 @@
       "redo": "Refazer"
     },
     "view": {
+      "invisibles": "Caracteres invisíveis",
       "zoom": "Zoom",
       "zoom_title": "Aproxima ou afasta a página que se edita, sem alterá-la",
       "zoom_in": "Aproximar",
@@ -528,6 +529,8 @@
       "delete": "Excluir elemento"
     },
     "files": {
+      "insert_code": "Inserir no código",
+      "insert_code_title": "Escreve no cursor a tag ou o caminho deste arquivo",
       "open_code": "Abrir no código",
       "open_code_title": "Abre o arquivo como texto em uma aba da visualização de código",
       "locate": "Mostrar o documento na árvore",
@@ -721,6 +724,33 @@
   },
 
   "prefs": {
+    "kinds": {
+      "tag": "Tags",
+      "attr": "Atributos",
+      "str": "Textos entre aspas",
+      "comment": "Comentários",
+      "doctype": "Tipo de documento",
+      "ent": "Entidades",
+      "punct": "Sinais",
+      "prop": "Propriedades CSS",
+      "sel": "Seletores",
+      "num": "Números",
+      "at": "Regras @",
+      "fn": "Funções",
+      "kw": "Palavras-chave",
+      "server": "Blocos de servidor"
+    },
+    "show_invisibles": "Mostrar os caracteres invisíveis",
+    "show_invisibles_title": "Espaços, tabulações e fins de linha. O arquivo não muda.",
+    "code_colors": "Cores do código",
+    "code_theme": "Tema de cores",
+    "code_theme_contrast": "Alto contraste",
+    "code_theme_soft": "Suave",
+    "code_side": "Alterar as do tema",
+    "code_sample": "Amostra de código com estas cores",
+    "code_colors_reset": "Restaurar cores",
+    "code_color_reset": "Voltar à cor do tema",
+    "code_color_low": "Difícil de ler neste fundo: contraste {ratio}, recomenda-se 4,5",
     "languages_open_failed": "Não foi possível abrir a pasta “{path}”: {error}",
     "ui_scale": "Escala da interface",
     "ui_scale_title": "Aumenta ou diminui toda a interface",
@@ -1116,6 +1146,9 @@
   },
 
   "status": {
+    "file_cannot_insert": "⚠ Não é possível inserir “{path}”: não está mais na pasta do site",
+    "paste_no_paragraph": "⚠ Um parágrafo solto não pode ficar em uma lista ou tabela: escolha um elemento de fora ou edite o texto",
+    "text_pasted": "Texto colado",
     "indent_failed": "Não foi possível indentar: {what}",
     "minify_failed": "Não foi possível reduzir: {what}",
     "style_skipped": "O <style> da linha {line} ficou como estava: {why}{more}",
@@ -1426,6 +1459,7 @@
   },
 
   "step": {
+    "paste_text": "Colar texto",
     "indent_css": "Indentar CSS",
     "minify_css": "Minimizar CSS",
     "indent_json": "Indentar JSON",

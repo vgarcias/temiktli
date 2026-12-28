@@ -215,6 +215,7 @@
       "redo": "Ripeti"
     },
     "view": {
+      "invisibles": "Caratteri invisibili",
       "zoom": "Zoom",
       "zoom_title": "Ingrandisce o riduce la pagina in modifica, senza cambiarla",
       "zoom_in": "Ingrandisci",
@@ -528,6 +529,8 @@
       "delete": "Elimina elemento"
     },
     "files": {
+      "insert_code": "Inserisci nel codice",
+      "insert_code_title": "Scrive nel cursore il tag o il percorso di questo file",
       "open_code": "Apri nel codice",
       "open_code_title": "Apre il file come testo in una scheda della vista del codice",
       "locate": "Mostra il documento nell'albero",
@@ -721,6 +724,33 @@
   },
 
   "prefs": {
+    "kinds": {
+      "tag": "Tag",
+      "attr": "Attributi",
+      "str": "Testi tra virgolette",
+      "comment": "Commenti",
+      "doctype": "Tipo di documento",
+      "ent": "Entità",
+      "punct": "Punteggiatura",
+      "prop": "Proprietà CSS",
+      "sel": "Selettori",
+      "num": "Numeri",
+      "at": "Regole @",
+      "fn": "Funzioni",
+      "kw": "Parole chiave",
+      "server": "Blocchi server"
+    },
+    "show_invisibles": "Mostra i caratteri invisibili",
+    "show_invisibles_title": "Spazi, tabulazioni e fine riga. Il file non cambia.",
+    "code_colors": "Colori del codice",
+    "code_theme": "Tema dei colori",
+    "code_theme_contrast": "Contrasto elevato",
+    "code_theme_soft": "Tenue",
+    "code_side": "Cambia quelli del tema",
+    "code_sample": "Esempio di codice con questi colori",
+    "code_colors_reset": "Ripristina i colori",
+    "code_color_reset": "Ripristina il colore del tema",
+    "code_color_low": "Poco leggibile su questo sfondo: contrasto {ratio}, consigliato 4,5",
     "languages_open_failed": "Impossibile aprire la cartella «{path}»: {error}",
     "ui_scale": "Scala dell’interfaccia",
     "ui_scale_title": "Ingrandisce o riduce tutta l’interfaccia",
@@ -1116,6 +1146,9 @@
   },
 
   "status": {
+    "file_cannot_insert": "⚠ Impossibile inserire «{path}»: non è più nella cartella del sito",
+    "paste_no_paragraph": "⚠ Un paragrafo isolato non può stare in un elenco o in una tabella: scegli un elemento esterno o modifica il testo",
+    "text_pasted": "Testo incollato",
     "indent_failed": "Impossibile indentare: {what}",
     "minify_failed": "Impossibile ridurre: {what}",
     "style_skipped": "Lo <style> della riga {line} è stato lasciato com’era: {why}{more}",
@@ -1426,6 +1459,7 @@
   },
 
   "step": {
+    "paste_text": "Incolla testo",
     "indent_css": "Indenta CSS",
     "minify_css": "Riduci CSS",
     "indent_json": "Indenta JSON",

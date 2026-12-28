@@ -7,6 +7,8 @@
 
 mod accent;
 mod backups;
+mod codecolors;
+mod dropfile;
 mod compare;
 mod config;
 mod connections;
@@ -53,6 +55,7 @@ use temiktli_core::table::TableOp;
 use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::library;
 use temiktli_core::markers;
+use temiktli_core::plaintext;
 use temiktli_core::prefs::Prefs;
 use temiktli_core::shortcuts;
 use temiktli_core::template;
@@ -98,6 +101,8 @@ const FIND_JS: &str = include_str!("../assets/find.js");
 const SITEFILTER_JS: &str = include_str!("../assets/sitefilter.js");
 const CODEOPS_JS: &str = include_str!("../assets/codeops.js");
 const FOLD_JS: &str = include_str!("../assets/fold.js");
+const INVISIBLES_JS: &str = include_str!("../assets/invisibles.js");
+const DROPFILE_JS: &str = include_str!("../assets/dropfile.js");
 const CODEWIN_JS: &str = include_str!("../assets/codewin.js");
 /// Qué palabras revisa el corrector (`window.spellWords`), en la vista de código y en el lienzo.
 const SPELLWORDS_JS: &str = include_str!("../assets/spellwords.js");
@@ -115,6 +120,8 @@ fn code_page(prefs: &Prefs) -> String {
         .replacen("/*CODEOPS_JS*/", CODEOPS_JS, 1)
         .replacen("/*FOLD_JS*/", FOLD_JS, 1)
         .replacen("/*CODEWIN_JS*/", CODEWIN_JS, 1)
+        .replacen("/*INVISIBLES_JS*/", INVISIBLES_JS, 1)
+        .replacen("/*DROPFILE_JS*/", DROPFILE_JS, 1)
         .replacen("/*SPELLWORDS_JS*/", SPELLWORDS_JS, 1)
 }
 
@@ -179,7 +186,7 @@ fn popup_page(prefs: &Prefs) -> String {
 
 /// La ventana Preferencias.
 fn prefs_page(prefs: &Prefs) -> String {
-    with_i18n(PREFS_HTML_SRC, prefs)
+    with_i18n(PREFS_HTML_SRC, prefs).replacen("/*CODE_THEMES*/null", codecolors::THEMES_JSON, 1)
 }
 
 /// ¿Es esta la primera vez que se avisa? Marca la bandera: las siguientes veces, no.
@@ -276,7 +283,8 @@ fn write_language_template(dir: &Path, code: &str, name: &str) -> TemplateOutcom
 
 /// Lo que recibe la ventana Preferencias (`__prefs.update`): las preferencias, si hay dónde
 /// guardarlas, el idioma elegido (que vive fuera de `Prefs`) y, con un acento corregido para que
-/// se lea, los dos colores que se usan (`accent_colors`; si no, `null`).
+/// se lea, los dos colores que se usan (`accent_colors`; si no, `null`). `code_base` son los colores del
+/// código del tema elegido, antes de los cambiados a mano.
 fn prefs_window_json(prefs: &Prefs, storage: bool, language: &str, languages_dir: bool) -> String {
     let accent_colors = prefs
         .accent
@@ -284,7 +292,8 @@ fn prefs_window_json(prefs: &Prefs, storage: bool, language: &str, languages_dir
         .map(accent::accent_colors)
         .filter(|c| c.adjusted)
         .map(|c| serde_json::json!({ "light": c.light, "dark": c.dark }));
-    serde_json::json!({ "prefs": prefs, "storage": storage, "language": language, "languages_dir": languages_dir, "accent_colors": accent_colors, "spell": spell::window_info() })
+    let (light, dark) = codecolors::base(prefs);
+    serde_json::json!({ "prefs": prefs, "code_base": { "light": light, "dark": dark }, "storage": storage, "language": language, "languages_dir": languages_dir, "accent_colors": accent_colors, "spell": spell::window_info() })
         .to_string()
 }
 
@@ -1128,6 +1137,14 @@ fn detach_template_step(doc: &Document) -> Option<(Box<dyn Command>, String)> {
     }
     let (new, from) = template::detach(&doc.to_saved_html().html)?;
     Some((Box::new(ReplaceDocument::new(&new, doc.dialect()).named(detach_template_name(&from))), from))
+}
+
+/// ¿Puede ir un `<p>` detrás de `id`? El lector de HTML lo dejaría en una lista, donde no es válido.
+fn takes_paragraph_after(doc: &Document, id: NodeId) -> bool {
+    const NOT_IN: [&str; 14] =
+        ["ul", "ol", "menu", "dl", "table", "thead", "tbody", "tfoot", "tr", "colgroup", "select", "optgroup", "picture", "video"];
+    let parent = doc.parent_and_index(id).and_then(|(p, _)| doc.tag(p));
+    !parent.is_some_and(|tag| NOT_IN.contains(&tag.as_str()))
 }
 
 /// Por qué no puede pasar de `before` a `after` el texto de la pestaña `rel`: el de una página (una
@@ -3396,8 +3413,7 @@ impl App {
             self.status = t!("status.media_cannot_insert", path = rel);
             return;
         }
-        let ext = rel.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-        let tag = if matches!(ext.as_str(), "mp3" | "wav" | "m4a" | "oga" | "flac") { "audio" } else { "video" };
+        let tag = dropfile::media_tag(rel);
         let attrs = vec![
             ("src".to_string(), self.link_base().href(rel)),
             ("controls".to_string(), String::new()),
@@ -3405,6 +3421,43 @@ impl App {
         if self.insert_with(tag.into(), attrs) {
             self.status = t!("status.media_inserted", path = rel);
         }
+    }
+
+    /// Contesta a la vista de código qué se escribe para el archivo `path` en `at` de la pestaña `tab`. Si
+    /// ahí lo impide la plantilla o la biblioteca, o el archivo no está, avisa y no contesta.
+    fn file_piece(&mut self, path: &str, context: &str, at: usize, tab: &str) {
+        if !code_edit_target(Some(&self.active_tab_id()), tab) {
+            return;
+        }
+        let Some(root) = self.site_root() else {
+            self.status = t("status.image_no_folder");
+            return;
+        };
+        if !site::resolve_in_root(&root, path).is_some_and(|p| p.is_file()) {
+            self.status = t!("status.file_cannot_insert", path = path);
+            return;
+        }
+        let buf = self.active_file.as_deref().and_then(|k| self.find_buf(k)).map(|i| &self.text_files[i]);
+        let (before, href) = match buf {
+            None => (eol::view_text(&self.page.doc.to_saved_html().html).into_owned(), self.link_base().href(path)),
+            Some(b) if filekind::tab_lang(&b.rel) == filekind::Lang::Html => {
+                (b.text.clone(), relink::LinkBase::of(&b.text, &b.rel, &fileops::site_folders(Some(&root))).href(path))
+            }
+            Some(b) => (b.text.clone(), relink::href_from(&b.rel, path)),
+        };
+        let text = dropfile::piece(path, &href, context);
+        let Some(byte) = dropfile::byte_at(&before, at) else { return };
+        let after = format!("{}{text}{}", &before[..byte], &before[byte..]);
+        let refused = match buf {
+            None => guard_locked(&before, &after).err(),
+            Some(b) => tab_refuses(&b.rel, &before, &after),
+        };
+        if let Some(why) = refused {
+            self.status = why;
+            return;
+        }
+        let json = serde_json::json!({ "text": text, "at": at, "name": path });
+        eval(&self.code, &format!("window.__code && window.__code.insertFile({json})"));
     }
 
     /// Carga un script del sitio en la página: `<script src>` antes de `</body>`.
@@ -4196,6 +4249,28 @@ impl App {
         if self.paste_fragment(target, &fragment, elements, &t("status.pasted"), StepName::new("step.paste")) {
             self.warn_copied_code(had_code);
         }
+    }
+
+    /// Ctrl+V en la página: lo copiado en Temiktli o, si no hay nada o se pidió `plain`, el texto del
+    /// sistema, en párrafos.
+    fn paste_text(&mut self, text: &str, plain: bool) {
+        if !plain && self.clipboard.is_some() {
+            return self.paste_clipboard();
+        }
+        let (fragment, elements) = plaintext::paragraphs(text);
+        if elements == 0 {
+            self.status = t("status.nothing_to_paste");
+            return;
+        }
+        let Some(target) = self.page.selection else {
+            self.status = t("status.paste_select");
+            return;
+        };
+        if !takes_paragraph_after(&self.page.doc, target) {
+            self.status = t("status.paste_no_paragraph");
+            return;
+        }
+        self.paste_fragment(target, &fragment, elements, &t("status.text_pasted"), StepName::new("step.paste_text"));
     }
 
     /// Inserta `fragment` justo después de `target` (al final del cuerpo si es el `<body>`) y
@@ -5631,6 +5706,7 @@ impl App {
         let reports = matches!(
             msg,
             FromWebview::Save | FromWebview::SaveAs | FromWebview::SaveAll | FromWebview::LinkCss { .. } | FromWebview::Copy | FromWebview::Paste
+                | FromWebview::PasteText { .. } | FromWebview::FilePiece { .. }
                 | FromWebview::Revert | FromWebview::ConvertToUtf8 | FromWebview::OpenBackups | FromWebview::MoveBackups
                 | FromWebview::InsertCsvTable | FromWebview::ExportTableCsv | FromWebview::SetPageProps { .. }
                 | FromWebview::ApplyTemplate { .. } | FromWebview::ExternalizeScript | FromWebview::PreviewInBrowser | FromWebview::RefreshView
@@ -5746,6 +5822,17 @@ impl App {
             }
             FromWebview::AddStyleBlock => self.add_style_block(),
             FromWebview::InsertMedia { path } => self.insert_media(&path),
+            FromWebview::DragFile { path } => {
+                let json = serde_json::to_string(&path).expect("json");
+                eval(&self.code, &format!("window.__code && window.__code.fileDrag({json})"));
+            }
+            FromWebview::InsertFileAtCursor { path } => {
+                self.show_code();
+                let _ = self.code.focus();
+                let json = serde_json::to_string(&path).expect("json");
+                eval(&self.code, &format!("window.__code && window.__code.fileAtCursor({json})"));
+            }
+            FromWebview::FilePiece { path, context, at, tab } => self.file_piece(&path, &context, at, &tab),
             FromWebview::AddScript { path } => self.add_script(&path),
             FromWebview::SaveAsTemplate => {
                 self.close_menu();
@@ -5867,6 +5954,7 @@ impl App {
             }
             FromWebview::Copy => self.copy_selection(),
             FromWebview::Paste => self.paste_clipboard(),
+            FromWebview::PasteText { text, plain } => self.paste_text(&text, plain),
             FromWebview::OpenMenu { name, x } => self.open_menu(name, x),
             FromWebview::ShowSection { section } => {
                 if temiktli_core::prefs::SECTIONS.contains(&section.as_str()) {
@@ -7899,15 +7987,15 @@ pub(crate) mod tests {
     #[test]
     fn code_page_embeds_the_highlighter_without_breaking_out_of_its_script() {
         let page = code_page(&Prefs::default());
-        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/", "/*FOLD_JS*/", "/*CODEWIN_JS*/", "/*SPELLWORDS_JS*/"] {
+        for marker in ["/*HIGHLIGHT_JS*/", "/*COMPLETE_JS*/", "/*FIND_JS*/", "/*CODEOPS_JS*/", "/*FOLD_JS*/", "/*CODEWIN_JS*/", "/*INVISIBLES_JS*/", "/*DROPFILE_JS*/", "/*SPELLWORDS_JS*/"] {
             assert!(!page.contains(marker), "{marker} sin sustituir");
         }
         assert!(page.contains("root.highlightHtml") && page.contains("root.htmlComplete"));
         assert!(page.contains("root.htmlFind") && page.contains("root.codeOps") && page.contains("root.codeFold") && page.contains("root.codeWin"));
         assert!(page.contains("root.spellWords") && inject_js(&Prefs::default()).contains("root.spellWords"));
-        // Nueve bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado,
-        // líneas a la vista, corrector y lógica): otro cierre dentro del JS insertado rompería la página.
-        assert_eq!(page.matches("</script").count(), 9);
+        // Once bloques <script> (textos, coloreador, autocompletado, búsqueda, comandos, plegado, líneas a
+        // la vista, invisibles, archivos del panel, corrector y lógica): otro cierre dentro del JS insertado rompería la página.
+        assert_eq!(page.matches("</script").count(), 11);
     }
 
     #[test]
@@ -8112,7 +8200,7 @@ pub(crate) mod tests {
         // El acento propio se usa si está, y si no el de serie.
         // La marca de lo elegido y las etiquetas del código siguen al acento en los tres bloques.
         assert_eq!(THEME_CSS.matches("--sel-mark: color-mix(in srgb, var(--accent)").count(), 3);
-        assert_eq!(THEME_CSS.matches("--c-tag: var(--accent-").count(), 3);
+        assert_eq!(THEME_CSS.matches("-tag, var(--accent-").count(), 3);
         assert!(THEME_CSS.contains("var(--accent-l, #0968c6)") && THEME_CSS.contains("var(--accent-d, #6fb0f5)"));
         // Con `ui_theme` forzado, la página del primer instante ya lo lleva puesto.
         let p = Prefs { ui_theme: "dark".into(), ..Prefs::default() };
@@ -9274,7 +9362,7 @@ pub(crate) mod tests {
         // Un control por cada preferencia; la disposición, las secciones ocultas y los atajos van aparte.
         let fields = serde_json::to_value(Prefs::default()).unwrap();
         for field in fields.as_object().unwrap().keys() {
-            if ["layout", "hidden_sections", "shortcuts"].contains(&field.as_str()) {
+            if ["layout", "hidden_sections", "shortcuts", "code_colors"].contains(&field.as_str()) {
                 continue;
             }
             assert!(PREFS_HTML_SRC.contains(&format!(r#"data-pref="{field}""#)), "falta el control de {field}");
@@ -10721,12 +10809,15 @@ enum PrefChange {
     Zoom(i32),
     /// La casilla Vista → Código primero.
     CodeFirst(bool),
+    /// Vista → Caracteres invisibles.
+    Invisibles(bool),
 }
 
 /// El cambio que da la vuelta a la preferencia `name`, o `None` si no es una de las que tienen tecla.
 fn toggled_pref(prefs: &Prefs, name: &str) -> Option<PrefChange> {
     match name {
         "code_first" => Some(PrefChange::CodeFirst(!prefs.code_first)),
+        "show_invisibles" => Some(PrefChange::Invisibles(!prefs.show_invisibles)),
         _ => None,
     }
 }
@@ -10748,6 +10839,7 @@ fn note_pref(prefs: &mut Prefs, change: PrefChange) -> bool {
             }
         }
         PrefChange::CodeFirst(on) if prefs.code_first != on => prefs.code_first = on,
+        PrefChange::Invisibles(on) if prefs.show_invisibles != on => prefs.show_invisibles = on,
         _ => return false,
     }
     true

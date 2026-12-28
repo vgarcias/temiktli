@@ -215,6 +215,7 @@
       "redo": "Redo"
     },
     "view": {
+      "invisibles": "Invisible characters",
       "zoom": "Zoom",
       "zoom_title": "Zoom in or out on the page being edited, without changing it",
       "zoom_in": "Zoom in",
@@ -528,6 +529,8 @@
       "delete": "Delete element"
     },
     "files": {
+      "insert_code": "Insert into the code",
+      "insert_code_title": "Writes this file’s tag or path at the cursor",
       "open_code": "Open in code",
       "open_code_title": "Opens the file as text in a tab of the code view",
       "locate": "Show the document in the tree",
@@ -721,6 +724,33 @@
   },
 
   "prefs": {
+    "kinds": {
+      "tag": "Tags",
+      "attr": "Attributes",
+      "str": "Quoted text",
+      "comment": "Comments",
+      "doctype": "Document type",
+      "ent": "Entities",
+      "punct": "Punctuation",
+      "prop": "CSS properties",
+      "sel": "Selectors",
+      "num": "Numbers",
+      "at": "@ rules",
+      "fn": "Functions",
+      "kw": "Keywords",
+      "server": "Server blocks"
+    },
+    "show_invisibles": "Show invisible characters",
+    "show_invisibles_title": "Spaces, tabs and line endings. The file does not change.",
+    "code_colors": "Code colors",
+    "code_theme": "Color theme",
+    "code_theme_contrast": "High contrast",
+    "code_theme_soft": "Soft",
+    "code_side": "Change those for the theme",
+    "code_sample": "Code sample in these colors",
+    "code_colors_reset": "Reset colors",
+    "code_color_reset": "Restore the theme’s color",
+    "code_color_low": "Hard to read on this background: contrast {ratio}, 4.5 is advisable",
     "languages_open_failed": "Could not open the folder “{path}”: {error}",
     "ui_scale": "Interface scale",
     "ui_scale_title": "Makes the whole interface larger or smaller",
@@ -1116,6 +1146,9 @@
   },
 
   "status": {
+    "file_cannot_insert": "⚠ “{path}” can’t be inserted: it’s no longer in the site folder",
+    "paste_no_paragraph": "⚠ A loose paragraph can’t go directly in a list or table: select an element outside it or edit the text",
+    "text_pasted": "Text pasted",
     "indent_failed": "Could not indent: {what}",
     "minify_failed": "Could not minify: {what}",
     "style_skipped": "The <style> on line {line} was left as it was: {why}{more}",
@@ -1426,6 +1459,7 @@
   },
 
   "step": {
+    "paste_text": "Paste text",
     "indent_css": "Indent CSS",
     "minify_css": "Minify CSS",
     "indent_json": "Indent JSON",

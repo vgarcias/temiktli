@@ -215,6 +215,7 @@
       "redo": "Rétablir"
     },
     "view": {
+      "invisibles": "Caractères invisibles",
       "zoom": "Zoom",
       "zoom_title": "Agrandit ou réduit la page en cours de modification, sans la changer",
       "zoom_in": "Zoom avant",
@@ -528,6 +529,8 @@
       "delete": "Supprimer l'élément"
     },
     "files": {
+      "insert_code": "Insérer dans le code",
+      "insert_code_title": "Écrit au curseur la balise ou le chemin de ce fichier",
       "open_code": "Ouvrir dans le code",
       "open_code_title": "Ouvre le fichier comme texte dans un onglet de la vue du code",
       "locate": "Afficher le document dans l'arborescence",
@@ -721,6 +724,33 @@
   },
 
   "prefs": {
+    "kinds": {
+      "tag": "Balises",
+      "attr": "Attributs",
+      "str": "Textes entre guillemets",
+      "comment": "Commentaires",
+      "doctype": "Type de document",
+      "ent": "Entités",
+      "punct": "Ponctuation",
+      "prop": "Propriétés CSS",
+      "sel": "Sélecteurs",
+      "num": "Nombres",
+      "at": "Règles @",
+      "fn": "Fonctions",
+      "kw": "Mots-clés",
+      "server": "Blocs serveur"
+    },
+    "show_invisibles": "Afficher les caractères invisibles",
+    "show_invisibles_title": "Espaces, tabulations et fins de ligne. Le fichier ne change pas.",
+    "code_colors": "Couleurs du code",
+    "code_theme": "Thème de couleurs",
+    "code_theme_contrast": "Contraste élevé",
+    "code_theme_soft": "Doux",
+    "code_side": "Modifier celles du thème",
+    "code_sample": "Exemple de code avec ces couleurs",
+    "code_colors_reset": "Rétablir les couleurs",
+    "code_color_reset": "Rétablir la couleur du thème",
+    "code_color_low": "Peu lisible sur ce fond : contraste {ratio}, 4,5 conseillé",
     "languages_open_failed": "Impossible d’ouvrir le dossier « {path} » : {error}",
     "ui_scale": "Échelle de l’interface",
     "ui_scale_title": "Agrandit ou réduit toute l’interface",
@@ -1116,6 +1146,9 @@
   },
 
   "status": {
+    "file_cannot_insert": "⚠ Impossible d’insérer « {path} » : il n’est plus dans le dossier du site",
+    "paste_no_paragraph": "⚠ Un paragraphe seul ne peut pas être placé dans une liste ou un tableau : sélectionnez un élément extérieur ou modifiez le texte",
+    "text_pasted": "Texte collé",
     "indent_failed": "Impossible d’indenter : {what}",
     "minify_failed": "Impossible de réduire : {what}",
     "style_skipped": "Le <style> de la ligne {line} a été laissé tel quel : {why}{more}",
@@ -1426,6 +1459,7 @@
   },
 
   "step": {
+    "paste_text": "Coller du texte",
     "indent_css": "Indenter le CSS",
     "minify_css": "Réduire le CSS",
     "indent_json": "Indenter le JSON",
