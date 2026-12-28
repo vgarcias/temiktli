@@ -149,7 +149,7 @@ reescriben.
 | Zoom del lienzo | Preferencias → Vista (de 50 a 150 %), Vista → Zoom, Ctrl con `+`, `=`, `-` y `0` desde cualquier vista y Ctrl+rueda sobre el lienzo; el porcentaje sale en la barra de estado si no es 100 | Sí (0,5–1,5) | ✅ Fase 17 (no cambia el HTML ni el CSS de la página) |
 | Orden de la vista dividida | «Código primero»: Preferencias → Vista y Vista → Código primero; el código va arriba o a la izquierda | Sí | ✅ Fase 17 |
 | Barra de título que sigue al tema | Sí, en la ventana principal y en Preferencias | No aplica | ✅ Fase 17 |
-| Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Migrado (Fase 27): teclas F de Zahualli (F1, F4, F5, F8, Ctrl+F2, Ctrl+F3, Ctrl+F7, Mayús+F9, Mayús+F11, F12) con una sola regla, `fkeys.js`, en todas las vistas |
+| Atajos de teclado | Sí, lista en Ayuda | Más atajos (F-teclas para paneles, etc.) | ✅ Migrado (Fase 27): teclas F de Zahualli (F1, F4, F5, F8, Ctrl+F2, Ctrl+F3, Ctrl+F7, Mayús+F9, Mayús+F11, F12). Desde la Fase 38 se pueden cambiar, y todas las teclas salen de una sola tabla (`shortcuts.json`, `keymap.js`) |
 | Deshacer / rehacer | Comandos sobre el DOM + log CSS (`command.rs`; `undo_log` y `redo_log` de cada página en `pages.rs`) | Instantáneas de texto completo, 500 pasos | ✅ Temiktli |
 | CI y publicación | Sí (`.github/workflows/ci.yml`, `release.yml`) | Sí | ✅ Temiktli |
 
@@ -679,13 +679,15 @@ línea y ajuste de líneas.
 | Tablas: combinar y dividir celdas, insertar y quitar columnas | Sí (Fase 34): Edición → Tabla, sobre la celda seleccionada (`table.rs`). Se combina con la vecina, repitiendo; sin seleccionar varias celdas a la vez | ✅ Hecho |
 | Plegar bloques en la vista de código | Sí (Fase 35): flechas junto a los números, Edición → Código y Alt+← / Alt+→ (`fold.js`). HTML, XML, CSS, JS y JSON; no en C#, VB ni PHP, ni los bloques de dentro de un `<style>` o un `<script>` | ✅ Hecho |
 | Revisar todo el sitio (atributos `alt` que faltan, títulos vacíos, etiquetas vacías…) | Sí (Fase 36): Revisión → Revisar todo el sitio (`fileops::review_site`), en otro hilo: páginas y plantillas con los cambios sin guardar, agrupadas por página, y cada aviso abre su línea. Sin contraste ni elementos de biblioteca; lista hasta 1000 avisos | ✅ Hecho |
-| Pegado especial: solo texto, o con estructura | Pegar copia elementos del propio lienzo | Opcional |
+| Pegado especial: solo texto, o con estructura | En parte (Fase 38): en la página, Ctrl+V sin nada copiado en Temiktli y Ctrl+Mayús+V pegan el texto de otro programa en párrafos (`plaintext.rs`). Sin pegar con estructura | ✅ Hecho (solo texto) |
 | Ver en el lienzo el contenido de las inclusiones de servidor (`<!--#include -->`, `include` de PHP) | No: el lienzo no las resuelve | Opcional |
 | Mapas de imagen con zonas dibujadas sobre la imagen | `<map>` y `<area>` se insertan como piezas, sin dibujar | Opcional |
 | Barra visual de @media sobre el lienzo | Estilos lista las @media; anchos de prueba fijos | Opcional |
 | Panel de transiciones CSS | Las propiedades se editan a mano en Estilos | Opcional |
-| Editor de atajos de teclado | Atajos fijos, listados en Ayuda | Opcional |
-| Mostrar caracteres invisibles en el código | No | Opcional |
+| Editor de atajos de teclado | Sí (Fase 38): Preferencias → Atajos (`shortcuts.rs`, `keymap.js`) | ✅ Hecho |
+| Colores del código a elegir | Sí (Fase 38): tres temas y 14 colores, para claro y oscuro (`codecolors.rs`) | ✅ Hecho |
+| Arrastrar un archivo del panel a la vista de código | Sí (Fase 38), o con Insertar en el código (`dropfile.rs`, `dropfile.js`). El arrastre real entre las dos vistas está por comprobar a mano | ✅ Hecho |
+| Mostrar caracteres invisibles en el código | Sí (Fase 38): Vista → Caracteres invisibles (`invisibles.js`) | ✅ Hecho |
 | Buscar una etiqueta con un atributo y actuar sobre ella (cambiar, quitar atributo, quitar etiqueta) | Sí (Fase 37): menú Buscar, con filtros por tipo de archivo y por etiqueta, y vista previa (`tagsearch.rs`, `sitesearch.rs`). Pone, cambia y quita atributos; no quita la etiqueta | ✅ Hecho |
 | Recuperar lo no guardado tras un cierre inesperado | Sí (Fase 37): `recovery.rs`, en la carpeta `recovery` de los datos; al arrancar se recupera o se descarta todo junto | ✅ Hecho |
 | Comparar dos archivos o versiones | Sí (Fase 37): Archivo → Comparar… (`diff.rs`, `compare.rs`), solo lectura | ✅ Hecho |
