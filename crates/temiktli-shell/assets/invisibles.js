@@ -4,7 +4,9 @@
 'use strict';
 (function (root) {
   const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const PICTURE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f]$/u;
+  // Lo que acaba en dibujo, de los dos últimos caracteres. Con `^.?`: sin nada delante, algún motor
+  // (V8 14.6) no encuentra los dibujos con `[…]$`.
+  const PICTURE = /^.?[\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f]$/su;
 
   // `skip`: los finales de línea sin marca (los de un pliegue, que ya llevan la suya).
   function html(text, skip = new Set()) {
