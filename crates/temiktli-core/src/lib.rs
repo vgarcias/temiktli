@@ -14,6 +14,7 @@ pub mod library;
 mod lint;
 pub mod markers;
 pub mod plaintext;
+pub mod richpaste;
 pub mod prefs;
 mod pretty;
 mod protocol;
