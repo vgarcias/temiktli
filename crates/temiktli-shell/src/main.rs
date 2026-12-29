@@ -376,6 +376,12 @@ fn canvas_url(dir: &str, version: u32) -> String {
     format!("{ORIGIN}/{dir}{CANVAS_FILE}?v={version}")
 }
 
+/// La versión de una dirección de `canvas_url`.
+fn url_version(url: &str) -> u32 {
+    let query = url.split_once('?').map_or("", |(_, q)| q);
+    query.split(['&', '#']).find_map(|p| p.strip_prefix("v=")).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
 fn serve(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let path = percent_decode(req.uri().path());
     let shared = shared.lock().expect("estado compartido");
@@ -1622,6 +1628,10 @@ struct App {
     /// La de la primera carga desde que la página actual llegó al lienzo: lo que venga de una
     /// anterior es de otra página.
     canvas_since: u32,
+    /// Lo que el lienzo tiene fuera del `<body>`, con su carpeta (`canvas_frame`).
+    canvas_frame: Option<String>,
+    /// La última carga del lienzo ya terminó: puede cambiar el cuerpo sin recargarse.
+    canvas_ready: bool,
     /// Ancho lógico del lienzo para probar diseño responsivo (`None` = todo el espacio).
     viewport: Option<u32>,
     /// "system" | "light" | "dark": el `prefers-color-scheme` que ve la página.
@@ -5178,17 +5188,17 @@ impl App {
         }
     }
 
-    /// Lleva al lienzo el resultado de un comando: parches puntuales, o recarga completa
-    /// si el documento entero cambió (la selección deja de ser válida).
+    /// Lleva al lienzo el resultado de un comando: parches puntuales, o el documento otra vez
+    /// si cambió entero (la selección deja de ser válida).
     fn project(&mut self, patches: &[Patch]) {
         if patches.contains(&Patch::Reload) {
             self.page.selection = None;
-            self.sync_shared();
-            self.reload_canvas();
+            self.update_canvas();
         } else {
             for p in patches {
                 self.send_patch(p);
             }
+            self.canvas_frame = self.frame();
             // El documento cambió (insertar, borrar, deshacer…): el destino pudo moverse.
             self.send_insert_mark();
         }
@@ -5741,17 +5751,24 @@ impl App {
                 self.push_prefs();
             }
             // `push_locks`, al final de `handle`, le manda las marcas a la página ya cargada.
-            FromWebview::CanvasLoaded => {
-                self.page.locks = None;
+            FromWebview::CanvasLoaded { v } => {
+                // La de una carga anterior no dice nada de la última.
+                if v == self.load_version {
+                    self.canvas_ready = true;
+                    // La del arranque no pasa por `load_canvas`.
+                    if self.canvas_frame.is_none() {
+                        self.canvas_frame = self.frame();
+                    }
+                }
                 // El documento nuevo nace con el acento y las teclas con que se creó el lienzo: se le
                 // ponen los de ahora.
                 eval(&self.canvas, &accent::canvas_accent_js(&self.prefs));
                 eval(&self.canvas, &canvas_keys_js(&self.prefs));
-                self.spell_loaded();
-                // Una revisión pedida justo antes de recargar se midió en el lienzo anterior.
-                if self.page.contrast.is_none() && self.review_counts().is_some() {
-                    eval(&self.canvas, MEASURE_CONTRAST);
-                }
+                self.canvas_renewed();
+            }
+            FromWebview::CanvasSwapFailed => {
+                self.sync_shared();
+                self.reload_canvas();
             }
             FromWebview::SpellPick { id, word, lang, nth, x, y } => self.spell_pick(id, word, lang, nth, x, y),
             FromWebview::MenusReady => {
@@ -6099,8 +6116,7 @@ impl App {
                 if self.server_refuses(Some(ServerCheck::Text(id))) {
                     // Su texto con código no se puede escribir (`text` da `None`): el lienzo,
                     // que ya muestra lo tecleado, vuelve a cargar el documento, que no cambió.
-                    self.sync_shared();
-                    self.reload_canvas();
+                    self.update_canvas();
                 } else if self.page.doc.text(id).as_deref() != Some(text.as_str())
                     && self.run(Box::new(SetText::new(id, text))).is_none()
                 {
@@ -6921,6 +6937,41 @@ impl App {
         (s.site_root, s.canvas_dir) = self.doc_layout();
     }
 
+    /// Lo que el lienzo tendría fuera del `<body>` con el documento de ahora. La carpeta cuenta: de
+    /// ella salen las rutas relativas.
+    fn frame(&self) -> Option<String> {
+        Some(format!("{}\0{}", self.doc_layout().1, self.page.doc.canvas_frame()?))
+    }
+
+    /// El documento de la página del lienzo es otro: se le cambia el cuerpo si lo de fuera es igual, que
+    /// no deja un hueco en que se pierdan teclas; si no, se recarga.
+    fn update_canvas(&mut self) {
+        self.sync_shared();
+        // Un `shadowrootmode` solo lo monta una carga de verdad.
+        let body = self.page.doc.canvas_body().filter(|(_, inner)| !inner.contains("shadowrootmode"));
+        let frame = self.frame();
+        let (Some((open, inner)), true) = (body, self.canvas_ready && frame.is_some() && frame == self.canvas_frame) else {
+            return self.reload_canvas();
+        };
+        self.load_version += 1;
+        self.page.canvas_load = self.load_version;
+        let json = |s: &str| serde_json::to_string(s).expect("json");
+        eval(&self.canvas, &format!("window.__tk.swap({},{},{})", self.load_version, json(&open), json(&inner)));
+        self.highlight();
+        self.canvas_renewed();
+    }
+
+    /// El lienzo tiene un documento sin marcas: se le vuelven a poner (`push_locks`, al final de
+    /// `handle`, los bloqueos).
+    fn canvas_renewed(&mut self) {
+        self.page.locks = None;
+        self.spell_loaded();
+        // Una revisión pedida justo antes se midió en el documento anterior.
+        if self.page.contrast.is_none() && self.review_counts().is_some() {
+            eval(&self.canvas, MEASURE_CONTRAST);
+        }
+    }
+
     fn reload_canvas(&mut self) {
         self.load_canvas("");
     }
@@ -6933,6 +6984,8 @@ impl App {
     fn load_canvas(&mut self, extra: &str) {
         self.load_version += 1;
         self.page.canvas_load = self.load_version;
+        self.canvas_ready = false;
+        self.canvas_frame = self.frame();
         let dir = self.doc_layout().1;
         if let Err(e) = self.canvas.load_url(&format!("{}{extra}", canvas_url(&dir, self.load_version))) {
             eprintln!("load_url falló: {e}");
@@ -8114,8 +8167,10 @@ pub(crate) mod tests {
     #[test]
     fn the_canvas_loaded_message_parses() {
         // Lo manda el propio webview (`with_on_page_load_handler`), no un script de la página.
-        let m: FromWebview = serde_json::from_str(r#"{"type":"CanvasLoaded"}"#).unwrap();
-        assert!(matches!(m, FromWebview::CanvasLoaded));
+        let m: FromWebview = serde_json::from_str(r#"{"type":"CanvasLoaded","v":3}"#).unwrap();
+        assert!(matches!(m, FromWebview::CanvasLoaded { v: 3 }));
+        assert_eq!(url_version(&format!("{}&fresh=1&at=2", canvas_url("a?v=9/", 12).replace("a?v=9/", "a/"))), 12);
+        assert_eq!(url_version("tk://localhost/x"), 0);
     }
 
     #[test]
@@ -11426,9 +11481,9 @@ fn run() -> wry::Result<()> {
         // carga puede caer en la página que se sustituye, así que se reenvían al terminar de cargar.
         .with_on_page_load_handler({
             let proxy = canvas_proxy.clone();
-            move |event, _url| {
+            move |event, url| {
                 if matches!(event, PageLoadEvent::Finished) {
-                    let _ = proxy.send_event(FromWebview::CanvasLoaded);
+                    let _ = proxy.send_event(FromWebview::CanvasLoaded { v: url_version(&url) });
                 }
             }
         })
@@ -11486,6 +11541,8 @@ fn run() -> wry::Result<()> {
         shared,
         load_version: 0,
         canvas_since: 0,
+        canvas_frame: None,
+        canvas_ready: false,
         viewport: None,
         theme: "system".into(),
         language: language_setting,

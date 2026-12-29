@@ -738,6 +738,52 @@ impl Document {
         self.serialize_all(false)
     }
 
+    /// El `<body>` y el `<html>` que lo lleva. `None` si no lo hay (un `<frameset>`).
+    fn body_node(&self) -> Option<(Handle, Handle)> {
+        let named = |n: &Handle, tag: &str| matches!(&n.data, NodeData::Element { name, .. } if &*name.local == tag);
+        let html = self.dom.document.children.borrow().iter().find(|n| named(n, "html"))?.clone();
+        let body = html.children.borrow().iter().find(|n| named(n, "body"))?.clone();
+        Some((html, body))
+    }
+
+    /// Todo lo que el lienzo tiene fuera del `<body>`, para comparar: si dos documentos coinciden, el
+    /// lienzo pasa de uno a otro cambiando solo el cuerpo. `None` si no hay `<body>`.
+    pub fn canvas_frame(&self) -> Option<String> {
+        let (html, body) = self.body_node()?;
+        let shown = self.is_server().then_some(true);
+        let mut out = String::new();
+        for n in self.dom.document.children.borrow().iter() {
+            if !Rc::ptr_eq(n, &html) {
+                out.push_str(&self.serialize_node(n, TraversalScope::IncludeNode, shown)?);
+                continue;
+            }
+            if let NodeData::Element { attrs, .. } = &n.data {
+                for a in attrs.borrow().iter() {
+                    out.push_str(&format!("{:?}={:?} ", &*a.name.local, &*a.value));
+                }
+            }
+            for child in html.children.borrow().iter() {
+                if Rc::ptr_eq(child, &body) {
+                    out.push('\0');
+                } else {
+                    out.push_str(&self.serialize_node(child, TraversalScope::IncludeNode, shown)?);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// El `<body>` como lo tiene el lienzo: su etiqueta de apertura y su interior.
+    pub fn canvas_body(&self) -> Option<(String, String)> {
+        let (_, body) = self.body_node()?;
+        let shown = self.is_server().then_some(true);
+        let inner = self.serialize_node(&body, TraversalScope::ChildrenOnly(None), shown)?;
+        let mut open = self.serialize_node(&body, TraversalScope::IncludeNode, shown)?;
+        let end = open.strip_suffix("</body>")?.strip_suffix(inner.as_str())?.len();
+        open.truncate(end);
+        Some((open, inner))
+    }
+
     /// HTML limpio (sin rastros del editor). En una página de servidor, sin relleno; pero un
     /// documento de servidor nunca se guarda con esto (`to_saved_html`).
     pub fn to_clean_html(&self) -> String {
@@ -935,5 +981,23 @@ mod tests {
         // En HTML no hay código de servidor.
         let html = Document::parse(r#"<p>b <%= x %></p>"#);
         assert!(!html.has_server_code(nth(&html, "p", 0)));
+    }
+
+    #[test]
+    fn the_canvas_frame_is_what_is_outside_the_body() {
+        let page = |head: &str, body: &str| Document::parse(&format!("<!DOCTYPE html><html lang=\"es\"><head>{head}</head>{body}</html><!-- fin -->"));
+        let a = page("<title>T</title>", "<body class=\"a>b\"><p>uno</p></body>");
+        let b = page("<title>T</title>", "<body><h1>dos</h1><script>'</body>'</script></body>");
+        assert!(a.canvas_frame().is_some());
+        assert_eq!(a.canvas_frame(), b.canvas_frame());
+        assert_ne!(a.canvas_frame(), page("<title>U</title>", "<body></body>").canvas_frame());
+        assert_ne!(a.canvas_frame(), Document::parse("<html lang=\"es\"><head><title>T</title></head><body></body></html><!-- fin -->").canvas_frame(), "sin doctype");
+        assert_ne!(a.canvas_frame(), page("<title>T</title>", "<body></body><!-- x -->").canvas_frame());
+        assert_eq!(Document::parse("<frameset><frame src=a></frameset>").canvas_frame(), None);
+        for d in [&a, &b, &Document::parse_in("<%@ Page %><html><body id=\"<%= x %>\"><p>a</p></body></html>", Dialect::Server)] {
+            let (open, inner) = d.canvas_body().unwrap();
+            assert!(open.starts_with("<body") && open.ends_with('>'), "{open}");
+            assert!(d.to_canvas_html().contains(&format!("{open}{inner}</body>")));
+        }
     }
 }

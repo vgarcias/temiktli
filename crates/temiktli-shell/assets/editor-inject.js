@@ -17,9 +17,9 @@
   let selected = null;
   let editing = null; // { el, original }
 
-  // Todo mensaje va con la versión de esta carga (`v` de la URL): Rust no aplica a otra página lo
-  // que mande un lienzo ya sustituido.
-  const loadVersion = Number((/[?&]v=(\d+)/.exec(location.search) || [])[1] || 0);
+  // Todo mensaje va con la versión de esta carga (`v` de la URL, o la del último `swap`): Rust no aplica
+  // a otra página lo que mande un lienzo ya sustituido.
+  let loadVersion = Number((/[?&]v=(\d+)/.exec(location.search) || [])[1] || 0);
   const send = (msg) => window.ipc.postMessage(JSON.stringify({ ...msg, v: loadVersion }));
   const byId = (id) => document.querySelector('[data-tk-id="' + id + '"]');
   const idOf = (el) => Number(el.getAttribute('data-tk-id'));
@@ -460,6 +460,29 @@
         document.documentElement.appendChild(st);
       }
     },
+    // Pone otro documento cambiando solo el `<body>`: una recarga deja un hueco en que se pierden las
+    // teclas. `open` es su etiqueta y `inner` su interior; lo de fuera es igual, lo comprueba Rust.
+    swap(v, open, inner) {
+      try {
+        // Leído en esta página: `<noscript>` y el modo de compatibilidad cuentan como al cargarla.
+        const body = document.createElement('body');
+        body.innerHTML = inner;
+        for (const a of [...new DOMParser().parseFromString(open, 'text/html').body.attributes]) body.setAttributeNode(a.cloneNode());
+        const x = window.scrollX, y = window.scrollY;
+        if (drag) finishDrag(false);
+        dropEdit();
+        document.body.replaceWith(body);
+        loadVersion = v;
+        selected = null;
+        mark = { parent: null, index: 0 };
+        window.scrollTo(x, y);
+        ensureCanvasBackground();
+        highlight();
+        spellSoon();
+      } catch (_) {
+        send({ type: 'CanvasSwapFailed' });
+      }
+    },
     // Mide el contraste de cada texto con su fondo y responde con `Contrast`.
     contrast: measureContrast,
     apply(p) {
@@ -739,6 +762,13 @@
     if (text === original) return;
     editing.original = text;
     send({ type: 'EditText', id: idOf(el), text });
+  }
+
+  // El documento se va a sustituir: lo que se estaba escribiendo en él ya no tiene dónde ir.
+  function dropEdit() {
+    if (!editing) return;
+    editing.el.removeEventListener('blur', commitEdit);
+    endEdit();
   }
 
   function cancelEdit() {

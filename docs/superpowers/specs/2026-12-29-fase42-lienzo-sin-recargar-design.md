@@ -36,18 +36,18 @@ En esos casos el hueco sigue.
 
 ## Cómo se hace
 1. **Rust decide.** Compara el HTML que tiene el lienzo con el nuevo. Si lo de fuera del `<body>` es idéntico y el
-   lienzo ya terminó de cargar, pide el cambio; si no, recarga. La página se sirve por la misma dirección que hoy.
-2. **El lienzo cambia el cuerpo.** Pide el HTML nuevo, lo lee aparte y sustituye el `<body>` de una vez, con sus
-   atributos. Repone el desplazamiento. El recuadro de selección, las guías y las marcas cuelgan de `<html>`, así que siguen.
+   lienzo ya terminó de cargar, le manda el cuerpo nuevo por la vía de las demás órdenes; si no, recarga.
+2. **El lienzo cambia el cuerpo.** Lo lee y sustituye el `<body>` de una vez, con sus atributos. Repone el desplazamiento. El recuadro de selección, las guías y las marcas cuelgan de `<html>`, así que siguen.
 3. **La versión cambia con el cuerpo,** en el mismo instante. Los números de los elementos solo valen en su versión:
    un clic hecho antes se trata como el de un lienzo sustituido, con la regla de hoy.
-4. **Las órdenes de Rust esperan.** Lo que llegue para el documento nuevo mientras se está pidiendo se aplica después,
-   en orden. Si llegan dos cambios seguidos, vale el último.
+4. **El orden es el de siempre.** El cuerpo llega como una orden más y se cambia sin esperas: lo que Rust mande
+   después ya encuentra el documento nuevo.
 5. **Lo que estaba a medias se cierra:** un arrastre se cancela. Un texto en edición se trata como hoy al recargar.
    Un pegado que espera al portapapeles sigue.
-6. **`<noscript>`** se deja como texto, que es como lo tiene hoy el lienzo: leído aparte, su contenido contaría como elementos.
-7. **Si algo falla** (la página lo prohíbe con su propia política, o no hay respuesta), el lienzo recarga a la versión nueva.
-8. **Al acabar avisa,** y Rust repone lo que hoy repone al cargar: bloqueos de plantilla, corrector y contraste pendiente.
+6. **El cuerpo se lee dentro del propio lienzo,** no en un documento aparte: así `<noscript>` y el modo de
+   compatibilidad de la página cuentan igual que al cargarla.
+7. **Si algo falla** (la página lo prohíbe con su propia política), el lienzo avisa y Rust lo recarga.
+8. **Detrás del cuerpo** Rust repone lo que hoy repone al cargar: bloqueos de plantilla, corrector y contraste pendiente.
 
 La seguridad no cambia: los scripts de la página siguen sin ejecutarse, tampoco los del cuerpo nuevo.
 
