@@ -1149,6 +1149,10 @@
     "paste_no_paragraph": "⚠ Lì non può stare un paragrafo isolato: scegli un elemento fuori da elenchi, tabelle e titoli o modifica il testo",
     "file_cannot_insert": "⚠ Impossibile inserire «{path}»: non è più nella cartella del sito",
     "text_pasted": "Testo incollato",
+    "rich_pasted": "Incollato con la sua formattazione",
+    "rich_pasted_no_images_one": "Incollato con la sua formattazione. Manca {n} immagine: inseriscila dal suo file",
+    "rich_pasted_no_images_other": "Incollato con la sua formattazione. Mancano {n} immagini: inseriscile dai loro file",
+    "only_images": "Sono state copiate solo immagini, che non si possono incollare: inseriscile dai loro file",
     "indent_failed": "Impossibile indentare: {what}",
     "minify_failed": "Impossibile ridurre: {what}",
     "style_skipped": "Lo <style> della riga {line} è stato lasciato com’era: {why}{more}",
@@ -1461,6 +1465,7 @@
 
   "step": {
     "paste_text": "Incolla testo",
+    "paste_rich": "Incolla con formattazione",
     "indent_css": "Indenta CSS",
     "minify_css": "Riduci CSS",
     "indent_json": "Indenta JSON",

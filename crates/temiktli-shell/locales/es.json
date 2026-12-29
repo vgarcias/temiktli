@@ -1149,6 +1149,10 @@
     "paste_no_paragraph": "⚠ Ahí no cabe un párrafo suelto: elige un elemento que no esté dentro de una lista, una tabla o un título, o edita el texto",
     "file_cannot_insert": "⚠ No se puede insertar «{path}»: ya no está en la carpeta del sitio",
     "text_pasted": "Texto pegado",
+    "rich_pasted": "Pegado con su formato",
+    "rich_pasted_no_images_one": "Pegado con su formato. Falta {n} imagen: insértala desde su archivo",
+    "rich_pasted_no_images_other": "Pegado con su formato. Faltan {n} imágenes: insértalas desde sus archivos",
+    "only_images": "Lo copiado solo tiene imágenes, y no se pueden pegar: insértalas desde sus archivos",
     "indent_failed": "No se pudo indentar: {what}",
     "minify_failed": "No se pudo reducir: {what}",
     "style_skipped": "El <style> de la línea {line} se dejó como estaba: {why}{more}",
@@ -1461,6 +1465,7 @@
 
   "step": {
     "paste_text": "Pegar texto",
+    "paste_rich": "Pegar con formato",
     "indent_css": "Indentar CSS",
     "minify_css": "Reducir CSS",
     "indent_json": "Indentar JSON",

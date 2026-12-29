@@ -1149,6 +1149,10 @@
     "paste_no_paragraph": "⚠ Dort passt kein loser Absatz: Wählen Sie ein Element außerhalb von Listen, Tabellen und Überschriften oder bearbeiten Sie den Text",
     "file_cannot_insert": "⚠ „{path}“ kann nicht eingefügt werden: Die Datei liegt nicht mehr im Site-Ordner",
     "text_pasted": "Text eingefügt",
+    "rich_pasted": "Mit Formatierung eingefügt",
+    "rich_pasted_no_images_one": "Mit Formatierung eingefügt. {n} Bild fehlt: füge es aus seiner Datei ein",
+    "rich_pasted_no_images_other": "Mit Formatierung eingefügt. {n} Bilder fehlen: füge sie aus ihren Dateien ein",
+    "only_images": "Es wurden nur Bilder kopiert, und die lassen sich nicht einfügen: füge sie aus ihren Dateien ein",
     "indent_failed": "Einrücken nicht möglich: {what}",
     "minify_failed": "Verkleinern nicht möglich: {what}",
     "style_skipped": "Das <style> in Zeile {line} blieb unverändert: {why}{more}",
@@ -1461,6 +1465,7 @@
 
   "step": {
     "paste_text": "Text einfügen",
+    "paste_rich": "Mit Formatierung einfügen",
     "indent_css": "CSS einrücken",
     "minify_css": "CSS verkleinern",
     "indent_json": "JSON einrücken",

@@ -57,6 +57,7 @@ use temiktli_core::library;
 use temiktli_core::markers;
 use temiktli_core::plaintext;
 use temiktli_core::prefs::Prefs;
+use temiktli_core::richpaste;
 use temiktli_core::shortcuts;
 use temiktli_core::template;
 use temiktli_core::tagsearch::SearchFilter;
@@ -4245,15 +4246,23 @@ impl App {
         }
     }
 
-    /// Ctrl+V en la página: lo copiado en Temiktli o, si no hay nada o se pidió `plain`, el texto del
-    /// sistema, en párrafos.
-    fn paste_text(&mut self, text: &str, plain: bool) {
+    /// Ctrl+V en la página: lo copiado en Temiktli o, si no hay nada, lo del sistema: `html`, con su
+    /// formato, o el texto en párrafos si no lo hay o se pidió `plain`.
+    fn paste_text(&mut self, text: &str, plain: bool, html: Option<&str>) {
         if !plain && self.clipboard.is_some() {
             return self.paste_clipboard();
         }
-        let (fragment, elements) = plaintext::paragraphs(text);
+        let rich = html.filter(|h| !plain && h.len() <= 4 * richpaste::MAX).map(richpaste::convert).unwrap_or_default();
+        let (fragment, elements, done, step) = if rich.html.is_empty() {
+            let (fragment, elements) = plaintext::paragraphs(text);
+            (fragment, elements, t("status.text_pasted"), "step.paste_text")
+        } else {
+            let elements = temiktli_core::fragment_elements(&rich.html, self.page.doc.dialect());
+            let done = if rich.images == 0 { t("status.rich_pasted") } else { tn("status.rich_pasted_no_images", rich.images) };
+            (rich.html, elements, done, "step.paste_rich")
+        };
         if elements == 0 {
-            self.status = t("status.nothing_to_paste");
+            self.status = t(if rich.images > 0 { "status.only_images" } else { "status.nothing_to_paste" });
             return;
         }
         let Some(target) = self.page.selection else {
@@ -4264,7 +4273,8 @@ impl App {
             self.status = t("status.paste_no_paragraph");
             return;
         }
-        self.paste_fragment(target, &fragment, elements, &t("status.text_pasted"), StepName::new("step.paste_text"));
+        let fragment = eol::to_disk(&fragment, self.page.doc_eol);
+        self.paste_fragment(target, &fragment, elements, &done, StepName::new(step));
     }
 
     /// Inserta `fragment` justo después de `target` (al final del cuerpo si es el `<body>`) y
@@ -5950,7 +5960,7 @@ impl App {
             }
             FromWebview::Copy => self.copy_selection(),
             FromWebview::Paste => self.paste_clipboard(),
-            FromWebview::PasteText { text, plain } => self.paste_text(&text, plain),
+            FromWebview::PasteText { text, plain, html } => self.paste_text(&text, plain, html.as_deref()),
             FromWebview::OpenMenu { name, x } => self.open_menu(name, x),
             FromWebview::ShowSection { section } => {
                 if temiktli_core::prefs::SECTIONS.contains(&section.as_str()) {

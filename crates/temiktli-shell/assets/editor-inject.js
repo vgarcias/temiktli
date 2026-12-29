@@ -799,21 +799,23 @@
     send({ type: 'ZoomCanvas', step: e.deltaY < 0 ? 1 : -1 });
   }, { passive: false, capture: true });
 
-  // Ctrl+V sobre un elemento: el texto del sistema solo se puede leer en el `paste` que viene detrás de la
+  // Ctrl+V sobre un elemento: lo que hay en el sistema solo se puede leer en el `paste` que viene detrás de la
   // tecla, y se manda con ella para que Rust elija. Si no llega (no hay nada que leer), va sin texto.
+  const RICH_MAX = 5000000;   // más largo, se pega como texto (`richpaste::MAX`)
   let pasting = null;
-  function paste(text) {
+  function paste(text, html) {
     if (!pasting) return;
     const { plain, timer } = pasting;
     pasting = null;
     clearTimeout(timer);
-    send({ type: 'PasteText', text, plain });
+    send({ type: 'PasteText', text, plain, html: !plain && html && html.length <= RICH_MAX ? html : null });
   }
   document.addEventListener('paste', (e) => {
     if (!pasting) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    paste((e.clipboardData && e.clipboardData.getData('text/plain')) || '');
+    const read = (type) => (e.clipboardData && e.clipboardData.getData(type)) || '';
+    paste(read('text/plain'), read('text/html'));
   }, true);
 
   document.addEventListener('keydown', (e) => {

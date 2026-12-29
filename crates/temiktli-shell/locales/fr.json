@@ -1149,6 +1149,10 @@
     "paste_no_paragraph": "⚠ Un paragraphe seul n’a pas sa place ici : sélectionnez un élément hors d’une liste, d’un tableau ou d’un titre, ou modifiez le texte",
     "file_cannot_insert": "⚠ Impossible d’insérer « {path} » : il n’est plus dans le dossier du site",
     "text_pasted": "Texte collé",
+    "rich_pasted": "Collé avec sa mise en forme",
+    "rich_pasted_no_images_one": "Collé avec sa mise en forme. Il manque {n} image : insérez-la depuis son fichier",
+    "rich_pasted_no_images_other": "Collé avec sa mise en forme. Il manque {n} images : insérez-les depuis leurs fichiers",
+    "only_images": "Seules des images ont été copiées, et elles ne peuvent pas être collées : insérez-les depuis leurs fichiers",
     "indent_failed": "Impossible d’indenter : {what}",
     "minify_failed": "Impossible de réduire : {what}",
     "style_skipped": "Le <style> de la ligne {line} a été laissé tel quel : {why}{more}",
@@ -1461,6 +1465,7 @@
 
   "step": {
     "paste_text": "Coller du texte",
+    "paste_rich": "Coller avec mise en forme",
     "indent_css": "Indenter le CSS",
     "minify_css": "Réduire le CSS",
     "indent_json": "Indenter le JSON",

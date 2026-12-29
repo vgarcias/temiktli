@@ -1166,6 +1166,11 @@
     "paste_no_paragraph": "⚠ Luźny akapit tam nie pasuje: wybierz element poza listą, tabelą i nagłówkiem lub edytuj tekst",
     "file_cannot_insert": "⚠ Nie można wstawić „{path}”: nie ma go już w folderze witryny",
     "text_pasted": "Wklejono tekst",
+    "rich_pasted": "Wklejono z formatowaniem",
+    "rich_pasted_no_images_one": "Wklejono z formatowaniem. Brakuje {n} obrazu: wstaw go z pliku",
+    "rich_pasted_no_images_few": "Wklejono z formatowaniem. Brakuje {n} obrazów: wstaw je z plików",
+    "rich_pasted_no_images_other": "Wklejono z formatowaniem. Brakuje {n} obrazów: wstaw je z plików",
+    "only_images": "Skopiowano tylko obrazy, a ich nie można wkleić: wstaw je z plików",
     "indent_failed": "Nie udało się wciąć: {what}",
     "minify_failed": "Nie udało się zmniejszyć: {what}",
     "style_skipped": "<style> w wierszu {line} zostawiono bez zmian: {why}{more}",
@@ -1479,6 +1484,7 @@
 
   "step": {
     "paste_text": "Wklejenie tekstu",
+    "paste_rich": "Wklejenie z formatowaniem",
     "indent_css": "Wcięcia CSS",
     "minify_css": "Zmniejszenie CSS",
     "indent_json": "Wcięcia JSON",

@@ -208,9 +208,15 @@ pub enum FromWebview {
     Copy,
     /// Pega lo copiado justo después del elemento seleccionado.
     Paste,
-    /// Ctrl+V (o Ctrl+Mayús+V, `plain`) en la página, con el texto que hay en el portapapeles del sistema:
-    /// pega lo copiado en Temiktli o, si no hay nada o es `plain`, ese texto en párrafos.
-    PasteText { text: String, plain: bool },
+    /// Ctrl+V (o Ctrl+Mayús+V, `plain`) en la página, con lo que hay en el portapapeles del sistema:
+    /// pega lo copiado en Temiktli o, si no hay nada, `html` (lo copiado con formato, si lo hay) convertido
+    /// en HTML limpio. Sin formato, o si es `plain`, el texto en párrafos.
+    PasteText {
+        text: String,
+        plain: bool,
+        #[serde(default)]
+        html: Option<String>,
+    },
     /// La barra de herramientas abre un menú desplegable (`insert`, `view`, `search` o
     /// `review`) bajo el botón cuyo borde izquierdo está en `x` (píxeles lógicos).
     OpenMenu { name: String, x: f64 },

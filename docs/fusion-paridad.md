@@ -679,7 +679,7 @@ línea y ajuste de líneas.
 | Tablas: combinar y dividir celdas, insertar y quitar columnas | Sí (Fase 34): Edición → Tabla, sobre la celda seleccionada (`table.rs`). Se combina con la vecina, repitiendo; sin seleccionar varias celdas a la vez | ✅ Hecho |
 | Plegar bloques en la vista de código | Sí (Fase 35): flechas junto a los números, Edición → Código y Alt+← / Alt+→ (`fold.js`). HTML, XML, CSS, JS y JSON; no en C#, VB ni PHP, ni los bloques de dentro de un `<style>` o un `<script>` | ✅ Hecho |
 | Revisar todo el sitio (atributos `alt` que faltan, títulos vacíos, etiquetas vacías…) | Sí (Fase 36): Revisión → Revisar todo el sitio (`fileops::review_site`), en otro hilo: páginas y plantillas con los cambios sin guardar, agrupadas por página, y cada aviso abre su línea. Sin contraste ni elementos de biblioteca; lista hasta 1000 avisos | ✅ Hecho |
-| Pegado especial: solo texto, o con estructura | En parte (Fase 38): en la página, Ctrl+V sin nada copiado en Temiktli y Ctrl+Mayús+V pegan el texto de otro programa en párrafos (`plaintext.rs`). Sin pegar con estructura | ✅ Hecho (solo texto) |
+| Pegado especial: solo texto, o con estructura | Sí (Fases 38 y 41): en la página, sin nada copiado en Temiktli, Ctrl+V pega lo de otro programa con títulos, formatos, listas y tablas (`richpaste.rs`), y Ctrl+Mayús+V, solo el texto (`plaintext.rs`). Sin imágenes | ✅ Hecho |
 | Ver en el lienzo el contenido de las inclusiones de servidor (`<!--#include -->`, `include` de PHP) | No: el lienzo no las resuelve | Opcional |
 | Mapas de imagen con zonas dibujadas sobre la imagen | `<map>` y `<area>` se insertan como piezas, sin dibujar | Opcional |
 | Barra visual de @media sobre el lienzo | Estilos lista las @media; anchos de prueba fijos | Opcional |

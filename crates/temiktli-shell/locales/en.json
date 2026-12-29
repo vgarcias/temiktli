@@ -1149,6 +1149,10 @@
     "paste_no_paragraph": "⚠ A loose paragraph doesn’t fit there: select an element that isn’t inside a list, table or heading, or edit the text",
     "file_cannot_insert": "⚠ “{path}” can’t be inserted: it’s no longer in the site folder",
     "text_pasted": "Text pasted",
+    "rich_pasted": "Pasted with its formatting",
+    "rich_pasted_no_images_one": "Pasted with its formatting. {n} image is missing: insert it from its file",
+    "rich_pasted_no_images_other": "Pasted with its formatting. {n} images are missing: insert them from their files",
+    "only_images": "Only images were copied, and they can't be pasted: insert them from their files",
     "indent_failed": "Could not indent: {what}",
     "minify_failed": "Could not minify: {what}",
     "style_skipped": "The <style> on line {line} was left as it was: {why}{more}",
@@ -1461,6 +1465,7 @@
 
   "step": {
     "paste_text": "Paste text",
+    "paste_rich": "Paste with formatting",
     "indent_css": "Indent CSS",
     "minify_css": "Minify CSS",
     "indent_json": "Indent JSON",
