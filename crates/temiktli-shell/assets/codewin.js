@@ -69,18 +69,85 @@
   // varias líneas, con su color. Es provisional: abrir o cerrar un comentario cambia también lo que
   // sigue, y eso lo pone la siguiente lectura completa.
   function patch(colored, prev, next, color, before = '') {
-    const { from, oldTo, newTo } = changed(prev, next);
+    const change = changed(prev, next), { from, oldTo, newTo } = change;
+    const more = colored.start ? withChange(colored, change) : null;   // una página: queda por leer
     const lines = next.slice(from, newTo);
     const splice = (list, middle) => list.slice(0, from).concat(middle, list.slice(oldTo));
     const inside = colored.open[Math.min(from, colored.open.length - 1)] || '';
     // Un comentario o una cadena abiertos no están en el contexto de un código largo.
     if (before && lines.length && (!inside || !/^<(script>|\?php )$/.test(before))) {
       const all = splitHtml(color(before + '\n' + lines.join('\n')));
-      return { html: splice(colored.html, all.html.slice(-lines.length)), open: splice(colored.open, all.open.slice(-lines.length)) };
+      return { html: splice(colored.html, all.html.slice(-lines.length)), open: splice(colored.open, all.open.slice(-lines.length)), ...more };
     }
     const close = '</span>'.repeat((inside.match(/<span/g) || []).length);
     const html = lines.map((l) => (inside ? inside + escapeHtml(l) + close : color(l)));
-    return { html: splice(colored.html, html), open: splice(colored.open, html.map(() => inside)) };
+    return { html: splice(colored.html, html), open: splice(colored.open, html.map(() => inside)), ...more };
+  }
+
+  // ---------- Una página, por partes ----------
+  // Sus colores llevan además, por línea, si se puede empezar a leer en ella (`start`: fuera de etiquetas,
+  // comentarios y bloques), y los tramos de líneas por leer (`dirty`, [desde, hasta) por orden). Todo lo de
+  // antes del primer tramo es exacto, y lo de fuera de ellos vale leyendo desde cualquiera de sus `start`.
+  // `sure`: la línea en que se dejó una lectura a medias, donde se puede seguir. Un `html` null: sin leer.
+
+  const fill = (n, v) => new Array(n).fill(v);
+  const blank = (n) => ({ html: fill(n, null), open: fill(n, ''), start: fill(n, false), dirty: [[0, n]], sure: -1 });
+
+  // Los tramos por leer tras un cambio de líneas (el de `changed`), que se añade a ellos.
+  function withChange(colors, { from, oldTo, newTo }) {
+    const n = colors.start.length + newTo - oldTo, by = newTo - oldTo;
+    const list = colors.dirty.map(([a, b]) => [a <= from ? a : a < oldTo ? from : a + by, b <= from ? b : b < oldTo ? newTo : b + by]);
+    // La línea que sigue a lo quitado también: lo que hay delante de ella ya no es lo mismo.
+    list.push([from, Math.max(newTo, from + 1)]);
+    const dirty = [];
+    for (const [x, y] of list.sort((p, q) => p[0] - q[0])) {
+      const a = Math.min(x, n - 1), b = Math.min(Math.max(y, a + 1), n), last = dirty[dirty.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else dirty.push([a, b]);
+    }
+    return {
+      start: colors.start.slice(0, from).concat(fill(newTo - from, false), colors.start.slice(oldTo)),
+      dirty, sure: from < colors.sure ? -1 : colors.sure,
+    };
+  }
+
+  // Los colores tras un cambio de líneas, con las nuevas sin leer.
+  function replace(colors, change) {
+    const { from, oldTo, newTo } = change;
+    const splice = (list, v) => list.slice(0, from).concat(fill(newTo - from, v), list.slice(oldTo));
+    return { html: splice(colors.html, null), open: splice(colors.open, ''), ...withChange(colors, change) };
+  }
+
+  // Lee lo pendiente de `text` (`at`: dónde empieza cada línea) hasta acabar o hasta que `late()`; cambia
+  // `colors`. En cada tramo empieza en el `start` de antes y acaba en el primero de después que ya lo era:
+  // desde ahí todo sigue igual. `read(text, from, stop)` es `highlightPage`. Devuelve las líneas tocadas.
+  function recolor(colors, text, at, read, late) {
+    const { html, open, start } = colors, count = at.length;
+    let lo = count, hi = 0;
+    do {
+      if (!colors.dirty.length) break;
+      const [a, first] = colors.dirty[0];
+      let from = a;
+      if (a > 0 && colors.sure !== a) { from = a - 1; while (from > 0 && !start[from]) from--; }
+      let line = from, to = first, k = 1, met = false;
+      const fresh = [];
+      const got = read(text, at[from], (i) => {
+        while (at[line] < i) line++;
+        while (k < colors.dirty.length && colors.dirty[k][0] <= line) to = Math.max(to, colors.dirty[k++][1]);
+        if (line >= to && start[line]) return (met = true);
+        if (line > a && late()) return true;
+        fresh.push(line);
+        return false;
+      });
+      const all = got.end >= text.length, end = all ? count : line, part = splitHtml(got.html);
+      for (let i = from; i < end; i++) { html[i] = part.html[i - from]; open[i] = part.open[i - from]; start[i] = false; }
+      for (const i of fresh) start[i] = true;
+      const rest = colors.dirty.slice(k);
+      colors.dirty = all ? [] : met ? rest : [[end, Math.max(to, end + 1)], ...rest];
+      colors.sure = all || met ? -1 : end;
+      lo = Math.min(lo, from);
+      hi = Math.max(hi, end);
+    } while (!late());
+    return { from: lo, to: hi };
   }
 
   // Las líneas que se ven con el desplazamiento `top` (`seenFirst`…`seenLast`) y las que se pintan, con
@@ -109,6 +176,6 @@
     return { marks, cur: now };
   }
 
-  root.codeWin = { splitHtml, changed, context, patch, range, clip };
+  root.codeWin = { splitHtml, changed, context, patch, blank, replace, recolor, escapeHtml, range, clip };
   if (typeof module !== 'undefined') module.exports = root.codeWin;
 })(typeof window !== 'undefined' ? window : globalThis);

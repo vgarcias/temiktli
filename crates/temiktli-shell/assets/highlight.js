@@ -410,11 +410,15 @@
   }
 
   // ---------- HTML ----------
-  // `code`: los bloques de código de servidor que puede haber (`ASP`, `PHP`) o `null`.
-  function html(src, sink, code) {
+  // `code`: los bloques de código de servidor que puede haber (`ASP`, `PHP`) o `null`. Entre vuelta y
+  // vuelta del bucle no se recuerda nada: se puede empezar en cualquier `i` en que esté una de ellas, y sale
+  // lo mismo. `stop(i)` se llama en las que caen a principio de línea, y con `true` se deja ahí. Devuelve
+  // dónde acaba.
+  function html(src, sink, code, i = 0, stop = null) {
     const n = src.length;
-    let lower = null, i = 0, m;
+    let m;
     while (i < n) {
+      if (stop && (i === 0 || src[i - 1] === '\n') && stop(i)) return i;
       const c = src[i];
       if (code && code.at(src, i)) { i = code.put(src, i, sink); continue; }
       if (src.startsWith('<!--', i)) {
@@ -468,9 +472,9 @@
         }
         i = j;
         if (!closing && !selfClosed && (tag === 'style' || tag === 'script')) {
-          if (lower === null) lower = src.toLowerCase();
-          const idx = lower.indexOf('</' + tag, i);
-          const end = idx < 0 ? n : idx;
+          const shut = new RegExp('</' + tag, 'gi');
+          shut.lastIndex = i;
+          const hit = shut.exec(src), end = hit ? hit.index : n;
           const body = src.slice(i, end);
           const read = tag === 'style' ? css : js;
           if (code) withCode(body, sink, read, code); else read(body, sink);
@@ -482,10 +486,20 @@
         if ((m = at(RE.entity, src, i))) { sink.put('c-ent', m[0]); i += m[0].length; continue; }
         sink.put('', c); i++; continue;
       }
+      // El texto se corta en cada salto: la línea que sigue es un sitio donde empezar.
       let j = i + 1;
-      while (j < n && src[j] !== '<' && src[j] !== '&') j++;
+      if (c !== '\n') while (j < n && src[j] !== '<' && src[j] !== '&' && src[j] !== '\n') j++;
       sink.put('', src.slice(i, j)); i = j;
     }
+    return n;
+  }
+
+  // Un trozo de una página, desde `from`: el principio de una línea en que `stop` fue llamada (o 0). `kind`:
+  // 'html', 'asp' (con bloques de servidor) o 'php'. `end`: dónde se ha parado.
+  function highlightPage(src, kind, from, stop) {
+    const sink = makeSink();
+    const end = html(src, sink, kind === 'asp' ? ASP : kind === 'php' ? PHP : null, from, stop);
+    return { html: sink.done(), end };
   }
 
   // `opts.server`: una página de servidor (.aspx…), con bloques «<% … %>» que se pintan enteros
@@ -538,11 +552,12 @@
   }
 
   root.highlightHtml = highlight;
+  root.highlightPage = highlightPage;
   root.highlightCss = highlightCss;
   root.highlightJs = highlightJs;
   root.highlightPlain = highlightPlain;
   root.highlightCs = highlightCs;
   root.highlightVb = highlightVb;
   root.highlightPhp = highlightPhp;
-  if (typeof module !== 'undefined') module.exports = { highlight, highlightCss, highlightJs, highlightPlain, highlightCs, highlightVb, highlightPhp };
+  if (typeof module !== 'undefined') module.exports = { highlight, highlightPage, highlightCss, highlightJs, highlightPlain, highlightCs, highlightVb, highlightPhp };
 })(typeof window !== 'undefined' ? window : globalThis);

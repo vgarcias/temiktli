@@ -655,6 +655,9 @@
   // Los colores, los números, las flechas y las marcas de un archivo de más de LONG_LINES líneas se
   // ponen solo en las que se ven y unas pocas más por cada lado; al salir de ellas se pintan otras.
   const LONG_LINES = 1000, MARGIN = 60, RECOLOR_MS = 250;
+  // Una página se colorea por partes: de una vez, lo que dé tiempo en `FIRST_MS`; lo demás, en trozos.
+  const FIRST_MS = 100;
+  const PAGES = new Set(['html', 'xml', 'php']);
   // Con el archivo corto, null. `lines`: el texto por líneas; `at`: dónde empieza cada una; `colors`: los
   // de cada línea (`codewin.js`); `sig`: con qué lenguaje se leyeron; `first` y `last`: lo pintado.
   let win = null;
@@ -676,6 +679,7 @@
     const at = [];
     let p = 0;
     for (const l of lines) { at.push(p); p += l.length + 1; }
+    if (P.coloring && PAGES.has(mode)) { readPage(text, lines, at, sig, typing); return; }
     // Con el mismo texto valen los colores que hay, salvo que sean los provisionales.
     let colors = win && !colorTimer && win.sig === sig && win.text === text ? win.colors : null;
     clearTimeout(colorTimer);
@@ -696,6 +700,36 @@
     }
     win = { text, lines, at, sig, colors: colors || CW.splitHtml(colored(text)), first: 0, last: -1, nums: null };
   }
+  // Una página: de los colores que había se aprovecha todo menos las líneas que cambian, y lo que haya que
+  // volver a leer por ellas se lee después, sin parar el teclado.
+  function readPage(text, lines, at, sig, typing) {
+    clearTimeout(colorTimer);
+    colorTimer = null;
+    let colors, wait = 0;
+    if (!win || win.sig !== sig) colors = CW.blank(lines.length);
+    else if (win.text === text) colors = win.colors;
+    else {
+      const c = CW.changed(win.lines, lines);
+      if (typing && c.newTo - c.from <= 200) {
+        colors = CW.patch(win.colors, win.lines, lines, colored, c.from ? CW.context(text.slice(0, at[c.from] - 1), mode) : '');
+        wait = RECOLOR_MS;
+      } else colors = CW.replace(win.colors, c);
+    }
+    win = { text, lines, at, sig, colors, first: 0, last: -1, nums: null };
+    if (!wait) readColors(FIRST_MS);
+    if (colors.dirty.length) colorTimer = setTimeout(moreColors, wait);
+  }
+  function readColors(ms) {
+    const end = performance.now() + ms, kind = mode === 'php' ? 'php' : mode === 'html' && server ? 'asp' : 'html';
+    return CW.recolor(win.colors, win.text, win.at, (t, from, stop) => window.highlightPage(t, kind, from, stop), () => performance.now() > end);
+  }
+  function moreColors() {
+    colorTimer = null;
+    if (!win) return;
+    const r = readColors(SLICE_MS);
+    if (r.from <= win.last && r.to > win.first) paintWindow();
+    if (win.colors.dirty.length) colorTimer = setTimeout(moreColors, 0);
+  }
   const seen = () => CW.range({ top: ta.scrollTop, height: ta.clientHeight, lineH: LINE_H, count: win.lines.length, margin: MARGIN, tops: wrapOn ? tops : null });
   function inWindow() {
     const r = seen();
@@ -704,7 +738,7 @@
   function paintWindow() {
     const { first, last } = seen();
     win.first = first; win.last = last;
-    hlc.innerHTML = win.colors.html.slice(first, last + 1).join('\n') + '\n';
+    hlc.innerHTML = win.colors.html.slice(first, last + 1).map((h, i) => (h === null ? CW.escapeHtml(win.lines[first + i]) : h)).join('\n') + '\n';
     if (P.line_numbers) {
       let s = '';
       for (let i = first; i <= last; i++) s += (win.nums ? win.nums[i] : i + 1) + '\n' + (wrapOn ? '\n'.repeat(rows[i] - 1) : '');

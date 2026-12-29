@@ -16,7 +16,7 @@
 - filas, columnas y celdas combinadas (`celdas`);
 - plegar bloques en la vista de código (`plegar`);
 - un archivo de miles de líneas en la vista de código: solo se pinta lo que se ve (`largo`);
-- una página de más de 3 millones de caracteres: plegar, la pareja de cada etiqueta, deshacer tras plegar y el
+- una página de más de 3 millones de caracteres: plegar, la pareja de cada etiqueta, deshacer tras plegar, los colores al parar de escribir y el
   aviso por encima del tope (`muy-grande`; el tope se baja desde la prueba);
 - elementos de biblioteca (`biblioteca`): crear, bloquear, insertar, actualizar y separar;
 - comandos de la vista de código, con sus atajos y desde Edición → Código;

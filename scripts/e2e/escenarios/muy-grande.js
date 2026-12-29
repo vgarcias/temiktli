@@ -54,6 +54,34 @@ module.exports = {
       await until(async () => (await codeText(s)) === src, 5000);
       await sleep(1500);
 
+      // Al dejar de escribir solo se vuelve a colorear lo que cambia: la vista no se para.
+      const stall = await s.code.evaluate(async () => {
+        const ta = document.getElementById('src'), at = ta.value.indexOf('</b>', ta.value.length / 2);
+        ta.focus(); ta.setSelectionRange(at, at);
+        document.execCommand('insertText', false, 'z');
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+        let max = 0, last = performance.now(), on = true;
+        const tick = () => { const now = performance.now(); max = Math.max(max, now - last); last = now; if (on) setTimeout(tick, 0); };
+        tick();
+        await new Promise((r) => setTimeout(r, 2000));
+        on = false;
+        return Math.round(max);
+      });
+      ok('la pausa tras escribir no para la vista', stall < 400, `${stall} ms`);
+      // Un comentario sin cerrar al principio cambia los colores del final; al cerrarlo, vuelven.
+      const tail = () => s.code.evaluate(() => { document.getElementById('src').scrollTop = 1e9; return document.getElementById('hlc').innerHTML.slice(-200); });
+      await tail(); await sleep(300);
+      const colors = await tail();
+      const put = (text) => s.code.evaluate((text) => {
+        const ta = document.getElementById('src'), at = ta.value.indexOf('<body>');
+        ta.setSelectionRange(at, at);
+        document.execCommand('insertText', false, text);
+      }, text);
+      await put('<!--');
+      ok('abrir un comentario al principio cambia los colores del final', await until(async () => (await tail()).includes('c-comment'), 10000));
+      await put('-->');
+      ok('…y cerrarlo los devuelve', await until(async () => (await tail()) === colors, 10000));
+
       // Otra pestaña llega con la lectura a medias: las flechas son las suyas.
       const other = '<p>\n<b>\n1\n</b>\n</p>';
       const seen = await s.code.evaluate(async ({ big, other }) => {

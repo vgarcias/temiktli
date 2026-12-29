@@ -72,6 +72,57 @@ assert.deepStrictEqual(W.changed(['a'], ['a']), { from: 1, oldTo: 1, newTo: 1 })
     W.splitHtml(H.highlight('<style>p {\ncolor: red;')).html[1]);
 }
 
+// Volver a colorear solo lo que cambia da los colores de leerlo todo, también dejándolo a medias y con
+// varios cambios pendientes.
+{
+  const { rnd } = require('./testing/lector-antes.js').random(40);
+  const PARTS = ['<div>', '</div>', '<p class="a>b">', '\n', '\n', '\n', '\n', '  ', '<br>', "<i t='", "'>", '"', ' x &amp; ', '&', '<!--', '-->', '<style>',
+    'a{b:c}', '</style>', '<SCRIPT>', '</script>', '<%', '%>', '<%--', '--%>', '<?php $a = 1; ', '?>', '<?xml ?>', '<', '>', 'ñ'];
+  const make = (n) => Array.from({ length: rnd(n) }, () => PARTS[rnd(PARTS.length)]).join('');
+  const full = { html: (t) => H.highlight(t), asp: (t) => H.highlight(t, { server: true }), php: H.highlightPhp };
+  // Dos tramos seguidos del mismo color pueden ir en una marca o en dos, y las vacías no se ven.
+  const norm = (l) => { let p; do { p = l; l = l.replace(/<span class="[^"]*"><\/span>/g, '').replace(/<span class="([^"]*)">([^<]*)<\/span><span class="\1">/g, '<span class="$1">$2'); } while (p !== l); return l; };
+  const starts = (lines) => { const at = []; let p = 0; for (const l of lines) { at.push(p); p += l.length + 1; } return at; };
+  let halves = 0, skipped = 0;
+  for (const kind of ['html', 'asp', 'php']) {
+    const read = (t, from, stop) => H.highlightPage(t, kind, from, stop);
+    for (let round = 0; round < 500; round++) {
+      let text = make(120), lines = text.split('\n'), colors = W.blank(lines.length);
+      for (let step = 0; step < 12; step++) {
+        if (step) {
+          const p = rnd(text.length + 1), q = rnd(12) ? Math.min(text.length, p + rnd(5)) : text.length;
+          const next = text.slice(0, p) + make(rnd(4) ? 3 : 30) + text.slice(q), now = next.split('\n');
+          colors = rnd(2) ? W.patch(colors, lines, now, full[kind]) : W.replace(colors, W.changed(lines, now));
+          text = next; lines = now;
+        }
+        const at = starts(lines);
+        assert.deepStrictEqual([colors.html.length, colors.open.length, colors.start.length], [lines.length, lines.length, lines.length]);
+        // Unas veces se deja a medias y llega otro cambio; otras se acaba.
+        for (let turns = rnd(3) ? 1000 : rnd(4); turns && colors.dirty.length; turns--) {
+          const was = colors.html.slice(), r = W.recolor(colors, text, at, read, () => rnd(4) === 0);
+          for (let i = 0; i < was.length; i++) if (i < r.from || i >= r.to) assert.strictEqual(colors.html[i], was[i], 'no dice qué ha tocado');
+          if (step && r.from > 0 && r.to < lines.length) skipped++;
+        }
+        if (colors.dirty.length) { halves++; continue; }
+        assert.deepStrictEqual(colors.html.map(norm), W.splitHtml(full[kind](text)).html.map(norm), `${kind} ${JSON.stringify(text)}`);
+      }
+    }
+  }
+  assert.ok(halves > 500 && skipped > 1000, `${halves} ${skipped}`);
+}
+// En una página enorme, cambiar una línea no lee las demás.
+{
+  const lines = Array.from({ length: 50000 }, (_, i) => `<p>${i}</p>`), at = lines.map((l, i) => 0);
+  const read = (t, from, stop) => H.highlightPage(t, 'html', from, stop);
+  const starts = (ls) => { let p = 0; ls.forEach((l, i) => { at[i] = p; p += l.length + 1; }); return at; };
+  let colors = W.blank(50000);
+  W.recolor(colors, lines.join('\n'), starts(lines), read, () => false);
+  assert.strictEqual(colors.dirty.length, 0);
+  const next = lines.slice(); next[25000] = '<p>z</p>';
+  colors = W.patch(colors, lines, next, (t) => H.highlight(t));
+  assert.deepStrictEqual(W.recolor(colors, next.join('\n'), starts(next), read, () => false), { from: 24999, to: 25001 });
+}
+
 // Qué líneas se pintan: las que se ven y un margen, sin salirse.
 assert.deepStrictEqual(W.range({ top: 0, height: 400, lineH: 20, count: 5000, margin: 50 }), { first: 0, last: 71, seenFirst: 0, seenLast: 21 });
 {
