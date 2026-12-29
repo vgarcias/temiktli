@@ -395,6 +395,14 @@ fn canvas_may_go(url: &str) -> bool {
     if cfg!(windows) { is_canvas_url(url) } else { url.strip_prefix(ORIGIN).is_some_and(|rest| rest.starts_with('/')) }
 }
 
+/// Solo manda la página que se edita, no otra del sitio a la que haya ido ni lo que lleve en sus
+/// marcos. (En Linux `url` es siempre la de la página, también si el mensaje sale de un marco: ahí lo
+/// impiden `serve` y `canvas_may_go`.) Desde otra página solo vale pedir que se vuelva a la que se edita.
+fn canvas_may_say(url: &str, msg: &Result<FromWebview, serde_json::Error>) -> bool {
+    is_canvas_url(url)
+        || matches!(msg, Ok(FromWebview::FromCanvas { msg, .. }) if matches!(**msg, FromWebview::CanvasSwapFailed))
+}
+
 /// Lo que pide el lienzo. Nada de lo que se le sirve ejecuta scripts, ni la página que se edita ni los
 /// archivos que incluya (tampoco los manejadores en línea como onclick). El script del editor se
 /// inyecta desde el host y no depende de la página.
@@ -415,6 +423,11 @@ fn respond(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, 
             .header("Cache-Control", "no-store")
             .body(Cow::Owned(shared.canvas_html.clone().into_bytes()))
             .expect("respuesta");
+    }
+
+    // Un archivo del sitio que se llame como el lienzo no puede pasar por él.
+    if path.rsplit('/').next() == Some(CANVAS_FILE) {
+        return Response::builder().status(404).body(Cow::Borrowed(&b"not found"[..])).expect("respuesta");
     }
 
     // Una ruta con unidad (`C:`) o barras invertidas no es del sitio: `join` la tomaría entera.
@@ -10146,9 +10159,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_the_canvas_gives_orders() {
+        let may = |url: &str, body: &str| canvas_may_say(url, &canvas_message(body));
+        let (own, other) = (canvas_url("", 3), format!("{ORIGIN}/otra.html"));
+        for body in [r#"{"type":"Save","v":3}"#, r#"{"type":"Undo"}"#, r#"{"type":"EditText","id":2,"text":"x","v":3}"#] {
+            assert!(may(&own, body) && !may(&other, body), "{body}");
+        }
+        assert!(may(&other, r#"{"type":"CanvasSwapFailed","v":3}"#));
+    }
+
+    #[test]
     fn nothing_served_to_the_canvas_runs_scripts() {
         let (base, site) = fixture("sinscripts");
-        for (name, text) in [("marco.html", "<p>x"), ("dibujo.svg", "<svg/>"), ("a.css", "p{}"), ("b.css", "p{}")] {
+        fs::create_dir_all(site.join("x")).unwrap();
+        for (name, text) in [("x/__canvas.html", "<p>falso"), ("marco.html", "<p>x"), ("dibujo.svg", "<svg/>"), ("a.css", "p{}"), ("b.css", "p{}")] {
             fs::write(site.join(name), text).unwrap();
         }
         let shared: SharedRef = Arc::new(Mutex::new(Shared {
@@ -10162,6 +10186,9 @@ pub(crate) mod tests {
             let policy: Vec<_> = res.headers().get_all("Content-Security-Policy").iter().collect();
             assert_eq!(policy, ["script-src 'none'"], "{path}");
         }
+        // Un archivo con el nombre del lienzo no se sirve: pasaría por él.
+        let res = serve(&shared, &Request::builder().uri(format!("{ORIGIN}/x/{CANVAS_FILE}?v=1")).body(Vec::new()).unwrap());
+        assert_eq!(res.status(), 404);
         let _ = fs::remove_dir_all(base);
     }
 
@@ -11548,9 +11575,9 @@ fn run() -> wry::Result<()> {
             }
         })
         .with_ipc_handler(move |req| {
-            // Solo manda la página que se edita, no lo que lleve en sus marcos.
-            if is_canvas_url(&req.uri().to_string()) {
-                send_on(&canvas_proxy, canvas_message(req.body()), req.body());
+            let msg = canvas_message(req.body());
+            if canvas_may_say(&req.uri().to_string(), &msg) {
+                send_on(&canvas_proxy, msg, req.body());
             }
         })
         .build_as_child(&window)?;

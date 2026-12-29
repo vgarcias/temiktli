@@ -4,7 +4,7 @@
 //! empieza y acaba en un carácter ASCII, así que los rangos caen siempre en frontera de
 //! carácter y lo tapado sigue siendo UTF-8 válido.
 
-use html5ever::serialize::{Serialize, Serializer, TraversalScope};
+use html5ever::serialize::{AttrRef, Serialize, Serializer, TraversalScope};
 use html5ever::QualName;
 use markup5ever_rcdom::{Handle, NodeData};
 use std::collections::VecDeque;
@@ -626,6 +626,41 @@ impl Serialize for Shown {
             }
         }
         Ok(())
+    }
+}
+
+/// Lo que se serializa para el lienzo: un `<meta http-equiv="refresh">` se queda sin efecto (sin ese
+/// atributo), para que la página que se edita no se recargue ni se vaya sola a otra.
+pub(crate) struct Still<T>(pub T);
+
+struct StillSerializer<'a, S>(&'a mut S);
+
+impl<T: Serialize> Serialize for Still<T> {
+    fn serialize<S: Serializer>(&self, serializer: &mut S, scope: TraversalScope) -> io::Result<()> {
+        self.0.serialize(&mut StillSerializer(serializer), scope)
+    }
+}
+
+impl<S: Serializer> Serializer for StillSerializer<'_, S> {
+    fn start_elem<'a, I: Iterator<Item = AttrRef<'a>>>(&mut self, name: QualName, attrs: I) -> io::Result<()> {
+        let meta = &*name.local == "meta";
+        let moves = |(n, v): &AttrRef<'a>| meta && &*n.local == "http-equiv" && v.trim().eq_ignore_ascii_case("refresh");
+        self.0.start_elem(name, attrs.filter(|a| !moves(a)))
+    }
+    fn end_elem(&mut self, name: QualName) -> io::Result<()> {
+        self.0.end_elem(name)
+    }
+    fn write_text(&mut self, text: &str) -> io::Result<()> {
+        self.0.write_text(text)
+    }
+    fn write_comment(&mut self, text: &str) -> io::Result<()> {
+        self.0.write_comment(text)
+    }
+    fn write_doctype(&mut self, name: &str) -> io::Result<()> {
+        self.0.write_doctype(name)
+    }
+    fn write_processing_instruction(&mut self, target: &str, data: &str) -> io::Result<()> {
+        self.0.write_processing_instruction(target, data)
     }
 }
 

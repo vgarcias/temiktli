@@ -404,6 +404,22 @@ mod tests {
         assert!(clean.contains("<h1>Hola</h1>"));
     }
 
+    #[test]
+    fn the_canvas_never_moves_by_itself() {
+        let tag = "<meta http-equiv=\"Refresh\" content=\"5;url=otra.html\">";
+        let src = format!("<!DOCTYPE html><html><head><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">{tag}</head><body><div>{tag}</div></body></html>");
+        for (dialect, src) in [(Dialect::Html, src.clone()), (Dialect::Server, format!("<%@ Page %>\n{src}"))] {
+            let d = Document::parse_in(&src, dialect);
+            let div = d.subtree_html(id_of_tag(&d, "div")).unwrap();
+            for shown in [d.to_canvas_html(), d.canvas_frame().unwrap(), d.canvas_body().unwrap().1, div] {
+                assert!(!shown.contains("Refresh") && shown.contains("5;url=otra.html"), "{shown}");
+            }
+            assert!(d.to_canvas_html().contains("http-equiv=\"X-UA-Compatible\""));
+            // En el documento sigue estando.
+            assert_eq!(d.to_saved_html().html.matches("http-equiv=\"Refresh\"").count(), 2);
+        }
+    }
+
     /// Saber si una página de servidor se puede editar no necesita analizarla otra vez cuando
     /// guardarla sin cambios devuelve el mismo texto: en una página grande es medio segundo.
     #[test]

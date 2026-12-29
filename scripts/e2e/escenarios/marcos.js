@@ -30,7 +30,7 @@ module.exports = {
         ['un marco con otra página del sitio', 'a.html', page('', '<iframe src="otra.html"></iframe>'),
           async (s) => ok('…se ve con sus estilos y no ejecuta nada', (await text(s, /otra\.html/)) === 'quieto rgb(4, 5, 6)', await text(s, /otra\.html/))],
         ['un dibujo SVG incluido', 'b.html', page('', '<object data="dibujo.svg" type="image/svg+xml"></object>'),
-          async (s) => ok('…se carga y no ejecuta nada', s.canvas.frames().length === 2 && (await s.canvas.title()) === 'P', await s.canvas.title())],
+          async (s) => ok('…se carga y no ejecuta nada', !!(await s.canvas.frames().find((f) => /svg/.test(f.url()))?.$('rect')) && (await s.canvas.title()) === 'P', await s.canvas.title())],
         ['una página que lleva sola a otra', 'c.html', page('<meta http-equiv="refresh" content="1;url=otra.html">', ''),
           async (s) => ok('…el lienzo se queda en ella', (await s.canvas.title()) === 'P', await s.canvas.title())],
         ['un marco de otro servidor', 'd.html', page('', `<iframe src="http://127.0.0.1:${server.address().port}/"></iframe>`),

@@ -466,6 +466,18 @@ impl Document {
         String::from_utf8(out).ok()
     }
 
+    /// Serializa `node` para el lienzo (`server::Still`), sin relleno si es una página de servidor.
+    fn canvas_node(&self, node: &Handle, scope: TraversalScope) -> Option<String> {
+        let mut out = Vec::new();
+        let opts = SerializeOpts { traversal_scope: scope, ..Default::default() };
+        if self.is_server() {
+            serialize(&mut out, &server::Still(server::Shown { handle: node.clone(), canvas: true }), opts).ok()?;
+        } else {
+            serialize(&mut out, &server::Still(SerializableHandle::from(node.clone())), opts).ok()?;
+        }
+        String::from_utf8(out).ok()
+    }
+
     pub fn selection_info(&self, id: NodeId) -> Option<SelectionInfo> {
         let tag = self.tag(id)?;
         let can_delete = !matches!(tag.as_str(), "html" | "head" | "body");
@@ -723,7 +735,7 @@ impl Document {
     /// HTML de un subárbol, con `data-tk-id` (para parchear el lienzo). En una página de
     /// servidor, como el lienzo: sin relleno ni direcciones con código.
     pub fn subtree_html(&self, id: NodeId) -> Option<String> {
-        self.serialize_node(self.nodes.get(&id)?, TraversalScope::IncludeNode, self.is_server().then_some(true))
+        self.canvas_node(self.nodes.get(&id)?, TraversalScope::IncludeNode)
     }
 
     /// `subtree_html` con el relleno de lo tapado (para los parches del guardado).
@@ -735,7 +747,7 @@ impl Document {
     /// omiten los atributos que lo llevan en el nombre y los de dirección que lo llevan en
     /// el valor.
     pub fn to_canvas_html(&self) -> String {
-        self.serialize_all(false)
+        self.canvas_node(&self.dom.document, TraversalScope::ChildrenOnly(None)).expect("serialize")
     }
 
     /// El `<body>` y el `<html>` que lo lleva. `None` si no lo hay (un `<frameset>`).
@@ -750,11 +762,10 @@ impl Document {
     /// lienzo pasa de uno a otro cambiando solo el cuerpo. `None` si no hay `<body>`.
     pub fn canvas_frame(&self) -> Option<String> {
         let (html, body) = self.body_node()?;
-        let shown = self.is_server().then_some(true);
         let mut out = String::new();
         for n in self.dom.document.children.borrow().iter() {
             if !Rc::ptr_eq(n, &html) {
-                out.push_str(&self.serialize_node(n, TraversalScope::IncludeNode, shown)?);
+                out.push_str(&self.canvas_node(n, TraversalScope::IncludeNode)?);
                 continue;
             }
             if let NodeData::Element { attrs, .. } = &n.data {
@@ -766,7 +777,7 @@ impl Document {
                 if Rc::ptr_eq(child, &body) {
                     out.push('\0');
                 } else {
-                    out.push_str(&self.serialize_node(child, TraversalScope::IncludeNode, shown)?);
+                    out.push_str(&self.canvas_node(child, TraversalScope::IncludeNode)?);
                 }
             }
         }
@@ -776,9 +787,8 @@ impl Document {
     /// El `<body>` como lo tiene el lienzo: su etiqueta de apertura y su interior.
     pub fn canvas_body(&self) -> Option<(String, String)> {
         let (_, body) = self.body_node()?;
-        let shown = self.is_server().then_some(true);
-        let inner = self.serialize_node(&body, TraversalScope::ChildrenOnly(None), shown)?;
-        let mut open = self.serialize_node(&body, TraversalScope::IncludeNode, shown)?;
+        let inner = self.canvas_node(&body, TraversalScope::ChildrenOnly(None))?;
+        let mut open = self.canvas_node(&body, TraversalScope::IncludeNode)?;
         let end = open.strip_suffix("</body>")?.strip_suffix(inner.as_str())?.len();
         open.truncate(end);
         Some((open, inner))
@@ -787,13 +797,8 @@ impl Document {
     /// HTML limpio (sin rastros del editor). En una página de servidor, sin relleno; pero un
     /// documento de servidor nunca se guarda con esto (`to_saved_html`).
     pub fn to_clean_html(&self) -> String {
-        self.serialize_all(true)
-    }
-
-    fn serialize_all(&self, strip: bool) -> String {
-        let shown = self.is_server().then_some(!strip);
-        let s = self.serialize_node(&self.dom.document, TraversalScope::ChildrenOnly(None), shown).expect("serialize");
-        if strip { strip_ids(&s) } else { s }
+        let shown = self.is_server().then_some(false);
+        strip_ids(&self.serialize_node(&self.dom.document, TraversalScope::ChildrenOnly(None), shown).expect("serialize"))
     }
 }
 

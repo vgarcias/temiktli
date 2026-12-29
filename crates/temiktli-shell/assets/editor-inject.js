@@ -236,6 +236,8 @@
     SetAttr(p) {
       const el = byId(p.id);
       if (!el) return;
+      // Como al cargarla (`server::Still`): la página no se va sola a otra.
+      if (el.localName === 'meta' && p.name === 'http-equiv') return;
       if (p.value === null) el.removeAttribute(p.name); else el.setAttribute(p.name, p.value);
     },
     SetText(p) {
