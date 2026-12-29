@@ -17,7 +17,8 @@ assert.deepEqual(lines('a {\n  color: red;\n}\n@media x {\n  b {\n    c: "}";\n 
 assert.deepEqual(lines('f(() => {\n  // }\n  x = `}`;\n});', 'js'), [[0, 3]]);
 assert.deepEqual(lines('{\n "a": [\n  1\n ]\n}', 'json'), [[0, 4], [1, 3]]);
 for (const mode of ['cs', 'vb', 'php', 'text']) assert.deepEqual(lines('{\n\n}', mode), [], mode);
-assert.deepEqual(lines('<p>\n' + ' '.repeat(3000001) + '\n</p>', 'html'), []);
+assert.deepEqual(lines('<p>\n' + ' '.repeat(3000001) + '\n</p>', 'html'), [[0, 2]]);
+assert.deepEqual(lines('<p>\n' + ' '.repeat(20000001) + '\n</p>', 'html'), []);
 {
   const list = F.blocks('<div>\n<ul>\n<li>a\n</ul>\n<br>\n</div>', 'html');
   assert.deepEqual([F.blockAt(list, 2).first, F.blockAt(list, 4).first, F.blockAt(list, 9)], [1, 0, null]);
@@ -235,7 +236,7 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   assert.equal(F.withClosing(F.unfoldAll(st), 8, 9), 8);
 }
 
-// --- Una página de servidor de 1 MB se pliega; una enorme no se lee ---
+// --- Una página de servidor de 1 MB se pliega, y una de 3 también ---
 {
   const page = (n) => '<asp:Panel runat="server">\n' + '<tr>\n<td>a</td>\n</tr>\n'.repeat(n) + '</asp:Panel>';
   const big = page(46000);
@@ -243,7 +244,7 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   const list = F.blocks(big, 'html');
   assert.equal(list.length, 46001);
   assert.deepEqual(list[0], { first: 0, last: 138001, name: 'asp:panel' });
-  assert.deepEqual(F.blocks(page(140000), 'html'), []);
+  assert.equal(F.blocks(page(140000), 'html').length, 140001);
 }
 
 // --- Muchas llaves que no abre nadie no obligan a recorrer cada vez todo lo abierto ---
@@ -251,6 +252,61 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
   const before = Date.now();
   assert.deepEqual(F.blocks('[\n}\n'.repeat(60000) + '{\n\n}', 'js').length, 1);
   assert.ok(Date.now() - before < 800, `${Date.now() - before} ms`);
+}
+
+// --- Leer los bloques por pasos da lo mismo que de una vez, con el lector de antes ---
+{
+  const old = require('./testing/lector-antes.js');
+  const { text } = old.random(39);
+  const oldBlocks = (src) => {
+    const read = old.readTags(src), byLine = new Map();
+    const lineOf = (pos) => src.slice(0, pos).split('\n').length - 1;
+    const found = old.pairUp(read.tags).filter((e) => e.close).map((e) => [e.start, e.end - 1, e.open.name])
+      .concat(read.comments.filter((c) => c.closed).map((c) => [c.start, c.end - 1, '']));
+    for (const [a, b, name] of found) {
+      const first = lineOf(a), last = lineOf(b), was = byLine.get(first);
+      if (last - first >= 2 && (!was || was.last < last)) byLine.set(first, { first, last, name });
+    }
+    return [...byLine.values()].sort((x, y) => x.first - y.first);
+  };
+  let some = 0;
+  for (let i = 0; i < 2000; i++) {
+    const src = text(70), want = oldBlocks(src), steps = F.blockSteps(src, 'html');
+    let r = steps.next();
+    if (i % 2) F.blocks(text(20), 'html');   // otra lectura entre medias
+    while (!r.done) r = steps.next();
+    assert.deepEqual(r.value, want, JSON.stringify(src));
+    assert.deepEqual(F.blocks(src, 'html'), want);
+    if (want.length) some++;
+  }
+  assert.ok(some > 300, `${some}`);
+  // El mismo texto en otro lenguaje se vuelve a leer.
+  const both = '<a>\n{\n1\n}\n</a>';
+  assert.deepEqual([lines(both, 'html'), lines(both, 'js'), lines(both, 'html')], [[[0, 4]], [[1, 3]], [[0, 4]]]);
+}
+
+// --- Comparar por tramos da lo mismo que carácter a carácter ---
+function oldDiff(before, after, caret) {
+  const known = caret !== undefined;
+  const most = Math.min(before.length, after.length);
+  let p = 0, s = 0;
+  if (!known) while (p < most && before[p] === after[p]) p++;
+  const end = Math.min(most - p, known ? after.length - caret : most);
+  while (s < end && before[before.length - 1 - s] === after[after.length - 1 - s]) s++;
+  if (known) while (p < most - s && before[p] === after[p]) p++;
+  return { from: p, to: before.length - s, text: after.slice(p, after.length - s) };
+}
+{
+  const { rnd } = require('./testing/lector-antes.js').random(4096);
+  for (let i = 0; i < 4000; i++) {
+    // Con pocas letras hay muchas repetidas, y el cambio cae cerca de donde acaba un tramo.
+    const size = [0, 5, 4095, 4096, 4097, 8192, 8200, 12300][rnd(8)] + rnd(4);
+    const run = 'ab\n'[rnd(3)].repeat(size), text = rnd(2) ? run : run.slice(0, size >> 1) + 'c' + run.slice(size >> 1);
+    const near = [0, 4096, 8192, text.length, text.length - 4096][rnd(5)] + rnd(5) - 2;
+    const a = Math.max(0, Math.min(text.length, near)), b = Math.min(text.length, a + [0, 1, 3, 4096][rnd(4)]);
+    const put = ['', 'a', 'b', 'aab', 'a'.repeat(4097)][rnd(5)], after = text.slice(0, a) + put + text.slice(b);
+    for (const caret of [undefined, a + put.length, a]) assert.deepEqual(F.diff(text, after, caret), oldDiff(text, after, caret), `${size} ${a} ${b} ${put.length} ${caret}`);
+  }
 }
 
 console.log('fold: ok');

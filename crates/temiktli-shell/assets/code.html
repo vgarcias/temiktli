@@ -284,6 +284,9 @@
   let hiddenBelow = false;   // al componer (IME) se ha escrito sobre algo oculto: se enseña al acabar
   let blockList = [];        // lo que se puede plegar, según la última lectura
   let blockTimer = null;
+  let reading = null;        // la lectura a medias: { text, mode, steps, timer }
+  let known = null;          // de qué es `blockList`: { text, mode }
+  const warned = new Set();  // las pestañas de las que ya se avisó que son demasiado grandes
   const kept = new Map();    // lo mismo, de las pestañas que no se ven: { doc, hist, own }
   let closed = false;        // la pestaña del cuadro ya se cerró: de ella no se guarda nada
 
@@ -363,10 +366,41 @@
     bringIntoView(ta.selectionStart);
   }
 
+  // Lee qué se puede plegar, a trozos de `SLICE_MS` para no parar el teclado: en uno corto acaba en el
+  // acto. De la misma lectura sale la pareja de la etiqueta del cursor.
+  const SLICE_MS = 8;
+  const isKnown = () => !!known && known.mode === mode && known.text === whole;
   function readBlocks() {
     clearTimeout(blockTimer);
-    blockList = F.blocks(whole, mode);
+    if (reading && reading.mode === mode && reading.text === whole) return;
+    stopReading();
+    if (F.canFold(mode) && whole.length > ops.PAIR_LIMIT && !warned.has(textTab)) {
+      warned.add(textTab);
+      send({ type: 'CodeNotice', notice: 'too_big' });
+    }
+    reading = { text: whole, mode, steps: F.blockSteps(whole, mode), timer: null };
+    readSlice(SLICE_MS);
+  }
+  function readSlice(ms) {
+    const end = performance.now() + ms;
+    let r;
+    do r = reading.steps.next(); while (!r.done && performance.now() < end);
+    if (!r.done) { reading.timer = setTimeout(readSlice, 0, SLICE_MS); return; }
+    known = { text: reading.text, mode: reading.mode };
+    reading = null;
+    blockList = r.value;
     foldMarks();
+    if (pairDue) markPair();
+  }
+  function stopReading() {
+    if (reading) clearTimeout(reading.timer);
+    reading = null;
+  }
+  // Los bloques del texto de ahora mismo, para una orden de plegar: si se están leyendo, se acaba ya.
+  function blocksNow() {
+    if (!isKnown()) readBlocks();
+    if (reading) { clearTimeout(reading.timer); readSlice(Infinity); }
+    return blockList;
   }
 
   // Las flechas junto a los números y las marcas junto a los bloques plegados.
@@ -426,13 +460,13 @@
     const end = doc.visible.split('\n').slice(0, i + 1).join('\n').length;
     ta.focus({ preventScroll: true });
     if (doc.folds.some((f) => f.at === end)) { setDoc(F.unfoldAt(doc, end)); return; }
-    const first = F.lineNumbers(doc)[i] - 1, b = F.blocks(whole, mode).find((x) => x.first === first);
+    const first = F.lineNumbers(doc)[i] - 1, b = blocksNow().find((x) => x.first === first);
     if (b) setDoc(F.fold(doc, b.first, b.last));
   });
 
   // Los comandos de plegar, sobre la línea del cursor.
   function foldCommand(name) {
-    if (name === 'fold_all') setDoc(F.foldAll(doc, mode));
+    if (name === 'fold_all') { blocksNow(); setDoc(F.foldAll(doc, mode)); }
     else if (name === 'unfold_all') setDoc(F.unfoldAll(doc));
     else if (name === 'unfold') {
       const from = doc.visible.lastIndexOf('\n', ta.selectionStart - 1) + 1, to = doc.visible.indexOf('\n', ta.selectionStart);
@@ -442,7 +476,7 @@
     } else {
       // El bloque más pequeño que la contiene; si ya está plegado, el que lo rodea.
       const line = ops.lineCount(whole.slice(0, fullSel()[0])) - 1;
-      const around = F.blocks(whole, mode).filter((b) => b.first <= line && line <= b.last).sort((p, q) => (p.last - p.first) - (q.last - q.first));
+      const around = blocksNow().filter((b) => b.first <= line && line <= b.last).sort((p, q) => (p.last - p.first) - (q.last - q.first));
       for (const b of around) {
         const next = F.fold(doc, b.first, b.last);
         if (next !== doc) { setDoc(next); break; }
@@ -1234,6 +1268,7 @@
   // Etiqueta pareja: se busca un momento después de que el cursor pare, solo en HTML y sin
   // selección. Al cambiar el texto, la marca anterior se quita enseguida: sus posiciones ya no valen.
   let pairTimer = null;
+  let pairDue = false;   // ya tocaba buscarla, pero el texto aún se está leyendo: al acabar
   function dropPair() {
     if (!pairMark) return;
     pairMark = null;
@@ -1241,15 +1276,20 @@
   }
   function updatePair() {
     clearTimeout(pairTimer);
+    pairDue = false;
     if (!P.match_tags) { dropPair(); return; }
-    pairTimer = setTimeout(() => {
-      const at = ta.selectionStart;
-      const found = tagged() && at === ta.selectionEnd ? ops.matchingTag(ta.value, at) : null;
-      const next = found && found.slice().sort((p, q) => p.start - q.start);
-      if (JSON.stringify(next) === JSON.stringify(pairMark)) return;
-      pairMark = next;
-      renderMarks();
-    }, ops.settle(ta.value.length, 120));
+    pairTimer = setTimeout(() => { if (isKnown()) markPair(); else pairDue = true; }, 120);
+  }
+  // Se busca en el texto entero, ya leído. Si una de las dos está oculta en un pliegue, no se marca ninguna.
+  function markPair() {
+    pairDue = false;
+    const at = ta.selectionStart;
+    const found = tagged() && at === ta.selectionEnd && whole.length <= ops.PAIR_LIMIT ? ops.matchingTag(whole, F.toFull(doc, at)) : null;
+    let next = found && found.map((m) => ({ start: F.toVisible(doc, m.start), end: F.toVisible(doc, m.end) })).sort((p, q) => p.start - q.start);
+    if (next && next.some((m) => m.start === null || m.end === null)) next = null;
+    if (JSON.stringify(next) === JSON.stringify(pairMark)) return;
+    pairMark = next;
+    renderMarks();
   }
   // Cualquier movimiento del cursor, también los que hace el propio editor (ir a línea, Buscar).
   document.addEventListener('selectionchange', () => { if (document.activeElement === ta) updatePair(); });
@@ -1319,24 +1359,12 @@
     spellTimer = setTimeout(spellScan, SPELL_DELAY);
   }
 
-  // Dónde empieza el cambio de `a` a `b` y cuánto de `a` se quitó. Por tramos: comparar un megabyte
-  // carácter a carácter en cada tecla se notaría.
-  function changedSpan(a, b) {
-    const n = Math.min(a.length, b.length), STEP = 4096;
-    let at = 0, tail = 0;
-    while (at + STEP <= n && a.slice(at, at + STEP) === b.slice(at, at + STEP)) at += STEP;
-    while (at < n && a[at] === b[at]) at++;
-    while (tail + STEP <= n - at && a.slice(a.length - tail - STEP, a.length - tail) === b.slice(b.length - tail - STEP, b.length - tail)) tail += STEP;
-    while (tail < n - at && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-    return [at, a.length - at - tail];
-  }
-
   function spellEdited() {
     hideSpellMenu();
     if (!spellOn()) return;
     if (spellMarks.length) {
-      const [at, removed] = changedSpan(spellText, whole);
-      spellMarks = SW.shift(spellMarks, at, removed, whole.length - spellText.length);
+      const d = F.diff(spellText, whole);
+      spellMarks = SW.shift(spellMarks, d.from, d.to - d.from, whole.length - spellText.length);
     }
     spellText = whole;
     spellSoon();
@@ -1452,6 +1480,7 @@
     paint(true);
     refindIfOpen();
     clearTimeout(blockTimer);
+    stopReading();
     blockTimer = setTimeout(readBlocks, ops.settle(whole.length, 150));
     setState(t('code.state_typing'), true);
     clearTimeout(timer);
@@ -1742,6 +1771,7 @@
         }
         closed = false;
         textTab = tab;
+        blockList = [];   // las flechas de la otra no valen aquí
         view = leftAt.get(tab) || view;
       }
       if (kind) {
@@ -1776,6 +1806,7 @@
       }
       pairLen = doc.visible.length;
       ta.scrollTop = top; ta.scrollLeft = left;
+      pairDue = false;
       readBlocks();
       paint();
       if (view) restoreView(view);
@@ -1793,6 +1824,7 @@
     forget(tab) {
       leftAt.delete(tab);
       kept.delete(tab);
+      warned.delete(tab);
       if (tab === textTab) closed = true;
     },
   };

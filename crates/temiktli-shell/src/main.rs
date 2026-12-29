@@ -144,12 +144,14 @@ fn code_command_js(name: &str) -> Option<String> {
 
 /// El texto de la barra de estado para un aviso de la vista de código (`CodeNotice`), o `None`
 /// si no se conoce. Los da `toggleComment` de `codeops.js`: lo que se quería comentar ya lleva
-/// un comentario, o mezcla HTML con parte de un bloque de CSS o de JS.
+/// un comentario, o mezcla HTML con parte de un bloque de CSS o de JS. `too_big`: el archivo pasa de
+/// `PAIR_LIMIT` y se queda sin plegado ni pareja de etiquetas.
 fn code_notice_key(notice: &str) -> Option<&'static str> {
     match notice {
         "comment_nested" => Some("status.comment_nested"),
         "comment_mixed" => Some("status.comment_mixed"),
         "comment_unsupported" => Some("status.comment_unsupported"),
+        "too_big" => Some("status.code_too_big"),
         _ => None,
     }
 }
@@ -8017,6 +8019,9 @@ pub(crate) mod tests {
             let key = code_notice_key(&format!("comment_{error}")).expect("aviso conocido");
             assert!(t(key).starts_with('⚠'), "{key}: {}", t(key));
         }
+        assert!(CODE_HTML.contains("notice: 'too_big'"));
+        assert_eq!(code_notice_key("too_big"), Some("status.code_too_big"));
+        assert!(t("status.code_too_big").starts_with('⚠'));
         assert_eq!(code_notice_key("otro"), None);
         assert_eq!(code_notice_key(""), None);
     }

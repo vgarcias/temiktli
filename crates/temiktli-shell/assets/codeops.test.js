@@ -259,8 +259,9 @@ const span = (text, needle, word) => {
   assert.deepEqual(C.matchingTag(UL, 2), [{ start: 1, end: 3 }, span(UL, '</ul>', 'ul')]);
   assert.equal(C.matchingTag(UL, UL.indexOf('li')), null);
   assert.equal(C.matchingTag(UL, UL.lastIndexOf('li') + 1), null);
-  // Un documento enorme no se lee a cada movimiento del cursor.
-  assert.equal(C.PAIR_LIMIT, 3000000);
+  // Una página de más de 3 millones de caracteres también; una de más de 20, no.
+  assert.equal(C.PAIR_LIMIT, 20000000);
+  assert.notEqual(C.matchingTag('<p>x</p>'.padEnd(3000001), 1), null);
   assert.notEqual(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT), 1), null);
   assert.equal(C.matchingTag('<p>x</p>'.padEnd(C.PAIR_LIMIT + 1), 1), null);
   // Muchos cierres sin apertura no obligan a recorrer cada vez todo lo abierto.
@@ -273,6 +274,37 @@ const span = (text, needle, word) => {
   assert.notEqual(C.elements(loose), C.elements(H));
   // En un archivo grande se espera más a que pare de escribir.
   assert.deepEqual([C.settle(1000000, 150), C.settle(1000001, 150)], [150, 600]);
+}
+
+// --- El lector por pasos da lo mismo que el de antes ---
+{
+  const old = require('./testing/lector-antes.js');
+  const { rnd, text } = old.random(20261228);
+  const drain = (steps) => { let r, n = 0; do { r = steps.next(); n++; } while (!r.done); return [r.value, n]; };
+  let whole = 0;
+  for (let i = 0; i < 3000; i++) {
+    const a = text(60), b = text(60), want = old.readTags(a);
+    const same = (found, why) => assert.deepEqual({ tags: found.tags, comments: found.comments, blocks: found.blocks }, want, `${why}: ${JSON.stringify(a)}`);
+    if (want.tags.length > 5) whole++;
+    // Con otra lectura a medias, de otro texto, que se deja o se sigue.
+    const steps = C.scanSteps(a), other = C.scanSteps(b);
+    let r = steps.next();
+    other.next();
+    if (rnd(2)) C.scan(b);
+    while (!r.done) { r = steps.next(); other.next(); }
+    same(r.value, 'por pasos');
+    assert.deepEqual(r.value.elements, old.pairUp(want.tags));
+    same(C.scan(a), 'de una vez');
+    assert.deepEqual(C.elements(a), old.pairUp(want.tags));
+  }
+  assert.ok(whole > 1000, `${whole}`);
+  // Una lectura larga para muchas veces, y lo leído queda para quien lo pida después.
+  const big = '<ul>\n' + '<li>a <b>b</b></li>\n'.repeat(20000) + '</ul>';
+  const [found, stops] = drain(C.scanSteps(big));
+  assert.ok(stops > 100, `${stops}`);
+  assert.equal(C.scan(big), found);
+  assert.equal(C.elements(big), found.elements);
+  assert.equal(found.elements.length, 40001);
 }
 
 // --- Seleccionar etiqueta padre e hija ---

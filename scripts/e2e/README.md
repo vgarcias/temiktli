@@ -16,6 +16,8 @@
 - filas, columnas y celdas combinadas (`celdas`);
 - plegar bloques en la vista de código (`plegar`);
 - un archivo de miles de líneas en la vista de código: solo se pinta lo que se ve (`largo`);
+- una página de más de 3 millones de caracteres: plegar, la pareja de cada etiqueta, deshacer tras plegar y el
+  aviso por encima del tope (`muy-grande`; el tope se baja desde la prueba);
 - elementos de biblioteca (`biblioteca`): crear, bloquear, insertar, actualizar y separar;
 - comandos de la vista de código, con sus atajos y desde Edición → Código;
 - otros tipos de archivo en pestañas (`.js`, `.json`, `.svg`, `.txt`…): abrirlos desde Archivos, su
@@ -70,7 +72,7 @@ se imprime cuántas comprobaciones pasaron, y el código de salida es 1 si algun
 Para ejecutar solo algunos escenarios, `E2E_ONLY` con sus nombres separados por comas: `disco`, `biblioteca`, `página`,
 `plantilla`, `subcarpeta`, `bloqueo`, `plantilla-logica`, `diálogos`, `portable`, `recientes`, `revertir`, `código`,
 `tipos`, `copias`, `fines`, `tablas`, `propiedades`, `propiedades-tipo`, `externalizar`, `vista`, `insertar`,
-`arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `teclas`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar`, `codificación`, `reemplazar-codificación`, `etiquetas`, `formatear`, `anidado`, `revisar-sitio` y los de `escenarios/` (un archivo por escenario, que `paridad.js` carga solo): `herramientas`, `comparar`, `recuperar`, `filtros`, `sass`, `git`, `conexiones`, `corrector`, `publicar`, `publicar-sftp`, `cierre`, `grande`, `base`, `atajos`, `colores`, `invisibles`, `soltar` y `pegar` (p. ej. `E2E_ONLY=subcarpeta`). Para ejecutar varias tandas a la vez, cada una con su carpeta de trabajo (el segundo argumento) y su puerto en `E2E_PORT` (de serie, 9333). `recientes` arranca la aplicación varias
+`arbol-dom`, `arbol-arrastre`, `historial`, `servidor`, `preferencias`, `teclas`, `zoom`, `escala`, `pestañas`, `selección`, `contraste`, `buscar`, `codificación`, `reemplazar-codificación`, `etiquetas`, `formatear`, `anidado`, `revisar-sitio` y los de `escenarios/` (un archivo por escenario, que `paridad.js` carga solo): `herramientas`, `comparar`, `recuperar`, `filtros`, `sass`, `git`, `conexiones`, `corrector`, `publicar`, `publicar-sftp`, `cierre`, `grande`, `muy-grande`, `base`, `atajos`, `colores`, `invisibles`, `soltar` y `pegar` (p. ej. `E2E_ONLY=subcarpeta`). Para ejecutar varias tandas a la vez, cada una con su carpeta de trabajo (el segundo argumento) y su puerto en `E2E_PORT` (de serie, 9333). `recientes` arranca la aplicación varias
 veces, también sin archivo. `tipos` añade al sitio de prueba un `.js`, un `.svg`, un `.json`, un
 `.txt`, uno binario, uno de más de 1 MB y dos con fines de línea de Windows; no cubre
 «Reemplazar en el sitio» ni renombrar con «actualizar enlaces», que pasan por diálogos nativos.

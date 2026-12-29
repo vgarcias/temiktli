@@ -1277,6 +1277,7 @@
     "backups_move_failed_one": " ⚠ Nie udało się przenieść: {n}",
     "backups_move_failed_other": " ⚠ Nie udało się przenieść: {n}",
     "saved_backup_beside": " · ⚠ oryginał w {name}",
+    "code_too_big": "⚠ Plik jest za duży: bez zwijania i bez pary znacznika",
     "comment_unsupported": "⚠ Ten typ pliku nie ma komentarzy",
     "tab_unsupported": "⚠ Temiktli nie otwiera „{path}” na karcie: nieobsługiwany typ pliku",
     "tab_too_big": "⚠ „{path}” ma ponad 1 MB i nie otwiera się na karcie",

@@ -159,15 +159,24 @@
   // ---------- Ediciones ----------
 
   // El tramo que cambia de `before` a `after`: { from, to, text }. `caret`, si se sabe, es dónde acaba
-  // lo escrito: entre caracteres iguales dice cuál es el nuevo.
+  // lo escrito: entre caracteres iguales dice cuál es el nuevo. Lo que no cambia se salta por tramos:
+  // comparar millones de caracteres uno a uno en cada tecla se nota.
+  const SPAN = 4096;
   function diff(before, after, caret) {
     const known = caret !== undefined;
     const most = Math.min(before.length, after.length);
-    let p = 0, s = 0;
-    if (!known) while (p < most && before[p] === after[p]) p++;
-    const end = Math.min(most - p, known ? after.length - caret : most);
-    while (s < end && before[before.length - 1 - s] === after[after.length - 1 - s]) s++;
-    if (known) while (p < most - s && before[p] === after[p]) p++;
+    const b = before.length, a = after.length;
+    const head = (max) => {
+      let n = 0;
+      while (n + SPAN <= max && before.slice(n, n + SPAN) === after.slice(n, n + SPAN)) n += SPAN;
+      while (n < max && before[n] === after[n]) n++;
+      return n;
+    };
+    let p = known ? 0 : head(most), s = 0;
+    const end = Math.min(most - p, known ? a - caret : most);
+    while (s + SPAN <= end && before.slice(b - s - SPAN, b - s) === after.slice(a - s - SPAN, a - s)) s += SPAN;
+    while (s < end && before[b - 1 - s] === after[a - 1 - s]) s++;
+    if (known) p = head(most - s);
     return { from: p, to: before.length - s, text: after.slice(p, after.length - s) };
   }
 
@@ -229,12 +238,23 @@
 
   // Los bloques de tres líneas o más: { first, last, name } (líneas desde 0), por orden. Si dos empiezan
   // en la misma línea, el que acaba más tarde. `name` es la etiqueta, o vacío.
-  function blocks(text, mode) {
+  const blocks = (text, mode) => ops.drain(blockSteps(text, mode));
+
+  // Lo mismo por pasos, como `scanSteps` de codeops.js. Guarda la última lista: no se cambia.
+  const STEP = 2000;
+  let lastBlocks = null;
+  function* blockSteps(text, mode) {
     if (!canFold(mode) || text.length > ops.PAIR_LIMIT) return [];
+    if (lastBlocks && lastBlocks.mode === mode && lastBlocks.text === text) return lastBlocks.list;
     const found = [];
+    let n = 0;
     if (TAGGED.has(mode)) {
-      for (const el of ops.elements(text)) if (el.close) found.push([el.start, el.end - 1, el.open.name]);
-      for (const c of ops.scan(text).comments) if (c.closed) found.push([c.start, c.end - 1, '']);
+      const read = yield* ops.scanSteps(text);
+      for (const el of read.elements) {
+        if (++n % STEP === 0) yield;
+        if (el.close) found.push([el.start, el.end - 1, el.open.name]);
+      }
+      for (const c of read.comments) if (c.closed) found.push([c.start, c.end - 1, '']);
     } else {
       const open = [], count = { '{': 0, '[': 0 };
       ops.walkCode(text, 0, text.length, BRACES[mode], (a, b, closed) => { if (closed) found.push([a, b - 1, '']); }, (i, c) => {
@@ -250,7 +270,10 @@
       });
     }
     const starts = [0];
-    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
+      starts.push(i + 1);
+      if (++n % STEP === 0) yield;
+    }
     const lineOf = (pos) => {
       let lo = 0, hi = starts.length - 1;
       while (lo < hi) {
@@ -261,10 +284,13 @@
     };
     const byLine = new Map();
     for (const [a, b, name] of found) {
+      if (++n % STEP === 0) yield;
       const first = lineOf(a), last = lineOf(b), old = byLine.get(first);
       if (last - first >= 2 && (!old || old.last < last)) byLine.set(first, { first, last, name });
     }
-    return [...byLine.values()].sort((x, y) => x.first - y.first);
+    const list = [...byLine.values()].sort((x, y) => x.first - y.first);
+    lastBlocks = { text, mode, list };
+    return list;
   }
 
   // El bloque más pequeño que contiene la línea `line`.
@@ -351,12 +377,14 @@
   const redo = (h, text) => run(h, text, false);
 
   // El cuadro ha deshecho o rehecho por su cuenta, de `before` a `after`: se busca el mismo punto entre
-  // lo apuntado. Si no está, false, y se apunta como un cambio más.
+  // lo apuntado. Si no está, false, y se apunta como un cambio más. Cada paso copia el texto: en un
+  // archivo enorme se miran menos.
+  const MAX_FOLLOW = 1500000000;
   function follow(h, before, after) {
     for (const back of [true, false]) {
-      const list = back ? h.done : h.undone;
+      const list = back ? h.done : h.undone, most = Math.min(500, MAX_FOLLOW / (before.length || 1));
       let text = before, n = 0;
-      for (let i = list.length - 1; i >= 0 && n < 500; i--) {
+      for (let i = list.length - 1; i >= 0 && n < most; i--) {
         const s = list[i], [now, then] = back ? [s.ins, s.del] : [s.del, s.ins];
         if (text.slice(s.at, s.at + now.length) !== now) break;
         text = text.slice(0, s.at) + then + text.slice(s.at + now.length);
@@ -371,7 +399,7 @@
 
   root.codeFold = {
     create, full, toFull, toVisible, nearest, opened, lineNumbers, fold, unfoldAt, unfoldAll, reveal, ranges, fromRanges,
-    diff, touches, withClosing, edit, rebase, canFold, blocks, blockAt, foldAll, history, record, seal, undo, redo, follow, clear,
+    diff, touches, withClosing, edit, rebase, canFold, blocks, blockSteps, blockAt, foldAll, history, record, seal, undo, redo, follow, clear,
   };
   if (typeof module !== 'undefined') module.exports = root.codeFold;
 })(typeof window !== 'undefined' ? window : globalThis);

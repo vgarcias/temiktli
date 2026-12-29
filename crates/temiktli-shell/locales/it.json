@@ -1259,6 +1259,7 @@
     "backups_move_failed_one": " ⚠ {n} non è stata spostata",
     "backups_move_failed_other": " ⚠ {n} non sono state spostate",
     "saved_backup_beside": " · ⚠ originale in {name}",
+    "code_too_big": "⚠ File troppo grande: niente compressione né tag corrispondente",
     "comment_unsupported": "⚠ Questo tipo di file non ha commenti",
     "tab_unsupported": "⚠ Temiktli non apre «{path}» in una scheda: tipo di file non supportato",
     "tab_too_big": "⚠ «{path}» supera 1 MB e non si apre in una scheda",

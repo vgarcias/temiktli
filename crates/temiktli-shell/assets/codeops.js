@@ -80,15 +80,16 @@
 
   // El final (justo tras «>») de la etiqueta que empieza en `i`, sin contar los «>» de dentro de
   // un valor entre comillas; -1 si no se cierra.
+  const TAG_STOP = /["'>]/g;
   function tagEnd(text, i) {
-    let quote = '';
-    for (let k = i + 1; k < text.length; k++) {
-      const c = text[k];
-      if (quote) { if (c === quote) quote = ''; }
-      else if (c === '"' || c === "'") quote = c;
-      else if (c === '>') return k + 1;
+    for (let k = i + 1; ;) {
+      TAG_STOP.lastIndex = k;
+      const m = TAG_STOP.exec(text);
+      if (!m) return -1;
+      if (m[0] === '>') return m.index + 1;
+      k = text.indexOf(m[0], m.index + 1) + 1;
+      if (!k) return -1;
     }
-    return -1;
   }
 
   // Lee un HTML de una pasada: sus etiquetas, sus comentarios y sus tramos de CSS y de JS (lo de
@@ -98,17 +99,31 @@
   // etiqueta a medio escribir se deja de leer.
   // Para la vista de código, que pide lo mismo varias veces, guarda la última lectura: no se cambia.
   let lastScan = null;
-  function scan(text) {
+  const scan = (text) => drain(scanSteps(text));
+
+  // Lo mismo por pasos: un generador que se para cada `STEP` etiquetas, para no parar el teclado en un
+  // archivo enorme, y que devuelve la lectura con sus elementos ya emparejados. Se puede dejar a medias.
+  const STEP = 500;
+  function* scanSteps(text) {
     if (lastScan && lastScan.text === text) return lastScan.found;
-    const found = readTags(text);
+    const found = yield* readTags(text);
+    found.elements = yield* pairUp(found.tags);
     if (text.length <= PAIR_LIMIT) lastScan = { text, found };
     return found;
   }
 
-  function readTags(text) {
+  // De una vez: todos los pasos seguidos.
+  function drain(steps) {
+    let r = steps.next();
+    while (!r.done) r = steps.next();
+    return r.value;
+  }
+
+  function* readTags(text) {
     const tags = [], comments = [], blocks = [];
-    let i = text.indexOf('<');
+    let i = text.indexOf('<'), n = 0;
     while (i >= 0) {
+      if (++n % STEP === 0) yield;
       let next = i + 1;
       if (text.startsWith(H_OPEN, i)) {
         const k = text.indexOf(H_CLOSE, i + H_OPEN.length);
@@ -164,9 +179,9 @@
 
   // ---------- Etiquetas: pareja, padre e hija ----------
 
-  // Por encima de este tamaño no se busca la pareja de una etiqueta ni se pliega (fold.js): las dos
-  // cosas leen el texto entero en cada pausa.
-  const PAIR_LIMIT = 3000000;
+  // Por encima de este tamaño no se busca la pareja de una etiqueta ni se pliega (fold.js): es lo más
+  // grande que se ha medido, y leerlo ocupa unos 155 MB.
+  const PAIR_LIMIT = 20000000;
 
   // Cuánto se espera a que pare de escribir antes de leerlo: en un archivo grande, más.
   const settle = (length, ms) => (length > 1000000 ? ms * 4 : ms);
@@ -174,16 +189,15 @@
   // Los elementos de un HTML, en el orden en que empiezan: { start, end, open, close }. Un cierre
   // se lleva la apertura más cercana con su nombre; las que quedan sin cierre, como las vacías,
   // ocupan solo su etiqueta. Un cierre sin apertura no cuenta.
-  function elements(text) {
-    const found = scan(text);
-    return found.elements || (found.elements = pairUp(found.tags));
-  }
+  const elements = (text) => scan(text).elements;
 
-  function pairUp(tags) {
+  function* pairUp(tags) {
     const out = [], stack = [];
+    let n = 0;
     const open = new Map(); // cuántas hay abiertas de cada nombre
     const count = (name, by) => open.set(name, (open.get(name) || 0) + by);
     for (const tag of tags) {
+      if (++n % STEP === 0) yield;
       if (tag.kind === 'close') {
         if (!open.get(tag.name)) continue;
         let k = stack.length - 1;
@@ -444,7 +458,7 @@
 
   root.codeOps = {
     pairFor, lineRange, duplicateLines, changeCase, lineCount, gotoTarget, languageAt, toggleComment,
-    PAIR_LIMIT, settle, scan, elements, walkCode, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
+    PAIR_LIMIT, settle, scan, scanSteps, drain, elements, walkCode, scanTags, matchingTag, selectParent, selectChild, balance, pieceEdit,
   };
   if (typeof module !== 'undefined') module.exports = root.codeOps;
 })(typeof window !== 'undefined' ? window : globalThis);
