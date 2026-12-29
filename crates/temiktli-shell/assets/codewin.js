@@ -106,7 +106,7 @@
     }
     return {
       start: colors.start.slice(0, from).concat(fill(newTo - from, false), colors.start.slice(oldTo)),
-      dirty, sure: from < colors.sure ? -1 : colors.sure,
+      dirty, sure: from <= colors.sure ? -1 : colors.sure,   // también la suya: un cierre la hace empezar fuera
     };
   }
 

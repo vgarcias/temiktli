@@ -77,7 +77,8 @@ assert.deepStrictEqual(W.changed(['a'], ['a']), { from: 1, oldTo: 1, newTo: 1 })
 {
   const { rnd } = require('./testing/lector-antes.js').random(40);
   const PARTS = ['<div>', '</div>', '<p class="a>b">', '\n', '\n', '\n', '\n', '  ', '<br>', "<i t='", "'>", '"', ' x &amp; ', '&', '<!--', '-->', '<style>',
-    'a{b:c}', '</style>', '<SCRIPT>', '</script>', '<%', '%>', '<%--', '--%>', '<?php $a = 1; ', '?>', '<?xml ?>', '<', '>', 'ñ'];
+    'a{b:c}', '</style>', '<SCRIPT>', '</script>', '<%', '%>', '<%--', '--%>', '<?php $a = 1; ', '?>', '<?xml ?>', '<', '>', 'ñ',
+    '\n</script>', '\n</style>', '\nvar b = 1;'];
   const make = (n) => Array.from({ length: rnd(n) }, () => PARTS[rnd(PARTS.length)]).join('');
   const full = { html: (t) => H.highlight(t), asp: (t) => H.highlight(t, { server: true }), php: H.highlightPhp };
   // Dos tramos seguidos del mismo color pueden ir en una marca o en dos, y las vacías no se ven.
@@ -109,6 +110,18 @@ assert.deepStrictEqual(W.changed(['a'], ['a']), { from: 1, oldTo: 1, newTo: 1 })
     }
   }
   assert.ok(halves > 500 && skipped > 1000, `${halves} ${skipped}`);
+}
+// Una lectura que se dejó en la línea de un cierre no sigue ahí si esa línea cambia: ya puede ser de dentro.
+for (const [tag, line] of [['script', 'var b = 1;'], ['style', 'p { color: red; }']]) {
+  const src = `<${tag}>\na\n</${tag}>\n<p>`, lines = src.split('\n'), next = lines.slice(0, 2).concat(line, lines.slice(2));
+  const read = (t, from, stop) => H.highlightPage(t, 'html', from, stop);
+  const starts = (ls) => ls.map((l, i) => ls.slice(0, i).join('\n').length + (i ? 1 : 0));
+  let colors = W.blank(lines.length);
+  W.recolor(colors, src, starts(lines), read, () => true);
+  assert.deepStrictEqual([colors.sure, colors.dirty], [2, [[2, 4]]]);
+  colors = W.patch(colors, lines, next, (t) => H.highlight(t));
+  W.recolor(colors, next.join('\n'), starts(next), read, () => false);
+  assert.deepStrictEqual(colors.html, W.splitHtml(H.highlight(next.join('\n'))).html);
 }
 // En una página enorme, cambiar una línea no lee las demás.
 {
