@@ -280,6 +280,17 @@ const T = 'uno\ndos\ntres\ncuatro\ncinco';
     if (want.length) some++;
   }
   assert.ok(some > 300, `${some}`);
+  // Con la lista guardada, las etiquetas también quedan leídas: la pareja se busca justo después.
+  {
+    const ops = require('./codeops.js'), one = '<a>\n1\n</a>', two = '<b>\n2\n</b>';
+    F.blocks(one, 'html');
+    ops.scan(two);
+    const reads = [], exec = RegExp.prototype.exec;
+    F.blocks(one, 'html');
+    RegExp.prototype.exec = function (s) { reads.push(s); return exec.call(this, s); };
+    try { ops.matchingTag(one, 1); } finally { RegExp.prototype.exec = exec; }
+    assert.deepEqual(reads, [], 'no se vuelve a leer');
+  }
   // El mismo texto en otro lenguaje se vuelve a leer.
   const both = '<a>\n{\n1\n}\n</a>';
   assert.deepEqual([lines(both, 'html'), lines(both, 'js'), lines(both, 'html')], [[[0, 4]], [[1, 3]], [[0, 4]]]);

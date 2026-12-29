@@ -245,11 +245,12 @@
   let lastBlocks = null;
   function* blockSteps(text, mode) {
     if (!canFold(mode) || text.length > ops.PAIR_LIMIT) return [];
+    // Antes que la lista guardada: quien pide los bloques busca después la pareja, en esta misma lectura.
+    const read = TAGGED.has(mode) ? yield* ops.scanSteps(text) : null;
     if (lastBlocks && lastBlocks.mode === mode && lastBlocks.text === text) return lastBlocks.list;
     const found = [];
     let n = 0;
-    if (TAGGED.has(mode)) {
-      const read = yield* ops.scanSteps(text);
+    if (read) {
       for (const el of read.elements) {
         if (++n % STEP === 0) yield;
         if (el.close) found.push([el.start, el.end - 1, el.open.name]);
