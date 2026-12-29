@@ -25,6 +25,17 @@ const CLEAN = `<h2>Noticia</h2>
   </tbody>
 </table>`;
 
+// Cada cambio del documento recarga el lienzo, y una tecla que llega mientras tanto se pierde: se espera a
+// que la misma página siga ahí un momento después.
+async function quiet(s) {
+  for (let i = 0; i < 20; i++) {
+    await s.canvas.evaluate(() => { window.__quiet = 1; }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 300));
+    if (await s.canvas.evaluate(() => window.__quiet === 1 && document.readyState === 'complete').catch(() => false)) return;
+  }
+}
+const press = async (s, key) => { await quiet(s); await s.canvas.keyboard.press(key); };
+
 module.exports = {
   nombre: 'pegar',
   async run(site, { APP, APP_DIR, close, codeText, launch, ok, until }) {
@@ -35,7 +46,7 @@ module.exports = {
     const status = () => s.toolbar.textContent('#status');
     const has = (part) => until(async () => (await codeText(s)).includes(part), 4000);
     // `text` null: el sistema no tiene nada que dar y no llega ningún `paste`.
-    const paste = (text, shiftKey = false, html = null) => s.canvas.evaluate(([value, shift, rich]) => {
+    const paste = async (text, shiftKey = false, html = null) => (await quiet(s), s.canvas.evaluate(([value, shift, rich]) => {
       const key = new KeyboardEvent('keydown', { key: shift ? 'V' : 'v', code: 'KeyV', ctrlKey: true, shiftKey: shift, bubbles: true, cancelable: true });
       document.body.dispatchEvent(key);
       if (value === null) return key.defaultPrevented;
@@ -45,7 +56,7 @@ module.exports = {
       // Con Mayús puede llegar dos veces: cuenta una.
       for (let i = 0; i < (shift ? 2 : 1); i++) document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
       return key.defaultPrevented;
-    }, [text, shiftKey, html]);
+    }, [text, shiftKey, html]));
     try {
       await until(() => s.canvas.$('h1'));
       await s.canvas.click('h1');
@@ -55,7 +66,7 @@ module.exports = {
       await paste('a < b\r\nsigue\r\n\r\notro');
       ok('Ctrl+V sin nada copiado pega el texto en párrafos', await has('<h1>Uno</h1><p>a &lt; b<br>sigue</p>\n<p>otro</p>'), await codeText(s));
       ok('…se ve en la página', !!(await until(() => s.canvas.evaluate(() => document.querySelectorAll('p').length === 2), 3000)));
-      await s.canvas.keyboard.press('Control+z');
+      await press(s, 'Control+z');
       ok('…y se deshace de una vez', !!(await until(async () => (await codeText(s)) === before, 3000)));
 
       await s.canvas.click('h2', { position: { x: 5, y: 10 } });
@@ -64,17 +75,17 @@ module.exports = {
       await s.canvas.click('h1');
       await paste('de fuera');
       ok('con un elemento copiado, Ctrl+V pega el elemento', await has('<h1>Uno</h1><h2>Dos <em>tres</em></h2>') && !(await codeText(s)).includes('de fuera'), await codeText(s));
-      await s.canvas.keyboard.press('Control+z');
+      await press(s, 'Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
       await s.canvas.click('h1');
       await paste(null);
       ok('…también si el sistema no tiene nada', await has('<h1>Uno</h1><h2>Dos <em>tres</em></h2>'));
-      await s.canvas.keyboard.press('Control+z');
+      await press(s, 'Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
       await s.canvas.click('h1');
       await paste('de fuera', true);
       ok('…y Ctrl+Mayús+V, el texto, una vez', await has('<h1>Uno</h1><p>de fuera</p>\n<h2>'), await codeText(s));
-      await s.canvas.keyboard.press('Control+z');
+      await press(s, 'Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
 
       for (const [sel, name] of [['li', 'una lista'], ['td', 'una tabla'], ['h2 em', 'un título']]) {
@@ -90,12 +101,12 @@ module.exports = {
       await s.canvas.click('h1');
       await paste('x', false, RICH);
       ok('con un elemento copiado en Temiktli, va ese y no el formato', await has('<h1>Uno</h1><h2>Dos') && !(await codeText(s)).includes('Noticia'), await codeText(s));
-      await s.canvas.keyboard.press('Control+z');
+      await press(s, 'Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
       await s.canvas.click('h1');
       await paste('solo texto', true, RICH);
       ok('Ctrl+Mayús+V deja fuera el formato', await has('<h1>Uno</h1><p>solo texto</p>\n<h2>'), await codeText(s));
-      await s.canvas.keyboard.press('Control+z');
+      await press(s, 'Control+z');
       await until(async () => (await codeText(s)) === before, 3000);
 
       // Al editar un texto, pegar sigue siendo del texto.
@@ -117,13 +128,13 @@ module.exports = {
       fs.writeFileSync(file, src);
       const s = await launch(APP, file, site);
       const status = () => s.toolbar.textContent('#status');
-      const paste = (text, html) => s.canvas.evaluate(([value, rich]) => {
+      const paste = async (text, html) => (await quiet(s), s.canvas.evaluate(([value, rich]) => {
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', ctrlKey: true, bubbles: true, cancelable: true }));
         const data = new DataTransfer();
         data.setData('text/plain', value);
         data.setData('text/html', rich);
         document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-      }, [text, html]);
+      }, [text, html]));
       try {
         await until(() => s.canvas.$('h1'));
         await s.canvas.click('h1');
@@ -134,14 +145,11 @@ module.exports = {
         ok(`${name}: pega el formato, la lista y la tabla`, !!(await until(async () => (await codeText(s)).includes('<h1>Uno</h1>' + CLEAN), 5000)), await codeText(s));
         ok('…dice que falta una imagen', /Falta 1 imagen/.test(await status()), await status());
         ok('…se ve en la página', !!(await until(() => s.canvas.evaluate(() => document.querySelectorAll('ul ul li').length === 1 && document.querySelector('td[colspan="2"]') && getComputedStyle(document.querySelector('td[colspan="2"]')).textAlign === 'center'), 4000)));
-        await s.canvas.keyboard.press('Control+z');
+        await press(s, 'Control+z');
         ok('…se deshace de una vez', !!(await until(async () => (await codeText(s)) === before, 4000)));
-        // Deshacer recarga el lienzo, y una tecla que llega mientras tanto se pierde.
-        await until(() => s.canvas.evaluate(() => document.readyState === 'complete' && !document.querySelector('h2')).catch(() => false), 4000);
-        await new Promise((r) => setTimeout(r, 200));
-        await s.canvas.keyboard.press('Control+y');
+        await press(s, 'Control+y');
         ok('…se rehace', !!(await until(async () => (await codeText(s)).includes('Noticia'), 4000)), await status());
-        await s.canvas.keyboard.press('Control+s');
+        await press(s, 'Control+s');
         const eol = src.includes('\r\n') ? '\r\n' : '\n';
         const want = src.replace('<h1>Uno</h1>', () => '<h1>Uno</h1>' + CLEAN.replace(/\n/g, eol));
         ok('…y al guardar, el resto queda igual', !!(await until(() => fs.readFileSync(file, 'utf8') === want, 5000)), JSON.stringify(fs.readFileSync(file, 'utf8')));
