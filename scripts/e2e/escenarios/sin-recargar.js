@@ -138,14 +138,14 @@ module.exports = {
         await s.canvas.keyboard.type('Escrito');
         await s.canvas.keyboard.press('Enter');
         ok('…tras recargarse sola, lo escrito en el lienzo llega al documento', !!(await has('<h1>Escrito</h1>', 3000)), await codeText(s));
-        // Se va sola a otra página del sitio: un cambio vuelve a la que se edita, sin mezclarlas.
+        // Intenta irse sola a otra página del sitio: se queda en la que se edita, y los cambios se ven en ella.
         fs.writeFileSync(path.join(site, 'ajena.html'), '<!DOCTYPE html><title>Ajena</title><style>h1{color:rgb(7,7,7)}</style><h1>Ajena</h1>');
         await s.canvas.evaluate(() => { location.href = 'ajena.html'; }).catch(() => {});
-        await until(() => s.canvas.evaluate(() => document.title === 'Ajena').catch(() => false), 5000);
-        await sleep(300);
+        await sleep(600);
+        ok('…no se va sola a otra página', await s.canvas.evaluate(() => document.title === 'R').catch(() => false));
         // El texto y, el que cambia el documento entero, el pegado.
         for (let i = 0; i < 2; i++) await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'Undo' })));
-        ok('…y desde otra página vuelve entera a la suya', !!(await until(() => s.canvas.evaluate(() => document.title === 'R' && document.querySelector('h1').textContent === 'Uno' && getComputedStyle(document.querySelector('h1')).color !== 'rgb(7, 7, 7)').catch(() => false), 5000)));
+        ok('…y los cambios se siguen viendo en la suya', !!(await until(() => s.canvas.evaluate(() => document.title === 'R' && document.querySelector('h1').textContent === 'Uno' && getComputedStyle(document.querySelector('h1')).color !== 'rgb(7, 7, 7)').catch(() => false), 5000)));
         await sleep(400);
         await mark();
 

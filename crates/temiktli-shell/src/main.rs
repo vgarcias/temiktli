@@ -382,18 +382,36 @@ fn url_version(url: &str) -> u32 {
     query.split(['&', '#']).find_map(|p| p.strip_prefix("v=")).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
+/// `true` si `url` es la de un lienzo (de la página que se edita o de una anterior), no la de otro
+/// archivo del sitio ni la de otro servidor.
+fn is_canvas_url(url: &str) -> bool {
+    let path = url.strip_prefix(ORIGIN).unwrap_or_default().split(['?', '#']).next().unwrap_or_default();
+    path.starts_with('/') && path.rsplit('/').next() == Some(CANVAS_FILE)
+}
+
+/// Adónde puede ir el lienzo. En Windows solo se pregunta por él, y no sale de la página que se
+/// edita. En macOS y Linux se pregunta también por sus marcos, que pueden ser otros archivos del sitio.
+fn canvas_may_go(url: &str) -> bool {
+    if cfg!(windows) { is_canvas_url(url) } else { url.strip_prefix(ORIGIN).is_some_and(|rest| rest.starts_with('/')) }
+}
+
+/// Lo que pide el lienzo. Nada de lo que se le sirve ejecuta scripts, ni la página que se edita ni los
+/// archivos que incluya (tampoco los manejadores en línea como onclick). El script del editor se
+/// inyecta desde el host y no depende de la página.
 fn serve(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+    let mut res = respond(shared, req);
+    res.headers_mut().insert("Content-Security-Policy", wry::http::HeaderValue::from_static("script-src 'none'"));
+    res
+}
+
+fn respond(shared: &SharedRef, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let path = percent_decode(req.uri().path());
     let shared = shared.lock().expect("estado compartido");
 
     if path.strip_prefix('/').and_then(|p| p.strip_suffix(CANVAS_FILE)) == Some(shared.canvas_dir.as_str()) {
-        // El lienzo nunca ejecuta los scripts de la página del usuario: CSP los bloquea
-        // (incluidos los manejadores en línea como onclick). El script del editor se
-        // inyecta desde el host y no depende de la página.
         return Response::builder()
             .status(200)
             .header(CONTENT_TYPE, "text/html; charset=utf-8")
-            .header("Content-Security-Policy", "script-src 'none'")
             .header("Cache-Control", "no-store")
             .body(Cow::Owned(shared.canvas_html.clone().into_bytes()))
             .expect("respuesta");
@@ -10106,6 +10124,48 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_the_canvas_is_the_canvas() {
+        for url in [canvas_url("", 0), canvas_url("Templates/", 7), format!("{}&fresh=1&at=20#x", canvas_url("con%20espacio/", 3))] {
+            assert!(is_canvas_url(&url) && canvas_may_go(&url), "{url}");
+        }
+        for url in [
+            format!("{ORIGIN}/otra.html"),
+            format!("{ORIGIN}/otra.html?x=/{CANVAS_FILE}"),
+            format!("{ORIGIN}/otra.html#/{CANVAS_FILE}"),
+            format!("{ORIGIN}/no{CANVAS_FILE}"),
+            format!("{ORIGIN}.example.com/{CANVAS_FILE}"),
+            format!("https://example.com/{CANVAS_FILE}"),
+            "about:srcdoc".into(),
+            String::new(),
+        ] {
+            assert!(!is_canvas_url(&url), "{url}");
+        }
+        assert!(!canvas_may_go("https://example.com/") && !canvas_may_go(&format!("{ORIGIN}.example.com/")));
+        // Donde se pregunta también por los marcos, los del sitio se siguen viendo.
+        assert_eq!(canvas_may_go(&format!("{ORIGIN}/otra.html")), !cfg!(windows));
+    }
+
+    #[test]
+    fn nothing_served_to_the_canvas_runs_scripts() {
+        let (base, site) = fixture("sinscripts");
+        for (name, text) in [("marco.html", "<p>x"), ("dibujo.svg", "<svg/>"), ("a.css", "p{}"), ("b.css", "p{}")] {
+            fs::write(site.join(name), text).unwrap();
+        }
+        let shared: SharedRef = Arc::new(Mutex::new(Shared {
+            canvas_html: String::new(),
+            site_root: Some(site.clone()),
+            canvas_dir: String::new(),
+            overrides: sheet_overrides(&[tab(&site, "b.css", "p{color:red}")]),
+        }));
+        for path in ["/__canvas.html?v=1", "/marco.html", "/dibujo.svg", "/a.css", "/b.css", "/no-existe.html"] {
+            let res = serve(&shared, &Request::builder().uri(format!("{ORIGIN}{path}")).body(Vec::new()).unwrap());
+            let policy: Vec<_> = res.headers().get_all("Content-Security-Policy").iter().collect();
+            assert_eq!(policy, ["script-src 'none'"], "{path}");
+        }
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
     fn canvas_messages_carry_their_load() {
         let m = canvas_message(r#"{"type":"Select","id":7,"v":4}"#).unwrap();
         assert!(matches!(m, FromWebview::FromCanvas { v: 4, msg } if matches!(*msg, FromWebview::Select { id: 7, at: None })));
@@ -11476,7 +11536,7 @@ fn run() -> wry::Result<()> {
         .with_url(canvas_url(&canvas_dir, 0))
         .with_initialization_script(format!("{}{}", accent::canvas_accent_init(&cfg.prefs), inject_js(&cfg.prefs)))
         // Nunca salir del documento: enlaces y redirecciones de la página no navegan.
-        .with_navigation_handler(|url| url.starts_with(ORIGIN))
+        .with_navigation_handler(|url| canvas_may_go(&url))
         // Cada recarga del lienzo estrena un documento sin marcas: un `eval` mandado al pedir la
         // carga puede caer en la página que se sustituye, así que se reenvían al terminar de cargar.
         .with_on_page_load_handler({
@@ -11487,7 +11547,12 @@ fn run() -> wry::Result<()> {
                 }
             }
         })
-        .with_ipc_handler(move |req| send_on(&canvas_proxy, canvas_message(req.body()), req.body()))
+        .with_ipc_handler(move |req| {
+            // Solo manda la página que se edita, no lo que lleve en sus marcos.
+            if is_canvas_url(&req.uri().to_string()) {
+                send_on(&canvas_proxy, canvas_message(req.body()), req.body());
+            }
+        })
         .build_as_child(&window)?;
 
     let panel = webview_builder()
