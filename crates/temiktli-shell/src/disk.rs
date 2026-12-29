@@ -412,6 +412,8 @@ impl App {
         if shown {
             // `project` quita la selección al recargar el lienzo; la nueva ya vale.
             let selection = self.page.selection;
+            // Otro programa pudo cambiar también sus estilos y sus imágenes: se carga todo otra vez.
+            self.canvas_ready = false;
             self.project(&patches);
             self.page.selection = selection;
             self.highlight();

@@ -40,6 +40,16 @@ module.exports = {
         data.setData('text/plain', value);
         document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
       }, text);
+      // Dos atajos separados `ms`, sin esperar a que la página atienda el primero. Con Ctrl mantenido: si
+      // cada uno lo pulsara y soltara, solapados, la segunda letra podría llegar sin él.
+      const both = async (a, ms, b) => {
+        await s.canvas.keyboard.down('Control');
+        const first = s.canvas.keyboard.press(a).catch(() => {});
+        await sleep(ms);
+        await s.canvas.keyboard.press(b).catch(() => {});
+        await first;
+        await s.canvas.keyboard.up('Control');
+      };
       // Elementos, atributos, textos y estilos calculados. Los números y lo que añade el editor, no.
       const picture = () => s.canvas.evaluate(() => {
         const out = [];
@@ -66,9 +76,7 @@ module.exports = {
         const waits = big ? [0, 60, 150, 300, 450] : [0, 10, 20, 25, 30, 35, 40, 50, 60, 80, 120, 200, 400];
         const lost = [];
         for (const ms of waits) {
-          s.canvas.keyboard.press('Control+z').catch(() => {});
-          await sleep(ms);
-          await s.canvas.keyboard.press('Control+y').catch(() => {});
+          await both('z', ms, 'y');
           await sleep(big ? 900 : 350);
           const redone = await has('<p>hola</p>', 2500);
           if (!redone) { lost.push(`Ctrl+Y a los ${ms} ms`); await s.canvas.keyboard.press('Control+y'); await has('<p>hola</p>'); }
@@ -79,9 +87,7 @@ module.exports = {
           for (const ms of waits) {
             fs.writeFileSync(file, fs.readFileSync(file));
             const there = (await codeText(s)).includes('<p>hola</p>');
-            s.canvas.keyboard.press(there ? 'Control+z' : 'Control+y').catch(() => {});
-            await sleep(ms);
-            await s.canvas.keyboard.press('Control+s').catch(() => {});
+            await both(there ? 'z' : 'y', ms, 's');
             if (!(await until(() => fs.readFileSync(file, 'utf8').includes('<p>hola</p>') !== there, 2500))) { lost.push(`Ctrl+S a los ${ms} ms`); await s.canvas.keyboard.press('Control+s'); await sleep(500); }
             await sleep(200);
           }
@@ -122,6 +128,26 @@ module.exports = {
         await s.canvas.click('h1');
         await paste('otra');
         ok('…y volver a pegar', !!(await has('<h1>Uno</h1><p>otra</p>')) && await same(), await codeText(s));
+
+        // La página se recarga sola (un `meta refresh`) después de un cambio: lo que se escriba en ella vale.
+        await s.canvas.evaluate(() => { location.reload(); }).catch(() => {});
+        await until(async () => !(await same()) && !!(await s.canvas.$('h1').catch(() => null)), 5000);
+        await sleep(500);
+        await s.canvas.dblclick('h1');
+        await until(() => s.canvas.evaluate(() => document.querySelector('h1').isContentEditable), 3000);
+        await s.canvas.keyboard.type('Escrito');
+        await s.canvas.keyboard.press('Enter');
+        ok('…tras recargarse sola, lo escrito en el lienzo llega al documento', !!(await has('<h1>Escrito</h1>', 3000)), await codeText(s));
+        // Se va sola a otra página del sitio: un cambio vuelve a la que se edita, sin mezclarlas.
+        fs.writeFileSync(path.join(site, 'ajena.html'), '<!DOCTYPE html><title>Ajena</title><style>h1{color:rgb(7,7,7)}</style><h1>Ajena</h1>');
+        await s.canvas.evaluate(() => { location.href = 'ajena.html'; }).catch(() => {});
+        await until(() => s.canvas.evaluate(() => document.title === 'Ajena').catch(() => false), 5000);
+        await sleep(300);
+        // El texto y, el que cambia el documento entero, el pegado.
+        for (let i = 0; i < 2; i++) await s.panel.evaluate(() => window.ipc.postMessage(JSON.stringify({ type: 'Undo' })));
+        ok('…y desde otra página vuelve entera a la suya', !!(await until(() => s.canvas.evaluate(() => document.title === 'R' && document.querySelector('h1').textContent === 'Uno' && getComputedStyle(document.querySelector('h1')).color !== 'rgb(7, 7, 7)').catch(() => false), 5000)));
+        await sleep(400);
+        await mark();
 
         // Escribiendo en el código, igual; en la cabecera, se recarga.
         const type = async (before, text) => {

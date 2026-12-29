@@ -6956,7 +6956,7 @@ impl App {
         self.load_version += 1;
         self.page.canvas_load = self.load_version;
         let json = |s: &str| serde_json::to_string(s).expect("json");
-        eval(&self.canvas, &format!("window.__tk.swap({},{},{})", self.load_version, json(&open), json(&inner)));
+        eval(&self.canvas, &format!("window.__tk.swap({},{},{},{})", self.load_version, json(&open), json(&inner), json(CANVAS_FILE)));
         self.highlight();
         self.canvas_renewed();
     }

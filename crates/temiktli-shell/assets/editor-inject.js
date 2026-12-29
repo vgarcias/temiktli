@@ -461,9 +461,12 @@
       }
     },
     // Pone otro documento cambiando solo el `<body>`: una recarga deja un hueco en que se pierden las
-    // teclas. `open` es su etiqueta y `inner` su interior; lo de fuera es igual, lo comprueba Rust.
-    swap(v, open, inner) {
+    // teclas. `open` es su etiqueta y `inner` su interior; lo de fuera es igual, lo comprueba Rust. `file`
+    // es el nombre con que se sirve el lienzo.
+    swap(v, open, inner, file) {
       try {
+        // La página pudo irse sola a otra (`meta refresh`): esta no es la que se edita.
+        if (!location.pathname.endsWith('/' + file)) throw new Error(file);
         // Leído en esta página: `<noscript>` y el modo de compatibilidad cuentan como al cargarla.
         const body = document.createElement('body');
         body.innerHTML = inner;
@@ -473,6 +476,10 @@
         dropEdit();
         document.body.replaceWith(body);
         loadVersion = v;
+        // Si la página se recarga sola, vuelve con esta versión: con una vieja, lo escrito en ella se perdería.
+        const url = new URL(location.href);
+        url.search = '?v=' + v;
+        history.replaceState(history.state, '', url.href);
         selected = null;
         mark = { parent: null, index: 0 };
         window.scrollTo(x, y);
