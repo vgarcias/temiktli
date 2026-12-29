@@ -136,8 +136,11 @@ module.exports = {
         ok('…se ve en la página', !!(await until(() => s.canvas.evaluate(() => document.querySelectorAll('ul ul li').length === 1 && document.querySelector('td[colspan="2"]') && getComputedStyle(document.querySelector('td[colspan="2"]')).textAlign === 'center'), 4000)));
         await s.canvas.keyboard.press('Control+z');
         ok('…se deshace de una vez', !!(await until(async () => (await codeText(s)) === before, 4000)));
+        // Deshacer recarga el lienzo, y una tecla que llega mientras tanto se pierde.
+        await until(() => s.canvas.evaluate(() => document.readyState === 'complete' && !document.querySelector('h2')).catch(() => false), 4000);
+        await new Promise((r) => setTimeout(r, 200));
         await s.canvas.keyboard.press('Control+y');
-        await until(async () => (await codeText(s)).includes('Noticia'), 4000);
+        ok('…se rehace', !!(await until(async () => (await codeText(s)).includes('Noticia'), 4000)), await status());
         await s.canvas.keyboard.press('Control+s');
         const eol = src.includes('\r\n') ? '\r\n' : '\n';
         const want = src.replace('<h1>Uno</h1>', () => '<h1>Uno</h1>' + CLEAN.replace(/\n/g, eol));

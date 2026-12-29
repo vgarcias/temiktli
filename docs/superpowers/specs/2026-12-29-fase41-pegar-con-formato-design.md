@@ -33,6 +33,7 @@ página ya convertidas en HTML, con sus tablas, y retocar solo un poco. Hoy Ctrl
 ### Qué se quita
 Tipos de letra, tamaños, colores, márgenes, bordes, clases e identificadores: manda el diseño de la web. También
 imágenes, comentarios, y todo lo que no esté en la tabla, del que queda su texto. De scripts y estilos no queda nada.
+Tampoco de los comentarios de revisión ni de lo borrado con control de cambios: el autor no los quería publicar.
 
 ## Enfoques
 - **A. El limpiador actual y pegar:** muy poco trabajo, con los fallos de arriba.
@@ -51,7 +52,8 @@ imágenes, comentarios, y todo lo que no esté en la tabla, del que queda su tex
 5. **El lienzo** (`editor-inject.js`) manda también el HTML. `PasteText` gana `html`, que puede faltar.
 6. **Dónde se puede.** Las comprobaciones de hoy, sin cambios: donde no cabe un párrafo, en una parte fijada por la
    plantilla o con el diseño bloqueado, se avisa y no se pega nada.
-7. **Límites.** Más de 5 millones de caracteres de HTML se pegan como texto. Un anidado muy hondo se aplana.
+7. **Límites.** Más de 5 millones de caracteres de HTML se pegan como texto. Un anidado muy hondo se aplana, y uno de miles de niveles
+   se pega como texto: leerlo llevaría minutos.
 
 ## Listo cuando
 - Hay pruebas con muestras al estilo de Word, de LibreOffice, de Google Docs y de una página web: títulos, listas de
@@ -70,5 +72,5 @@ imágenes, comentarios, y todo lo que no esté en la tabla, del que queda su tex
 ## No entra
 - Escribir en elementos con formato dentro, y negrita o cursiva al escribir en el lienzo: lo siguiente.
 - Editar tablas en páginas de servidor y ajustar anchos con el ratón.
-- Imágenes, notas al pie, dibujos y ecuaciones.
+- Imágenes, dibujos y ecuaciones. Las notas al pie quedan como texto normal, al final.
 - El menú Pegar, que desde ahí no puede leer el portapapeles.

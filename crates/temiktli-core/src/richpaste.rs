@@ -22,7 +22,12 @@ pub struct Rich {
 }
 
 /// Convierte el HTML del portapapeles.
+///
+/// Vacío también si anida tanto que leerlo llevaría minutos: queda pegar el texto.
 pub fn convert(html: &str) -> Rich {
+    if nests_too_much(html) {
+        return Rich::default();
+    }
     let dom = parse_document(RcDom::default(), ParseOpts::default()).one(html);
     let mut w = Walker::default();
     w.children(&dom.document, &Fmt::default(), 0);
@@ -30,6 +35,37 @@ pub fn convert(html: &str) -> Rich {
     write_blocks(&mut out, &w.finish(), 0);
     out.truncate(out.trim_end().len());
     Rich { html: out, images: w.images }
+}
+
+/// Las que se cierran solas, o no llevan nada dentro: sin su cierre, no anidan.
+const SELF_ENDING: &[&str] = &[
+    "p", "li", "td", "th", "tr", "tbody", "thead", "tfoot", "dt", "dd", "option", "colgroup", "col", "br", "img", "hr", "meta", "link", "input",
+    "wbr", "area", "base", "source", "param", "embed", "track",
+];
+
+/// ¿Quedan abiertas a la vez más etiquetas de las que el lector lleva con soltura? A partir de unos miles, el
+/// tiempo crece con su cuadrado.
+fn nests_too_much(html: &str) -> bool {
+    const MOST: usize = 5000;
+    let (mut depth, mut rest) = (0usize, html);
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at + 1..];
+        if let Some(comment) = rest.strip_prefix("!--") {
+            rest = comment.find("-->").map_or("", |end| &comment[end..]);
+            continue;
+        }
+        let closes = rest.starts_with('/');
+        let name = &rest[usize::from(closes)..];
+        let name = &name[..name.find(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/')).unwrap_or(name.len())];
+        if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || SELF_ENDING.iter().any(|t| name.eq_ignore_ascii_case(t)) {
+            continue;
+        }
+        depth = if closes { depth.saturating_sub(1) } else { depth + 1 };
+        if depth > MOST {
+            return true;
+        }
+    }
+    false
 }
 
 // ---------- Lo leído ----------
@@ -51,6 +87,14 @@ struct Fmt {
     strike: bool,
     sub: bool,
     sup: bool,
+    /// El tipo de letra es de dibujos: sus letras no son letras.
+    symbols: Option<Symbols>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Symbols {
+    Wingdings,
+    Symbol,
 }
 
 enum Inline {
@@ -144,14 +188,39 @@ fn value<'a>(decls: &'a [(String, String)], key: &str) -> Option<&'a str> {
     decls.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
+/// El dibujo que hay en el lugar de `c`. `None` si no se conoce: su letra no diría nada.
+fn symbol(font: Symbols, c: char) -> Option<char> {
+    // Algunos programas los escriben en la zona privada.
+    let c = match c as u32 {
+        n @ 0xf020..=0xf0ff => char::from_u32(n - 0xf000)?,
+        _ => c,
+    };
+    if c.is_whitespace() || c as u32 > 0xff {
+        return Some(c);
+    }
+    let (from, to) = match font {
+        Symbols::Wingdings => ("JKLàßáâèðüûþý¨oqnl§vØF(*", "☺😐☹→←↑↓➔⇨✓✗☑☒□□❑■●▪❖➢☞☎✉"),
+        Symbols::Symbol => (
+            "abgdezhqiklmnxoprstufcywABGDEZHQIKLMNXOPRSTUFCYW®¬\u{ad}¯«Þ£³¹´¸»¥·Ö",
+            "αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ→←↑↓↔⇒≤≥≠×÷≈∞•√",
+        ),
+    };
+    let found = from.chars().zip(to.chars()).find(|(f, _)| *f == c).map(|(_, t)| t);
+    found.or((font == Symbols::Symbol).then_some(c))
+}
+
 /// ¿Se quita entero, con su texto?
 fn dropped(node: &Handle, name: &str, decls: &[(String, String)]) -> bool {
     DROPPED.contains(&name)
         || name.starts_with("v:")
-        || name.starts_with("w:")
         || name.starts_with("m:")
         || value(decls, "display") == Some("none")
         || value(decls, "mso-hide") == Some("all")
+        // Los comentarios de revisión, con su marca, y lo borrado con control de cambios: no son del documento.
+        || matches!(value(decls, "mso-element"), Some("comment-list" | "comment"))
+        || value(decls, "mso-special-character") == Some("comment")
+        || attr(node, "class").is_some_and(|c| c == "MsoCommentReference")
+        || (name == "del" && (attr(node, "datetime").is_some() || attr(node, "cite").is_some()))
         // La fila oculta con que Word fija los anchos de una tabla.
         || (name == "tr" && attr(node, "height").as_deref() == Some("0"))
 }
@@ -219,6 +288,14 @@ fn format_of(node: &Handle, name: &str, decls: &[(String, String)], outer: &Fmt)
         Some("sub") => (f.sub, f.sup) = (true, false),
         _ => {}
     }
+    if let Some(font) = value(decls, "font-family").map(str::to_string).or_else(|| attr(node, "face").map(|f| f.to_lowercase())) {
+        let first = font.split(',').next().unwrap_or("").trim_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
+        f.symbols = match first {
+            "wingdings" => Some(Symbols::Wingdings),
+            "symbol" => Some(Symbols::Symbol),
+            _ => None,
+        };
+    }
     // Un enlace ya se subraya solo.
     if f.link.is_some() {
         f.underline = false;
@@ -232,18 +309,36 @@ fn list_level(decls: &[(String, String)]) -> Option<usize> {
     level.parse::<usize>().ok().map(|n| n.clamp(1, 9))
 }
 
-/// Todo el texto de `node`, sin recursión.
+/// Todo el texto de `node`, sin recursión, con un espacio entre bloques.
 fn all_text(node: &Handle) -> String {
-    let (mut out, mut stack) = (String::new(), vec![node.clone()]);
+    let (mut out, mut stack) = (String::new(), vec![Some(node.clone())]);
     while let Some(n) = stack.pop() {
+        let Some(n) = n else {
+            out.push(' ');
+            continue;
+        };
+        if name_of(&n).is_some_and(|name| BLOCKS.contains(&name) || matches!(name, "ul" | "ol" | "table" | "tr" | "td" | "th" | "br")) {
+            out.push(' ');
+            stack.push(None);
+        }
         if let NodeData::Text { contents } = &n.data {
             out.push_str(&contents.borrow());
         }
         if !name_of(&n).is_some_and(|name| DROPPED.contains(&name)) {
-            stack.extend(n.children.borrow().iter().rev().cloned());
+            stack.extend(n.children.borrow().iter().rev().cloned().map(Some));
         }
     }
     out
+}
+
+/// Las imágenes de dentro de `node`.
+fn count_images(node: &Handle) -> usize {
+    let (mut count, mut stack) = (0, vec![node.clone()]);
+    while let Some(n) = stack.pop() {
+        count += usize::from(name_of(&n) == Some("img"));
+        stack.extend(n.children.borrow().iter().cloned());
+    }
+    count
 }
 
 impl Walker {
@@ -254,6 +349,14 @@ impl Walker {
     }
 
     fn text(&mut self, fmt: &Fmt, text: &str) {
+        let drawn: String;
+        let text = match fmt.symbols {
+            Some(font) => {
+                drawn = text.chars().filter_map(|c| symbol(font, c)).collect();
+                &drawn
+            }
+            None => text,
+        };
         if !self.pre {
             self.line.push(Inline::Text(fmt.clone(), text.to_string()));
             return;
@@ -287,19 +390,35 @@ impl Walker {
             marker.push_str(&all_text(node));
             return;
         }
+        // La tabla con que Word coloca una imagen flotante.
+        if value(&decls, "mso-ignore") == Some("vglayout") && all_text(node).trim().is_empty() {
+            self.images += count_images(node);
+            return;
+        }
+        let pre = self.pre;
+        match value(&decls, "white-space") {
+            Some(v) if v.starts_with("pre") => self.pre = true,
+            Some("normal" | "nowrap") => self.pre = false,
+            _ => {}
+        }
+        self.element(node, name, &decls, fmt, depth);
+        self.pre = pre;
+    }
+
+    fn element(&mut self, node: &Handle, name: &str, decls: &[(String, String)], fmt: &Fmt, depth: usize) {
         match name {
             "img" => self.images += 1,
             "br" => {
                 // El de un salto de página no es un salto de línea.
-                if value(&decls, "page-break-before").is_none() {
+                if value(decls, "page-break-before").is_none() {
                     self.line.push(Inline::Break);
                 }
             }
             "ul" | "ol" => self.list(node, name == "ol", fmt, depth),
             "table" => self.table(node, fmt, depth),
-            _ if BLOCKS.contains(&name) => self.block(node, name, &decls, fmt, depth),
+            _ if BLOCKS.contains(&name) => self.block(node, name, decls, fmt, depth),
             _ => {
-                let inner = format_of(node, name, &decls, fmt);
+                let inner = format_of(node, name, decls, fmt);
                 self.children(node, &inner, depth);
             }
         }
@@ -311,7 +430,7 @@ impl Walker {
         if let Some(h) = HEADINGS.iter().find(|h| **h == name) {
             self.tag = h;
         } else if name == "p" {
-            let title = attr(node, "class").is_some_and(|c| c.split_whitespace().any(|c| c == "MsoTitle"));
+            let title = attr(node, "class").is_some_and(|c| c.split_whitespace().any(|c| c.starts_with("MsoTitle")));
             self.tag = if title { "h1" } else { "p" };
             self.item = list_level(decls).map(|level| (level, String::new()));
         }
@@ -405,7 +524,11 @@ impl Walker {
                 _ => {}
             }
         }
+        // El pie puede venir escrito antes que las filas.
+        groups.sort_by_key(|(g, _)| name_of(g) == Some("tfoot"));
         for (group, head) in groups {
+            // `None`: la fila no se pega.
+            let mut rows: Vec<Option<Vec<Cell>>> = Vec::new();
             for row in group.children.borrow().iter().filter(|r| name_of(r) == Some("tr")) {
                 let cells: Vec<Handle> = row.children.borrow().iter().filter(|c| matches!(name_of(c), Some("td" | "th"))).cloned().collect();
                 let row_decls = declarations(row);
@@ -413,14 +536,23 @@ impl Walker {
                     if attr(row, "height").as_deref() == Some("0") {
                         hidden = cells.iter().map(width_of).collect();
                     }
+                    rows.push(None);
                     continue;
                 }
                 let align = align_of(row, "tr", &row_decls).flatten();
                 let cells: Vec<Cell> = cells.iter().map(|c| self.cell(c, head, align, &inner, depth + 3)).collect();
-                if !cells.is_empty() {
-                    if head { table.head.push(cells) } else { table.body.push(cells) }
+                rows.push((!cells.is_empty()).then_some(cells));
+            }
+            // Una celda ocupa las filas que quedan de las suyas, y no sale de su grupo.
+            let stays: Vec<bool> = rows.iter().map(Option::is_some).collect();
+            for (i, row) in rows.iter_mut().enumerate() {
+                for cell in row.iter_mut().flatten() {
+                    let end = (i + cell.rowspan).min(stays.len());
+                    cell.rowspan = stays[i..end].iter().filter(|s| **s).count();
                 }
             }
+            let to = if head { &mut table.head } else { &mut table.body };
+            to.extend(rows.into_iter().flatten());
         }
         if table.body.is_empty() {
             table.body = std::mem::take(&mut table.head);
@@ -454,7 +586,8 @@ impl Walker {
         Cell {
             th: head || name == "th",
             colspan: number(node, "colspan"),
-            rowspan: number(node, "rowspan"),
+            // Cero es «hasta el final del grupo»; `table` lo recorta.
+            rowspan: if attr(node, "rowspan").as_deref() == Some("0") { 1000 } else { number(node, "rowspan") },
             align: shared,
             width: width_of(node),
             percent: None,
@@ -519,21 +652,49 @@ fn set_widths(table: &mut Table, cols: &[Option<(f64, String)>], hidden: &[Optio
 
 // ---------- Listas de Word ----------
 
-/// Qué dice el signo de un elemento de lista: `None`, una viñeta; si no, su número, si se sabe.
-/// Una letra solo numera con su punto o su paréntesis: la «o» suelta es una viñeta.
-fn ordinal(marker: &str, previous: &str) -> Option<Option<usize>> {
-    let core = |m: &str| m.trim_matches(|c: char| c.is_whitespace() || matches!(c, '.' | ')' | '(')).to_lowercase();
-    let m = core(marker);
-    let last = m.rsplit('.').next().unwrap_or("");
-    if let Ok(n) = last.parse::<usize>() {
+/// Qué dice el signo de un elemento de lista: `None`, una viñeta; si no, su número, si se sabe. `previous`,
+/// el número del elemento anterior: la «i» que sigue a la «h» es una letra, y si no, un uno romano.
+/// Una letra solo numera con algo detrás, como un punto o un paréntesis: la «o» suelta es una viñeta.
+fn ordinal(marker: &str, previous: Option<usize>) -> Option<Option<usize>> {
+    let ends = |c: char| c.is_whitespace() || matches!(c, '.' | ')' | '(' | '-' | ':' | 'º' | 'ª' | '°');
+    let marker = marker.trim();
+    let m = marker.trim_matches(ends).to_lowercase();
+    if let Ok(n) = m.rsplit('.').next().unwrap_or("").parse::<usize>() {
         return Some(Some(n));
     }
-    let closed = marker.trim().ends_with(['.', ')']);
-    if !closed || m.is_empty() || !m.chars().all(|c| c.is_ascii_alphabetic()) {
+    if m.is_empty() || !marker.ends_with(ends) || !m.chars().all(|c| c.is_ascii_lowercase()) {
         return None;
     }
-    // La «i» es el uno romano, salvo que siga a la «h».
-    Some((m == "a" || (m == "i" && core(previous) != "h")).then_some(1))
+    // Detrás de la «z» van «aa», «bb»…
+    let first = m.as_bytes()[0];
+    let letter = m.bytes().all(|b| b == first).then(|| (m.len() - 1) * 26 + usize::from(first - b'a') + 1);
+    let roman = roman(&m);
+    let next = previous.map(|p| p + 1);
+    Some(if next.is_some() && letter == next {
+        letter
+    } else if next.is_some() && roman == next {
+        roman
+    } else if m.len() > 1 || matches!(first, b'i' | b'v' | b'x') {
+        roman.or(letter)
+    } else {
+        letter
+    })
+}
+
+/// Un número romano, en minúsculas y bien escrito.
+fn roman(text: &str) -> Option<usize> {
+    const PARTS: [(&str, usize); 13] = [
+        ("m", 1000), ("cm", 900), ("d", 500), ("cd", 400), ("c", 100), ("xc", 90), ("l", 50), ("xl", 40), ("x", 10), ("ix", 9), ("v", 5), ("iv", 4), ("i", 1),
+    ];
+    let (mut rest, mut n) = (text, 0);
+    for (part, value) in PARTS {
+        let most = if part.len() == 2 || matches!(part, "d" | "l" | "v") { 1 } else { 3 };
+        for _ in 0..most {
+            let Some(after) = rest.strip_prefix(part) else { break };
+            (rest, n) = (after, n + value);
+        }
+    }
+    (rest.is_empty() && n > 0).then_some(n)
 }
 
 fn join_items(blocks: Vec<Block>) -> Vec<Block> {
@@ -562,7 +723,7 @@ fn join_items(blocks: Vec<Block>) -> Vec<Block> {
 /// La lista del nivel `level` que empieza en el primero de `items`, con las de dentro.
 fn build_list(items: &mut std::iter::Peekable<std::vec::IntoIter<(usize, String, Block)>>, level: usize) -> List {
     let mut list = List { ordered: false, start: 1, items: Vec::new() };
-    let mut previous = String::new();
+    let mut previous = None;
     while let Some((at, marker, _)) = items.peek() {
         let at = *at;
         if at < level {
@@ -573,15 +734,15 @@ fn build_list(items: &mut std::iter::Peekable<std::vec::IntoIter<(usize, String,
             list.items.last_mut().expect("no está vacía").push(Block::List(inner));
             continue;
         }
-        let number = ordinal(marker, &previous);
+        let number = ordinal(marker, previous);
         if list.items.is_empty() {
             list.ordered = number.is_some();
             list.start = number.flatten().unwrap_or(1);
         } else if number.is_some() != list.ordered || number == Some(Some(1)) {
             break;   // otra lista: cambia de clase o vuelve a empezar
         }
-        let (_, marker, block) = items.next().expect("se acaba de mirar");
-        previous = marker;
+        let (.., block) = items.next().expect("se acaba de mirar");
+        previous = number.flatten();
         list.items.push(vec![block]);
     }
     list
@@ -854,7 +1015,7 @@ Day<o:p></o:p></span></h2>
         assert_eq!(flat(&items(&[(1, "1.", "a"), (1, "2.", "b"), (1, "1.", "c"), (1, "·", "d")])),
             "<ol><li>a</li><li>b</li></ol><ol><li>c</li></ol><ul><li>d</li></ul>");
         // La «i» que sigue a la «h» no vuelve a empezar, y una «o» suelta es una viñeta.
-        assert_eq!(flat(&items(&[(1, "h.", "a"), (1, "i.", "b")])), "<ol><li>a</li><li>b</li></ol>");
+        assert_eq!(flat(&items(&[(1, "h.", "a"), (1, "i.", "b")])), "<ol start=\"8\"><li>a</li><li>b</li></ol>");
         assert_eq!(flat(&items(&[(1, "o", "a"), (1, "§", "b")])), "<ul><li>a</li><li>b</li></ul>");
         assert_eq!(flat(&items(&[(1, "1.1.", "a"), (1, "1.2.", "b")])), "<ol><li>a</li><li>b</li></ol>");
         // Empieza hondo y sale: no se pierde nada.
@@ -923,6 +1084,73 @@ Day<o:p></o:p></span></h2>
         assert_eq!(html("<script>x()</script><style>p{}</style><svg><text>n</text></svg><p onclick=x>&lt;% y %&gt; \u{1a}</p>"), "<p>&lt;% y %&gt;</p>");
         assert_eq!(convert("<img src=a><picture><img src=b></picture>"), Rich { html: String::new(), images: 2 });
         assert_eq!(convert("  \n<p>&nbsp;</p><br>"), Rich::default());
+    }
+
+    #[test]
+    fn nothing_private_is_pasted_and_nothing_visible_is_lost() {
+        // Los controles de contenido de Word llevan texto de verdad.
+        assert_eq!(html("<p>a</p><w:Sdt ID=1><p>b</p></w:Sdt><p>c <w:Sdt ID=2>d</w:Sdt> e</p>"), "<p>a</p>\n<p>b</p>\n<p>c d e</p>");
+        // Los comentarios de revisión y lo borrado con control de cambios, no.
+        assert_eq!(
+            html("<p>El <a style='mso-comment-reference:AB_1'>viernes</a><span class=MsoCommentReference><a href='#_msocom_1'>[AB1]</a><span style='mso-special-character:comment'>&nbsp;</span></span>.</p><div style='mso-element:comment-list'><div style='mso-element:comment'><p>[AB1]Privado</p></div></div>"),
+            "<p>El viernes.</p>"
+        );
+        assert_eq!(html("<p>El <del cite='mailto:x' datetime='2026-01-01'>lunes</del><ins datetime='2026-01-01'>martes</ins> <del>no</del></p>"), "<p>El martes <s>no</s></p>");
+        // La tabla con que Word coloca una imagen flotante.
+        assert_eq!(
+            convert("<p><span style='mso-ignore:vglayout'><table><tr><td width=10 height=0></td></tr><tr><td></td><td><img src=a.png></td></tr></table></span>x</p>"),
+            Rich { html: "<p>x</p>".into(), images: 1 }
+        );
+        assert_eq!(flat("<table><tr><td></td></tr></table>"), "<table><tbody><tr><td></td></tr></tbody></table>");
+        assert_eq!(html("<p class=MsoTitleCxSpFirst>a</p>"), "<h1>a</h1>");
+        assert_eq!(html("<div style='white-space: pre-wrap'>a\nb\n\nc</div>"), "<p>a<br>b<br><br>c</p>");
+        assert_eq!(html("<p><span style='white-space:pre'>a\nb</span>\nc</p>"), "<p>a<br>b c</p>");
+    }
+
+    #[test]
+    fn symbol_fonts_are_not_letters() {
+        assert_eq!(html("<p>Bien <span style='font-family:Wingdings;mso-symbol-font-family:Wingdings'>J</span> ve <font face=Wingdings>à</font> <span style='font-family:\"Wingdings\"'>~<span style='font-family:Calibri'>J</span></span></p>"), "<p>Bien ☺ ve → J</p>");
+        assert_eq!(html("<p><span style='font-family:Symbol'>a \u{b3} 2</span> <span style='font-family:Wingdings'>\u{f0fc}</span></p>"), "<p>α ≥ 2 ✓</p>");
+    }
+
+    #[test]
+    fn every_way_of_numbering_is_a_numbered_list() {
+        for (a, b) in [("1.-", "2.-"), ("1º", "2º."), ("1-", "2:"), ("(1)", "(2)"), ("A)", "B)"), ("I.", "II."), ("i.-", "ii.-")] {
+            assert_eq!(flat(&items(&[(1, a, "a"), (1, b, "b")])), "<ol><li>a</li><li>b</li></ol>", "{a}");
+        }
+        for (mark, start) in [("b)", 2), ("IV.", 4), ("c.", 3), ("ix.", 9), ("aa.", 27), ("7.", 7)] {
+            assert_eq!(flat(&items(&[(1, mark, "a")])), format!("<ol start=\"{start}\"><li>a</li></ol>"), "{mark}");
+        }
+        for mark in ["-", "–", "o", "v", "Ø", "*", ""] {
+            assert_eq!(flat(&items(&[(1, mark, "a")])), "<ul><li>a</li></ul>", "{mark}");
+        }
+    }
+
+    #[test]
+    fn spans_follow_the_rows_that_stay_and_the_footer_goes_last() {
+        assert_eq!(
+            flat("<table><tr><td rowspan=3>A</td><td>1</td></tr><tr style='display:none'><td>2</td></tr><tr><td>3</td></tr><tr><td>X</td><td>Y</td></tr></table>"),
+            "<table><tbody><tr><td rowspan=\"2\">A</td><td>1</td></tr><tr><td>3</td></tr><tr><td>X</td><td>Y</td></tr></tbody></table>"
+        );
+        assert_eq!(flat("<table><tr><td rowspan=2>A</td><td rowspan=2>B</td></tr><tr></tr><tr><td>C</td><td>D</td></tr></table>"),
+            "<table><tbody><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></tbody></table>");
+        // Una celda no pasa de su grupo de filas.
+        assert_eq!(flat("<table><tbody><tr><td rowspan=5>a</td></tr></tbody><tbody><tr><td rowspan=0>b</td><td>c</td></tr><tr><td>d</td></tr></tbody></table>"),
+            "<table><tbody><tr><td>a</td></tr><tr><td rowspan=\"2\">b</td><td>c</td></tr><tr><td>d</td></tr></tbody></table>");
+        assert_eq!(flat("<table><thead><tr><th>H</th></tr></thead><tfoot><tr><td>T</td></tr></tfoot><tbody><tr><td>1</td></tr></tbody></table>"),
+            "<table><thead><tr><th>H</th></tr></thead><tbody><tr><td>1</td></tr><tr><td>T</td></tr></tbody></table>");
+    }
+
+    #[test]
+    fn what_would_take_minutes_is_left_as_text() {
+        let started = std::time::Instant::now();
+        assert_eq!(convert(&"<div>x".repeat(200_000)), Rich::default());
+        assert!(started.elapsed().as_secs() < 5);
+        // Lo que se cierra solo no cuenta, ni lo que hay en un comentario.
+        assert!(html(&format!("<!--{}--><table>{}</table>", "<div>".repeat(9000), "<tr><td>a<td>b<br>".repeat(4000))).contains("<table>"));
+        // Más hondo del tope, los párrafos no se pegan entre sí.
+        let deep = html(&format!("{}<p>uno</p>dos<ul><li>tres</li><li>cu<b>atro</b></li></ul>", "<div>".repeat(200)));
+        assert_eq!(deep, "<p>uno dos tres cuatro</p>");
     }
 
     #[test]
