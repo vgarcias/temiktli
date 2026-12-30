@@ -47,8 +47,9 @@ module.exports = {
           // La página que se edita sigue mandando.
           await s.canvas.dblclick('h1');
           await until(() => s.canvas.evaluate(() => document.querySelector('h1').isContentEditable), 3000);
+          await s.canvas.keyboard.press('Control+a');
           await s.canvas.keyboard.type('Escrito');
-          await s.canvas.keyboard.press('Enter');
+          await s.canvas.evaluate(() => document.activeElement.blur());
           ok('…y se puede seguir escribiendo en el lienzo', !!(await until(async () => (await codeText(s)).includes('<h1>Escrito</h1>'), 3000)));
           // Con el cursor dentro del texto que se acaba de escribir, los atajos llegan.
           await s.canvas.keyboard.press('Control+s');

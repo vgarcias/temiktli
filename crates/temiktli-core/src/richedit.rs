@@ -35,7 +35,7 @@ const FORMATS: &[&str] = &["p", "h1", "h2", "h3", "h4", "h5", "h6"];
 const REPEATED: &[&str] = &["class", "style", "align", "dir", "lang"];
 
 /// Un nodo de lo que manda el lienzo.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Hash)]
 #[serde(untagged)]
 pub enum RichNode {
     Text(String),
@@ -43,7 +43,7 @@ pub enum RichNode {
     Elem(RichElem),
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Hash)]
 pub struct RichElem {
     /// Con qué número lo reconoce el lienzo cuando se le dicen los ids nuevos.
     pub n: u32,
@@ -370,6 +370,61 @@ fn align(old: &[char], new: &[char]) -> Vec<Option<usize>> {
     map
 }
 
+/// El navegador, al escribir o borrar junto a un salto de línea del código, lo junta con su sangría en
+/// un solo espacio. Aquí se repone.
+struct Folded<'a> {
+    old: &'a [char],
+    /// Entre qué etiquetas estaba cada carácter de `old`.
+    runs: &'a [usize],
+    chars: &'a [char],
+    map: &'a [Option<usize>],
+    at: usize,
+    used: HashSet<usize>,
+}
+
+impl Folded<'_> {
+    fn unfold(&mut self, nodes: &mut [Node]) {
+        for node in nodes {
+            match node {
+                Node::Text(text) => {
+                    let mut out = String::with_capacity(text.len());
+                    for c in text.chars() {
+                        match self.space_at(self.at) {
+                            Some(r) => out.extend(&self.old[r]),
+                            None => out.push(c),
+                        }
+                        self.at += 1;
+                    }
+                    *text = out;
+                }
+                Node::Elem(e) => self.unfold(&mut e.kids),
+                Node::Comment(_) => {}
+            }
+        }
+    }
+
+    /// El espacio original con salto de línea que ocupaba el sitio del carácter `i`, si es uno solo.
+    fn space_at(&mut self, i: usize) -> Option<Range<usize>> {
+        let blank = |c: &char| matches!(c, ' ' | '\t' | '\n');
+        let empty = |c: Option<&char>| c.is_some_and(|c| blank(c) || *c == '\u{a0}');
+        if !matches!(self.chars[i], ' ' | '\u{a0}') || (i > 0 && empty(self.chars.get(i - 1))) || empty(self.chars.get(i + 1)) {
+            return None;
+        }
+        let from = if i == 0 { Some(0) } else { self.map[i - 1].map(|o| o + 1) };
+        let to = if i + 1 == self.chars.len() { Some(self.old.len()) } else { self.map[i + 1] };
+        let after = from.map(|p| p..p + self.old[p..].iter().take_while(|c| blank(c)).count());
+        let before = to.map(|q| q - self.old[..q].iter().rev().take_while(|c| blank(c)).count()..q);
+        let found = [after, before].into_iter().flatten().find(|r| {
+            self.old[r.clone()].contains(&'\n')
+                && self.runs[r.clone()].iter().all(|run| *run == self.runs[r.start])
+                && self.map[i].is_none_or(|o| r.contains(&o))
+                && !self.used.contains(&r.start)
+        })?;
+        self.used.insert(found.start);
+        Some(found)
+    }
+}
+
 // ---------- Escribir ----------
 
 struct Writer<'a> {
@@ -544,7 +599,13 @@ impl Writer<'_> {
         self.nodes(&b.kids)?;
         match &src.end_tag {
             Some(r) if own && b.tag == src.tag => self.out.push_str(&self.html[r.clone()]),
-            None if !explicit => {}
+            None if !explicit => {
+                // El lienzo quita el salto de línea del final al partir, y al volver a unir ya no está.
+                if !tail.is_empty() && !self.out.ends_with(['\n', '\r']) {
+                    self.out.push_str(tail);
+                    self.shown.push_str(&tail.replace("\r\n", "\n").replace('\r', "\n"));
+                }
+            }
             closed => {
                 if closed.is_none() {
                     // El salto de línea que quedaba dentro por no estar cerrado va fuera.
@@ -571,6 +632,25 @@ fn shown(node: &Handle, out: &mut String) {
             out.push_str("</>");
         }
         _ => {}
+    }
+}
+
+impl RichEdit {
+    /// Dónde queda lo que estaba en `key` (`structural_key`) antes de escribir en `from` bloques: detrás,
+    /// se corre lo que se añadió o se quitó; dentro, su bloque.
+    pub fn moved(&self, mut key: Vec<usize>, from: usize) -> Vec<usize> {
+        let at = self.key.len() - 1;
+        if key.len() <= at || key[..at] != self.key[..at] || key[at] < self.key[at] {
+            return key;
+        }
+        let first = self.key[at];
+        if key[at] >= first + from {
+            key[at] = key[at] + self.blocks - from;
+        } else {
+            key.truncate(at + 1);
+            key[at] = key[at].min(first + self.blocks - 1);
+        }
+        key
     }
 }
 
@@ -744,8 +824,18 @@ impl Document {
         new.iter().for_each(|b| gather_chars(&b.kids, &mut chars));
         let spots: Vec<(usize, usize)> =
             pieces.iter().enumerate().flat_map(|(p, piece)| (0..piece.value.chars().count()).map(move |k| (p, k))).collect();
-        let old: Vec<char> = pieces.iter().flat_map(|p| p.value.chars()).map(alike).collect();
-        let map = align(&old, &chars.iter().copied().map(alike).collect::<Vec<_>>());
+        let written: Vec<char> = pieces.iter().flat_map(|p| p.value.chars()).collect();
+        let old: Vec<char> = written.iter().copied().map(alike).collect();
+        let aligned = |chars: &[char]| align(&old, &chars.iter().copied().map(alike).collect::<Vec<_>>());
+        let mut map = aligned(&chars);
+        let runs: Vec<usize> = spots.iter().map(|s| pieces[s.0].run).collect();
+        let mut folded = Folded { old: &written, runs: &runs, chars: &chars, map: &map, at: 0, used: HashSet::new() };
+        new.iter_mut().for_each(|b| folded.unfold(&mut b.kids));
+        if !folded.used.is_empty() {
+            chars = Vec::new();
+            new.iter().for_each(|b| gather_chars(&b.kids, &mut chars));
+            map = aligned(&chars);
+        }
         let mut w = Writer {
             doc: self, html, elems, comments, pieces, spots, chars, map,
             at: 0, out: String::new(), shown: String::new(), marks: Vec::new(),
@@ -988,6 +1078,40 @@ mod tests {
     }
 
     #[test]
+    fn line_breaks_the_browser_folds_come_back() {
+        let html = "<body><p>\r\n    El acto es el\r\n    lunes a las <b>nueve</b>\r\n    en punto&nbsp;\r\n</p></body>";
+        let doc = Document::parse(html);
+        let (p, b) = (doc.find_tag("p").unwrap(), doc.find_tag("b").unwrap());
+        let write = |first: &str, last: &str| {
+            let blocks: Vec<RichNode> = serde_json::from_value(serde_json::json!([
+                { "n": 1, "id": p, "tag": "p", "kids": [first, { "n": 2, "id": b, "tag": "b", "kids": ["nueve"] }, last] }
+            ]))
+            .unwrap();
+            doc.with_rich_blocks(html, &[p], &blocks).unwrap().html
+        };
+        let (first, last) = ("\n    El acto es el\n    lunes a las ", "\n    en punto\u{a0}\n");
+        // Se escribe a un lado, al otro, al principio y tras una etiqueta; y sin que quede nada escrito.
+        assert_eq!(write("\n    El acto es el Qlunes a las ", last), html.replace("lunes", "Qlunes"));
+        assert_eq!(write("\n    El acto es elQ\u{a0}lunes a las ", last), html.replace("es el", "es elQ"));
+        assert_eq!(write(" QEl acto es el\n    lunes a las ", last), html.replace("El", "QEl"));
+        assert_eq!(write(first, " Qen punto\u{a0}\n"), html.replace("en punto", "Qen punto"));
+        assert_eq!(write("\n    El acto es el lunes a las ", last), html);
+    }
+
+    #[test]
+    fn the_selection_follows_what_was_after() {
+        let edit = RichEdit { html: String::new(), marks: vec![], key: vec![0, 1, 2], blocks: 3 };
+        let moved = |key: &[usize]| edit.moved(key.to_vec(), 1);
+        assert_eq!(moved(&[0, 1, 3, 4]), [0, 1, 5, 4]);
+        assert_eq!(moved(&[0, 1, 2, 0]), [0, 1, 2]);
+        for key in [&[0, 1][..], &[0, 1, 1, 7], &[0, 2, 9]] {
+            assert_eq!(moved(key), key);
+        }
+        let joined = RichEdit { blocks: 1, ..edit.clone() };
+        assert_eq!((joined.moved(vec![0, 1, 4], 2), joined.moved(vec![0, 1, 3], 2)), (vec![0, 1, 3], vec![0, 1, 2]));
+    }
+
+    #[test]
     fn the_format_changes_only_the_tag() {
         let to = |tag: &'static str| move |d: &Document, id| vec![retag(same(d, id), tag)];
         assert_eq!(write("<P class=k>a &eacute;</P>", "p", to("h2")).unwrap(), "<H2 class=k>a &eacute;</H2>");
@@ -1149,7 +1273,8 @@ mod tests {
             let after = Document::parse(&got.html);
             let ids = after.rich_ids(&got);
             assert_eq!(ids.len(), got.marks.len(), "{case}");
-            let loose = |s: &str| s.replace(['\u{a0}', '\n'], " ").trim_end().to_string();
+            // Un espacio donde había un salto con su sangría vuelve a ser el salto: se ven igual.
+            let loose = |s: &str| format!("{}{}", if s.starts_with(char::is_whitespace) { " " } else { "" }, s.split_whitespace().collect::<Vec<_>>().join(" ")).trim_end().to_string();
             let read: Vec<String> = after.run_of_blocks(&got.key, got.blocks).unwrap().iter().map(|b| {
                 let (mut s, mut c) = (String::new(), Vec::new());
                 gather(&after.nodes[b], &mut s, &mut c);

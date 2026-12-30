@@ -2,6 +2,7 @@
 
 use crate::css::RuleView;
 use crate::lint::ReviewCounts;
+use crate::richedit::RichNode;
 use crate::table::TableOp;
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +47,16 @@ pub enum FromWebview {
     /// no tiene elemento, como un cierre de más.
     GoToLine { line: usize },
     EditText { id: NodeId, text: String },
+    /// Lo escrito en los bloques seguidos `from`, con su formato (`richedit`). `keep`: se sigue
+    /// escribiendo en ellos (se guardó a mitad).
+    EditRich {
+        from: Vec<NodeId>,
+        blocks: Vec<RichNode>,
+        #[serde(default)]
+        keep: bool,
+    },
+    /// Se quiso escribir en `id` y el lienzo no puede: hay que decir por qué.
+    WriteRefused { id: NodeId },
     SetAttr { id: NodeId, name: String, value: Option<String> },
     /// Inserta un elemento nuevo relativo a la selección.
     Insert { tag: String },
@@ -132,6 +143,8 @@ pub enum FromWebview {
     /// Del lienzo, mientras se escribe en el elemento `id` y antes de dar el texto por hecho: solo
     /// para la copia de recuperación.
     EditDraft { id: NodeId, text: String },
+    /// Como `EditDraft`, con el formato de lo escrito. Sin bloques: se dejó como estaba.
+    EditRichDraft { from: Vec<NodeId>, blocks: Vec<RichNode> },
     /// Vacía la lista de archivos recientes.
     ClearRecent,
     /// Ancho del lienzo en píxeles lógicos para probar diseño responsivo; `None` = todo el espacio.

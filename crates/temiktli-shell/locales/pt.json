@@ -110,6 +110,9 @@
       "complete": "Autocompletar",
       "outdent": "Remover recuo",
       "expand": "Expandir abreviatura (ul>li*3)",
+      "write": "Escrever no elemento",
+      "write_end": "Terminar de escrever",
+      "writing": "Ao escrever na tela",
       "leave_editor": "Sair do editor"
     },
     "page_title": "Menu",
@@ -642,7 +645,19 @@
 
   "canvas": {
     "drag_handle_title": "Arraste para mover o elemento",
-    "no_box": "{element} · sem caixa, em {container}"
+    "no_box": "{element} · sem caixa, em {container}",
+    "write": {
+      "toolbar": "Formatação do texto",
+      "bold": "Negrito",
+      "bold_letter": "N",
+      "italic": "Itálico",
+      "italic_letter": "I",
+      "link": "Link",
+      "clear": "Remover formatação",
+      "address": "Endereço do link",
+      "apply": "Aplicar",
+      "unlink": "Remover link"
+    }
   },
 
   "units": {
@@ -1146,6 +1161,7 @@
   },
 
   "status": {
+    "write_hint": "Duplo clique ou {enter} para escrever",
     "paste_no_paragraph": "⚠ Um parágrafo solto não cabe ali: escolha um elemento fora de listas, tabelas e títulos ou edite o texto",
     "file_cannot_insert": "⚠ Não é possível inserir “{path}”: não está mais na pasta do site",
     "text_pasted": "Texto colado",
@@ -1517,6 +1533,12 @@
   },
 
   "command": {
+    "write_not_here": "Não se escreve neste elemento a partir daqui: edite-o na vista de código",
+    "write_server": "Tem código de servidor, que aqui não se vê: edite-o na vista de código",
+    "write_content": "Tem dentro um campo, um botão, um vídeo ou um script: edite o texto na vista de código",
+    "write_blocks": "Tem outros blocos dentro: escreva em cada um deles",
+    "write_failed": "Não foi possível escrever a alteração sem alterar o resto da página: faça-a na vista de código",
+    "write_bad_link": "Esse endereço não serve para um link",
     "page_too_deep": "A página aninha mais de {max} elementos: o Temiktli não pode editá-la",
     "cannot_unwrap": "Não é possível remover «{tag}»: o conteúdo ficaria mal aninhado",
     "cannot_unwrap_root": "Não é possível remover a tag de html, head nem body",

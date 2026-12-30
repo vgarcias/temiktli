@@ -732,6 +732,7 @@
     const orders = K.table.orders.filter((o) => (editing && editing.id === o.id) || found(K.label(o, t, true), K.text(K.key(o.id), t)));
     group(t('menu.help.general'), orders.filter((o) => o.scope === 'general').map(shortcutRow));
     group(t('menu.help.code'), orders.filter((o) => o.scope === 'code').map(shortcutRow));
+    group(t('menu.help.writing'), orders.filter((o) => o.scope === 'write').map(shortcutRow));
     group(t('shortcuts.fixed'), K.table.fixed.filter((f) => found(t(f.label), K.texts(f.keys, t))).map((f) =>
       node('div', { className: 'row' }, node('span', { className: 'label', textContent: t(f.label) }), node('kbd', { textContent: K.texts(f.keys, t) }))));
     list.replaceChildren(...(rows.length ? rows : [node('p', { className: 'note', textContent: t('shortcuts.empty') })]));

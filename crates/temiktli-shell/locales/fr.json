@@ -110,6 +110,9 @@
       "complete": "Saisie semi-automatique",
       "outdent": "Retirer l'indentation",
       "expand": "Développer une abréviation (ul>li*3)",
+      "write": "Écrire dans l'élément",
+      "write_end": "Terminer la saisie",
+      "writing": "En écrivant sur le canevas",
       "leave_editor": "Quitter l'éditeur"
     },
     "page_title": "Menu",
@@ -642,7 +645,19 @@
 
   "canvas": {
     "drag_handle_title": "Glissez pour déplacer l'élément",
-    "no_box": "{element} · sans boîte, dans {container}"
+    "no_box": "{element} · sans boîte, dans {container}",
+    "write": {
+      "toolbar": "Mise en forme du texte",
+      "bold": "Gras",
+      "bold_letter": "G",
+      "italic": "Italique",
+      "italic_letter": "I",
+      "link": "Lien",
+      "clear": "Supprimer la mise en forme",
+      "address": "Adresse du lien",
+      "apply": "Appliquer",
+      "unlink": "Supprimer le lien"
+    }
   },
 
   "units": {
@@ -1146,6 +1161,7 @@
   },
 
   "status": {
+    "write_hint": "Double-clic ou {enter} pour écrire",
     "paste_no_paragraph": "⚠ Un paragraphe seul n’a pas sa place ici : sélectionnez un élément hors d’une liste, d’un tableau ou d’un titre, ou modifiez le texte",
     "file_cannot_insert": "⚠ Impossible d’insérer « {path} » : il n’est plus dans le dossier du site",
     "text_pasted": "Texte collé",
@@ -1517,6 +1533,12 @@
   },
 
   "command": {
+    "write_not_here": "On ne peut pas écrire ici dans cet élément : modifiez-le dans la vue du code",
+    "write_server": "Il contient du code serveur, invisible ici : modifiez-le dans la vue du code",
+    "write_content": "Il contient un champ, un bouton, une vidéo ou un script : modifiez le texte dans la vue du code",
+    "write_blocks": "Il contient d'autres blocs : écrivez dans chacun d'eux",
+    "write_failed": "Impossible d'écrire la modification sans altérer le reste de la page : faites-la dans la vue du code",
+    "write_bad_link": "Cette adresse ne convient pas pour un lien",
     "page_too_deep": "La page imbrique plus de {max} éléments : Temiktli ne peut pas la modifier",
     "cannot_unwrap": "Impossible de retirer « {tag} » : son contenu serait mal imbriqué",
     "cannot_unwrap_root": "Impossible de retirer la balise de html, head ou body",

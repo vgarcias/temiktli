@@ -1621,6 +1621,7 @@
     const orders = K.table.orders;
     group(t('menu.help.general'), orders.filter((o) => o.scope === 'general' && !o.group), 'all');
     group(t('menu.help.canvas'), [], 'page');
+    group(t('menu.help.writing'), orders.filter((o) => o.scope === 'write'), null);
     group(t('menu.help.code'), orders.filter((o) => o.scope === 'code'), 'code');
     group(t('panel.files.title'), [], 'files');
     group(t('menu.help.panels'), orders.filter((o) => o.group === 'panels'), 'panels');

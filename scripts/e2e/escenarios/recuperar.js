@@ -66,6 +66,7 @@ module.exports = {
       // En el lienzo y sin salir del párrafo: aún no es un cambio de la página.
       await until(() => s.canvas.$('#p'));
       await s.canvas.dblclick('#p');
+      await s.canvas.keyboard.press('Control+a');
       await s.canvas.keyboard.type('pingüino ñandú');
       await sleep(5000);
       const kept = copies();

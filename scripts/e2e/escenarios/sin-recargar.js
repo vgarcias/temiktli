@@ -135,8 +135,9 @@ module.exports = {
         await sleep(500);
         await s.canvas.dblclick('h1');
         await until(() => s.canvas.evaluate(() => document.querySelector('h1').isContentEditable), 3000);
+        await s.canvas.keyboard.press('Control+a');
         await s.canvas.keyboard.type('Escrito');
-        await s.canvas.keyboard.press('Enter');
+        await s.canvas.evaluate(() => document.activeElement.blur());
         ok('…tras recargarse sola, lo escrito en el lienzo llega al documento', !!(await has('<h1>Escrito</h1>', 3000)), await codeText(s));
         // Intenta irse sola a otra página del sitio: se queda en la que se edita, y los cambios se ven en ella.
         fs.writeFileSync(path.join(site, 'ajena.html'), '<!DOCTYPE html><title>Ajena</title><style>h1{color:rgb(7,7,7)}</style><h1>Ajena</h1>');

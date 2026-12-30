@@ -3793,8 +3793,9 @@ async function scenarioServer(root) {
     // 2. Editar el <h1> y guardar: solo cambia ese texto, con su BOM y sus CRLF.
     await s.canvas.dblclick('h1');
     await until(() => s.canvas.$eval('h1', (h) => h.isContentEditable), 3000);
+    await s.canvas.keyboard.press('Control+a');
     await s.canvas.keyboard.type('Hola mundo');
-    await s.canvas.keyboard.press('Enter');
+    await s.canvas.evaluate(() => document.activeElement.blur());
     await until(async () => (await codeText(s)).includes('<h1>Hola mundo</h1>'), 4000);
     await s.code.focus('#src');
     await s.code.keyboard.press('Control+S');
@@ -4831,6 +4832,7 @@ async function scenarioTabs(root) {
     await showFileTab(s, 'index.html');
     await until(async () => (await active()) === 'index.html', 3000);
     await s.canvas.dblclick('h1.titulo');
+    await s.canvas.keyboard.press('Control+a');
     await s.canvas.keyboard.type('Nuevo');
     await s.canvas.keyboard.press('Control+Tab');
     ok('Ctrl+Tab con un texto a medio escribir: pasa a la hoja y la página queda con cambios',
@@ -5105,7 +5107,7 @@ async function scenarioEncoding(root) {
     await until(() => s.canvas.$eval('#x', (p) => p.isContentEditable), 3000);
     await s.canvas.keyboard.press('End');
     await s.canvas.keyboard.type('yz');
-    await s.canvas.keyboard.press('Enter');
+    await s.canvas.evaluate(() => document.activeElement.blur());
     await dirty('entidad.html');
     await s.code.focus('#src');
     await save();

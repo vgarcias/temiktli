@@ -110,6 +110,9 @@
       "complete": "Completamento automatico",
       "outdent": "Rimuovi rientro",
       "expand": "Espandi abbreviazione (ul>li*3)",
+      "write": "Scrivere nell'elemento",
+      "write_end": "Finire di scrivere",
+      "writing": "Scrivendo sull'area di lavoro",
       "leave_editor": "Esci dall'editor"
     },
     "page_title": "Menu",
@@ -642,7 +645,19 @@
 
   "canvas": {
     "drag_handle_title": "Trascina per spostare l'elemento",
-    "no_box": "{element} · senza riquadro, in {container}"
+    "no_box": "{element} · senza riquadro, in {container}",
+    "write": {
+      "toolbar": "Formattazione del testo",
+      "bold": "Grassetto",
+      "bold_letter": "G",
+      "italic": "Corsivo",
+      "italic_letter": "C",
+      "link": "Collegamento",
+      "clear": "Rimuovi formattazione",
+      "address": "Indirizzo del collegamento",
+      "apply": "Applica",
+      "unlink": "Rimuovi collegamento"
+    }
   },
 
   "units": {
@@ -1146,6 +1161,7 @@
   },
 
   "status": {
+    "write_hint": "Doppio clic o {enter} per scrivere",
     "paste_no_paragraph": "⚠ Lì non può stare un paragrafo isolato: scegli un elemento fuori da elenchi, tabelle e titoli o modifica il testo",
     "file_cannot_insert": "⚠ Impossibile inserire «{path}»: non è più nella cartella del sito",
     "text_pasted": "Testo incollato",
@@ -1517,6 +1533,12 @@
   },
 
   "command": {
+    "write_not_here": "In questo elemento non si può scrivere qui: modificalo nella vista del codice",
+    "write_server": "Contiene codice server, che qui non si vede: modificalo nella vista del codice",
+    "write_content": "Contiene un campo, un pulsante, un video o uno script: modifica il testo nella vista del codice",
+    "write_blocks": "Contiene altri blocchi: scrivi in ciascuno di essi",
+    "write_failed": "Impossibile scrivere la modifica senza alterare il resto della pagina: falla nella vista del codice",
+    "write_bad_link": "Questo indirizzo non è valido per un collegamento",
     "page_too_deep": "La pagina annida più di {max} elementi: Temiktli non può modificarla",
     "cannot_unwrap": "Impossibile rimuovere «{tag}»: il suo contenuto risulterebbe annidato male",
     "cannot_unwrap_root": "Impossibile rimuovere il tag di html, head o body",

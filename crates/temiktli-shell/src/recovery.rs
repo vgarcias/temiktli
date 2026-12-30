@@ -228,10 +228,17 @@ pub(crate) struct Recovery {
     /// Lo que dejaron otros y aún no se ha recuperado ni descartado.
     pending: Vec<Dead>,
     /// Lo que se está escribiendo en el lienzo y aún no es un cambio: página, versión de su
-    /// documento, elemento y texto.
-    draft: Option<(PageId, u32, NodeId, String)>,
+    /// documento y lo escrito.
+    draft: Option<(PageId, u32, Draft)>,
     /// Lo que se está escribiendo en la vista de código y aún no se ha aplicado.
     typed: Option<Typed>,
+}
+
+#[derive(Clone, Debug, PartialEq, Hash)]
+enum Draft {
+    Text(NodeId, String),
+    /// Con formato, en los bloques seguidos que se dicen.
+    Rich(Vec<NodeId>, Vec<RichNode>),
 }
 
 struct Typed {
@@ -360,9 +367,14 @@ impl Recovery {
 /// El texto que se copia de `page`: el de la vista de código si está al día (así no se vuelve a
 /// escribir el documento a cada pulsación), o el que se guardaría. Con `draft` (lo que se está
 /// escribiendo en el lienzo), aplicado y revertido: la página queda como estaba.
-fn page_text(page: &mut Page, draft: Option<(NodeId, &str)>) -> String {
-    if let Some((id, text)) = draft
-        && page.history.execute(&mut page.doc, Box::new(SetText::new(id, text.to_string()))).is_ok()
+fn page_text(page: &mut Page, draft: Option<&Draft>) -> String {
+    if let Some(Draft::Rich(from, blocks)) = draft
+        && let Ok(edit) = page.doc.with_rich_blocks(&page.doc.to_saved_html().html, from, blocks)
+    {
+        return edit.html;
+    }
+    if let Some(Draft::Text(id, text)) = draft
+        && page.history.execute(&mut page.doc, Box::new(SetText::new(*id, text.clone()))).is_ok()
     {
         let saved = page.doc.to_saved_html();
         page.history.discard_last(&mut page.doc);
@@ -410,15 +422,23 @@ impl App {
     /// Lo que se está escribiendo en el elemento `id` del lienzo (`EditDraft`).
     pub(crate) fn recovery_draft(&mut self, id: NodeId, text: String) {
         if self.page.doc.text(id).is_some() {
-            self.recovery.draft = Some((self.page.id, self.page.doc_version, id, text));
+            self.recovery.draft = Some((self.page.id, self.page.doc_version, Draft::Text(id, text)));
         }
     }
 
+    /// Lo mismo, con formato (`EditRichDraft`). Sin bloques, se dejó como estaba.
+    pub(crate) fn recovery_rich_draft(&mut self, from: Vec<NodeId>, blocks: Vec<RichNode>) {
+        self.recovery.draft = (!blocks.is_empty()).then_some((self.page.id, self.page.doc_version, Draft::Rich(from, blocks)));
+    }
+
     /// El borrador del lienzo que aún vale para `page`: el documento no ha cambiado y es otro texto.
-    fn draft_of(&self, page: &Page) -> Option<(NodeId, String)> {
-        let (id, version, node, text) = self.recovery.draft.as_ref()?;
-        let current = *id == page.id && *version == page.doc_version && page.doc.text(*node).is_some_and(|now| now != *text);
-        current.then(|| (*node, text.clone()))
+    fn draft_of(&self, page: &Page) -> Option<Draft> {
+        let (id, version, draft) = self.recovery.draft.as_ref()?;
+        let other = match draft {
+            Draft::Text(node, text) => page.doc.text(*node).is_some_and(|now| now != *text),
+            Draft::Rich(..) => true,
+        };
+        (*id == page.id && *version == page.doc_version && other).then(|| draft.clone())
     }
 
     /// Lo que se está escribiendo en la pestaña activa de la vista de código (`CodeDraft`).
@@ -490,7 +510,7 @@ impl App {
             let Some(page) = self.page_mut(id) else { continue };
             let text = match typed {
                 Some(text) => text,
-                None => page_text(page, draft.as_ref().map(|(node, text)| (*node, text.as_str()))),
+                None => page_text(page, draft.as_ref()),
             };
             let entry = Entry {
                 is_page: true,
@@ -902,8 +922,13 @@ mod tests {
         let mut page = Page::new(1, doc, None, None, FileEncoding::UTF8, Eol::Lf);
         let p = page.doc.find_tag("p").unwrap();
         let before = page.doc.to_saved_html().html;
-        let text = page_text(&mut page, Some((p, "uno y dos")));
+        let text = page_text(&mut page, Some(&Draft::Text(p, "uno y dos".into())));
         assert_eq!(text, before.replace("uno", "uno y dos"));
+        assert_eq!(page.doc.to_saved_html().html, before);
+        // Con su formato.
+        let blocks = serde_json::from_value(serde_json::json!([{ "n": 1, "id": p, "tag": "p", "kids": ["uno ", { "n": 2, "tag": "strong", "kids": ["dos"] }] }])).unwrap();
+        let text = page_text(&mut page, Some(&Draft::Rich(vec![p], blocks)));
+        assert_eq!(text, before.replace("uno", "uno <strong>dos</strong>"));
         assert_eq!(page.doc.to_saved_html().html, before);
         assert!(!page.history.can_undo() && !page.dirty);
         // Con la vista de código al día, su texto es el del documento: no se vuelve a escribir.

@@ -308,6 +308,25 @@ fn apply_late_text(page: &mut Page, id: NodeId, text: &str) -> Option<String> {
     }
 }
 
+/// Como `apply_late_text`, con lo escrito con formato en los bloques `from`.
+fn apply_late_rich(page: &mut Page, from: &[NodeId], blocks: &[RichNode]) -> Option<String> {
+    let html = page.doc.to_saved_html().html;
+    let edit = match page.doc.with_rich_blocks(&html, from, blocks) {
+        Ok(edit) if edit.html == html => return None,
+        Ok(edit) => edit,
+        Err(why) => return Some(format!("⚠ {why}")),
+    };
+    let key = page.selection.and_then(|id| page.doc.structural_key(id)).map(|key| edit.moved(key, from.len()));
+    let step = ReplaceDocument::new(&edit.html, page.doc.dialect()).named(StepName::new("step.edit_text"));
+    match execute_guarded(page, Box::new(step), Guard::Design) {
+        Ran::Done(_) => {
+            page.selection = key.and_then(|k| page.doc.node_at_key(&k));
+            None
+        }
+        Ran::Failed(why) | Ran::Refused { why, .. } => Some(why),
+    }
+}
+
 /// Qué se hace con un mensaje del lienzo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CanvasFate {
@@ -337,9 +356,9 @@ pub(crate) fn canvas_message_fate(msg: &FromWebview, v: u32, current: u32, since
     }
     let same_page = v >= since;
     match msg {
-        M::EditText { .. } if !same_page => CanvasFate::LateText,
+        M::EditText { .. } | M::EditRich { .. } if !same_page => CanvasFate::LateText,
         M::Select { .. } if same_page => CanvasFate::LatePick,
-        M::EditDraft { .. } | M::EditText { .. } | M::Select { .. } | M::MoveElement { .. } | M::DragOver { .. } | M::DragEnd | M::Contrast { .. } | M::Matches { .. } => {
+        M::EditDraft { .. } | M::EditText { .. } | M::EditRich { .. } | M::EditRichDraft { .. } | M::WriteRefused { .. } | M::Select { .. } | M::MoveElement { .. } | M::DragOver { .. } | M::DragEnd | M::Contrast { .. } | M::Matches { .. } => {
             CanvasFate::Drop
         }
         M::CanvasScroll { .. } => CanvasFate::Drop,
@@ -782,8 +801,12 @@ impl App {
 
     /// Texto escrito en el lienzo de otra página (la de la carga `v`), que llega después de cambiar:
     /// se aplica a ella si sigue abierta.
-    pub(crate) fn late_canvas_text(&mut self, v: u32, id: NodeId, text: &str) {
-        let late = with_late_page(&mut self.pages, &mut self.retired_filler, &mut self.tabs, |p| p.canvas_load == v, |p| apply_late_text(p, id, text));
+    pub(crate) fn late_canvas_text(&mut self, v: u32, msg: &FromWebview) {
+        let late = with_late_page(&mut self.pages, &mut self.retired_filler, &mut self.tabs, |p| p.canvas_load == v, |p| match msg {
+            FromWebview::EditText { id, text } => apply_late_text(p, *id, text),
+            FromWebview::EditRich { from, blocks, .. } => apply_late_rich(p, from, blocks),
+            _ => None,
+        });
         let Some(why) = late else { return };
         if let Some(why) = why {
             self.status = why;
@@ -979,6 +1002,10 @@ mod tests {
         let text = FromWebview::EditText { id: 3, text: "x".into() };
         assert_eq!((fate(&select, 7), fate(&select, 6), fate(&select, 4)), (Handle, LatePick, Drop));
         assert_eq!((fate(&text, 7), fate(&text, 6), fate(&text, 4)), (Handle, Drop, LateText));
+        let rich = FromWebview::EditRich { from: vec![3], blocks: vec![], keep: false };
+        assert_eq!((fate(&rich, 7), fate(&rich, 6), fate(&rich, 4)), (Handle, Drop, LateText));
+        let draft = FromWebview::EditRichDraft { from: vec![3], blocks: vec![] };
+        assert_eq!((fate(&draft, 7), fate(&draft, 6), fate(&draft, 4)), (Handle, Drop, Drop));
         for m in [FromWebview::Undo, FromWebview::Redo, FromWebview::Delete, FromWebview::Copy, FromWebview::Paste] {
             assert_eq!((fate(&m, 7), fate(&m, 6), fate(&m, 4)), (Handle, Handle, Drop), "{m:?}");
         }
@@ -1009,6 +1036,21 @@ mod tests {
         assert_eq!(page.undo_log.len(), 1, "el mismo texto no es un cambio");
         let _ = apply_late_text(&mut page, 99_999, "x");
         assert_eq!(page.undo_log.len(), 1, "un elemento que no existe no cambia nada");
+    }
+
+    #[test]
+    fn late_formatting_goes_to_its_page() {
+        let mut page = Page::new(3, Document::parse("<p>uno</p><h2>t</h2>"), None, None, FileEncoding::UTF8, Eol::Lf);
+        let (p, h2) = (page.doc.find_tag("p").unwrap(), page.doc.find_tag("h2").unwrap());
+        page.selection = Some(h2);
+        let half = |text: &str| serde_json::json!({ "n": 1, "id": p, "tag": "p", "kids": [{ "n": 2, "tag": "strong", "kids": [text] }] });
+        let blocks: Vec<RichNode> = serde_json::from_value(serde_json::json!([half("u"), half("no")])).unwrap();
+        assert_eq!(apply_late_rich(&mut page, &[p], &blocks), None);
+        assert_eq!(page.doc.to_saved_html().html, "<p><strong>u</strong></p>\n<p><strong>no</strong></p><h2>t</h2>");
+        assert!(page.dirty && page.undo_log.len() == 1);
+        assert_eq!(page.selection.and_then(|id| page.doc.tag(id)).as_deref(), Some("h2"), "lo elegido sigue siéndolo");
+        assert!(apply_late_rich(&mut page, &[99_999], &blocks).is_some_and(|why| why.starts_with('⚠')));
+        assert_eq!(page.undo_log.len(), 1);
     }
 
     #[test]

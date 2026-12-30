@@ -57,6 +57,7 @@ use temiktli_core::library;
 use temiktli_core::markers;
 use temiktli_core::plaintext;
 use temiktli_core::prefs::Prefs;
+use temiktli_core::richedit::{self, RichEdit, RichNode};
 use temiktli_core::richpaste;
 use temiktli_core::shortcuts;
 use temiktli_core::template;
@@ -86,6 +87,8 @@ fn blank_html() -> String {
         .to_string()
 }
 const INJECT_JS: &str = include_str!("../assets/editor-inject.js");
+/// Escribir y dar formato en el lienzo; va dentro de `editor-inject.js`, en su `const makeWriter`.
+const RICHWRITE_JS: &str = include_str!("../assets/richwrite.js");
 /// La regla de los atajos, una sola expresión de función: cada vista la recibe en `window.__keys` y el
 /// lienzo en su `const keymap`, ya con la tabla y las teclas de las preferencias (`keymap_js`).
 const KEYMAP_JS: &str = include_str!("../assets/keymap.js");
@@ -336,7 +339,10 @@ fn canvas_keys_js(prefs: &Prefs) -> String {
 
 /// El script del lienzo con sus (pocos) textos en el idioma activo y los atajos.
 fn inject_js(prefs: &Prefs) -> String {
+    let rules = serde_json::json!({ "blocks": richedit::BLOCKS, "inline": richedit::INLINE }).to_string();
     let script = INJECT_JS
+        .replacen("/*RICHWRITE*/null", RICHWRITE_JS.trim_end(), 1)
+        .replacen("/*WRITE_RULES*/null", &rules, 1)
         .replacen("/*I18N_JSON*/{}", &i18n::flat_json(), 1)
         .replacen("/*KEYMAP*/null", &keymap_js(prefs), 1);
     // El lector de palabras del corrector, delante. El `;` evita que su 'use strict' valga para todo.
@@ -1663,6 +1669,8 @@ struct App {
     canvas_frame: Option<String>,
     /// La última carga del lienzo ya terminó: puede cambiar el cuerpo sin recargarse.
     canvas_ready: bool,
+    /// Lo que se está guardando a mitad de escribir: el lienzo sigue en esos bloques.
+    keep_writing: Option<RichEdit>,
     /// Ancho lógico del lienzo para probar diseño responsivo (`None` = todo el espacio).
     viewport: Option<u32>,
     /// "system" | "light" | "dark": el `prefers-color-scheme` que ve la página.
@@ -2475,6 +2483,8 @@ impl App {
         self.clear_notice();
         if self.is_locked(id) {
             self.status = if self.page.doc.is_server() { t("status.server_locked_design") } else { self.locked_notice(id) };
+        } else if self.status.is_empty() && !self.design_locked() && self.can_write(id) {
+            self.status = t!("status.write_hint", enter = t("keys.enter"));
         }
         self.highlight();
         // Con un archivo activo, el código pasa a la página: es donde está lo elegido.
@@ -2484,6 +2494,49 @@ impl App {
         self.show_in_code(id);
         // Viene del panel, de un aviso de la revisión o del lienzo: si no se ve, se trae.
         eval(&self.canvas, &format!("window.__tk && window.__tk.reveal({id})"));
+    }
+
+    /// ¿Se puede escribir en `id` desde el lienzo? En su bloque o, si no lo tiene, en su texto.
+    fn can_write(&self, id: NodeId) -> bool {
+        let doc = &self.page.doc;
+        match doc.write_target(id) {
+            Some(block) if block == id || doc.write_refusal(block).is_none() => doc.write_refusal(block).is_none(),
+            _ => doc.text(id).is_some() && !doc.has_server_code(id) && !matches!(doc.tag(id).as_deref(), Some("script" | "style" | "title")),
+        }
+    }
+
+    /// Lo escrito en el lienzo en los bloques seguidos `from` (`EditRich`), como un paso. Siempre se
+    /// contesta al lienzo, que espera: con el cuerpo nuevo o, si no cambió nada, con `kept`.
+    fn write_rich(&mut self, from: &[NodeId], blocks: &[RichNode], keep: bool) {
+        // Lo manda la carga de ahora: aunque le falten imágenes por llegar, se le puede cambiar el cuerpo.
+        self.canvas_ready = true;
+        if self.canvas_frame.is_none() {
+            self.canvas_frame = self.frame();
+        }
+        let html = self.page.doc.to_saved_html().html;
+        let edit = match self.page.doc.with_rich_blocks(&html, from, blocks) {
+            Ok(edit) => edit,
+            Err(why) => {
+                self.status = if self.design_locked() { t("status.server_locked_design") } else { format!("⚠ {why}") };
+                return self.update_canvas();
+            }
+        };
+        if edit.html == html {
+            self.recovery_rich_draft(Vec::new(), Vec::new());
+            return eval(&self.canvas, "window.__tk && window.__tk.kept()");
+        }
+        let key = self.selection_key().map(|key| edit.moved(key, from.len()));
+        let step = ReplaceDocument::new(&edit.html, self.page.doc.dialect()).named(StepName::new("step.edit_text"));
+        self.keep_writing = keep.then_some(edit);
+        let ran = self.run(Box::new(step));
+        self.keep_writing = None;
+        match ran {
+            Some(patches) => {
+                self.restore_selection(&patches, key);
+                self.page.code_force = true;
+            }
+            None => self.update_canvas(),
+        }
     }
 
     /// Da el foco que dejó una tecla F (`pending_focus`), ya con las vistas en su sitio.
@@ -5310,7 +5363,8 @@ impl App {
         let mut ids: Vec<NodeId> = locks.keys().copied().collect();
         ids.sort_unstable();
         let json = serde_json::to_string(&ids).expect("json");
-        eval(&self.canvas, &format!("window.__tk && window.__tk.setLocked({json})"));
+        let blocked = serde_json::to_string(&self.page.doc.write_blocked()).expect("json");
+        eval(&self.canvas, &format!("window.__tk && (window.__tk.setLocked({json}), window.__tk.setNoWrite({blocked}))"));
         self.page.locks = Some((self.page.doc_version, locks));
     }
 
@@ -5664,6 +5718,7 @@ impl App {
                 if !applied.contains(&Patch::Reload) {
                     self.project(&applied);
                 }
+                self.keep_writing = None;
                 self.project(&back);
                 // Los nodos vueltos a crear en el lienzo no llevan las marcas de bloqueo.
                 self.page.locks = None;
@@ -5685,9 +5740,7 @@ impl App {
                     None => return,
                 },
                 CanvasFate::LateText => {
-                    if let FromWebview::EditText { id, text } = *msg {
-                        self.late_canvas_text(v, id, &text);
-                    }
+                    self.late_canvas_text(v, &msg);
                     return;
                 }
             },
@@ -5734,6 +5787,10 @@ impl App {
             self.recovery_draft(id, text);
             return;
         }
+        if let FromWebview::EditRichDraft { from, blocks } = msg {
+            self.recovery_rich_draft(from, blocks);
+            return;
+        }
         if let FromWebview::CodeDraft { tab, text } = msg {
             if code_edit_target(Some(&self.active_tab_id()), &tab) {
                 self.recovery_typed(text);
@@ -5758,6 +5815,7 @@ impl App {
                 | FromWebview::CleanHtml | FromWebview::IndentHtml | FromWebview::MinifyHtml
                 | FromWebview::CodeNotice { .. } | FromWebview::SaveUserSnippet { .. }
                 | FromWebview::TreeAction { .. } | FromWebview::Retag { .. } | FromWebview::AddRow { .. } | FromWebview::TableOp { .. }
+                | FromWebview::WriteRefused { .. }
         );
         let status_before = self.status.clone();
         match msg {
@@ -6110,7 +6168,7 @@ impl App {
             FromWebview::OpenTool { tool } => self.open_tool(&tool),
             FromWebview::CloseTool { tool } => self.close_tool(&tool),
             FromWebview::Tool { tool, msg } => self.tool_msg(&tool, msg),
-            FromWebview::EditDraft { .. } | FromWebview::CodeDraft { .. } => {} // Atendidos antes.
+            FromWebview::EditDraft { .. } | FromWebview::EditRichDraft { .. } | FromWebview::CodeDraft { .. } => {} // Atendidos antes.
             FromWebview::ToolDone { tool, run, msg } => self.tool_done(&tool, run, msg),
             FromWebview::LegacyPrefs { wrap, auto_review } => {
                 if merge_legacy(&mut self.prefs, wrap, auto_review) {
@@ -6143,6 +6201,15 @@ impl App {
             FromWebview::DraftText { text } => self.send_draft(&text),
             FromWebview::PieceInserted { name } => self.status = t!("status.piece_inserted", name = name),
             FromWebview::Contrast { items, checked, skipped } => self.finish_review(items, checked, skipped),
+            FromWebview::EditRich { from, blocks, keep } => self.write_rich(&from, &blocks, keep),
+            FromWebview::WriteRefused { id } => {
+                let block = self.page.doc.write_target(id).unwrap_or(id);
+                if self.is_locked(block) {
+                    self.status = format!("⚠ {}", self.locked_notice(block));
+                } else if let Some(why) = self.page.doc.write_refusal(block) {
+                    self.status = format!("⚠ {}", t(why));
+                }
+            }
             FromWebview::EditText { id, text } => {
                 if self.server_refuses(Some(ServerCheck::Text(id))) {
                     // Su texto con código no se puede escribir (`text` da `None`): el lienzo,
@@ -6978,6 +7045,10 @@ impl App {
     /// no deja un hueco en que se pierdan teclas; si no, se recarga.
     fn update_canvas(&mut self) {
         self.sync_shared();
+        // En qué bloques se sigue escribiendo y qué número tiene ahora cada elemento suyo.
+        let keep = self.keep_writing.take().map(|edit| {
+            serde_json::json!({ "marks": edit.marks, "ids": self.page.doc.rich_ids(&edit) })
+        });
         // Un `shadowrootmode` solo lo monta una carga de verdad.
         let body = self.page.doc.canvas_body().filter(|(_, inner)| !inner.contains("shadowrootmode"));
         let frame = self.frame();
@@ -6987,7 +7058,7 @@ impl App {
         self.load_version += 1;
         self.page.canvas_load = self.load_version;
         let json = |s: &str| serde_json::to_string(s).expect("json");
-        eval(&self.canvas, &format!("window.__tk.swap({},{},{},{})", self.load_version, json(&open), json(&inner), json(CANVAS_FILE)));
+        eval(&self.canvas, &format!("window.__tk.swap({},{},{},{},{})", self.load_version, json(&open), json(&inner), json(CANVAS_FILE), serde_json::json!(keep)));
         self.highlight();
         self.canvas_renewed();
     }
@@ -9658,7 +9729,8 @@ pub(crate) mod tests {
         ] {
             assert!(src.contains("window.__keys") && src.contains(".match(e"), "{name}: sin la regla de los atajos");
         }
-        assert!(INJECT_JS.contains("/*KEYMAP*/null") && INJECT_JS.contains("keymap.match(e)"));
+        assert!(INJECT_JS.contains("/*KEYMAP*/null") && INJECT_JS.contains("keymap.match(e, "));
+        assert!(INJECT_JS.contains("/*RICHWRITE*/null") && RICHWRITE_JS.contains("/*WRITE_RULES*/null"));
         let mine = Prefs::from_value(&serde_json::json!({ "shortcuts": { "duplicate": "Ctrl+K" } }));
         for page in [inject_js(&mine), with_i18n(TOOLBAR_HTML, &mine)] {
             assert!(page.contains(r#""duplicate":"Ctrl+K""#) && page.contains("BY_PLACE") && !page.contains("/*KEYMAP*/"));
@@ -9710,6 +9782,7 @@ pub(crate) mod tests {
                         }
                     }
                 }
+                None if o.scope == shortcuts::Scope::Write => assert!(RICHWRITE_JS.contains(&format!("'{}'", o.id)), "{}", o.id),
                 None if IN_THE_CODE.contains(&o.id.as_str()) => assert!(CODE_HTML.contains(&format!("'{}'", o.id)), "{}", o.id),
                 None => {
                     assert!(code_command_js(&o.id).is_some(), "{}", o.id);
@@ -11635,6 +11708,7 @@ fn run() -> wry::Result<()> {
         canvas_since: 0,
         canvas_frame: None,
         canvas_ready: false,
+        keep_writing: None,
         viewport: None,
         theme: "system".into(),
         language: language_setting,

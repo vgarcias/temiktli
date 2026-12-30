@@ -110,6 +110,9 @@
       "complete": "Autocomplete",
       "outdent": "Remove indent",
       "expand": "Expand abbreviation (ul>li*3)",
+      "write": "Write in the element",
+      "write_end": "Finish writing",
+      "writing": "When writing on the canvas",
       "leave_editor": "Leave the editor"
     },
     "page_title": "Menu",
@@ -642,7 +645,19 @@
 
   "canvas": {
     "drag_handle_title": "Drag to move the element",
-    "no_box": "{element} · no box, inside {container}"
+    "no_box": "{element} · no box, inside {container}",
+    "write": {
+      "toolbar": "Text formatting",
+      "bold": "Bold",
+      "bold_letter": "B",
+      "italic": "Italic",
+      "italic_letter": "I",
+      "link": "Link",
+      "clear": "Remove formatting",
+      "address": "Link address",
+      "apply": "Apply",
+      "unlink": "Remove link"
+    }
   },
 
   "units": {
@@ -1146,6 +1161,7 @@
   },
 
   "status": {
+    "write_hint": "Double-click or {enter} to write",
     "paste_no_paragraph": "⚠ A loose paragraph doesn’t fit there: select an element that isn’t inside a list, table or heading, or edit the text",
     "file_cannot_insert": "⚠ “{path}” can’t be inserted: it’s no longer in the site folder",
     "text_pasted": "Text pasted",
@@ -1517,6 +1533,12 @@
   },
 
   "command": {
+    "write_not_here": "This element cannot be written in on the canvas: edit it in the code view",
+    "write_server": "It has server code, which is not shown here: edit it in the code view",
+    "write_content": "It has a field, a button, a video or a script inside: edit the text in the code view",
+    "write_blocks": "It has other blocks inside: write in each of them",
+    "write_failed": "The change could not be written without altering the rest of the page: do it in the code view",
+    "write_bad_link": "That address cannot be used for a link",
     "page_too_deep": "The page nests more than {max} elements: Temiktli cannot edit it",
     "cannot_unwrap": "Cannot remove “{tag}”: its content would end up badly nested",
     "cannot_unwrap_root": "Cannot remove the tag of html, head or body",

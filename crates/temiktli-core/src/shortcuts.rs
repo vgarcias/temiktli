@@ -20,6 +20,8 @@ pub enum Scope {
     General,
     /// Solo con el foco en la vista de código.
     Code,
+    /// Solo mientras se escribe en un bloque del lienzo.
+    Write,
 }
 
 /// Dónde vale una tecla fija.
@@ -42,7 +44,7 @@ pub struct Order {
     pub label: String,
     #[serde(rename = "in")]
     pub within: Option<String>,
-    /// El mensaje para Rust. Las de código no lo llevan: las hace la vista de código por su `id`.
+    /// El mensaje para Rust. Las de código y las de escribir no lo llevan: las hace su vista por su `id`.
     pub msg: Option<Value>,
     /// En macOS nace sin tecla (Opción+← y → mueven allí el cursor por palabras).
     #[serde(default)]
@@ -109,7 +111,11 @@ pub fn allowed(combo: &str, mac: bool) -> bool {
 /// ¿La tecla `combo` es una de las fijas donde vale una orden de ámbito `scope`?
 fn is_fixed(combo: &str, scope: Scope) -> bool {
     table().fixed.iter().any(|f| {
-        let shared = scope == Scope::General || matches!(f.scope, FixedScope::All | FixedScope::Code);
+        let shared = match scope {
+            Scope::General => true,
+            Scope::Code => matches!(f.scope, FixedScope::All | FixedScope::Code),
+            Scope::Write => matches!(f.scope, FixedScope::All | FixedScope::Page),
+        };
         shared && f.keys.iter().any(|k| k == combo)
     })
 }
@@ -164,13 +170,13 @@ mod tests {
     }
 
     #[test]
-    fn every_label_exists_and_only_code_orders_lack_a_message() {
+    fn every_label_exists_and_only_general_orders_have_a_message() {
         let texts = crate::i18n::flat_json();
         let texts: BTreeMap<String, Value> = serde_json::from_str(&texts).unwrap();
         for o in &table().orders {
             assert!(texts.contains_key(&o.label), "{}", o.label);
             assert!(o.within.as_ref().is_none_or(|l| texts.contains_key(l)), "{:?}", o.within);
-            assert_eq!(o.msg.is_none(), o.scope == Scope::Code, "{}", o.id);
+            assert_eq!(o.msg.is_some(), o.scope == Scope::General, "{}", o.id);
         }
         for f in &table().fixed {
             assert!(texts.contains_key(&f.label), "{}", f.label);

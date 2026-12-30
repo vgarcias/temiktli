@@ -110,6 +110,9 @@
       "complete": "Automatisch vervollständigen",
       "outdent": "Einzug entfernen",
       "expand": "Abkürzung erweitern (ul>li*3)",
+      "write": "Im Element schreiben",
+      "write_end": "Schreiben beenden",
+      "writing": "Beim Schreiben auf der Leinwand",
       "leave_editor": "Editor verlassen"
     },
     "page_title": "Menü",
@@ -642,7 +645,19 @@
 
   "canvas": {
     "drag_handle_title": "Ziehen, um das Element zu verschieben",
-    "no_box": "{element} · ohne Box, in {container}"
+    "no_box": "{element} · ohne Box, in {container}",
+    "write": {
+      "toolbar": "Textformatierung",
+      "bold": "Fett",
+      "bold_letter": "F",
+      "italic": "Kursiv",
+      "italic_letter": "K",
+      "link": "Link",
+      "clear": "Formatierung entfernen",
+      "address": "Linkadresse",
+      "apply": "Übernehmen",
+      "unlink": "Link entfernen"
+    }
   },
 
   "units": {
@@ -1146,6 +1161,7 @@
   },
 
   "status": {
+    "write_hint": "Doppelklick oder {enter} zum Schreiben",
     "paste_no_paragraph": "⚠ Dort passt kein loser Absatz: Wählen Sie ein Element außerhalb von Listen, Tabellen und Überschriften oder bearbeiten Sie den Text",
     "file_cannot_insert": "⚠ „{path}“ kann nicht eingefügt werden: Die Datei liegt nicht mehr im Site-Ordner",
     "text_pasted": "Text eingefügt",
@@ -1517,6 +1533,12 @@
   },
 
   "command": {
+    "write_not_here": "In diesem Element kann hier nicht geschrieben werden: in der Codeansicht bearbeiten",
+    "write_server": "Es enthält Servercode, der hier nicht zu sehen ist: in der Codeansicht bearbeiten",
+    "write_content": "Es enthält ein Feld, eine Schaltfläche, ein Video oder ein Skript: den Text in der Codeansicht bearbeiten",
+    "write_blocks": "Es enthält andere Blöcke: in jedem davon einzeln schreiben",
+    "write_failed": "Die Änderung konnte nicht geschrieben werden, ohne den Rest der Seite zu verändern: in der Codeansicht vornehmen",
+    "write_bad_link": "Diese Adresse ist für einen Link nicht zulässig",
     "page_too_deep": "Die Seite verschachtelt mehr als {max} Elemente: Temiktli kann sie nicht bearbeiten",
     "cannot_unwrap": "„{tag}“ kann nicht entfernt werden: sein Inhalt wäre falsch verschachtelt",
     "cannot_unwrap_root": "Das Tag von html, head oder body kann nicht entfernt werden",

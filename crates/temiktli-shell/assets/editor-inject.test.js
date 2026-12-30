@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const src = fs.readFileSync(path.join(__dirname, 'editor-inject.js'), 'utf8');
+const read = (name) => fs.readFileSync(path.join(__dirname, name), 'utf8');
+const src = read('editor-inject.js').replace('/*RICHWRITE*/null', () => read('richwrite.js').trimEnd());
 
 const sent = [];
 const docListeners = {};

@@ -110,6 +110,9 @@
       "complete": "Autocompletar",
       "outdent": "Quitar sangría",
       "expand": "Expandir abreviatura (ul>li*3)",
+      "write": "Escribir en el elemento",
+      "write_end": "Terminar de escribir",
+      "writing": "Al escribir en el lienzo",
       "leave_editor": "Salir del editor"
     },
     "page_title": "Menú",
@@ -642,7 +645,19 @@
 
   "canvas": {
     "drag_handle_title": "Arrastra para mover el elemento",
-    "no_box": "{element} · sin caja, en {container}"
+    "no_box": "{element} · sin caja, en {container}",
+    "write": {
+      "toolbar": "Formato del texto",
+      "bold": "Negrita",
+      "bold_letter": "N",
+      "italic": "Cursiva",
+      "italic_letter": "C",
+      "link": "Enlace",
+      "clear": "Quitar formato",
+      "address": "Dirección del enlace",
+      "apply": "Aplicar",
+      "unlink": "Quitar enlace"
+    }
   },
 
   "units": {
@@ -1146,6 +1161,7 @@
   },
 
   "status": {
+    "write_hint": "Doble clic o {enter} para escribir",
     "paste_no_paragraph": "⚠ Ahí no cabe un párrafo suelto: elige un elemento que no esté dentro de una lista, una tabla o un título, o edita el texto",
     "file_cannot_insert": "⚠ No se puede insertar «{path}»: ya no está en la carpeta del sitio",
     "text_pasted": "Texto pegado",
@@ -1517,6 +1533,12 @@
   },
 
   "command": {
+    "write_not_here": "En este elemento no se escribe desde el lienzo: edítalo en la vista de código",
+    "write_server": "Lleva código de servidor, que aquí no se ve: edítalo en la vista de código",
+    "write_content": "Lleva dentro un campo, un botón, un vídeo o un script: edita el texto en la vista de código",
+    "write_blocks": "Tiene otros bloques dentro: escribe en cada uno de ellos",
+    "write_failed": "No se pudo escribir el cambio sin alterar el resto de la página: hazlo en la vista de código",
+    "write_bad_link": "Esa dirección no vale para un enlace",
     "page_too_deep": "La página anida más de {max} elementos: Temiktli no puede editarla",
     "cannot_unwrap": "No se puede quitar «{tag}»: su contenido quedaría mal anidado",
     "cannot_unwrap_root": "No se puede quitar la etiqueta de html, head ni body",

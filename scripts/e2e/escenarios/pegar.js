@@ -114,8 +114,9 @@ module.exports = {
       await until(() => s.canvas.evaluate(() => document.querySelector('h1').isContentEditable), 3000);
       await s.canvas.keyboard.press('End');
       await paste(' y más', false, '<table><tr><td>no</td></tr></table>');
-      await s.canvas.keyboard.press('Enter');
-      ok('editando un texto, va dentro de él y sin formato', !/<p>|<td>no/.test(await codeText(s)), await codeText(s));
+      await s.canvas.evaluate(() => document.activeElement.blur());
+      await has('<h1>Uno y más</h1>');
+      ok('editando un texto, va dentro de él y sin formato', (await codeText(s)).includes('<h1>Uno y más</h1>') && !/<p>|<td>no/.test(await codeText(s)), await codeText(s));
     } finally { await close(s); }
 
     // Sin nada copiado en Temiktli, en una página normal y en una de servidor: se guarda y lo demás no cambia.

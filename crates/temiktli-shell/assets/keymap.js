@@ -66,7 +66,9 @@
     return null;
   }
 
-  const fixedIn = (text, code) => table.fixed.find((f) => f.keys.includes(text) && (!code || f.scope === 'all' || f.scope === 'code')) || null;
+  // La tecla fija `text` donde vale una orden de ámbito `scope`.
+  const FIXED = { code: ['all', 'code'], write: ['all', 'page'] };
+  const fixedIn = (text, scope) => table.fixed.find((f) => f.keys.includes(text) && (!FIXED[scope] || FIXED[scope].includes(f.scope))) || null;
 
   // Cómo se lee una combinación en este sistema y en el idioma de `t`.
   function text(combination, t) {
@@ -85,14 +87,14 @@
     combo,
     allowed,
     // Qué hacer con una tecla: la orden; `false`, tragársela (si no, el navegador interno recargaría,
-    // imprimiría o buscaría por su cuenta), o `null`, no es asunto de los atajos. `code`: el foco está
-    // en la vista de código.
-    match(e, code) {
+    // imprimiría o buscaría por su cuenta), o `null`, no es asunto de los atajos. `place`: dónde está el
+    // foco, si allí hay órdenes propias: 'code' (o true), la vista de código; 'write', un bloque en que se escribe.
+    match(e, place) {
       const text = combo(e);
       if (!text) return null;
       const order = byKey.get(text) || variant(text, e);
-      if (order && (order.scope !== 'code' || code)) return e.repeat && !order.repeat ? false : order;
-      if (fixedIn(text, false)) return null;
+      if (order && (order.scope === 'general' || order.scope === (place === true ? 'code' : place))) return e.repeat && !order.repeat ? false : order;
+      if (fixedIn(text)) return null;
       // En un Mac, Ctrl con letras mueve el cursor y Cmd+Q sale.
       if (mac && ((e.ctrlKey && !e.metaKey) || text === 'Ctrl+Q')) return null;
       return allowed(text) && (/^Ctrl\+/.test(text) || /^(Shift\+)?F\d+$/.test(text)) ? false : null;
@@ -101,7 +103,7 @@
     clash(text, id) {
       const order = byKey.get(text);
       if (order && order.id !== id) return { order };
-      const fixed = fixedIn(text, byId.get(id).scope === 'code');
+      const fixed = fixedIn(text, byId.get(id).scope);
       return fixed && { fixed };
     },
     key: (id) => keys[id] || '',

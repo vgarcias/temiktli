@@ -160,8 +160,8 @@
     const m = ensureMark();
     const parent = mark.parent == null ? null : byId(mark.parent);
     // Mientras se escribe dentro de un elemento no se va a insertar otro: el cursor de inserción
-    // se oculta hasta que acabe la edición (`commitEdit` / `cancelEdit` vuelven a colocarlo).
-    if (editing || !parent) { m.style.display = 'none'; return; }
+    // se oculta hasta que acabe la edición (al acabar se vuelve a colocar).
+    if (editing || write.active() || !parent) { m.style.display = 'none'; return; }
     const sx = window.scrollX, sy = window.scrollY;
     // El cursor va donde empezaría la línea nueva: al borde izquierdo, bajo el hermano
     // anterior (o sobre el siguiente, o al inicio del contenido del padre si está vacío).
@@ -225,6 +225,8 @@
       label.style.marginBottom = above ? '2px' : '0';
       break;
     }
+    // Mientras se escribe no se arrastra, y ahí va la barra.
+    label.style.display = write.active() ? 'none' : '';
     label.textContent = box.el === el ? describe(el) : t('canvas.no_box', { element: describe(el), container: describe(box.el) });
   }
 
@@ -243,7 +245,8 @@
     SetText(p) {
       const el = byId(p.id);
       // Sin tocarlo si ya es ese: al guardar mientras se escribe se perdería el cursor.
-      if (el && el.textContent !== p.text) el.textContent = p.text;
+      const same = el && el.textContent.replace(/\u200b/g, '').replace(/\u00a0/g, ' ') === p.text.replace(/\u00a0/g, ' ');
+      if (el && !(write.has(el) ? same : el.textContent === p.text)) el.textContent = p.text;
     },
     Insert(p) {
       const parent = byId(p.parent);
@@ -361,7 +364,7 @@
     if (!canHighlight()) return;
     if (spellBad.size) {
       for (const node of visibleTexts()) {
-        if (editing && editing.el.contains(node)) continue;
+        if ((editing && editing.el.contains(node)) || write.has(node)) continue;
         const lang = spellLang(node.parentElement);
         for (const w of window.spellWords.words(node.data)) {
           if (!spellBad.has(spellKey(lang, w.word))) continue;
@@ -390,7 +393,7 @@
   window.addEventListener('resize', spellSoon);
 
   document.addEventListener('contextmenu', (e) => {
-    if (!spellOn || editing) return;
+    if (!spellOn || editing || write.active()) return;
     const inside = (r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     const hit = spellHits.find((h) => h.node.isConnected && [...h.range.getClientRects()].some(inside));
     const owner = hit && hit.node.parentElement.closest('[data-tk-id]');
@@ -462,10 +465,14 @@
         document.documentElement.appendChild(st);
       }
     },
+    // Los bloques en que no se escribe por llevar código de servidor, que aquí no se ve.
+    setNoWrite(ids) { write.setNoWrite(ids); },
+    // Lo escrito no cambiaba nada en la página: se puede seguir.
+    kept() { write.settled(); },
     // Pone otro documento cambiando solo el `<body>`: una recarga deja un hueco en que se pierden las
     // teclas. `open` es su etiqueta y `inner` su interior; lo de fuera es igual, lo comprueba Rust. `file`
-    // es el nombre con que se sirve el lienzo.
-    swap(v, open, inner, file) {
+    // es el nombre con que se sirve el lienzo. `keep`: se guardó mientras se escribía, y se sigue en ello.
+    swap(v, open, inner, file, keep) {
       try {
         // La página pudo irse sola a otra (`meta refresh`): esta no es la que se edita.
         if (!location.pathname.endsWith('/' + file)) throw new Error(file);
@@ -475,7 +482,9 @@
         for (const a of [...new DOMParser().parseFromString(open, 'text/html').body.attributes]) body.setAttributeNode(a.cloneNode());
         const x = window.scrollX, y = window.scrollY;
         if (drag) finishDrag(false);
+        const resume = keep && write.adopt(body, keep);
         dropEdit();
+        if (!resume) write.drop();
         document.body.replaceWith(body);
         loadVersion = v;
         // Si la página se recarga sola, vuelve con esta versión: con una vieja, lo escrito en ella se perdería.
@@ -485,9 +494,11 @@
         selected = null;
         mark = { parent: null, index: 0 };
         window.scrollTo(x, y);
+        if (resume) resume();
         ensureCanvasBackground();
         highlight();
         spellSoon();
+        write.settled();
       } catch (_) {
         send({ type: 'CanvasSwapFailed' });
       }
@@ -634,7 +645,7 @@
   }
 
   function startDrag(e) {
-    if (e.button !== 0 || selected == null || editing) return;
+    if (e.button !== 0 || selected == null || editing || write.active()) return;
     const el = byId(selected);
     const tag = el && el.tagName.toLowerCase();
     if (!el || tag === 'html' || tag === 'body' || tag === 'head') return;
@@ -708,7 +719,25 @@
     finishDrag(true);
   }, true);
 
+  // ---------- Escribir en un bloque ----------
+  // Lo hace `richwrite.js`, puesto por Rust en el marcador.
+  const makeWriter = /*RICHWRITE*/null;
+  const write = makeWriter({ t, send, keys: () => keymap, spellOn: () => spellOn, changed: () => { highlight(); spellSoon(); } });
+
+  // Empieza a escribir en `el`: en su bloque (en el punto pulsado o, sin él, al final) o, si no lo tiene
+  // y solo lleva texto, en él. Si no se puede, Rust dice por qué.
+  function begin(el, point) {
+    if (editing || write.active()) return;
+    const block = write.blockOf(el);
+    // Un enlace en un elemento con otra lista dentro: el bloque no se puede, su texto sí.
+    const alone = !block || (block !== el && write.refused(block));
+    if (block && !(alone && isTextOnly(el))) write.enter(block, point);
+    else if (isTextOnly(el) && !el.hasAttribute('data-tk-locked')) startEdit(el);
+    else send({ type: 'WriteRefused', id: idOf(el) });
+  }
+
   // ---------- Edición de texto en línea ----------
+  // Lo que no es un bloque y solo tiene texto: un botón, un enlace suelto, `pre`.
   function isTextOnly(el) {
     return !VOID.has(el.tagName.toLowerCase()) &&
       Array.from(el.childNodes).every((n) => n.nodeType === Node.TEXT_NODE);
@@ -804,16 +833,24 @@
   // Fase de captura: gana a los handlers del propio sitio (enlaces, botones).
   document.addEventListener('click', (e) => {
     if (suppressClick) { e.preventDefault(); e.stopPropagation(); return; } // fin de un arrastre
-    if (editing && editing.el.contains(e.target)) return; // posicionar el cursor
+    if ((editing && editing.el.contains(e.target)) || write.has(e.target) || write.isBar(e.target)) return; // posicionar el cursor
     e.preventDefault();
     e.stopPropagation();
+    // Con un cambio en camino, los números de aquí ya no son los de Rust: se elige en el cuerpo nuevo.
+    if (write.waiting()) return write.later(() => { const el = dragTarget(e.clientX, e.clientY); if (el) pick(el); });
     const el = e.target.closest && e.target.closest('[data-tk-id]');
     if (el) pick(el);
   }, true);
 
   document.addEventListener('dblclick', (e) => {
+    if (write.has(e.target) || write.isBar(e.target)) return;
     const el = e.target.closest && e.target.closest('[data-tk-id]');
-    if (el) { e.preventDefault(); startEdit(el); }
+    if (!el || el === document.body || el === document.documentElement) return;
+    e.preventDefault();
+    const point = { x: e.clientX, y: e.clientY };
+    write.leave();
+    if (!write.waiting()) return begin(el, point);
+    write.later(() => { const now = dragTarget(point.x, point.y); if (now) begin(now, point); });
   }, true);
 
   document.addEventListener('submit', (e) => e.preventDefault(), true);
@@ -861,14 +898,20 @@
     if (drag && e.key === 'Escape') { e.preventDefault(); finishDrag(false); return; } // cancelar
     // Los atajos valen también mientras se edita un texto: antes llega lo escrito (Ctrl+S lo guarda y F5
     // recarga el lienzo). Ni guardar ni el zoom lo dan por terminado: se sigue escribiendo.
-    const order = keymap.match(e);
+    const order = keymap.match(e, write.active() && 'write');
     if (order !== null) {
       e.preventDefault();
+      if (order && write.active()) return write.order(order);
       if (order && editing) {
         if (/^(Save|SaveAll)$/.test(order.msg.type)) sendEdit();
         else if (order.msg.type !== 'ZoomCanvas') commitEdit();
       }
-      if (order) send(order.msg);
+      // Con un cambio en camino, la orden va detrás.
+      if (order) write.later(() => send(order.msg));
+      return;
+    }
+    if (write.active()) {
+      if (!write.isBar(e.target) && write.key(e)) e.preventDefault();
       return;
     }
     if (editing) {
@@ -908,6 +951,13 @@
       else to = walk(cur.nextElementSibling, (n) => n.nextElementSibling);
       e.preventDefault();
       if (to) { pick(to); to.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      return;
+    }
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      const el = selected === null ? null : byId(selected);
+      if (!el) return;
+      e.preventDefault();
+      if (!e.repeat) begin(el, null);
       return;
     }
     const mod = e.ctrlKey || e.metaKey;

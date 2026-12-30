@@ -110,6 +110,9 @@
       "complete": "Autouzupełnianie",
       "outdent": "Usuń wcięcie",
       "expand": "Rozwiń skrót (ul>li*3)",
+      "write": "Pisanie w elemencie",
+      "write_end": "Zakończ pisanie",
+      "writing": "Podczas pisania na kanwie",
       "leave_editor": "Wyjdź z edytora"
     },
     "page_title": "Menu",
@@ -649,7 +652,19 @@
 
   "canvas": {
     "drag_handle_title": "Przeciągnij, aby przenieść element",
-    "no_box": "{element} · bez ramki, w {container}"
+    "no_box": "{element} · bez ramki, w {container}",
+    "write": {
+      "toolbar": "Formatowanie tekstu",
+      "bold": "Pogrubienie",
+      "bold_letter": "B",
+      "italic": "Kursywa",
+      "italic_letter": "I",
+      "link": "Link",
+      "clear": "Usuń formatowanie",
+      "address": "Adres linku",
+      "apply": "Zastosuj",
+      "unlink": "Usuń link"
+    }
   },
 
   "units": {
@@ -1163,6 +1178,7 @@
   },
 
   "status": {
+    "write_hint": "Kliknij dwukrotnie lub naciśnij {enter}, aby pisać",
     "paste_no_paragraph": "⚠ Luźny akapit tam nie pasuje: wybierz element poza listą, tabelą i nagłówkiem lub edytuj tekst",
     "file_cannot_insert": "⚠ Nie można wstawić „{path}”: nie ma go już w folderze witryny",
     "text_pasted": "Wklejono tekst",
@@ -1536,6 +1552,12 @@
   },
 
   "command": {
+    "write_not_here": "W tym elemencie nie można tu pisać: edytuj go w widoku kodu",
+    "write_server": "Zawiera kod serwera, którego tu nie widać: edytuj go w widoku kodu",
+    "write_content": "Zawiera pole, przycisk, wideo lub skrypt: edytuj tekst w widoku kodu",
+    "write_blocks": "Zawiera inne bloki: pisz w każdym z nich osobno",
+    "write_failed": "Nie udało się zapisać zmiany bez naruszenia reszty strony: wprowadź ją w widoku kodu",
+    "write_bad_link": "Tego adresu nie można użyć w linku",
     "page_too_deep": "Strona zagnieżdża ponad {max} elementów: Temiktli nie może jej edytować",
     "cannot_unwrap": "Nie można usunąć „{tag}”: jego zawartość byłaby źle zagnieżdżona",
     "cannot_unwrap_root": "Nie można usunąć znacznika html, head ani body",

@@ -70,7 +70,10 @@
     { "id": "fold", "scope": "code", "key": "Alt+Left", "label": "menu.code.fold", "nomac": true },
     { "id": "unfold", "scope": "code", "key": "Alt+Right", "label": "menu.code.unfold", "nomac": true },
     { "id": "fold_all", "scope": "code", "key": "", "label": "menu.code.fold_all" },
-    { "id": "unfold_all", "scope": "code", "key": "", "label": "menu.code.unfold_all" }
+    { "id": "unfold_all", "scope": "code", "key": "", "label": "menu.code.unfold_all" },
+    { "id": "bold", "scope": "write", "key": "Ctrl+B", "label": "canvas.write.bold" },
+    { "id": "italic", "scope": "write", "key": "Ctrl+I", "label": "canvas.write.italic" },
+    { "id": "link", "scope": "write", "key": "Ctrl+K", "label": "canvas.write.link" }
   ],
   "fixed": [
     { "scope": "all", "keys": ["Ctrl+C"], "label": "menu.edit.copy" },
@@ -80,6 +83,8 @@
     { "scope": "all", "keys": ["Ctrl+Z"], "label": "menu.edit.undo" },
     { "scope": "all", "keys": ["Ctrl+Y", "Ctrl+Shift+Z"], "label": "menu.edit.redo" },
     { "scope": "all", "keys": ["Ctrl+A"], "label": "shortcuts.select_all" },
+    { "scope": "page", "keys": ["Enter"], "label": "menu.help.write" },
+    { "scope": "page", "keys": ["Ctrl+Enter"], "label": "menu.help.write_end" },
     { "scope": "page", "keys": ["Delete"], "label": "panel.props.delete" },
     { "scope": "page", "keys": ["Alt+Up"], "label": "menu.help.select_parent" },
     { "scope": "page", "keys": ["Alt+Down"], "label": "menu.help.select_child" },

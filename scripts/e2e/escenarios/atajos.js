@@ -75,29 +75,29 @@ module.exports = {
       await pw.fill('#sc-search', '');
 
       const change = async (id, combo) => { await pw.click(`${row(id)} [data-part="change"]`); await pw.keyboard.press(combo); };
-      await change('duplicate', 'Control+k');
-      ok('cambiar Duplicar línea a Ctrl+K', !!(await same({ duplicate: 'Ctrl+K' })), JSON.stringify(stored()));
-      ok('…la lista lo enseña con la de antes', !!(await until(async () => (await key('duplicate')) === 'Ctrl+K' && (await pw.textContent(row('duplicate'))).includes('(era Ctrl+D)'), 3000)), await pw.textContent(row('duplicate')));
+      await change('duplicate', 'Control+j');
+      ok('cambiar Duplicar línea a Ctrl+J', !!(await same({ duplicate: 'Ctrl+J' })), JSON.stringify(stored()));
+      ok('…la lista lo enseña con la de antes', !!(await until(async () => (await key('duplicate')) === 'Ctrl+J' && (await pw.textContent(row('duplicate'))).includes('(era Ctrl+D)'), 3000)), await pw.textContent(row('duplicate')));
       ok('…y el foco sigue en su botón', await pw.evaluate(() => document.activeElement.closest('[data-id]')?.dataset.id === 'duplicate'));
       await s.code.focus('#src');
       await codeCaret(s, '<p>uno');
-      await s.code.keyboard.press('Control+k');
-      ok('Ctrl+K duplica la línea', !!(await until(async () => (await count('<p>uno</p>')) === 2, 3000)), await codeText(s));
+      await s.code.keyboard.press('Control+j');
+      ok('Ctrl+J duplica la línea', !!(await until(async () => (await count('<p>uno</p>')) === 2, 3000)), await codeText(s));
       await s.code.keyboard.press('Control+d');
       ok('…y Ctrl+D ya no', (await count('<p>uno</p>')) === 2);
       await openMenu(s, 'edit');
-      ok('el menú enseña la tecla nueva', (await s.popup.textContent('#c-duplicate kbd')) === 'Ctrl+K');
-      ok('…y la Ayuda', await s.popup.$$eval('#help-list .keyrow', (rs) => rs.some((r) => /Duplicar línea/.test(r.textContent) && r.querySelector('kbd').textContent === 'Ctrl+K')));
+      ok('el menú enseña la tecla nueva', (await s.popup.textContent('#c-duplicate kbd')) === 'Ctrl+J');
+      ok('…y la Ayuda', await s.popup.$$eval('#help-list .keyrow', (rs) => rs.some((r) => /Duplicar línea/.test(r.textContent) && r.querySelector('kbd').textContent === 'Ctrl+J')));
       await s.popup.keyboard.press('Escape');
 
       // Conflictos.
       await change('lower', 'Control+s');
       ok('una tecla ocupada dice de quién es', (await pw.textContent(row('lower'))).includes('Ctrl+S ya es de «Guardar»'), await pw.textContent(row('lower')));
       await pw.keyboard.press('Escape');
-      ok('Esc la deja como estaba y no cierra la ventana', !(await pw.textContent(row('lower'))).includes('ya es de') && JSON.stringify(stored()) === '{"duplicate":"Ctrl+K"}');
+      ok('Esc la deja como estaba y no cierra la ventana', !(await pw.textContent(row('lower'))).includes('ya es de') && JSON.stringify(stored()) === '{"duplicate":"Ctrl+J"}');
       await change('publish', 'Control+s');
       await pw.click(`${row('publish')} [data-part="use"]`);
-      ok('«Usarla aquí» se la quita a Guardar', !!(await same({ duplicate: 'Ctrl+K', publish: 'Ctrl+S', save: '' })), JSON.stringify(stored()));
+      ok('«Usarla aquí» se la quita a Guardar', !!(await same({ duplicate: 'Ctrl+J', publish: 'Ctrl+S', save: '' })), JSON.stringify(stored()));
       ok('…y la lista lo dice', !!(await until(async () => (await key('save')) === '—' && (await key('publish')) === 'Ctrl+S', 3000)));
       await openMenu(s, 'file');
       ok('…y el menú Archivo', !(await s.popup.$('[data-order="save"] kbd')) && (await s.popup.textContent('[data-order="publish"] kbd')) === 'Ctrl+S');
@@ -105,7 +105,7 @@ module.exports = {
       await pw.click(`${row('save')} [data-part="reset"]`);
       ok('volver a la de fábrica pregunta si ya es de otra', (await pw.textContent(row('save'))).includes('ya es de «Publicar»'), await pw.textContent(row('save')));
       await pw.click(`${row('save')} [data-part="use"]`);
-      ok('…y se la devuelve', !!(await same({ duplicate: 'Ctrl+K', publish: '' })) || !!(await same({ duplicate: 'Ctrl+K' })), JSON.stringify(stored()));
+      ok('…y se la devuelve', !!(await same({ duplicate: 'Ctrl+J', publish: '' })) || !!(await same({ duplicate: 'Ctrl+J' })), JSON.stringify(stored()));
 
       // Lo que no vale.
       await change('lower', 'Control+c');

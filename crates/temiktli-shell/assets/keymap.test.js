@@ -32,6 +32,17 @@ test('las teclas de fábrica, en cualquier vista', () => {
   for (const [key, mods, want] of rows) for (const code of [false, true]) assert.strictEqual(press(key, mods, '', code), want, `${mods}+${key}`);
 });
 
+test('las de escribir, solo al escribir en un bloque', () => {
+  for (const [key, want] of [['b', 'bold'], ['i', 'italic'], ['k', 'link']]) {
+    assert.strictEqual(press(key, 'c', '', 'write'), want);
+    for (const place of [false, true]) assert.strictEqual(press(key, 'c', '', place), false, `${key} ${place}`);
+  }
+  assert.strictEqual(press('s', 'c', '', 'write'), 'save');
+  assert.strictEqual(press('d', 'c', '', 'write'), false, 'las del código, no');
+  assert.ok(make().clash('Delete', 'bold').fixed, 'una tecla fija del lienzo');
+  assert.strictEqual(make().clash('Ctrl+B', 'duplicate').order.id, 'bold');
+});
+
 test('las del código, solo en el código', () => {
   const rows = [
     ['f', 'c', 'find'], ['h', 'c', 'replace'], ['F3', '', 'next_match'], ['F3', 's', 'prev_match'], [' ', 'c', 'complete'], ['/', 'c', 'comment'],
@@ -111,9 +122,9 @@ test('las combinaciones valen lo mismo que en Rust', () => {
 });
 
 test('de quién es una combinación', () => {
-  const k = make({ duplicate: 'Ctrl+K' });
+  const k = make({ duplicate: 'Ctrl+J' });
   assert.strictEqual(k.clash('Ctrl+S', 'lower').order.id, 'save');
-  assert.strictEqual(k.clash('Ctrl+K', 'duplicate'), null);
+  assert.strictEqual(k.clash('Ctrl+J', 'duplicate'), null);
   assert.strictEqual(k.clash('Ctrl+D', 'lower'), null);
   assert.strictEqual(k.clash('Ctrl+C', 'lower').fixed.label, 'menu.edit.copy');
   assert.strictEqual(k.clash('F2', 'save').fixed.label, 'panel.files.rename');
@@ -124,10 +135,10 @@ test('cambiar las teclas en marcha avisa', () => {
   const k = make();
   let told = 0;
   k.listen(() => { told += 1; });
-  k.set(Object.assign(factory(false), { duplicate: 'Ctrl+K' }));
+  k.set(Object.assign(factory(false), { duplicate: 'Ctrl+J' }));
   assert.strictEqual(told, 1);
-  assert.strictEqual(k.key('duplicate'), 'Ctrl+K');
-  assert.strictEqual(id(k.match(ev('k', 'c'), true)), 'duplicate');
+  assert.strictEqual(k.key('duplicate'), 'Ctrl+J');
+  assert.strictEqual(id(k.match(ev('j', 'c'), true)), 'duplicate');
   assert.strictEqual(id(k.match(ev('d', 'c'), true)), false);
 });
 

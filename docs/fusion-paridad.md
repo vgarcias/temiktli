@@ -81,7 +81,7 @@ reescriben.
 |---|---|---|---|
 | Renderizado | WebView real (wry) | Renderizador propio en egui, subconjunto de CSS (`preview.rs`) | ✅ Temiktli |
 | Seleccionar elemento con clic | Sí (`editor-inject.js`, `pick`) | Sí | ✅ Temiktli. Su etiqueta se marca en la vista de código, también con Buscar abierto; si hay un archivo activo (una hoja, un `.js`), se pasa a la pestaña de la página (e2e `selección`) |
-| Editar texto en el lienzo | Sí, doble clic (`editor-inject.js`, `startEdit`) | No | ✅ Temiktli |
+| Editar texto en el lienzo | Sí, doble clic o Intro, con formato en los bloques (`richwrite.js`, `richedit.rs`; Fase 43) | No | ✅ Temiktli |
 | Arrastrar para mover, con validación de anidado | Sí (`tags.rs`, `resolve_drop` y `accepts_child`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
 | Copiar / pegar elementos | Sí, texto original (`Document::outer_source`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
@@ -680,6 +680,7 @@ línea y ajuste de líneas.
 | Plegar bloques en la vista de código | Sí (Fase 35): flechas junto a los números, Edición → Código y Alt+← / Alt+→ (`fold.js`). HTML, XML, CSS, JS y JSON; no en C#, VB ni PHP, ni los bloques de dentro de un `<style>` o un `<script>` | ✅ Hecho |
 | Revisar todo el sitio (atributos `alt` que faltan, títulos vacíos, etiquetas vacías…) | Sí (Fase 36): Revisión → Revisar todo el sitio (`fileops::review_site`), en otro hilo: páginas y plantillas con los cambios sin guardar, agrupadas por página, y cada aviso abre su línea. Sin contraste ni elementos de biblioteca; lista hasta 1000 avisos | ✅ Hecho |
 | Pegado especial: solo texto, o con estructura | Sí (Fases 38 y 41): en la página, sin nada copiado en Temiktli, Ctrl+V pega lo de otro programa con títulos, formatos, listas y tablas (`richpaste.rs`), y Ctrl+Mayús+V, solo el texto (`plaintext.rs`). Sin imágenes | ✅ Hecho |
+| Escribir y dar formato en la página | Sí (Fase 43): en párrafos, títulos, elementos de lista, celdas y otros bloques de texto, con barra de negrita, cursiva, enlace, títulos y quitar formato (`richwrite.js`, `richedit.rs`). Un bloque cada vez; sin colores ni tipos de letra, ni en elementos con otra lista dentro | ✅ Hecho |
 | Ver en el lienzo el contenido de las inclusiones de servidor (`<!--#include -->`, `include` de PHP) | No: el lienzo no las resuelve | Opcional |
 | Mapas de imagen con zonas dibujadas sobre la imagen | `<map>` y `<area>` se insertan como piezas, sin dibujar | Opcional |
 | Barra visual de @media sobre el lienzo | Estilos lista las @media; anchos de prueba fijos | Opcional |
