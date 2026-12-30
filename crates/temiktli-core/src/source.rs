@@ -198,17 +198,17 @@ pub(crate) struct ElemSrc {
     attrs: Vec<(String, String)>,
     text: Option<String>,
     parent: Option<NodeId>,
-    tag: String,
+    pub(crate) tag: String,
     /// `None` si el elemento es implícito (html/head/body/tbody… sin etiqueta propia).
-    start: Option<TagScan>,
-    end_tag: Option<Range<usize>>,
+    pub(crate) start: Option<TagScan>,
+    pub(crate) end_tag: Option<Range<usize>>,
     /// Fin de todo lo que pertenece al elemento (cierre explícito o implícito).
     extent_end: usize,
 }
 
 pub(crate) struct SourceMap {
     text: String,
-    elems: HashMap<NodeId, ElemSrc>,
+    pub(crate) elems: HashMap<NodeId, ElemSrc>,
     /// Las etiquetas mal cerradas del texto, con el elemento al que se refieren.
     notes: Vec<(TagNote, Option<NodeId>)>,
 }
@@ -740,7 +740,7 @@ pub(crate) fn escape_attr(v: &str) -> String {
     v.replace('&', "&amp;").replace('"', "&quot;")
 }
 
-fn escape_text(v: &str) -> String {
+pub(crate) fn escape_text(v: &str) -> String {
     v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
@@ -752,7 +752,7 @@ struct Piece<'a> {
 }
 
 /// Lo que vale la entidad `raw` (`&…;`), según el propio parser. `None` si no es una entera.
-fn entity_value(raw: &str) -> Option<String> {
+pub(crate) fn entity_value(raw: &str) -> Option<String> {
     let doc = Document::parse(&format!("<p>{raw}</p>"));
     doc.raw_text(doc.find_tag("p")?).filter(|value| !value.contains(';') || raw == "&semi;" || raw == "&#59;")
 }
@@ -786,7 +786,7 @@ fn pieces(raw: &str, escape: fn(&str) -> String) -> Vec<Piece<'_>> {
 /// que no cambian se quedan como estaban escritos (entidades y fines de línea); lo demás va con
 /// `escape`, y un carácter que `old` escribía solo como entidad lo sigue siendo: una página en una
 /// codificación antigua no puede llevarlo de otra manera.
-fn rewrite(old: &str, new: &str, escape: fn(&str) -> String) -> String {
+pub(crate) fn rewrite(old: &str, new: &str, escape: fn(&str) -> String) -> String {
     let pieces = pieces(old, escape);
     let mut middle = new;
     let mut head = 0;
@@ -815,7 +815,7 @@ fn rewrite(old: &str, new: &str, escape: fn(&str) -> String) -> String {
 }
 
 /// El valor de un atributo escrito como `raw` (`a="b"`, `a='b'`, `a=b` o `a`), sin comillas.
-fn attr_value(raw: &str) -> &str {
+pub(crate) fn attr_value(raw: &str) -> &str {
     let value = raw.split_once('=').map_or("", |(_, value)| value.trim());
     let quoted = |q: char| value.strip_prefix(q).and_then(|v| v.strip_suffix(q));
     quoted('"').or_else(|| quoted('\'')).unwrap_or(value)
