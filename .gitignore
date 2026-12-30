@@ -7,3 +7,8 @@ dist/
 /handoff-*.md
 .impeccable/
 /handoff/
+
+# Herramientas y material de consulta locales
+/.agents/
+/skills-lock.json
+/docs/dreamweaver-research/
