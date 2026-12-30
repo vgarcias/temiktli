@@ -84,7 +84,7 @@ reescriben.
 | Editar texto en el lienzo | Sí, doble clic o Intro, con formato en los bloques (`richwrite.js`, `richedit.rs`; Fase 43) | No | ✅ Temiktli |
 | Arrastrar para mover, con validación de anidado | Sí (`tags.rs`, `resolve_drop` y `accepts_child`) | No | ✅ Temiktli |
 | Navegar y mover por teclado (Alt+flechas) | Sí | No | ✅ Temiktli |
-| Copiar / pegar elementos | Sí, texto original (`Document::outer_source`) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
+| Copiar / pegar elementos | Sí, texto original (`Document::outer_source`). También lo copiado en otro programa, con formato o solo el texto (Fases 38 y 41, §6.2) | Pegar es un stub (`ui_main.rs:151`) | ✅ Temiktli |
 | Anchos de vista (375/414/768/1024/1280/completo) | Sí | Sí (+414, 1280) | ✅ Hecho en la Fase 23: 414 y 1280 en Vista → Ancho de prueba; la barra sigue con cuatro botones (414 marca el de móvil y 1280 el de escritorio, y su ayuda dice el ancho real). El zoom 0,5–1,5 ya está (Fase 17); con un ancho de prueba, el marco mide ancho × escala × zoom y la página sigue viendo el ancho anunciado; si el marco no cabe en el lienzo, la franja de la barra lo avisa («1024 px → 341 px») |
 | Disposición código/lienzo | 4 disposiciones, divisor 15–75 % (se guarda desde la Fase 16) | Código / dividida / en vivo, orientación y tamaño guardados | ✅ Temiktli (la disposición y el divisor se guardan desde la Fase 16) |
 
@@ -140,7 +140,7 @@ reescriben.
 
 | Función | Temiktli | Zahualli | Estado |
 |---|---|---|---|
-| Idioma de la interfaz | 7 idiomas, 1371 claves cada uno; requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
+| Idioma de la interfaz | 7 idiomas, 1978 claves cada uno (1997 en polaco, por sus plurales); requiere reiniciar | en (fuente) + es (~814 cadenas) + paquetes JSON externos; en vivo | ✅ Temiktli |
 | Paquetes de idioma externos del usuario | Sí: archivos `<datos>/languages/*.json` con el formato de `locales`; añaden un idioma o corrigen uno incluido | Sí (`i18n.rs:136`) | ✅ Fase 17 (formato propio, con claves; ver §3.4) |
 | **Modo portable** | **No** (verificado) | Sí (`settings.rs:206-220`) | ✅ Migrado (Fase 2): `config::data_dir`, con `portable.txt`; desde la Fase 26, también si el nombre del exe contiene «portable» |
 | Preferencias (tema, fuente de código, tabulación, fin de línea, ajuste…) | Idioma y ~25 preferencias (`Prefs`) | ~25 opciones (`settings.rs:25-122`) | ✅ Fase 16 (General, Código, CSS, Vista, Paneles); escala, zoom, orden de la vista dividida e idiomas externos: ✅ Fase 17 |
@@ -533,6 +533,9 @@ Detectados al leer el código; la migración los evita:
 
 ## 4. Seguimiento por fase
 
+Las fases 5 a 13 y la 18 no tienen fila propia: lo que hizo cada una está en §1 y §3.4. Desde la 30 se
+indica la versión que las publicó.
+
 | Fase | Elemento | Estado |
 |---|---|---|
 | 0 | Rama `fusion`, este documento | Hecho |
@@ -582,10 +585,34 @@ Detectados al leer el código; la migración los evita:
 | 25 | Una página de servidor abierta como pestaña no se formatea; los pasos se llaman «Indentar …» y «Reducir …» | Hecho (pruebas de `main.rs`) |
 | 25 | Páginas con miles de elementos anidados: hasta 2048 niveles se editan (la ventana principal tiene 16 MB de pila en Windows, como los 8 MB de Linux y macOS); más hondas no se abren, con un aviso, en vez de cerrar la aplicación | Hecho (`tests/deep_nesting.rs`; e2e `anidado`) |
 | 26 | Plural `_few` del polaco (números que acaban en 2-4, salvo 12-14) y modo portable por el nombre del ejecutable | Hecho (pruebas en `i18n.rs`, `tests/i18n_languages.rs`, `i18n.test.js` y `config.rs`) |
-| 27 | Teclas F: secciones del panel (las enciende y despliega, nunca las pliega), F4 panel, F5 actualizar, F1 Ayuda, Mayús+F9 Snippets; una sola regla `fkeys.js` en lugar de los F12 repetidos | Hecho (`fkeys.test.js`, pruebas de `main.rs`; e2e `teclas`) |
+| 27 | Teclas F: secciones del panel (las enciende y despliega, nunca las pliega), F4 panel, F5 actualizar, F1 Ayuda, Mayús+F9 Snippets; una sola regla `fkeys.js` en lugar de los F12 repetidos | Hecho (pruebas de `main.rs`; e2e `teclas`). Desde la Fase 38, `keymap.js` sustituye a `fkeys.js` |
 | 28 | Propiedades por tipo de elemento: campos con listas y casillas (enlace, imagen, formulario, tabla, celda, medios…), sugerencias de archivos del sitio, «Clases…» con las clases de la página, Formato (`p` ↔ `h1`…`h6` ↔ `pre`, `with_retagged`) y «+ Fila» (`with_row_added`), sin tocar el resto del código | Hecho (`propfields.test.js`, pruebas de `source.rs` y `main.rs`; e2e `propiedades-tipo`) |
 | 29 | Regiones opcionales y repetibles (compatibilidad): leer y bloquear páginas con `InstanceParam` y entradas repetidas; crear y actualizar evaluando parámetros, condiciones `p`/`!p`, repetibles y `@@(p)@@`/`@@(_index)@@`, avisando del contenido que se perdería; lo no admitido se rechaza con la expresión | Hecho (pruebas de `template.rs`; e2e `plantilla-logica`) |
-| 36 | Detalles pendientes de tablas, aplicar plantilla y vista de código; revisión de las traducciones (portugués, el de Brasil; alemán, con «Sie»); acciones de la CI sin Node.js 20 | Hecho (plan `2026-12-23-fase36-pendientes-en-paralelo.md`) |
+| 30 | Cambios en disco hechos por otro programa: se recarga lo que no tiene cambios propios y se pregunta por lo demás, al volver a la ventana, al activar una pestaña y antes de guardar | Hecho, 0.7.0 (`disk.rs`; e2e `disco`) |
+| 31 | Elementos de biblioteca `.lbi`: insertar, crear, abrir, separar, bloquear las copias y poner al día las páginas al guardar | Hecho, 0.7.0 (`library.rs`; e2e `biblioteca`) |
+| 32 | Separar una página de su plantilla | Hecho, 0.7.0 (`template::detach`; e2e `separar`) |
+| 33 | Aplicar una plantilla a una página existente, nombrando antes lo que se pierde | Hecho, 0.7.0 (`apply.rs`; e2e `aplicar`) |
+| 34 | Tablas: insertar y quitar filas y columnas, combinar y dividir celdas | Hecho, 0.7.0 (`table.rs`; e2e `celdas`) |
+| 35 | Plegar bloques en la vista de código | Hecho, 0.7.0 (`fold.js`, `fold.test.js`; e2e `plegar`) |
+| 36 | Revisión → Revisar todo el sitio | Hecho, 0.7.0 (`fileops::review_site`; e2e `revisar-sitio`) |
+| 36 | Detalles pendientes de tablas, aplicar plantilla y vista de código; revisión de las traducciones (portugués, el de Brasil; alemán, con «Sie»); acciones de la CI sin Node.js 20 | Hecho, 0.7.0 (plan `2026-12-23-fase36-pendientes-en-paralelo.md`) |
+| 37 | Trabajo local: recuperar lo no guardado tras un cierre inesperado, comparar archivos, filtros y etiquetas al buscar en el sitio, compilar Sass y Less | Hecho, 0.8.0 (e2e `recuperar`, `comparar`, `filtros` y `sass`). Less, probado solo con un `lessc` falso |
+| 37 | Publicar por SFTP y FTPS, Git y corrector ortográfico | Hecho, 0.8.0 (e2e `conexiones`, `publicar`, `publicar-sftp`, `git` y `corrector`). Publicar, probado solo con servidores de prueba en el propio equipo |
+| 38 | Atajos y colores del código configurables, caracteres invisibles, archivos del panel al código y pegar solo texto en la página | Hecho, 0.8.2 (e2e `atajos`, `colores`, `invisibles`, `soltar` y `pegar`) |
+| 39 | Plegado y pareja de etiquetas en archivos de hasta 20 millones de caracteres, leyendo a trozos (incidencia n.º 2) | Hecho, 0.8.2 (`codeops.js`, `fold.js`; e2e `grande` y `muy-grande`) |
+| 40 | Colores sin parones en páginas muy grandes: solo se vuelve a leer lo que cambia | Hecho, 0.8.2 (`codewin.js`, `codewin.test.js`; e2e `grande`) |
+| 41 | Pegar en la página lo copiado en otro programa con títulos, formatos, listas y tablas (incidencia n.º 2) | Hecho, 0.8.2 (`richpaste.rs`; e2e `pegar`). Sin imágenes; sin probar con Word de verdad |
+| 42 | Cambiar el documento del lienzo sin recargarlo, para no perder teclas tras deshacer, rehacer, pegar o escribir en el código | Hecho, 0.8.2 (e2e `sin-recargar` y `marcos`). Se sigue recargando si cambia algo fuera del `<body>` |
+| 43 | Escribir y dar formato en el lienzo: negrita, cursiva, enlace, títulos y quitar formato, un bloque cada vez (incidencia n.º 2) | Hecho, 0.8.3 (`richwrite.js`, `richedit.rs`; e2e `escribir`). Límite: en una página con `shadowrootmode`, Ctrl+S guarda pero cierra la edición, y pueden perderse las teclas de ese instante |
+
+**Por comprobar a mano** (a 2026-12-30):
+
+- Linux: zoom y escala con el AppImage (Fase 17).
+- macOS y Linux: escribir y dar formato en el lienzo (Fase 43).
+- Windows: crear una página desde plantilla y guardar como plantilla, con sus ventanas nativas. El e2e
+  `diálogos` no las encuentra en el equipo de desarrollo actual, tampoco con la 0.8.2.
+- Arrastrar un archivo del panel al código con el ratón (Fase 38).
+- Pegar desde Word (Fase 41), publicar en un servidor real y compilar con el `lessc` auténtico (Fase 37).
 
 Tiempos de la Fase 23 (compilación de publicación, el mejor de 7, páginas de 50, 200 y 800 KB): `lint()`
 21, 33 y 89 ms; `review(None)` —sin cambios sin guardar, con lo leído al abrir o guardar— 21, 32 y 87 ms;
@@ -654,7 +681,11 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
 El objetivo de fondo es tener las funciones de Zahualli y/o Dreamweaver, sin nombrar productos de
 terceros en los textos de la aplicación. Las secciones 1 a 5 solo miden la paridad con Zahualli; esta
 reúne lo que tiene Dreamweaver (versiones CC, de memoria: no hay especificación escrita) frente a lo
-que tiene Temiktli, comprobado en el código el 2026-12-21. La columna «Propuesta» queda por decidir.
+que tiene Temiktli, comprobado en el código el 2026-12-21 y puesto al día el 2026-12-30, con la 0.8.3.
+
+De lo que faltaba quedan cinco funciones, todas opcionales y por decidir: plantillas anidadas (y exportar
+sin marcas de plantilla), ver las inclusiones de servidor en el lienzo, dibujar mapas de imagen, la barra
+de @media y el panel de transiciones CSS.
 
 ### 6.1 Ya cubierto
 
@@ -667,7 +698,7 @@ Word; indentar y reducir; archivos relacionados; teclas F; vista previa en el na
 pestañas, recientes y sesión; propiedades de página; revisión de HTML y accesibilidad; números de
 línea y ajuste de líneas.
 
-### 6.2 Falta en Temiktli
+### 6.2 Lo que faltaba el 2026-12-21
 
 | Función de Dreamweaver | Temiktli hoy | Propuesta |
 |---|---|---|
