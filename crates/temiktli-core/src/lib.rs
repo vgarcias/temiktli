@@ -19,6 +19,7 @@ pub mod richpaste;
 pub mod prefs;
 mod pretty;
 mod protocol;
+mod fast;
 mod fmtcss;
 mod fmtjson;
 mod reformat;
@@ -45,7 +46,7 @@ pub use fmtcss::{CssFlavor, FormatError, FormatProblem, indent_css, minify_css};
 pub use fmtjson::{indent_json, minify_json};
 pub use reformat::{Reformatted, SkipWhy, SkippedStyle, indent_html, minify_html};
 pub use server::Dialect;
-pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineItem, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
+pub use protocol::{ContrastItem, FileEntry, FromWebview, NodeId, OpenCss, OutlineEdit, OutlineItem, OutlineSent, PanelState, StyleSource, Patch, SelectionInfo, SiteEdit};
 pub use source::{SaveMode, SavedHtml, SourceIndex, fragment_elements, keeps_every_tag, source_reads};
 
 #[cfg(test)]
@@ -433,6 +434,100 @@ mod tests {
         assert_eq!(doc.to_saved_html().html, src);
     }
 
+    /// El texto para guardar se pide varias veces en cada orden: solo la primera lo calcula, y
+    /// cualquier cambio del árbol lo renueva. Página suelta, sin cambios: no hay ni que comprobarlo.
+    #[test]
+    fn the_saved_text_is_worked_out_once_per_change() {
+        let parses = || crate::dom::PARSES.with(std::cell::Cell::get);
+        for (src, dialect) in [
+            ("<div>\n<p title=a>x</p>\n<ul><li>1</li></ul></div>\n", Dialect::Html),
+            ("<%@ Page %>\n<div>\n<p title=a>x</p>\n<ul><li>1</li></ul></div>\n", Dialect::Server),
+        ] {
+            let mut d = Document::parse_in(src, dialect);
+            let at = parses();
+            assert_eq!(d.to_saved_html().html, src);
+            assert_eq!(parses(), at, "sin cambios no se analiza nada");
+            let (p, ul, li, div) = (id_of_tag(&d, "p"), id_of_tag(&d, "ul"), id_of_tag(&d, "li"), id_of_tag(&d, "div"));
+            // Cada forma de cambiar el árbol, y lo que ha de decir el texto justo después.
+            let check = |d: &Document, want: &str, not: &str| {
+                let at = parses();
+                let saved = d.to_saved_html();
+                assert!(saved.html.contains(want) && (not.is_empty() || !saved.html.contains(not)), "{want} / {not}: {}", saved.html);
+                assert_eq!(d.to_saved_html(), saved);
+                assert!(parses() - at <= 1, "repetir no vuelve a analizar");
+            };
+            d.set_attr(p, "title", Some("b".into()));
+            check(&d, "title=\"b\"", "title=a");
+            d.set_text(p, "nuevo");
+            check(&d, ">nuevo<", ">x<");
+            let (parent, index) = d.detach(li).unwrap();
+            check(&d, "<ul></ul>", "<li>");
+            d.insert(parent, index, li).unwrap();
+            check(&d, "<li>1</li>", "");
+            let hr = d.create_element("hr").unwrap();
+            d.insert(div, 0, hr).unwrap();
+            check(&d, "<hr>", "");
+            d.detach(hr).unwrap();
+            d.set_text(p, "x");
+            d.set_attr(p, "title", Some("a".into()));
+            assert_eq!(d.to_saved_html().html, src, "de vuelta al principio");
+            let _ = ul;
+        }
+    }
+
+    /// Los pasos viejos del historial se guardan como texto. Deshacerlos y rehacerlos da lo mismo
+    /// que si no, con los mismos ids: los pasos que hay entre medias se refieren a ellos.
+    #[test]
+    fn old_steps_shrink_and_still_undo_and_redo() {
+        for (head, dialect) in [("", Dialect::Html), ("<%@ Page %>\n", Dialect::Server)] {
+            let page = |n: usize| format!("{head}<div><p>{n}</p><i>{}</i></div>\n", "y".repeat(n));
+            let mut d = Document::parse_in(&page(0), dialect);
+            let mut h = History::default();
+            let mut seen = vec![(d.to_canvas_html(), d.to_saved_html())];
+            for n in 1..12 {
+                let step: Box<dyn Command> = match n % 4 {
+                    3 => Box::new(SetAttr::new(id_of_tag(&d, "p"), "title".into(), Some(n.to_string()))),
+                    2 => Box::new(InsertElement::new(id_of_tag(&d, "div"), 1, "hr".into())),
+                    _ => Box::new(ReplaceDocument::new(&page(n), dialect)),
+                };
+                h.execute(&mut d, step).unwrap();
+                seen.push((d.to_canvas_html(), d.to_saved_html()));
+            }
+            for _ in 0..2 {
+                for want in seen.iter().rev().skip(1) {
+                    h.undo(&mut d).unwrap();
+                    assert_eq!((d.to_canvas_html(), d.to_saved_html()), *want);
+                }
+                assert!(h.undo(&mut d).is_none());
+                for want in seen.iter().skip(1) {
+                    h.redo(&mut d).unwrap();
+                    assert_eq!((d.to_canvas_html(), d.to_saved_html()), *want);
+                }
+                assert!(h.redo(&mut d).is_none());
+            }
+        }
+    }
+
+    /// Saber dónde está cada elemento en el texto recién leído no lo vuelve a leer; tras un cambio, sí.
+    #[test]
+    fn the_map_of_the_page_as_read_is_reused() {
+        let src = "<div>\n<p title=a>x</p></div>\n";
+        let mut d = Document::parse(src);
+        let p = id_of_tag(&d, "p");
+        let at = crate::source::source_reads();
+        assert_eq!(&src[d.source_index(src).unwrap().tag_range(p).unwrap()], "<p title=a>");
+        assert_eq!(crate::source::source_reads(), at);
+        d.set_attr(p, "title", Some("otro".into()));
+        let now = d.to_saved_html().html;
+        assert_eq!(&now[d.source_index(&now).unwrap().tag_range(p).unwrap()], "<p title=\"otro\">");
+        assert_eq!(crate::source::source_reads(), at + 1);
+        // El texto viejo ya no es el de este árbol: se comprueba leyéndolo.
+        d.rebase_source(&now);
+        let at = crate::source::source_reads();
+        assert!(d.source_index(&now).is_some());
+        assert_eq!(crate::source::source_reads(), at);
+    }
+
     #[test]
     fn attrs_hide_internal_marker() {
         let d = Document::parse(SAMPLE);
@@ -714,6 +809,75 @@ mod tests {
         let last = items.last().unwrap();
         assert!(last.text && last.id == 0 && last.key.is_empty() && !last.kids);
         assert!(items[..6].iter().all(|i| !i.text && i.id != 0));
+    }
+
+    /// Lo recordado del recorrido y los ids escritos siguen a los cambios.
+    #[test]
+    fn the_remembered_walk_follows_every_change() {
+        for dialect in [Dialect::Html, Dialect::Server] {
+            let mut d = Document::parse_in("<html><body><div class=\"a\" title=\"t\"><p>x<b>y</b></p><i>z</i></div></body></html>", dialect);
+            let mut hist = History::default();
+            let check = |d: &Document, why: &str| {
+                let kept = d.element_tree();
+                d.tree.take();
+                assert_eq!(kept, d.element_tree(), "{why}");
+                for (id, _) in &kept {
+                    assert_eq!(d.crumbs(*id).unwrap().last().unwrap().id, *id, "{why}");
+                    for (name, value) in d.attrs(*id) {
+                        assert_eq!(d.attr(*id, &name), Some(value), "{why}");
+                    }
+                }
+            };
+            check(&d, "al abrir");
+            let (div, p, i) = (d.find_tag("div").unwrap(), d.find_tag("p").unwrap(), d.find_tag("i").unwrap());
+            hist.execute(&mut d, Box::new(SetAttr::new(div, "class".into(), Some("b".into())))).unwrap();
+            assert_eq!(d.attr(div, "class").as_deref(), Some("b"));
+            check(&d, "atributo");
+            hist.execute(&mut d, Box::new(MoveNode::new(i, div, 0))).unwrap();
+            check(&d, "mover");
+            hist.execute(&mut d, Box::new(DeleteNode::new(p))).unwrap();
+            check(&d, "borrar");
+            while hist.undo(&mut d).is_some() {
+                check(&d, "deshacer");
+            }
+            assert_eq!(d.attr(div, "class").as_deref(), Some("a"));
+        }
+        assert_eq!(apply::base_href("<head><BASE href=' x/ '></head>").as_deref(), Some("x/"));
+        assert_eq!(apply::base_href("<head></head><p>&lt;base href=x></p>"), None);
+    }
+
+    /// Aplicar lo que se manda deja el árbol como si se mandara entero, y lo que no cambia no viaja.
+    #[test]
+    fn only_the_changed_lines_of_the_outline_travel() {
+        let apply = |old: &[OutlineItem], e: OutlineEdit| -> Vec<OutlineItem> {
+            let mut tail = old[old.len() - e.tail..].to_vec();
+            tail.iter_mut().filter(|i| !i.text).for_each(|i| i.id = (i.id as i64 + e.shift) as u64);
+            [old[..e.from].to_vec(), e.items, tail].concat()
+        };
+        let row = |n: usize| format!("<div class=\"c{n}\"><p>t{n}</p><br></div>");
+        let page = |rows: &[usize]| rows.iter().map(|n| row(*n)).collect::<String>();
+        let all: Vec<usize> = (0..30).collect();
+        let put = |at: usize, n: usize| { let mut v = all.clone(); v.insert(at, n); v };
+        let cut = |at: usize| { let mut v = all.clone(); v.remove(at); v };
+        let swapped = { let mut v = all.clone(); v.swap(3, 20); v };
+        let (mut sent, mut shown) = (OutlineSent::new(), Vec::new());
+        // Cada página, y cuántas líneas viajan como mucho para llegar a ella desde la anterior.
+        for (rows, most) in [
+            (all.clone(), 200), (all.clone(), 0), (put(10, 99), 8), (all.clone(), 8), (put(0, 7), 8), (all.clone(), 8), (put(30, 50), 8),
+            (all.clone(), 8), (cut(4), 12), (swapped, 90), (vec![], 4), (vec![1, 1, 1], 20), (vec![1, 1], 8), (all.clone(), 200),
+        ] {
+            let items = Document::parse(&page(&rows)).outline();
+            match OutlineEdit::between(&mut sent, items.clone()) {
+                Some(edit) => {
+                    assert!(edit.items.len() <= most, "{rows:?}: {}", edit.items.len());
+                    shown = apply(&shown, edit);
+                }
+                None => assert_eq!(most, 0, "{rows:?}"),
+            }
+            // La clave no viaja: el panel la recalcula entera.
+            let plain = |v: &[OutlineItem]| v.iter().map(|i| OutlineItem { key: vec![], ..i.clone() }).collect::<Vec<_>>();
+            assert_eq!(plain(&shown), plain(&items), "{rows:?}");
+        }
     }
 
     #[test]

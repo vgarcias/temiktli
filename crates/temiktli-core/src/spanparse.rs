@@ -6,6 +6,7 @@
 //! (ver `locate`). Todo rango se valida contra el texto: si algo no cuadra, el
 //! análisis completo devuelve `None` y el llamador guarda de forma normalizada.
 
+use crate::fast::NumMap;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
@@ -18,7 +19,6 @@ use markup5ever::TokenizerResult;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -119,7 +119,7 @@ fn parse_fed<'a>(src: &str, runs: impl Iterator<Item = &'a str>) -> Option<Spans
     let dom = tok.sink.inner.sink.finish();
 
     let mut elems = Vec::new();
-    let mut keys = HashMap::new();
+    let mut keys = NumMap::default();
     collect(&dom.document, None, &mut elems, &mut keys);
     let placed = st.placed.take();
     for (k, &i) in &keys {
@@ -166,7 +166,7 @@ fn collect(
     h: &Handle,
     parent: Option<usize>,
     elems: &mut Vec<ParsedElem>,
-    keys: &mut HashMap<usize, usize>,
+    keys: &mut NumMap<usize, usize>,
 ) {
     let mut me = parent;
     if let NodeData::Element { name, .. } = &h.data {
@@ -323,7 +323,7 @@ struct State {
     current: Cell<Option<usize>>,
     tags: RefCell<Vec<RawTag>>,
     /// Dónde se puso cada elemento la primera vez: dentro de cuál, y si lo sacaron de una tabla.
-    placed: RefCell<HashMap<usize, (usize, bool)>>,
+    placed: RefCell<NumMap<usize, (usize, bool)>>,
     /// ¿Se está procesando el final del archivo?
     at_end: Cell<bool>,
     /// Cada reparación y si fue solo la barra de un `<div/>`.

@@ -8,6 +8,7 @@
 //! normalizado de siempre (nunca peor que antes).
 
 use crate::dom::{Document, ID_ATTR, is_void, strip_ids};
+use crate::fast::NumMap;
 use crate::t;
 use crate::pretty::{
     detect_eol, detect_unit, format_fragment, gap_around, is_raw, line_indent, starts_line, whitespace_free_parent,
@@ -147,7 +148,7 @@ pub(crate) struct Span {
 pub struct SourceIndex {
     spans: Vec<Span>,
     /// El mapa del que salió: con él se revisa la página sin volver a leerla.
-    pub(crate) map: SourceMap,
+    pub(crate) map: Rc<SourceMap>,
 }
 
 thread_local! {
@@ -208,7 +209,7 @@ pub(crate) struct ElemSrc {
 
 pub(crate) struct SourceMap {
     text: String,
-    pub(crate) elems: HashMap<NodeId, ElemSrc>,
+    pub(crate) elems: NumMap<NodeId, ElemSrc>,
     /// Las etiquetas mal cerradas del texto, con el elemento al que se refieren.
     notes: Vec<(TagNote, Option<NodeId>)>,
 }
@@ -282,7 +283,7 @@ impl SourceMap {
             }
         }
 
-        let mut elems = HashMap::new();
+        let mut elems = NumMap::default();
         for (k, (id, parent)) in tree.iter().enumerate() {
             elems.insert(
                 *id,
@@ -360,7 +361,7 @@ impl SourceMap {
     /// (el texto trae entonces espacio en blanco que el árbol en memoria no tiene).
     pub(crate) fn render(&self, doc: &Document) -> Option<(String, bool)> {
         let tree = doc.element_tree();
-        let attached: HashMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
+        let attached: NumMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
         let mut edits: Vec<Edit> = Vec::new();
 
         // Elementos que están en otro sitio que en el texto original (movidos o envueltos).
@@ -729,6 +730,10 @@ fn apply(src: &str, mut edits: Vec<Edit>) -> Option<String> {
 }
 
 fn same_attrs(a: &[(String, String)], b: &[(String, String)]) -> bool {
+    // Casi siempre están igual y en el mismo orden.
+    if a == b {
+        return true;
+    }
     let mut a = a.to_vec();
     let mut b = b.to_vec();
     a.sort();
@@ -901,15 +906,19 @@ impl Document {
 
     /// Elementos conectados al documento, en preorden, con su elemento padre.
     pub(crate) fn element_tree(&self) -> Vec<(NodeId, Option<NodeId>)> {
-        let ptrs = self.pointer_ids();
-        let mut out = Vec::new();
-        walk_tree(&self.dom.document, None, &ptrs, &mut out);
-        out
+        self.tree
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                let mut out = Vec::new();
+                walk_tree(&self.dom.document, None, &self.pointer_ids(), &mut out);
+                out
+            })
+            .clone()
     }
 
     /// El id de cada nodo por su puntero. Recorre todos los nodos: dentro de un bucle por
     /// elementos se calcula una vez, fuera (ver `children_kinds_in`).
-    pub(crate) fn pointer_ids(&self) -> HashMap<usize, NodeId> {
+    pub(crate) fn pointer_ids(&self) -> NumMap<usize, NodeId> {
         #[cfg(test)]
         tests::POINTER_MAPS.with(|n| n.set(n.get() + 1));
         self.nodes.iter().map(|(id, h)| (Rc::as_ptr(h) as usize, *id)).collect()
@@ -920,7 +929,7 @@ impl Document {
     }
 
     /// Como `children_kinds`, con el mapa de `pointer_ids` ya calculado.
-    fn children_kinds_in(&self, id: NodeId, ptrs: &HashMap<usize, NodeId>) -> Vec<ChildKind> {
+    fn children_kinds_in(&self, id: NodeId, ptrs: &NumMap<usize, NodeId>) -> Vec<ChildKind> {
         let Some(node) = self.nodes.get(&id) else { return Vec::new() };
         node.children
             .borrow()
@@ -943,9 +952,15 @@ impl Document {
     /// ha cambiado se da su texto; si no, el parcheado, solo si se verifica; y si tampoco, su
     /// texto de partida (`baseline`) con `Normalized` y el motivo, para que quien guarda no
     /// confunda eso con un guardado bueno.
+    ///
+    /// Se guarda hasta el próximo cambio del documento (`Document::saved`).
     pub fn to_saved_html(&self) -> SavedHtml {
+        self.saved.borrow_mut().get_or_insert_with(|| self.build_saved_html()).clone()
+    }
+
+    fn build_saved_html(&self) -> SavedHtml {
         if self.is_server() {
-            if self.fingerprint() == self.born {
+            if self.is_pristine() || self.fingerprint() == self.born {
                 return SavedHtml { html: self.baseline.clone(), mode: SaveMode::Preserved };
             }
             return match self.patched_html() {
@@ -968,11 +983,15 @@ impl Document {
         if self.is_server() && html.contains(FILL) {
             return Err(t("status.normalized_untranslatable"));
         }
-        let again = Document::parse_plain_in(&html, self.dialect());
+        // Recién analizado y sin nada que cambiar en su texto: el mismo texto da el mismo árbol.
+        if self.is_pristine() && html == source.text() {
+            return Ok(html);
+        }
+        let again = Document::parse_tree(&html, self.dialect()).document;
         // Un elemento puesto en su propia línea añade espacio que el árbol no tiene: en ese
         // caso se compara sin contar el espacio en blanco entre elementos.
-        let same = again.fingerprint() == self.fingerprint()
-            || (formatted && again.fingerprint_loose() == self.fingerprint_loose());
+        let same = fingerprint_of(&again, false) == self.fingerprint()
+            || (formatted && fingerprint_of(&again, true) == self.fingerprint_loose());
         if !same {
             return Err(t("status.normalized_mismatch"));
         }
@@ -984,9 +1003,9 @@ impl Document {
     /// elemento tras reemplazar el documento, cuando los ids ya no valen.
     pub fn structural_key(&self, id: NodeId) -> Option<Vec<usize>> {
         let tree = self.element_tree();
-        let parent: HashMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
+        let parent: NumMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
         let mut seen: HashMap<Option<NodeId>, usize> = HashMap::new();
-        let mut index: HashMap<NodeId, usize> = HashMap::new();
+        let mut index: NumMap<NodeId, usize> = NumMap::default();
         for (node, p) in &tree {
             let n = seen.entry(*p).or_default();
             index.insert(*node, *n);
@@ -1661,7 +1680,7 @@ impl Document {
     /// Cuántos elementos hay en el subárbol de `id`, contándolo a él.
     pub(crate) fn subtree_len(&self, id: NodeId) -> usize {
         let tree = self.element_tree();
-        let parent: HashMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
+        let parent: NumMap<NodeId, Option<NodeId>> = tree.iter().copied().collect();
         tree.iter()
             .filter(|(n, _)| {
                 let mut cur = Some(*n);
@@ -1679,7 +1698,10 @@ impl Document {
     /// Dónde está cada elemento en `html`. Construirlo recorre todo el texto: quien consulte
     /// muchas veces el mismo documento y texto debe guardarlo y reutilizarlo.
     pub fn source_index(&self, html: &str) -> Option<SourceIndex> {
-        let map = SourceMap::build(html, self)?;
+        let map = match self.mapped_as(html) {
+            Some(map) => map.clone(),
+            None => Rc::new(SourceMap::build(html, self)?),
+        };
         Some(SourceIndex { spans: map.ranges(), map })
     }
 
@@ -1732,7 +1754,11 @@ impl Document {
     /// de partida porque lo editado no se pudo trasladar): entonces la huella de partida es
     /// la de `saved`, y lo editado sigue contando como no guardado.
     pub fn rebase_source(&mut self, saved: &str) {
-        self.source = SourceMap::build(saved, self);
+        // Se guardó tal como se leyó: ya se sabe todo de ese texto.
+        if self.is_pristine() && self.mapped_as(saved).is_some() {
+            return;
+        }
+        self.set_source(saved);
         if self.is_server() {
             let again = Document::parse_plain_in(saved, self.dialect());
             self.born = if again.fingerprint_loose() == self.fingerprint_loose() {
@@ -1747,23 +1773,19 @@ impl Document {
     /// Representación canónica del árbol, para comparar documentos sin que importe el
     /// orden de los atributos ni cómo se partió el texto en nodos.
     pub(crate) fn fingerprint(&self) -> String {
-        let mut out = String::new();
-        fp(&self.dom.document, &mut out, false);
-        out
+        fingerprint_of(&self.dom.document, false)
     }
 
     /// Como `fingerprint`, sin contar el texto que es solo espacio en blanco.
     pub(crate) fn fingerprint_loose(&self) -> String {
-        let mut out = String::new();
-        fp(&self.dom.document, &mut out, true);
-        out
+        fingerprint_of(&self.dom.document, true)
     }
 }
 
 fn walk_tree(
     h: &Handle,
     parent: Option<NodeId>,
-    ptrs: &HashMap<usize, NodeId>,
+    ptrs: &NumMap<usize, NodeId>,
     out: &mut Vec<(NodeId, Option<NodeId>)>,
 ) {
     let mut me = parent;
@@ -1778,6 +1800,24 @@ fn walk_tree(
     }
 }
 
+/// Añade `text` a `out` con cada carácter de `with` cambiado por su texto.
+fn escaped(text: &str, with: &[(char, &str)], out: &mut String) {
+    let mut rest = text;
+    while let Some(i) = rest.find(|c| with.iter().any(|(w, _)| *w == c)) {
+        out.push_str(&rest[..i]);
+        let c = rest[i..].chars().next().expect("encontrado");
+        out.push_str(with.iter().find(|(w, _)| *w == c).expect("encontrado").1);
+        rest = &rest[i + c.len_utf8()..];
+    }
+    out.push_str(rest);
+}
+
+fn fingerprint_of(tree: &Handle, loose: bool) -> String {
+    let mut out = String::new();
+    fp(tree, &mut out, loose);
+    out
+}
+
 /// Con `loose`, el texto que es solo espacio en blanco no cuenta: sirve para comparar un texto
 /// al que se le dio sangría con el árbol, que no tiene ese espacio.
 fn fp(h: &Handle, out: &mut String, loose: bool) {
@@ -1785,7 +1825,7 @@ fn fp(h: &Handle, out: &mut String, loose: bool) {
         NodeData::Text { contents } => {
             let text = contents.borrow();
             if !(loose && text.trim().is_empty()) {
-                out.push_str(&text.replace('&', "&amp;").replace('<', "&lt;"));
+                escaped(&text, &[('&', "&amp;"), ('<', "&lt;")], out);
             }
         }
         NodeData::Comment { contents } => {
@@ -1799,17 +1839,18 @@ fn fp(h: &Handle, out: &mut String, loose: bool) {
             out.push('>');
         }
         NodeData::Element { name, attrs, .. } => {
-            let mut a: Vec<(String, String)> = attrs
-                .borrow()
-                .iter()
-                .filter(|a| &*a.name.local != ID_ATTR)
-                .map(|a| (a.name.local.to_string(), a.value.to_string()))
-                .collect();
-            a.sort();
+            let attrs = attrs.borrow();
+            let mut a: Vec<(&str, &str)> =
+                attrs.iter().filter(|a| &*a.name.local != ID_ATTR).map(|a| (&*a.name.local, &*a.value)).collect();
+            a.sort_unstable();
             out.push('<');
             out.push_str(&name.local);
             for (k, v) in a {
-                out.push_str(&format!(" {k}=\"{}\"", v.replace('"', "&quot;")));
+                out.push(' ');
+                out.push_str(k);
+                out.push_str("=\"");
+                escaped(v, &[('"', "&quot;")], out);
+                out.push('"');
             }
             out.push('>');
             for c in h.children.borrow().iter() {

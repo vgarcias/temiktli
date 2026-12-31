@@ -83,6 +83,8 @@ pub(crate) struct Page {
     pub(crate) matched_rules: Vec<RuleView>,
     /// Las clases de la página para Propiedades (`page_classes`), al día con la última selección.
     pub(crate) classes: Vec<String>,
+    /// La versión del documento de la que son `classes`.
+    pub(crate) classes_of: Option<u32>,
     /// Sube con cada cambio del documento; invalida `span_index`.
     pub(crate) doc_version: u32,
     /// Interior escrito (y si es demasiado grande) del elemento seleccionado en una página de
@@ -135,8 +137,8 @@ pub(crate) struct Page {
     /// Orden en que se hicieron los cambios deshacibles (documento y hojas externas).
     pub(crate) undo_log: Vec<Step>,
     pub(crate) redo_log: Vec<Step>,
-    /// `doc_version` del último árbol enviado al panel (`None` = hay que enviarlo).
-    pub(crate) outline_sent: Option<u32>,
+    /// El último árbol enviado al panel y su `doc_version` (`None` = hay que enviarlo entero).
+    pub(crate) outline_sent: Option<(u32, temiktli_core::OutlineSent)>,
     /// Nombres del Historial (deshacer, rehacer) enviados la última vez (`None` = enviarlos).
     pub(crate) names_sent: SentNames,
     /// Número de «Sin título N» si la página no tiene ruta.
@@ -165,6 +167,7 @@ impl Page {
             probed_rules: Vec::new(),
             matched_rules: Vec::new(),
             classes: Vec::new(),
+            classes_of: None,
             doc_version: 0,
             inner_cache: std::cell::RefCell::new(None),
             base_cache: std::cell::RefCell::new(None),
@@ -770,6 +773,14 @@ impl App {
         page.outline_sent = None;
         page.names_sent = None;
         self.code_view_restore = self.page.code_view.clone();
+        match &mut self.canvas_held {
+            Some(held) => *held = true,
+            None => self.show_page(),
+        }
+    }
+
+    /// La otra mitad de `enter_page`: la página de `self.page`, en el lienzo.
+    fn show_page(&mut self) {
         self.refresh_files();
         self.sync_shared();
         self.load_canvas(&format!("&fresh=1&at={}", self.page.canvas_scroll.max(0.0).round()));
@@ -905,6 +916,8 @@ impl App {
     pub(crate) fn restore_session(&mut self, session: &[tabs::SessionTab], active: Option<usize>, missing: usize) {
         let mut opened = Vec::new();
         let mut failure = None;
+        // Cada una pasa a ser la activa al abrirse, pero al lienzo solo va la que se queda.
+        self.canvas_held = Some(false);
         for tab in session {
             let name = tab.path.to_string_lossy();
             let result = if filekind::opens_in_tab(&name) {
@@ -938,6 +951,9 @@ impl App {
         }
         if let Some(Some(tab)) = active.and_then(|a| opened.get(a)) {
             self.activate_tab(tab);
+        }
+        if self.canvas_held.take() == Some(true) {
+            self.show_page();
         }
         self.sync_tab_row();
         if !self.page.filler {

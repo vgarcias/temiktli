@@ -16,6 +16,63 @@ pub(crate) struct Found {
     pub text: String,
 }
 
+/// Un archivo de una búsqueda: con su texto, o por leer del disco.
+pub(crate) enum Wanted {
+    Text(Found),
+    Disk { path: String, root: std::path::PathBuf },
+}
+
+/// El tamaño máximo de un archivo del disco en el que se busca.
+const MAX_FILE: u64 = 1_000_000;
+
+/// Los textos de `wanted`, en su orden, hasta sumar `max`, y cuántos quedan fuera (por eso, por su
+/// tamaño o porque no se pueden leer).
+pub(crate) fn read_wanted(wanted: Vec<Wanted>, max: usize) -> (Vec<Found>, usize) {
+    let (mut files, mut total, mut skipped) = (Vec::new(), 0, 0);
+    let mut wanted = wanted.into_iter();
+    loop {
+        // Por tandas: lo que no va a caber no llega a estar todo a la vez en memoria.
+        let batch: Vec<Wanted> = wanted.by_ref().take(64).collect();
+        if batch.is_empty() {
+            return (files, skipped);
+        }
+        let read = crate::fileops::in_parallel(&batch, |w| match w {
+            Wanted::Text(_) => None,
+            Wanted::Disk { path, root } => crate::site::resolve_in_root(root, path)
+                .filter(|abs| std::fs::metadata(abs).is_ok_and(|m| m.len() <= MAX_FILE))
+                .and_then(|abs| crate::encoding::read(&abs).ok().flatten())
+                // Como lo tendrá su pestaña si un reemplazo lo abre: las longitudes y las
+                // posiciones que calcula el menú tienen que valer para ese texto.
+                .map(|(raw, _)| crate::from_disk(&raw).0),
+        });
+        for (w, text) in batch.into_iter().zip(read) {
+            let found = match w {
+                Wanted::Text(found) => Some(found),
+                Wanted::Disk { path, .. } => text.map(|text| Found { path, tab: None, text }),
+            };
+            match found {
+                Some(f) if total + f.text.len() <= max => {
+                    total += f.text.len();
+                    files.push(f);
+                }
+                _ => skipped += 1,
+            }
+        }
+    }
+}
+
+/// La respuesta al menú de una búsqueda sin filtros: el menú busca en los textos.
+pub(crate) fn plain(files: Vec<Found>, skipped: usize, open: bool) -> String {
+    let files: Vec<_> = files
+        .into_iter()
+        .map(|f| match f.tab {
+            Some(tab) => json!({ "path": f.path, "tab": tab, "text": f.text }),
+            None => json!({ "path": f.path, "text": f.text }),
+        })
+        .collect();
+    json!({ "files": files, "skipped": skipped, "open": open }).to_string()
+}
+
 /// ¿Es una pestaña de página sin un nombre que lo diga («Sin título 1»)?
 fn unnamed_page(path: &str, tab: Option<&str>) -> bool {
     filekind::of(path).is_none() && tab.is_some_and(|t| t.starts_with("p:"))

@@ -543,8 +543,11 @@ impl Document {
     /// entonces, una vez.
     pub fn review(&self, current: Option<&str>) -> Review {
         match current {
-            Some(text) => self.review_with(SourceMap::build(text, self).as_ref()),
-            None => self.review_with(self.source.as_ref()),
+            Some(text) => match self.mapped_as(text) {
+                Some(map) => self.review_with(Some(map)),
+                None => self.review_with(SourceMap::build(text, self).as_ref()),
+            },
+            None => self.review_with(self.source.as_deref()),
         }
     }
 

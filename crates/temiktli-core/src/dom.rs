@@ -2,6 +2,7 @@
 //! lleva un `NodeId` estable, también visible en el lienzo como `data-tk-id`.
 
 use crate::protocol::{Crumb, NodeId, OutlineItem, SelectionInfo};
+use crate::fast::NumMap;
 use crate::server::{self, Dialect};
 use crate::source::SourceMap;
 use std::borrow::Cow;
@@ -10,7 +11,6 @@ use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::{Attribute, LocalName, ParseOpts, QualName, ns, parse_document, serialize};
 use markup5ever_rcdom::{Handle, Node, NodeData, RcDom, SerializableHandle};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Atributo que enlaza cada elemento del lienzo con su nodo en Rust.
@@ -61,10 +61,10 @@ pub fn valid_attr_name(name: &str) -> bool {
 
 pub struct Document {
     pub(crate) dom: RcDom,
-    pub(crate) nodes: HashMap<NodeId, Handle>,
+    pub(crate) nodes: NumMap<NodeId, Handle>,
     next: NodeId,
     /// Texto original con la posición de cada etiqueta, para guardar sin reformatear.
-    pub(crate) source: Option<SourceMap>,
+    pub(crate) source: Option<Rc<SourceMap>>,
     dialect: Dialect,
     /// Solo en `Dialect::Server`: el texto del que nació el documento (o el último guardado)
     /// y la huella de su árbol en ese momento. Es lo que se guarda si no se puede parchear.
@@ -75,6 +75,18 @@ pub struct Document {
     editable: bool,
     /// Los niveles de elementos anidados más hondos.
     depth: usize,
+    /// ¿Es el árbol el mismo que cuando se construyó `source`? Entonces ese mapa vale para él.
+    mapped: bool,
+    /// ¿Está tal como salió de analizar `source`? Entonces analizar otra vez ese texto da este
+    /// mismo documento, con los mismos ids (`into_text`).
+    pristine: bool,
+    /// Lo último que dio `to_saved_html`, hasta el próximo cambio: obtenerlo es volver a analizar
+    /// la página, y cada orden lo necesita varias veces.
+    pub(crate) saved: RefCell<Option<crate::source::SavedHtml>>,
+    /// Los elementos en orden, con su padre (`element_tree`), si ya se recorrieron. Los atributos
+    /// no lo cambian.
+    #[allow(clippy::type_complexity)]
+    pub(crate) tree: RefCell<Option<Vec<(NodeId, Option<NodeId>)>>>,
 }
 
 impl Document {
@@ -92,7 +104,8 @@ impl Document {
         if doc.too_deep() {
             return doc;
         }
-        doc.source = SourceMap::build(html, &doc);
+        doc.set_source(html);
+        doc.pristine = doc.mapped;
         if dialect == Dialect::Server {
             doc.baseline = html.to_string();
             doc.born = doc.fingerprint();
@@ -112,19 +125,10 @@ impl Document {
     /// se tapa hasta el final un bloque sin cerrar (solo para mostrar); si tampoco, se analiza
     /// el texto tal cual.
     pub(crate) fn parse_plain_in(html: &str, dialect: Dialect) -> Self {
-        #[cfg(test)]
-        PARSES.with(|n| n.set(n.get() + 1));
-        let covered = match dialect {
-            Dialect::Server => server::cover(html).map(|c| c.text).or_else(|| server::cover_for_display(html)),
-            Dialect::Html => None,
-        };
-        let text = covered.as_deref().unwrap_or(html);
-        let dom = parse_document(RcDom::default(), ParseOpts::default())
-            .from_utf8()
-            .one(text.as_bytes());
+        let dom = Self::parse_tree(html, dialect);
         let mut doc = Document {
             dom,
-            nodes: HashMap::new(),
+            nodes: NumMap::default(),
             next: 0,
             source: None,
             dialect,
@@ -132,10 +136,66 @@ impl Document {
             born: String::new(),
             editable: true,
             depth: 0,
+            mapped: false,
+            pristine: false,
+            saved: RefCell::new(None),
+            tree: RefCell::new(None),
         };
         let root = doc.dom.document.clone();
         doc.annotate(&root);
         doc
+    }
+
+    /// El árbol de `parse_plain_in`, sin numerar los elementos: basta para compararlo.
+    pub(crate) fn parse_tree(html: &str, dialect: Dialect) -> RcDom {
+        #[cfg(test)]
+        PARSES.with(|n| n.set(n.get() + 1));
+        let covered = match dialect {
+            Dialect::Server => server::cover(html).map(|c| c.text).or_else(|| server::cover_for_display(html)),
+            Dialect::Html => None,
+        };
+        let text = covered.as_deref().unwrap_or(html);
+        parse_document(RcDom::default(), ParseOpts::default())
+            .from_utf8()
+            .one(text.as_bytes())
+    }
+
+    /// `text` pasa a ser el texto del árbol de ahora.
+    pub(crate) fn set_source(&mut self, text: &str) {
+        self.touched();
+        self.source = SourceMap::build(text, self).map(Rc::new);
+        self.mapped = self.source.is_some();
+    }
+
+    /// El árbol va a cambiar: lo que se sabía de él deja de valer. Lo llama todo lo que lo cambia.
+    fn touched(&mut self) {
+        self.tree.take();
+        self.attrs_touched();
+    }
+
+    /// Como `touched`, si los elementos siguen siendo los mismos y en el mismo sitio.
+    fn attrs_touched(&mut self) {
+        self.saved.take();
+        self.mapped = false;
+        self.pristine = false;
+    }
+
+    /// El mapa de `text`, sin volver a leerlo, si es el texto del árbol de ahora.
+    pub(crate) fn mapped_as(&self, text: &str) -> Option<&Rc<SourceMap>> {
+        self.source.as_ref().filter(|s| self.mapped && s.text() == text)
+    }
+
+    pub(crate) fn is_pristine(&self) -> bool {
+        self.pristine
+    }
+
+    /// El texto del que `parse_in` vuelve a sacar este mismo documento, si nunca cambió; si no, el
+    /// documento.
+    pub(crate) fn into_text(self) -> Result<(String, Dialect), Box<Document>> {
+        match &self.source {
+            Some(source) if self.pristine => Ok((source.text().to_string(), self.dialect)),
+            _ => Err(Box::new(self)),
+        }
     }
 
     /// ¿Anida más de `MAX_PAGE_DEPTH` elementos? Una página así no se abre.
@@ -193,6 +253,7 @@ impl Document {
 
     /// Asigna un id nuevo al elemento y lo escribe como atributo.
     fn register(&mut self, node: &Handle) -> NodeId {
+        self.touched();
         self.next += 1;
         let id = self.next;
         if let NodeData::Element { attrs, .. } = &node.data {
@@ -216,6 +277,11 @@ impl Document {
             NodeData::Element { name, .. } => Some(name.local.to_string()),
             _ => None,
         }
+    }
+
+    /// ¿Es un elemento `tag`? Como mirar `tag(id)`, sin copiar el nombre.
+    pub(crate) fn is_tag(&self, id: NodeId, tag: &str) -> bool {
+        matches!(self.nodes.get(&id).map(|n| &n.data), Some(NodeData::Element { name, .. }) if &*name.local == tag)
     }
 
     /// Ruta `html > body > div.hero > h1`, calculada al vuelo (siempre al día).
@@ -279,18 +345,29 @@ impl Document {
         raw.into_iter()
             .filter(|(k, _)| !server::has_fill(k))
             .map(|(k, v)| {
-                if !server::has_fill(&v) {
-                    return (k, v);
-                }
-                let written = self.source.as_ref().and_then(|s| s.written_attr(id, &k, &v));
-                let shown = server::strip_fill(&written.unwrap_or(v));
+                let shown = self.shown_attr(id, &k, v);
                 (k, shown)
             })
             .collect()
     }
 
+    /// El valor `v` de un atributo tal como se enseña (ver `attrs`).
+    fn shown_attr(&self, id: NodeId, name: &str, v: String) -> String {
+        if !self.is_server() || !server::has_fill(&v) {
+            return v;
+        }
+        let written = self.source.as_ref().and_then(|s| s.written_attr(id, name, &v));
+        server::strip_fill(&written.unwrap_or(v))
+    }
+
     pub fn attr(&self, id: NodeId, name: &str) -> Option<String> {
-        self.attrs(id).into_iter().find(|(k, _)| k == name).map(|(_, v)| v)
+        // Se pregunta por cada elemento de la página: sin copiar los demás atributos.
+        if name == ID_ATTR || (self.is_server() && server::has_fill(name)) {
+            return None;
+        }
+        let NodeData::Element { attrs, .. } = &self.nodes.get(&id)?.data else { return None };
+        let v = attrs.borrow().iter().find(|a| &*a.name.local == name)?.value.to_string();
+        Some(self.shown_attr(id, name, v))
     }
 
     /// Los atributos tal como están en el árbol (con el relleno de lo tapado).
@@ -421,9 +498,7 @@ impl Document {
 
     /// Primer elemento con esa etiqueta, en orden de creación de ids.
     pub fn find_tag(&self, tag: &str) -> Option<NodeId> {
-        let mut ids: Vec<NodeId> = self.nodes.keys().copied().collect();
-        ids.sort_unstable();
-        ids.into_iter().find(|&id| self.tag(id).as_deref() == Some(tag))
+        self.nodes.keys().copied().filter(|&id| self.is_tag(id, tag)).min()
     }
 
     /// ¿Sigue colgado del documento? Falso para nodos borrados o aún sin insertar.
@@ -437,6 +512,12 @@ impl Document {
     }
 
     pub(crate) fn id_of(&self, handle: &Handle) -> Option<NodeId> {
+        // Lo lleva escrito (`register`), salvo que un cambio se lo haya quitado.
+        let NodeData::Element { attrs, .. } = &handle.data else { return None };
+        let written = attrs.borrow().iter().find(|a| &*a.name.local == ID_ATTR).and_then(|a| a.value.parse::<NodeId>().ok());
+        if let Some(id) = written.filter(|id| self.nodes.get(id).is_some_and(|h| Rc::ptr_eq(h, handle))) {
+            return Some(id);
+        }
         self.nodes.iter().find(|(_, h)| Rc::ptr_eq(h, handle)).map(|(id, _)| *id)
     }
 
@@ -508,6 +589,7 @@ impl Document {
 
     /// Cambia o quita un atributo. Devuelve el valor anterior.
     pub fn set_attr(&mut self, id: NodeId, name: &str, value: Option<String>) -> Option<String> {
+        self.attrs_touched();
         let node = self.nodes.get(&id)?;
         let NodeData::Element { attrs, .. } = &node.data else { return None };
         let name = name.to_ascii_lowercase();
@@ -531,6 +613,7 @@ impl Document {
     /// Reemplaza el contenido por un único nodo de texto. Devuelve el texto anterior.
     pub fn set_text(&mut self, id: NodeId, text: &str) -> Option<String> {
         let prev = self.text(id)?;
+        self.touched();
         let node = self.nodes.get(&id)?.clone();
         let mut children = node.children.borrow_mut();
         children.clear();
@@ -717,6 +800,7 @@ impl Document {
         if is_void(&self.tag(parent)?) || is_ancestor_or_self(&c, &p) {
             return None;
         }
+        self.touched();
         Some(link(&p, index, &c))
     }
 
@@ -725,6 +809,7 @@ impl Document {
         let (parent, index) = self.parent_and_index(id)?;
         let node = self.nodes.get(&id)?.clone();
         let p = self.nodes.get(&parent)?.clone();
+        self.touched();
         p.children.borrow_mut().remove(index);
         node.parent.set(None);
         Some((parent, index))
@@ -787,9 +872,15 @@ impl Document {
     /// El `<body>` como lo tiene el lienzo: su etiqueta de apertura y su interior.
     pub fn canvas_body(&self) -> Option<(String, String)> {
         let (_, body) = self.body_node()?;
-        let inner = self.canvas_node(&body, TraversalScope::ChildrenOnly(None))?;
-        let mut open = self.canvas_node(&body, TraversalScope::IncludeNode)?;
-        let end = open.strip_suffix("</body>")?.strip_suffix(inner.as_str())?.len();
+        let whole = self.canvas_node(&body, TraversalScope::IncludeNode)?;
+        // El serializador siempre pone los valores entre comillas dobles y las de dentro escapadas.
+        let mut quoted = false;
+        let end = 1 + whole.bytes().position(|b| {
+            quoted ^= b == b'"';
+            b == b'>' && !quoted
+        })?;
+        let inner = whole[end..].strip_suffix("</body>")?.to_string();
+        let mut open = whole;
         open.truncate(end);
         Some((open, inner))
     }
@@ -818,7 +909,7 @@ fn outline_element(
     parent: Option<&str>,
     depth: usize,
     key: Vec<usize>,
-    ptrs: &HashMap<usize, NodeId>,
+    ptrs: &NumMap<usize, NodeId>,
     server: bool,
     out: &mut Vec<OutlineItem>,
 ) {

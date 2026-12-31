@@ -3,6 +3,7 @@
 //! como estaba (entidades, comillas, mayúsculas, comentarios); lo nuevo solo puede ser texto,
 //! `strong`, `em`, `a` con dirección, `br` y los bloques en que se partió el original.
 
+use crate::fast::NumMap;
 use crate::dom::{Document, is_void};
 use crate::pretty::{detect_eol, line_indent, starts_line};
 use crate::protocol::NodeId;
@@ -430,7 +431,7 @@ impl Folded<'_> {
 struct Writer<'a> {
     doc: &'a Document,
     html: &'a str,
-    elems: &'a HashMap<NodeId, ElemSrc>,
+    elems: &'a NumMap<NodeId, ElemSrc>,
     comments: Vec<&'a str>,
     pieces: Vec<Piece<'a>>,
     /// De cada carácter del original, su trozo y su posición en él.
@@ -656,7 +657,7 @@ impl RichEdit {
 
 impl Document {
     fn below(&self, id: NodeId) -> Vec<NodeId> {
-        fn walk(node: &Handle, ptrs: &HashMap<usize, NodeId>, out: &mut Vec<NodeId>) {
+        fn walk(node: &Handle, ptrs: &NumMap<usize, NodeId>, out: &mut Vec<NodeId>) {
             for c in node.children.borrow().iter() {
                 out.extend(ptrs.get(&(Rc::as_ptr(c) as usize)));
                 walk(c, ptrs, out);
@@ -910,7 +911,7 @@ fn gather_marks(e: &Elem, out: &mut Vec<u32>) {
 }
 
 // Para saber si cambió algo: lo de antes y lo que llega, escritos de la misma manera.
-fn canon_old(node: &Handle, ptrs: &HashMap<usize, NodeId>, out: &mut String) {
+fn canon_old(node: &Handle, ptrs: &NumMap<usize, NodeId>, out: &mut String) {
     match &node.data {
         NodeData::Text { contents } => out.extend(contents.borrow().chars().map(alike)),
         NodeData::Comment { contents } => out.push_str(&format!("\u{1}!{contents}\u{2}")),

@@ -821,6 +821,8 @@
     "spell_folder": "Ouvrir le dossier des dictionnaires",
     "spell_none": "Aucun dictionnaire. Placez dans ce dossier une paire Hunspell .aff et .dic (par exemple fr_FR.aff et fr_FR.dic).",
     "compile_on_save": "Compiler Sass et Less à l’enregistrement",
+    "skip_dirs": "Dossiers à ignorer",
+    "skip_dirs_title": "Séparés par des virgules. Ils n’apparaissent ni dans Fichiers ni dans les recherches, vérifications et modifications de tout le site.",
     "code_font_size": "Taille de police",
     "tab_size": "Taille de tabulation",
     "use_tabs": "Utiliser des tabulations au lieu d’espaces",

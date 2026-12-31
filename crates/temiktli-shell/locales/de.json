@@ -821,6 +821,8 @@
     "spell_folder": "Wörterbuchordner öffnen",
     "spell_none": "Keine Wörterbücher vorhanden. Legen Sie ein Hunspell-Paar aus .aff und .dic in diesen Ordner (zum Beispiel de_DE.aff und de_DE.dic).",
     "compile_on_save": "Sass und Less beim Speichern kompilieren",
+    "skip_dirs": "Übersprungene Ordner",
+    "skip_dirs_title": "Durch Kommas getrennt. Sie fehlen unter Dateien und bei Suchen, Prüfungen und Änderungen auf der ganzen Website.",
     "code_font_size": "Schriftgröße",
     "tab_size": "Tabulatorbreite",
     "use_tabs": "Tabulatoren statt Leerzeichen verwenden",

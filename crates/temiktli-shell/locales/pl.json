@@ -838,6 +838,8 @@
     "spell_folder": "Otwórz folder słowników",
     "spell_none": "Brak słowników. Umieść w tym folderze parę plików Hunspell .aff i .dic (na przykład pl_PL.aff i pl_PL.dic).",
     "compile_on_save": "Kompiluj Sass i Less przy zapisie",
+    "skip_dirs": "Pomijane foldery",
+    "skip_dirs_title": "Oddzielone przecinkami. Nie ma ich w Plikach ani w wyszukiwaniu, sprawdzaniu i zmianach w całej witrynie.",
     "code_font_size": "Rozmiar czcionki",
     "tab_size": "Szerokość tabulacji",
     "use_tabs": "Używaj tabulatorów zamiast spacji",

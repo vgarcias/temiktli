@@ -676,6 +676,50 @@ Automation de Windows. Cada escenario usa un sitio de prueba recién creado.
   vaya dentro del elemento, ni se actualiza nada si el sitio se abrió desde una carpeta por encima de
   la que contiene `Library/`.
 
+### 5.4 Rendimiento (Fase 44)
+
+Medido con `scripts/bench` antes (0.8.3) y después, en el mismo equipo. «Grande» es una página de 1 MB;
+«mediana», de 100 KB; el sitio tiene 5.000 páginas. Mediana de las medidas.
+
+| Operación | Antes | Después |
+| --- | --- | --- |
+| Abrir la página grande (a solas) | 1.880–2.078 ms | 873–986 ms |
+| Cambiar un atributo en la grande (a solas) | 1.712–1.813 ms | 246–291 ms |
+| Deshacer en la grande (a solas) | 1.487–1.539 ms | 268–279 ms |
+| Teclear al final de la grande (a solas) | 65–75 ms | 48–53 ms |
+| Teclear al principio de la grande (a solas) | 29–31 ms | 31–32 ms |
+| Cambiar un atributo en la mediana | 342 ms | 76 ms |
+| Volver a la pestaña de la grande | 1.615 ms | 460 ms |
+| Reabrir 6 pestañas al arrancar | 5.111 ms | 2.168 ms |
+| Buscar en el sitio: ventana parada / resultado | 935 / 949 ms | 6 / 687 ms |
+| Comprobar enlaces: ventana parada / resultado | 14,4 / 17,6 s | 3 ms / 12,8 s |
+| Recursos del sitio: ventana parada / resultado | 891 / 888 ms | 3 / 655 ms |
+| Memoria del programa tras 10 cambios desde el código, grande | 551 MB | 206 MB |
+
+Las filas sin «a solas» se midieron con todas las partes a la vez, igual en las dos versiones.
+
+Qué se cambió:
+
+- **Panel DOM**: solo viaja el tramo del árbol que cambió (`OutlineEdit`) y solo se rehacen esas filas.
+  Antes, cada cambio mandaba y pintaba el árbol entero (11,7 MB en la grande).
+- **Texto para guardar**: se calcula una vez por cambio, no varias. La comprobación que lo reanaliza
+  antes de darlo por bueno sigue igual.
+- **Recorridos de la página**: se recuerdan entre cambios, y buscar su `<base>` ya no la reanaliza.
+- **Sitio**: buscar, comprobar enlaces, reunir recursos y revisar van en otros hilos; si se pide otra
+  vez, lo anterior se descarta.
+- **Hojas de estilo**: las reglas se guardan por fecha y tamaño del archivo.
+- **Historial**: los pasos antiguos se guardan como texto y se reanalizan al llegar a ellos.
+- **Sesión**: al arrancar, al lienzo solo va la página que se ve.
+- **Sugerencias**: el análisis del código sigue desde donde se quedó.
+- **Carpetas que no se recorren**: se eligen en Preferencias (de serie, `node_modules` y `target`).
+
+Probado y descartado por no dar una mejora medible: compartir el entorno del motor web entre las cinco
+vistas, y compilar con LTO o una sola unidad de código (menos de un 10 % en analizar, dentro del ruido en
+lo demás, y casi el doble de tiempo de compilación).
+
+Lo que sigue costando: teclear en una página de 1 MB (casi todo es el campo de texto del motor web) y
+crear las cinco vistas al arrancar (cerca de 1 s).
+
 ## 6. Inventario frente a Dreamweaver
 
 El objetivo de fondo es tener las funciones de Zahualli y/o Dreamweaver, sin nombrar productos de

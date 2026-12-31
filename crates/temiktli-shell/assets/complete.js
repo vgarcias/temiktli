@@ -105,6 +105,21 @@
     return at ? res('css-at', { prefix: at[0], from: n - at[0].length }) : res('none');
   }
 
+  // Lo ya leído de un texto largo: puntos entre etiquetas, cada `STEP` caracteres o más, con lo que
+  // había abierto en ellos. Al escribir, lo de antes del cursor casi nunca cambia: se sigue desde el
+  // último punto con el mismo texto delante en vez de volver a leer la página en cada tecla.
+  const STEP = 20000;
+  let known = '', points = [];
+  function resume(text, n) {
+    while (points.length) {
+      const p = points[points.length - 1];
+      if (p.at <= n && text.slice(0, p.at) === known.slice(0, p.at)) break;
+      points.pop();
+    }
+    known = text;
+    return points[points.length - 1] || { at: 0, stack: [] };
+  }
+
   // Devuelve { kind, prefix, from, tag, stack, ended, quote }.
   //  kind: none | tag | close | attr | attrvalue | quote | css-prop | css-at
   //  from: dónde empieza lo que se está escribiendo (para reemplazarlo al aceptar)
@@ -113,20 +128,27 @@
   // Con `{ css: true }` el texto es una hoja de estilo suelta, no un documento HTML.
   function analyze(text, pos, opts) {
     const n = Math.min(pos, text.length);
-    const stack = [];
-    let ended = null;
+    let stack = [], ended = null;
     const res = (kind, extra) =>
       Object.assign({ kind, prefix: '', from: n, tag: '', stack: stack.slice(), ended, quote: null }, extra);
     if (opts && opts.css) return cssContext(text, 0, n, res);
-    let lower = null;
     let i = 0;
+    const long = n > STEP;
+    let read = 0;
+    if (long) {
+      const p = resume(text, n);
+      i = read = p.at;
+      stack = p.stack.slice();
+    }
     while (i < n) {
+      // Entre etiquetas no hay nada que mirar.
+      i = text.indexOf('<', i);
+      if (i < 0 || i >= n) break;
       if (text.startsWith('<!--', i)) {
         const e = text.indexOf('-->', i + 4);
         if (e < 0 || e + 3 > n) return res('none');
         i = e + 3; continue;
       }
-      if (text[i] !== '<') { i++; continue; }
       const nx = text[i + 1];
       if (nx === '!' || nx === '?') {
         const e = text.indexOf('>', i);
@@ -172,13 +194,16 @@
         if (m === n - 1) ended = { name, void: VOID.has(name), selfClosing };
         if (!VOID.has(name) && !selfClosing) stack.push(name);
         if ((name === 'style' || name === 'script') && !selfClosing) {
-          if (lower === null) lower = text.toLowerCase();
-          const e = lower.indexOf('</' + name, m + 1);
+          const end = name === 'style' ? /<\/style/gi : /<\/script/gi;
+          end.lastIndex = m + 1;
+          const hit = end.exec(text), e = hit ? hit.index : -1;
           if (e < 0 || e >= n) return name === 'style' ? cssContext(text, m + 1, n, res) : res('none');
           i = e; continue;
         }
       }
       i = m + 1;
+      // Aquí lo leído solo depende de lo que hay antes de `i`.
+      if (long && i - read >= STEP && i < n) points.push({ at: read = i, stack: stack.slice() });
     }
     return res('none');
   }
@@ -242,6 +267,6 @@
     return top ? top + '>' : null;
   }
 
-  root.htmlComplete = { analyze, suggest, closingFor, closingAfterSlash, VOID };
+  root.htmlComplete = { analyze, STEP, suggest, closingFor, closingAfterSlash, VOID };
   if (typeof module !== 'undefined') module.exports = root.htmlComplete;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,8 +6,8 @@ const D = require('./domtree.js');
 
 // Un resumen como el que manda Rust (`outline`): elementos con su clave estructural y líneas de
 // texto (id 0, clave vacía) con la profundidad de sus hermanos.
-const el = (id, depth, label, key, kids) => ({ id, depth, label, text: false, key, kids, can_delete: depth > 1, can_unwrap: depth > 1, can_wrap: depth > 1, can_duplicate: depth > 1 });
-const txt = (depth, label) => ({ id: 0, depth, label, text: true, key: [], kids: false, can_delete: false, can_unwrap: false, can_wrap: false, can_duplicate: false });
+const el = (id, depth, label, key, kids) => ({ id, depth, label, text: false, key: key.join('/'), kids, can_delete: depth > 1, can_unwrap: depth > 1, can_wrap: depth > 1, can_duplicate: depth > 1 });
+const txt = (depth, label) => ({ id: 0, depth, label, text: true, key: '', kids: false, can_delete: false, can_unwrap: false, can_wrap: false, can_duplicate: false });
 const OUTLINE = [
   el(1, 0, 'html', [0], true),
   el(2, 1, 'body', [0, 0], true),
@@ -24,6 +24,30 @@ const visible = (rs) => rs.map((r) => (r.visible ? 1 : 0)).join('');
 // --- Clave estructural ---
 assert.equal(D.keyOf(OUTLINE[4]), '0/0/0/0');
 assert.equal(D.keyOf(OUTLINE[2]), '');
+
+// --- Lo que manda Rust: el tramo que cambia, y las claves se sacan de las profundidades ---
+{
+  const bare = OUTLINE.map(({ key, ...rest }) => rest);
+  const copy = (list) => list.map((o) => ({ ...o }));
+  const whole = D.edited([], { from: 0, tail: 0, shift: 0, items: copy(bare) });
+  assert.deepEqual(whole, OUTLINE, 'entero, con las mismas claves');
+  // Un `hr` delante de section: los ids de detrás se corren uno y sus claves cambian.
+  const hr = { id: 4, depth: 3, label: 'hr' };
+  const next = D.edited(whole, { from: 4, tail: 4, shift: 1, items: [hr] });
+  assert.deepEqual(next.map((o) => o.id), [1, 2, 0, 3, 4, 5, 6, 0, 7]);
+  assert.deepEqual(next.map(D.keyOf), ['0', '0/0', '', '0/0/0', '0/0/0/0', '0/0/0/1', '0/0/0/1/0', '', '0/0/1']);
+  const back = D.edited(next, { from: 4, tail: 4, shift: -1, items: [] });
+  assert.deepEqual(back, OUTLINE, 'y al quitarlo vuelve a ser el de antes');
+}
+
+// --- Solo se repintan las filas que cambian ---
+{
+  const list = (s) => [...s].map((sig) => ({ sig }));
+  assert.deepEqual(D.changed(list('abcd'), list('abXcd')), { from: 2, oldTo: 2, newTo: 3 });
+  assert.deepEqual(D.changed(list('abcd'), list('abcd')), { from: 4, oldTo: 4, newTo: 4 });
+  assert.deepEqual(D.changed(list('aaa'), list('aa')), { from: 2, oldTo: 3, newTo: 2 });
+  assert.deepEqual(D.changed(list(''), list('ab')), { from: 0, oldTo: 0, newTo: 2 });
+}
 
 // --- Abiertos por defecto los niveles 0–2 ---
 {

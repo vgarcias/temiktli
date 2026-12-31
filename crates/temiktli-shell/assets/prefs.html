@@ -35,8 +35,9 @@
   .ctl { display: flex; align-items: center; gap: 8px; flex: none; }
   .hint { display: block; color: var(--muted); font-size: 12px; }
 
-  select, input[type="number"] { background: var(--field); border: 1px solid var(--line-ctl);
+  select, input[type="number"], #p-skip_dirs { background: var(--field); border: 1px solid var(--line-ctl);
                                  border-radius: var(--radius); height: 26px; padding: 0 6px; }
+  #p-skip_dirs { width: 220px; }
   input[type="number"] { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
   input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
   input[type="color"] { width: 40px; height: 26px; padding: 1px 2px; border: 1px solid var(--line-ctl);
@@ -178,6 +179,10 @@
     <div class="row">
       <label for="p-compile_on_save" data-i18n="prefs.compile_on_save"></label>
       <div class="ctl"><input type="checkbox" id="p-compile_on_save" data-pref="compile_on_save"></div>
+    </div>
+    <div class="row">
+      <label for="p-skip_dirs"><span data-i18n="prefs.skip_dirs"></span><span class="hint" data-i18n="prefs.skip_dirs_title"></span></label>
+      <div class="ctl"><input type="text" id="p-skip_dirs" data-pref="skip_dirs" data-list spellcheck="false" autocomplete="off"></div>
     </div>
     <div class="row">
       <label for="p-spell"><span data-i18n="prefs.spell"></span><span class="hint" data-i18n="prefs.spell_title"></span></label>
@@ -480,6 +485,8 @@
       if (!Number.isInteger(n) || n < min || n > max) return undefined;
       return input.hasAttribute('data-percent') ? n / 100 : n;
     }
+    // Una lista de nombres separados por comas.
+    if (input.hasAttribute('data-list')) return input.value.split(',').map((x) => x.trim()).filter(Boolean);
     // Un desplegable de porcentajes (`data-int`) guarda el número, no el texto.
     if (input.hasAttribute('data-int')) return Number(input.value);
     return input.value;
@@ -545,13 +552,14 @@
     if (!current) return;
     document.querySelectorAll('[data-pref]').forEach((input) => {
       const key = input.dataset.pref;
-      if (!force && input.type === 'number' && input === document.activeElement) return;
+      if (!force && (input.type === 'number' || input.type === 'text') && input === document.activeElement) return;
       let v = current[key];
       if (v === null || v === undefined) v = UNSET[key];
       if (input.type === 'checkbox') input.checked = !!v;
       else if (input.type === 'number') input.value = input.hasAttribute('data-percent') ? Math.round(v * 100) : v;
       else if (key === 'accent') input.value = v || themeAccent();
       else if (key === 'new_file_eol') input.value = v || systemEol();
+      else if (input.hasAttribute('data-list')) input.value = (v || []).join(', ');
       else input.value = v;
     });
     $('accent-reset').disabled = !current.accent;

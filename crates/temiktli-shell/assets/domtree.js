@@ -2,8 +2,9 @@
 // resumen del documento que manda Rust (`outline`); el dibujo, el menú y el arrastre están en
 // panel.html.
 //
-// Un elemento del resumen es { id, depth, label, text, key, kids, can_delete, can_unwrap, can_wrap,
-// can_duplicate }; las líneas de texto llevan `text: true`, id 0 y `key` vacía. Lo abierto o
+// Un elemento del resumen es { id, depth, label, text, kids, can_delete, can_unwrap, can_wrap,
+// can_duplicate } (lo que falta es falso), más la `key` que le pone `edited`; las líneas de texto
+// llevan `text: true`, id 0 y `key` vacía. Lo abierto o
 // cerrado a mano (`manual`)
 // es un Map de clave estructural ("0/1/2") a bool: sobrevive a una recarga, que cambia los ids.
 'use strict';
@@ -11,7 +12,34 @@
   // Los niveles 0, 1 y 2 empiezan abiertos.
   const OPEN_DEPTH = 3;
 
-  const keyOf = (item) => item.key.join('/');
+  const keyOf = (item) => item.key;
+
+  // El resumen tras un envío de Rust, `{ from, tail, shift, items }`: `items` sustituye a todo menos
+  // las `from` primeras líneas y las `tail` últimas, cuyos ids se corren `shift`. Pone a cada
+  // elemento su clave estructural: la de su padre y su puesto entre sus hermanos elemento.
+  function edited(outline, e) {
+    const tail = e.tail ? outline.slice(outline.length - e.tail) : [];
+    if (e.shift) for (const it of tail) if (!it.text) it.id += e.shift;
+    const all = outline.slice(0, e.from).concat(e.items, tail);
+    const keys = [], count = [];
+    for (const it of all) {
+      if (it.text) { it.key = ''; continue; }
+      const d = it.depth;
+      count.length = Math.min(count.length, d + 1);
+      count[d] = count[d] === undefined ? 0 : count[d] + 1;
+      it.key = keys[d] = d ? keys[d - 1] + '/' + count[d] : String(count[d]);
+    }
+    return all;
+  }
+
+  // Qué filas pintadas hay que cambiar para pasar de `old` a `now` (listas de { sig }): las de `old`
+  // entre `from` y `oldTo` por las de `now` entre `from` y `newTo`.
+  function changed(old, now) {
+    let from = 0, oldTo = old.length, newTo = now.length;
+    while (from < oldTo && from < newTo && old[from].sig === now[from].sig) from++;
+    while (oldTo > from && newTo > from && old[oldTo - 1].sig === now[newTo - 1].sig) { oldTo--; newTo--; }
+    return { from, oldTo, newTo };
+  }
 
   // Las filas en el orden del resumen, cada una con si está abierta y si se ve. `selKey` es la
   // clave del elemento seleccionado (o null): sus antepasados se abren siempre, para que se vea,
@@ -72,6 +100,6 @@
     return null;
   }
 
-  root.domTree = { rows, keyOf, move };
+  root.domTree = { rows, keyOf, move, edited, changed };
   if (typeof module !== 'undefined') module.exports = root.domTree;
 })(typeof window !== 'undefined' ? window : globalThis);

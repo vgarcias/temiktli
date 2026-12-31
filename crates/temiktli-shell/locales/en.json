@@ -821,6 +821,8 @@
     "spell_folder": "Open the dictionaries folder",
     "spell_none": "There are no dictionaries. Put a Hunspell .aff and .dic pair in this folder (for example en_US.aff and en_US.dic).",
     "compile_on_save": "Compile Sass and Less when saving",
+    "skip_dirs": "Folders to skip",
+    "skip_dirs_title": "Separated by commas. They are left out of Files and of site-wide searches, checks and changes.",
     "code_font_size": "Font size",
     "tab_size": "Tab size",
     "use_tabs": "Use tabs instead of spaces",

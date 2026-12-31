@@ -407,6 +407,12 @@ pub enum FromWebview {
     /// de qué petición es: solo vale la última. No lo puede mandar un webview.
     #[serde(skip)]
     SiteReviewed { run: u64, json: String },
+    /// Interno, como `SiteReviewed`: el informe de `CheckLinks`.
+    #[serde(skip)]
+    LinksChecked { run: u64, json: String },
+    /// Interno, como `SiteReviewed`: los recursos de `ListAssets`.
+    #[serde(skip)]
+    AssetsListed { run: u64, json: String },
     /// Aplica un reemplazo calculado en el panel sobre varios archivos. `count` es el total
     /// de coincidencias (para confirmarlo con el usuario).
     ReplaceInSite { count: usize, files: Vec<SiteEdit> },
@@ -486,21 +492,77 @@ pub struct OutlineItem {
     /// `div#main.hero`, `p`; en texto, el texto recortado y sin comillas.
     pub label: String,
     /// Línea de texto (no seleccionable).
+    #[serde(default, skip_serializing_if = "is_false")]
     pub text: bool,
-    /// `structural_key` del elemento; vacío en las líneas de texto.
+    /// `structural_key` del elemento; vacío en las líneas de texto. No viaja: el panel la saca de
+    /// las profundidades (`domtree.js`), y en una página grande era la mitad del envío.
+    #[serde(skip)]
     pub key: Vec<usize>,
     /// Tiene hijos que se muestran.
+    #[serde(default, skip_serializing_if = "is_false")]
     pub kids: bool,
     /// No es `html`, `head` ni `body`.
+    #[serde(default, skip_serializing_if = "is_false")]
     pub can_delete: bool,
     /// `can_delete` y no es un elemento vacío ni de texto crudo.
+    #[serde(default, skip_serializing_if = "is_false")]
     pub can_unwrap: bool,
     /// Se puede envolver con un `<div>` sin romper el anidado (ni `html`, `head`, `body`, ni lo
     /// que solo va en el `<head>` o dentro de una lista, tabla…).
+    #[serde(default, skip_serializing_if = "is_false")]
     pub can_wrap: bool,
     /// Se puede duplicar: ni `html`, `head`, `body`, ni lo que es único en el `<head>`
     /// (`<title>`, `<base>`, `<meta charset>`).
+    #[serde(default, skip_serializing_if = "is_false")]
     pub can_duplicate: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
+/// Lo que cambia en el árbol que tiene el panel: `items` sustituye a todo menos las `from` primeras
+/// líneas y las `tail` últimas, y a los ids de estas se les suma `shift` (al escribir una etiqueta
+/// en el código, los de detrás se corren todos).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct OutlineEdit {
+    pub from: usize,
+    pub tail: usize,
+    pub shift: i64,
+    pub items: Vec<OutlineItem>,
+}
+
+/// Lo que se recuerda de cada línea del último árbol enviado: un resumen de lo que enseña y su id.
+pub type OutlineSent = Vec<(u64, NodeId)>;
+
+impl OutlineEdit {
+    /// Lo que hay que mandar para pasar de `sent` a `items`, y deja en `sent` lo de ahora. `None` si
+    /// el panel ya lo tiene. Con `sent` vacío va entero.
+    pub fn between(sent: &mut OutlineSent, mut items: Vec<OutlineItem>) -> Option<OutlineEdit> {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        let look = BuildHasherDefault::<DefaultHasher>::default();
+        let now: OutlineSent = items
+            .iter()
+            .map(|i| (look.hash_one((i.depth, &i.label, i.text, i.kids, i.can_delete, i.can_unwrap, i.can_wrap, i.can_duplicate)), i.id))
+            .collect();
+        let from = sent.iter().zip(&now).take_while(|(a, b)| a == b).count();
+        let mut shift = None;
+        let tail = sent[from..]
+            .iter()
+            .rev()
+            .zip(now[from..].iter().rev())
+            .take_while(|(a, b)| {
+                let by = b.1 as i64 - a.1 as i64;
+                // Las líneas de texto no tienen id que correr.
+                a.0 == b.0 && if a.1 == 0 || b.1 == 0 { a.1 == b.1 } else { *shift.get_or_insert(by) == by }
+            })
+            .count();
+        let same = from == sent.len() && from == now.len();
+        items.truncate(now.len() - tail);
+        items.drain(..from);
+        *sent = now;
+        (!same).then_some(OutlineEdit { from, tail, shift: shift.unwrap_or(0), items })
+    }
 }
 
 /// Rust → panel: elemento seleccionado.
@@ -628,8 +690,8 @@ pub struct PanelState {
     /// Dónde irá la próxima pieza que se inserte: `"canvas"` o `"code"`.
     pub insert_where: String,
     /// Resumen del árbol del documento para la sección DOM: `Some` solo con la sección abierta y
-    /// si el documento cambió desde el último envío (`None` = el panel conserva el que tiene).
-    pub outline: Option<Vec<OutlineItem>>,
+    /// si cambió desde el último envío (`None` = el panel conserva el que tiene).
+    pub outline: Option<OutlineEdit>,
     /// Nombres (traducidos) de los pasos que se pueden deshacer, del más antiguo al último.
     /// `None` si no cambiaron desde el último envío (el panel conserva los que tiene); viaja
     /// siempre junto con `redo_names`.

@@ -821,6 +821,8 @@
     "spell_folder": "Abrir a pasta de dicionários",
     "spell_none": "Não há dicionários. Coloque nesta pasta um par Hunspell .aff e .dic (por exemplo pt_BR.aff e pt_BR.dic).",
     "compile_on_save": "Compilar Sass e Less ao salvar",
+    "skip_dirs": "Pastas a ignorar",
+    "skip_dirs_title": "Separadas por vírgulas. Não aparecem em Arquivos nem nas buscas, verificações e alterações de todo o site.",
     "code_font_size": "Tamanho da fonte",
     "tab_size": "Tamanho da tabulação",
     "use_tabs": "Usar tabulações em vez de espaços",

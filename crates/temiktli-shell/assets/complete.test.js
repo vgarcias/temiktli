@@ -2,7 +2,7 @@
 // En los textos, «|» marca la posición del cursor.
 'use strict';
 const assert = require('node:assert/strict');
-const { analyze, suggest, closingFor, closingAfterSlash } = require('./complete.js');
+const { analyze, suggest, closingFor, closingAfterSlash, STEP } = require('./complete.js');
 
 function ctx(marked) {
   const pos = marked.indexOf('|');
@@ -11,6 +11,29 @@ function ctx(marked) {
   return { text, pos, a: analyze(text, pos) };
 }
 const labels = (marked, force) => suggest(ctx(marked).a, force).map((s) => s.label);
+
+// --- Textos largos: seguir desde lo ya leído da lo mismo que leerlo entero ---
+{
+  const fresh = (text, pos) => {
+    delete require.cache[require.resolve('./complete.js')];
+    return require('./complete.js').analyze(text, pos);
+  };
+  const row = (n) => '<section id="s' + n + '"><p>x > <b>y</b><br></p>' + (n % 7 ? '' : '<style>a{b:c}</STYLE><script>if (a<b) "</p>"</script><!-- <i> -->') + '\n';
+  let text = '<body><main>\n';
+  for (let n = 0; text.length < STEP * 5; n++) text += row(n) + (n % 5 ? '</section>' : '');
+  // Números al azar, siempre los mismos.
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const bits = ['<', '>', '/', 'a', '"', '</', '<div>', '</div>', '<style>', '</style>', '<!--', '-->', '<b c="', ' '];
+  for (let n = 0; n < 400; n++) {
+    // Escribir o borrar en un sitio, casi siempre cerca del anterior, y mirar ahí o en otro.
+    const at = rnd(3) ? Math.min(text.length, STEP * 3 + rnd(60)) : rnd(text.length);
+    const add = bits[rnd(bits.length)];
+    text = text.slice(0, at) + (rnd(3) ? add : '') + text.slice(at + (rnd(3) ? 0 : rnd(12)));
+    const pos = rnd(4) ? at + rnd(8) : rnd(text.length + 1);
+    assert.deepEqual(analyze(text, pos), fresh(text, pos), 'paso ' + n + ' en ' + pos);
+  }
+}
 
 // --- Etiquetas ---
 assert.equal(ctx('<d|').a.kind, 'tag');

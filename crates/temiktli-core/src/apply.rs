@@ -209,8 +209,12 @@ fn head_intruder(html: &str) -> Option<String> {
 
 /// El `href` del primer `<base>` que lo lleva: el que rige los enlaces relativos de la página.
 pub fn base_href(html: &str) -> Option<String> {
+    // Se pregunta en cada cambio y casi ninguna página lo lleva: sin él escrito no se analiza.
+    if !html.as_bytes().windows(5).any(|w| w.eq_ignore_ascii_case(b"<base")) {
+        return None;
+    }
     let doc = Document::parse_plain(html);
-    let found = doc.element_tree().into_iter().filter(|(id, _)| doc.tag(*id).as_deref() == Some("base"));
+    let found = doc.element_tree().into_iter().filter(|(id, _)| doc.is_tag(*id, "base"));
     found.into_iter().find_map(|(id, _)| doc.attrs(id).into_iter().find(|(n, _)| n == "href").map(|(_, v)| v.trim().to_string()))
 }
 

@@ -863,13 +863,14 @@
   $('newfile').addEventListener('keydown', (e) => { if (e.key === 'Enter') createFile(); });
 
   // ---------- DOM: el árbol del documento ----------
-  // Rust manda el resumen (`outline`) solo con la sección abierta y cuando el documento cambió;
-  // entre medias llega null y se conserva el último. Qué filas se ven y adónde lleva cada tecla
+  // Rust manda lo que cambia del resumen (`outline`) solo con la sección abierta; entre medias llega
+  // null y se conserva el que hay. Qué filas se ven y adónde lleva cada tecla
   // lo dice domtree.js; aquí se pinta, se abre el menú y se arrastra.
   const DT = window.domTree;
   let outline = [];
   const manual = new Map();   // clave estructural → abierto (true) o cerrado (false) a mano
   let domRows = [];           // las filas de la última pintura (también las que no se ven)
+  let painted = [];           // las que se ven, como están: { row, sig, index, sel }
   let domSelId = null;        // la selección con la que se pintó
   let focusKey = null;        // la fila que es la parada del teclado (un solo tabindex="0")
   let domPending = false;     // llegó un cambio durante un arrastre: se pinta al soltar
@@ -898,33 +899,54 @@
     const selKey = selKeyOf(domSelId);
     domRows = DT.rows(outline, manual, selKey);
     // La parada del teclado: la fila que la tenía si se sigue viendo; si no, la seleccionada o la primera.
-    const shownKeys = domRows.filter((r) => r.visible && !r.item.text).map((r) => DT.keyOf(r.item));
-    if (!shownKeys.includes(focusKey)) focusKey = shownKeys.includes(selKey) ? selKey : shownKeys[0] || null;
-    const out = [];
+    const shownKeys = new Set(domRows.filter((r) => r.visible && !r.item.text).map((r) => DT.keyOf(r.item)));
+    if (!shownKeys.has(focusKey)) focusKey = shownKeys.has(selKey) ? selKey : [...shownKeys][0] || null;
+    // Solo se crean las filas que cambian: rehacerlas todas en una página grande pasaba del segundo.
+    const next = [];
     domRows.forEach((r, i) => {
       if (!r.visible) return;
       const it = r.item;
-      const twisty = el('span', { className: 'tw' });
-      if (it.kids) twisty.append(icon('chev'));
-      const row = el('div', { className: it.text ? 'n txt' : 'n' }, twisty,
-        el('span', { className: 'lbl', textContent: it.text ? '“' + it.label + '”' : it.label }));
-      row.style.paddingLeft = it.depth * 12 + 'px';
-      if (it.text) {
-        row.setAttribute('role', 'none');   // una línea de texto se lee, pero no se elige
-      } else {
-        row.dataset.index = i;
-        row.title = it.label;
-        row.setAttribute('role', 'treeitem');
-        row.setAttribute('aria-level', String(it.depth + 1));
-        if (it.kids) row.setAttribute('aria-expanded', String(r.open));
-        row.setAttribute('aria-selected', String(it.id === domSelId));
-        row.tabIndex = DT.keyOf(it) === focusKey ? 0 : -1;
-        row.draggable = it.can_delete;
-      }
-      out.push(row);
+      const sig = [it.depth, it.kids ? 1 : 0, r.open ? 1 : 0, it.text ? 1 : 0, it.can_delete ? 1 : 0, it.label].join(' ');
+      next.push({ row: null, sig, index: i, sel: null });
     });
-    domTree.replaceChildren(...out);
+    const { from, oldTo, newTo } = DT.changed(painted, next);
+    const after = oldTo < painted.length ? painted[oldTo].row : null;
+    for (let k = from; k < oldTo; k++) painted[k].row.remove();
+    const fresh = document.createDocumentFragment();
+    next.forEach((n, k) => {
+      const it = domRows[n.index].item;
+      const old = k < from ? painted[k] : k >= newTo ? painted[k - newTo + oldTo] : null;
+      if (old) n.row = old.row;
+      else fresh.append(n.row = domRow(it, domRows[n.index].open));
+      if (it.text) return;
+      if (!old || old.index !== n.index) n.row.dataset.index = n.index;
+      n.sel = it.id === domSelId;
+      if (!old || old.sel !== n.sel) n.row.setAttribute('aria-selected', String(n.sel));
+      const stop = DT.keyOf(it) === focusKey ? 0 : -1;
+      if (!old || n.row.tabIndex !== stop) n.row.tabIndex = stop;
+    });
+    domTree.insertBefore(fresh, after);
+    painted = next;
     if (hadFocus) focusDom(false);
+  }
+
+  // Una fila nueva, sin lo que depende de su puesto, la selección y el foco (`renderDom`).
+  function domRow(it, open) {
+    const twisty = el('span', { className: 'tw' });
+    if (it.kids) twisty.append(icon('chev'));
+    const row = el('div', { className: it.text ? 'n txt' : 'n' }, twisty,
+      el('span', { className: 'lbl', textContent: it.text ? '“' + it.label + '”' : it.label }));
+    row.style.paddingLeft = it.depth * 12 + 'px';
+    if (it.text) {
+      row.setAttribute('role', 'none');   // una línea de texto se lee, pero no se elige
+      return row;
+    }
+    row.title = it.label;
+    row.setAttribute('role', 'treeitem');
+    row.setAttribute('aria-level', String(it.depth + 1));
+    if (it.kids) row.setAttribute('aria-expanded', String(open));
+    row.draggable = !!it.can_delete;
+    return row;
   }
 
   // Pone el foco en la fila de `focusKey` (y la pasa a ser la parada del teclado).
@@ -1107,7 +1129,7 @@
   }
 
   function updateDom(s) {
-    if (s.outline) outline = s.outline;
+    if (s.outline) outline = DT.edited(outline, s.outline);
     const selId = s.selection ? s.selection.id : null;
     const selChanged = selId !== domSelId;
     if (!s.outline && !selChanged) return;

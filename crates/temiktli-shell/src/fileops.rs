@@ -64,7 +64,7 @@ pub(crate) fn walk_within(
                 return None;
             }
             let name = e.file_name().into_string().ok()?;
-            let skip = name.starts_with('.') || (ty.is_dir() && site::SKIP_DIRS.contains(&name.as_str()));
+            let skip = name.starts_with('.') || (ty.is_dir() && site::is_skipped_dir(&name));
             (!skip).then_some((name, ty.is_dir()))
         })
         .collect();
@@ -223,6 +223,33 @@ pub fn apply_rename(plan: &RenamePlan, replace: bool, trash: &dyn Trash) -> Resu
 }
 
 /// El texto del archivo `abs`, en la codificación que tenga. `None` si no se puede leer como texto.
+/// `f` de cada elemento, en su orden, repartido entre varios hilos: leer miles de archivos de uno en
+/// uno es casi todo esperar al disco. Deja libre la mitad de los núcleos.
+pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let workers = (cores / 2).clamp(1, 8).min(items.len());
+    if workers <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut done = Vec::new();
+        while let i = next.fetch_add(1, Ordering::Relaxed)
+            && let Some(item) = items.get(i)
+        {
+            done.push((i, f(item)));
+        }
+        done
+    };
+    let mut all: Vec<(usize, R)> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..workers).map(|_| s.spawn(work)).collect();
+        threads.into_iter().flat_map(|t| t.join().expect("hilo de lectura")).collect()
+    });
+    all.sort_unstable_by_key(|(i, _)| *i);
+    all.into_iter().map(|(_, r)| r).collect()
+}
+
 fn read_text(abs: &Path) -> Option<String> {
     encoding::read(abs).ok()?.map(|(text, _)| text)
 }
@@ -339,8 +366,8 @@ const MAX_CHECKED_FILE: u64 = 2_000_000;
 /// distinguir mayúsculas, como Windows.
 pub fn check_links(
     entries: &[(String, bool)],
-    read: &mut dyn FnMut(&str) -> Option<String>,
-    exists: &dyn Fn(&str) -> bool,
+    read: &(dyn Fn(&str) -> Option<String> + Sync),
+    exists: &(dyn Fn(&str) -> bool + Sync),
 ) -> LinkReport {
     let known: std::collections::HashSet<String> = entries.iter().map(|(r, _)| r.to_lowercase()).collect();
     let dirs: std::collections::HashSet<String> = entries.iter().filter(|(_, is_dir)| *is_dir).map(|(r, _)| r.to_lowercase()).collect();
@@ -348,8 +375,10 @@ pub fn check_links(
     let mut linked: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut report = LinkReport::default();
     let mut pages = Vec::new();
+    let mut files = Vec::new();
     for (rel, is_dir) in entries {
         let Some(kind) = relink::kind_of(rel).filter(|_| !is_dir) else { continue };
+        files.push((rel, kind));
         // Una plantilla o un elemento de biblioteca no se visitan: que nadie los enlace no los
         // hace huérfanos.
         let is_template = [temiktli_core::template::TEMPLATE_EXT, temiktli_core::library::LIBRARY_EXT]
@@ -359,31 +388,42 @@ pub fn check_links(
         if kind == relink::Kind::Html && !is_template && !site::is_server_page(rel) {
             pages.push(rel.clone());
         }
-        let Some(text) = read(rel) else {
-            report.not_checked += 1;
-            continue;
-        };
-        report.checked += 1;
-        for relink::SiteLink { at: r, to: target, sure } in relink::site_links(&text, kind, rel, &folders) {
+    }
+    // De cada archivo, a qué enlaza y qué enlaces suyos están rotos.
+    let checked = in_parallel(&files, |(rel, kind)| {
+        let text = read(rel)?;
+        let (mut to, mut broken) = (Vec::new(), Vec::new());
+        for relink::SiteLink { at: r, to: target, sure } in relink::site_links(&text, *kind, rel, &folders) {
             let key = target.to_lowercase();
+            // Con la `<base>` en otro dominio no se sabe si debería estar aquí.
+            let found = !sure || known.contains(&key) || exists(&target);
             // Un enlace de una página a sí misma no la saca de huérfana.
             if key != rel.to_lowercase() {
-                linked.insert(key.clone());
+                to.push(key);
             }
-            // Con la `<base>` en otro dominio no se sabe si debería estar aquí.
-            if !sure || known.contains(&key) || exists(&target) {
+            if found {
                 continue;
             }
             let before = &text[..r.start];
             let line_start = before.rfind('\n').map_or(0, |p| p + 1);
-            report.broken.push(BrokenLink {
-                file: rel.clone(),
+            broken.push(BrokenLink {
+                file: rel.to_string(),
                 value: r.value.clone(),
                 line: before.matches('\n').count(),
                 col: before[line_start..].encode_utf16().count(),
                 len: r.value.encode_utf16().count(),
             });
         }
+        Some((to, broken))
+    });
+    for file in checked {
+        let Some((to, broken)) = file else {
+            report.not_checked += 1;
+            continue;
+        };
+        report.checked += 1;
+        linked.extend(to);
+        report.broken.extend(broken);
     }
     report.orphans = pages
         .into_iter()
@@ -506,7 +546,7 @@ fn pages_where(root: &Path, source: &str, open: &[(String, String)], wanted: imp
 pub fn check_site_links(root: &Path, open: &[(String, String)]) -> LinkReport {
     let mut entries = Vec::new();
     walk_all(root, "", &mut entries);
-    let mut read = |rel: &str| -> Option<String> {
+    let read = |rel: &str| -> Option<String> {
         if let Some((_, text)) = open.iter().find(|(r, _)| site::rel_key(r) == site::rel_key(rel)) {
             return Some(text.clone());
         }
@@ -517,7 +557,7 @@ pub fn check_site_links(root: &Path, open: &[(String, String)]) -> LinkReport {
         read_text(&abs)
     };
     let exists = |rel: &str| site::resolve_in_root(root, rel).is_some_and(|p| p.exists());
-    check_links(&entries, &mut read, &exists)
+    check_links(&entries, &read, &exists)
 }
 
 // ---------- Revisar todo el sitio ----------
@@ -694,7 +734,7 @@ mod tests {
                      <img src=\"img/missing.png\"> <img src=\"Img/A.PNG\"> <a href=\"../fuera.html\">f</a>\n\
                      <a href=\"blog/\">b</a> <a href=\"/.well-known/x\">w</a> <link href=\"css/main.css\" rel=\"stylesheet\">";
         let css = "body { color: red }\n/* ñandú */ .x { background: url(../img/gone.png) }";
-        let mut read = |rel: &str| -> Option<String> {
+        let read = |rel: &str| -> Option<String> {
             match rel {
                 "index.html" => Some(index.to_string()),
                 "about.html" => Some("<a href=\"index.html\">inicio</a>".into()),
@@ -708,7 +748,7 @@ mod tests {
             }
         };
         let exists = |rel: &str| rel == ".well-known/x";
-        let r = check_links(&all, &mut read, &exists);
+        let r = check_links(&all, &read, &exists);
         assert_eq!(
             r.broken,
             [
@@ -734,7 +774,7 @@ mod tests {
             ("otra.html", false),
             ("Site.master", false),
         ]);
-        let mut read = |rel: &str| -> Option<String> {
+        let read = |rel: &str| -> Option<String> {
             match rel {
                 "index.html" => Some(r#"<a href="Default.aspx">d</a>"#.into()),
                 "Default.aspx" => Some(r#"<img src="~/img/no.png"><img src="~/img/a.png"><a href="<%= U %>">u</a>"#.into()),
@@ -744,7 +784,7 @@ mod tests {
                 _ => None,
             }
         };
-        let r = check_links(&all, &mut read, &|_| false);
+        let r = check_links(&all, &read, &|_| false);
         assert_eq!(r.orphans, ["otra.html"]);
         assert_eq!(r.broken.len(), 1, "{:?}", r.broken);
         assert_eq!((r.broken[0].file.as_str(), r.broken[0].value.as_str()), ("Default.aspx", "~/img/no.png"));
@@ -1341,12 +1381,12 @@ mod tests {
     #[test]
     fn links_are_checked_from_the_base_tag() {
         let all: Vec<(String, bool)> = [("p.html", false), ("fuera.html", false), ("t", true), ("t/a.css", false)].map(|(r, d)| (r.to_string(), d)).to_vec();
-        let mut read = |rel: &str| match rel {
+        let read = |rel: &str| match rel {
             "p.html" => Some("<base href=\"/t/\"><link href=\"a.css\"><img src=\"no.png\"><a href=\"../fuera.html\">f</a>".to_string()),
             "fuera.html" => Some("<base href=\"https://x.example/\"><a href=\"no.html\">n</a>".to_string()),
             _ => Some(String::new()),
         };
-        let broken = check_links(&all, &mut read, &|_| false).broken;
+        let broken = check_links(&all, &read, &|_| false).broken;
         assert_eq!(broken.iter().map(|b| (b.file.as_str(), b.value.as_str())).collect::<Vec<_>>(), [("p.html", "no.png")]);
     }
 

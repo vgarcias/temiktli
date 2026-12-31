@@ -821,6 +821,8 @@
     "spell_folder": "Abrir la carpeta de diccionarios",
     "spell_none": "No hay diccionarios. Pon en esta carpeta un par .aff y .dic de Hunspell (por ejemplo es_ES.aff y es_ES.dic).",
     "compile_on_save": "Compilar Sass y Less al guardar",
+    "skip_dirs": "Carpetas que no se recorren",
+    "skip_dirs_title": "Separadas por comas. No salen en Archivos ni en las búsquedas, revisiones y cambios de todo el sitio.",
     "code_font_size": "Tamaño de letra",
     "tab_size": "Tamaño de la tabulación",
     "use_tabs": "Usar tabuladores en lugar de espacios",

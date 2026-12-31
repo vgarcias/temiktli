@@ -821,6 +821,8 @@
     "spell_folder": "Apri la cartella dei dizionari",
     "spell_none": "Non ci sono dizionari. Metti in questa cartella una coppia Hunspell .aff e .dic (per esempio it_IT.aff e it_IT.dic).",
     "compile_on_save": "Compila Sass e Less al salvataggio",
+    "skip_dirs": "Cartelle da ignorare",
+    "skip_dirs_title": "Separate da virgole. Non compaiono in File né nelle ricerche, verifiche e modifiche di tutto il sito.",
     "code_font_size": "Dimensione del carattere",
     "tab_size": "Ampiezza della tabulazione",
     "use_tabs": "Usa tabulazioni invece di spazi",

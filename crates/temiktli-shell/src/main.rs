@@ -64,7 +64,7 @@ use temiktli_core::template;
 use temiktli_core::tagsearch::SearchFilter;
 use temiktli_core::{
     Command, DeleteNode, Dialect, Document, FileEntry, FromWebview, History, InsertElement, MoveNode, NodeId, OpenCss,
-    PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SavedHtml, SelectionInfo, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
+    OutlineEdit, PanelState, Patch, ReplaceDocument, RuleView, SaveMode, SavedHtml, SelectionInfo, SetAttr, SetText, Sheet, SiteEdit, StepName, StyleSource,
     add_rule, CssStyle, remove_rule, set_selector, PageStyle, page_style, with_page_style,
     SourceIndex, Category, ContrastItem, FixAction, Issue, ReviewCounts, Severity, i18n,
     CssFlavor, FormatError, FormatProblem, SkipWhy, SkippedStyle,
@@ -1011,6 +1011,13 @@ fn rel_within(root: &Path, file: &Path) -> Option<String> {
     Some(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
 }
 
+/// Una hoja de estilo del disco ya leída, con su fecha y su tamaño de entonces.
+struct CachedSheet {
+    stamp: Option<(Option<std::time::SystemTime>, u64)>,
+    rel: String,
+    rules: Vec<RuleView>,
+}
+
 /// Las clases de una página, ordenadas y sin repetir: las de los atributos `class` de sus
 /// elementos (`doc`) y cada `.nombre` de los selectores de sus hojas (`selectors`), también
 /// compuestos o con pseudoclases (`.a.b:hover` da `a` y `b`); no cuenta lo que va entre
@@ -1656,6 +1663,14 @@ struct App {
     site_review_run: u64,
     /// La última búsqueda en el sitio: un análisis de otra anterior se descarta.
     site_search_run: u64,
+    /// Mientras se reabre la sesión, el lienzo espera a la última página (`restore_session`): si
+    /// alguna ha llegado ya a `enter_page`. `None`: no se está reabriendo.
+    canvas_held: Option<bool>,
+    /// La última petición de los recursos del sitio, igual.
+    site_assets_run: u64,
+    /// Las reglas de las hojas enlazadas que no están en una pestaña, para no leerlas en cada
+    /// mensaje (`all_rule_views`).
+    sheet_cache: std::cell::RefCell<HashMap<PathBuf, CachedSheet>>,
     /// La carpeta de lo último comprobado en Revisión → Todo el sitio (`None`: nada a la vista).
     site_checked: Option<Option<PathBuf>>,
     /// Cuántos avisos se han dado (ver `PanelState::status_seq`).
@@ -2288,10 +2303,14 @@ impl App {
         let files = std::mem::take(&mut self.files_dirty).then(|| self.site_files.clone());
         // El árbol, igual: solo con la sección DOM abierta y si el documento cambió. El documento
         // siempre es HTML (uno en blanco si no hay archivo), así que siempre hay árbol que mandar.
-        let outline = (self.dom_open && self.page.outline_sent != Some(self.page.doc_version)).then(|| {
-            self.page.outline_sent = Some(self.page.doc_version);
-            self.page.doc.outline()
-        });
+        let outline = if self.dom_open && self.page.outline_sent.as_ref().is_none_or(|(v, _)| *v != self.page.doc_version) {
+            let mut sent = self.page.outline_sent.take().map(|(_, sent)| sent).unwrap_or_default();
+            let edit = OutlineEdit::between(&mut sent, self.page.doc.outline());
+            self.page.outline_sent = Some((self.page.doc_version, sent));
+            edit
+        } else {
+            None
+        };
         let names = |list: Vec<StepName>| list.iter().map(StepName::text).collect();
         let (undo_names, redo_names) = names_to_send(
             &mut self.page.names_sent,
@@ -2574,6 +2593,9 @@ impl App {
         let (prefs, arrangement, fractions) = apply_prefs((self.arrangement, self.fractions), next);
         self.prefs = prefs;
         self.auto_review = self.prefs.review_on_save();
+        if site::set_skip_dirs(&self.prefs.skip_dirs) {
+            self.refresh_files();
+        }
         if let Some(f) = fractions {
             self.fractions = f;
         }
@@ -2616,6 +2638,7 @@ impl App {
             self.site_checked = None;
             self.site_review_run += 1;
             self.site_search_run += 1;
+            self.site_assets_run += 1;
             eval(&self.popup, "window.__popup && window.__popup.siteForget()");
         }
         let (panel, bars) = state_jsons(self.state());
@@ -2795,6 +2818,8 @@ impl App {
     /// vinculadas (la abierta en pestaña si la hay, con lo editado; si no, la del disco).
     fn all_rule_views(&self) -> Vec<RuleView> {
         let mut out = Vec::new();
+        let mut cache = self.sheet_cache.borrow_mut();
+        let mut kept = HashMap::new();
         for source in self.style_sources() {
             match source.file {
                 None => {
@@ -2803,12 +2828,25 @@ impl App {
                     }
                 }
                 Some(rel) => {
-                    if let Some(text) = self.sheet_text(&rel) {
-                        out.extend(rule_views_for(&text, 0, Some(&rel)));
+                    if let Some(i) = self.tab_index(&rel) {
+                        out.extend(rule_views_for(&self.text_files[i].text, 0, Some(&rel)));
+                        continue;
                     }
+                    let Some(abs) = self.site_root().and_then(|r| site::resolve_in_root(&r, &rel)) else { continue };
+                    let stamp = std::fs::metadata(&abs).ok().map(|m| (m.modified().ok(), m.len()));
+                    let known = kept.remove(&abs).or_else(|| cache.remove(&abs)).filter(|c: &CachedSheet| c.stamp == stamp && c.rel == rel);
+                    let sheet = known.or_else(|| {
+                        let (text, _) = encoding::read(&abs).ok().flatten()?;
+                        Some(CachedSheet { stamp, rules: rule_views_for(&text, 0, Some(&rel)), rel })
+                    });
+                    let Some(sheet) = sheet else { continue };
+                    out.extend(sheet.rules.iter().cloned());
+                    kept.insert(abs, sheet);
                 }
             }
         }
+        // Solo las de la página de ahora: la caché no crece.
+        *cache = kept;
         out
     }
 
@@ -3434,14 +3472,31 @@ impl App {
     fn check_links(&mut self) {
         // Una revisión del sitio en marcha no debe pisar después esta lista.
         self.site_review_run += 1;
+        let run = self.site_review_run;
         self.site_checked = Some(self.site_root());
-        let report = self.site_root().map(|root| {
-            let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
-            open.extend(self.open_buffers(&root));
-            fileops::check_site_links(&root, &open)
+        let Some((root, open)) = self.site_with_open() else {
+            self.show_links("null");
+            return;
+        };
+        let started = self.in_background(move || {
+            let json = serde_json::to_string(&fileops::check_site_links(&root, &open)).expect("json");
+            FromWebview::LinksChecked { run, json }
         });
-        let json = serde_json::to_string(&report).expect("json");
+        if !started {
+            self.show_links("null");
+        }
+    }
+
+    fn show_links(&self, json: &str) {
         eval(&self.popup, &format!("window.__popup && window.__popup.links({json})"));
+    }
+
+    /// La carpeta del sitio y lo abierto en ella, con sus cambios sin guardar.
+    fn site_with_open(&self) -> Option<(PathBuf, Vec<(String, String)>)> {
+        let root = self.site_root()?;
+        let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
+        open.extend(self.open_buffers(&root));
+        Some((root, open))
     }
 
     /// Revisa las páginas y plantillas del sitio en otro hilo, para no parar la ventana; el
@@ -3463,14 +3518,11 @@ impl App {
             })
             .collect();
         open.extend(self.text_files.iter().filter(|c| c.dirty()).filter_map(|c| Some((buffer_rel(&root, c)?, c.text.clone()))));
-        let proxy = self.proxy.clone();
-        // La pila de la ventana principal (ver `build.rs`): revisar recorre el árbol entero.
-        let spawned = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
+        let started = self.in_background(move || {
             let json = serde_json::to_string(&fileops::review_site(&root, &open)).expect("json");
-            let _ = proxy.send_event(FromWebview::SiteReviewed { run, json });
+            FromWebview::SiteReviewed { run, json }
         });
-        if let Err(e) = spawned {
-            self.status = format!("⚠ {e}");
+        if !started {
             self.show_site_review("null");
         }
     }
@@ -3483,12 +3535,19 @@ impl App {
 
     /// Envía al panel los recursos del sitio (con lo abierto y sin guardar incluido).
     fn list_assets(&mut self) {
-        let report = self.site_root().map(|root| {
-            let mut open = vec![(self.doc_rel(), self.page.doc.to_saved_html().html)];
-            open.extend(self.open_buffers(&root));
-            fileops::site_assets(&root, &open)
+        self.site_assets_run += 1;
+        let run = self.site_assets_run;
+        let Some((root, open)) = self.site_with_open() else {
+            self.show_assets("null");
+            return;
+        };
+        self.in_background(move || {
+            let json = serde_json::to_string(&fileops::site_assets(&root, &open)).expect("json");
+            FromWebview::AssetsListed { run, json }
         });
-        let json = serde_json::to_string(&report).expect("json");
+    }
+
+    fn show_assets(&self, json: &str) {
         eval(&self.panel, &format!("window.__panel && window.__panel.assets({json})"));
     }
 
@@ -4132,7 +4191,6 @@ impl App {
     /// la tabla, en el orden de `search_order`). Lo abierto y editado va con sus cambios sin
     /// guardar; lo que pasa de un tamaño, o del total, se cuenta como omitido.
     fn search_site(&mut self, filter: Option<SearchFilter>) {
-        const MAX_FILE: u64 = 1_000_000;
         if self.site_files.is_empty() {
             self.refresh_files();
         }
@@ -4141,38 +4199,30 @@ impl App {
         // y los largos que calcula el menú tienen que valer allí.
         let wanted = |path: &str| filter.as_ref().is_none_or(|f| sitesearch::includes(f, path, None));
         let mut files = Vec::new();
+        let ready = |path: &str, text: String| sitesearch::Wanted::Text(sitesearch::Found { path: path.to_string(), tab: None, text });
         if filter.as_ref().is_none_or(|f| sitesearch::includes(f, &cur, Some(&tabs::TabId::Page(self.page.id).encode()))) {
-            let doc_html = self.page.doc.to_saved_html().html;
-            files.push(sitesearch::Found { path: cur.clone(), tab: None, text: eol::view_text(&doc_html).into_owned() });
+            files.push(ready(&cur, eol::view_text(&self.page.doc.to_saved_html().html).into_owned()));
         }
-        let mut total = files.first().map_or(0, |f| f.text.len());
-        let mut skipped = 0usize;
+        // Lo que está abierto, por su clave. Buscar la de cada archivo del sitio es ir al disco: solo
+        // la de los que se llaman como algo abierto.
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        let open_names: std::collections::HashSet<String> =
+            self.pages.iter().filter_map(|p| name(p.path.as_deref()?)).chain(self.text_files.iter().filter_map(|c| name(&c.key))).collect();
         let root = self.site_root();
         for f in search_order(&self.site_files, &cur).into_iter().filter(|f| wanted(&f.path)) {
+            let may_be_open = name(Path::new(&f.path)).is_some_and(|n| open_names.contains(&n));
             // Una página abierta en otra pestaña va con sus cambios, como su texto de vista: un
             // reemplazo se le aplica a ella (`replace_page_text`).
-            let open = self.file_key_of(&f.path).and_then(|k| self.inactive_page(&k));
-            let text = match (open, self.tab_index(&f.path)) {
-                (Some(p), _) => Some(eol::view_text(&self.pages[p].doc.to_saved_html().html).into_owned()),
-                (None, Some(i)) => Some(self.text_files[i].text.clone()),
-                (None, None) => root
-                    .as_deref()
-                    .and_then(|r| site::resolve_in_root(r, &f.path))
-                    .filter(|abs| std::fs::metadata(abs).is_ok_and(|m| m.len() <= MAX_FILE))
-                    .and_then(|abs| encoding::read(&abs).ok().flatten())
-                    // Como lo tendrá su pestaña si un reemplazo lo abre: las longitudes y las
-                    // posiciones que calcula el menú tienen que valer para ese texto.
-                    .map(|(raw, _)| from_disk(&raw).0),
-            };
-            match text {
-                Some(t) if total + t.len() <= SEARCH_MAX_TOTAL => {
-                    total += t.len();
-                    files.push(sitesearch::Found { path: f.path.clone(), tab: None, text: t });
-                }
-                _ => skipped += 1,
+            let page = may_be_open.then(|| self.file_key_of(&f.path)).flatten().and_then(|k| self.inactive_page(&k));
+            if let Some(p) = page {
+                files.push(ready(&f.path, eol::view_text(&self.pages[p].doc.to_saved_html().html).into_owned()));
+            } else if let Some(i) = may_be_open.then(|| self.tab_index(&f.path)).flatten() {
+                files.push(ready(&f.path, self.text_files[i].text.clone()));
+            } else if let Some(root) = &root {
+                files.push(sitesearch::Wanted::Disk { path: f.path.clone(), root: root.clone() });
             }
         }
-        self.send_search(filter, files, skipped, false);
+        self.send_search(filter, files, 0, false);
     }
 
     /// Como `search_site`, con el texto de las pestañas abiertas, en su orden (`open_texts`).
@@ -4182,36 +4232,39 @@ impl App {
         let files = files
             .into_iter()
             .filter(|f| filter.as_ref().is_none_or(|x| sitesearch::includes(x, &f.path, Some(&f.tab))))
-            .map(|f| sitesearch::Found { path: f.path, tab: Some(f.tab), text: f.text })
+            .map(|f| sitesearch::Wanted::Text(sitesearch::Found { path: f.path, tab: Some(f.tab), text: f.text }))
             .collect();
         self.send_search(filter, files, skipped, true);
     }
 
-    /// Manda al menú Buscar lo encontrado. Con filtros, cada página se analiza en otro hilo y
-    /// vuelve como `SiteSearched`; una búsqueda posterior deja sin efecto la anterior.
-    fn send_search(&mut self, filter: Option<SearchFilter>, files: Vec<sitesearch::Found>, skipped: usize, open: bool) {
+    /// Manda al menú Buscar lo encontrado. Leer los archivos y, con filtros, analizar cada página va
+    /// en otro hilo y vuelve como `SiteSearched`; una búsqueda posterior deja sin efecto la anterior.
+    fn send_search(&mut self, filter: Option<SearchFilter>, files: Vec<sitesearch::Wanted>, skipped: usize, open: bool) {
         self.site_search_run += 1;
-        let Some(filter) = filter else {
-            let files: Vec<_> = files
-                .into_iter()
-                .map(|f| match f.tab {
-                    Some(tab) => serde_json::json!({ "path": f.path, "tab": tab, "text": f.text }),
-                    None => serde_json::json!({ "path": f.path, "text": f.text }),
-                })
-                .collect();
-            let json = serde_json::json!({ "files": files, "skipped": skipped, "open": open });
-            self.show_search(&json.to_string());
-            return;
-        };
-        let (run, proxy) = (self.site_search_run, self.proxy.clone());
-        // La pila de la ventana principal: analizar recorre el árbol entero.
-        let spawned = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
-            let json = sitesearch::analyze(&filter, files, skipped, open);
-            let _ = proxy.send_event(FromWebview::SiteSearched { run, json });
+        let run = self.site_search_run;
+        self.in_background(move || {
+            // El total de lo ya abierto lo limita `open_texts`.
+            let (files, left) = sitesearch::read_wanted(files, SEARCH_MAX_TOTAL);
+            let json = match filter {
+                Some(filter) => sitesearch::analyze(&filter, files, skipped + left, open),
+                None => sitesearch::plain(files, skipped + left, open),
+            };
+            FromWebview::SiteSearched { run, json }
         });
-        if let Err(e) = spawned {
+    }
+
+    /// Calcula `work` en otro hilo, para no parar la ventana; lo que da llega como un mensaje más.
+    /// `false`, con su aviso, si no se pudo empezar.
+    fn in_background(&mut self, work: impl FnOnce() -> FromWebview + Send + 'static) -> bool {
+        let proxy = self.proxy.clone();
+        // La pila de la ventana principal (ver `build.rs`): analizar recorre el árbol entero.
+        let spawned = std::thread::Builder::new().stack_size(16 << 20).spawn(move || {
+            let _ = proxy.send_event(work());
+        });
+        if let Err(e) = &spawned {
             self.status = format!("⚠ {e}");
         }
+        spawned.is_ok()
     }
 
     fn show_search(&self, json: &str) {
@@ -5921,7 +5974,17 @@ impl App {
                     self.show_site_review(&json);
                 }
             }
+            FromWebview::LinksChecked { run, json } => {
+                if run == self.site_review_run {
+                    self.show_links(&json);
+                }
+            }
             FromWebview::ListAssets => self.list_assets(),
+            FromWebview::AssetsListed { run, json } => {
+                if run == self.site_assets_run {
+                    self.show_assets(&json);
+                }
+            }
             FromWebview::SetStylesMode { all } => self.styles_all = all,
             FromWebview::AddRule { style, file, selector, context } => {
                 self.add_css_rule(style, file.as_deref(), &selector, context.as_deref());
@@ -6391,8 +6454,14 @@ impl App {
             self.page.matched_rules.clear();
             return;
         };
-        self.page.probed_rules = self.all_rule_views();
-        self.page.classes = page_classes(self.page.doc.class_attrs().into_iter(), self.page.probed_rules.iter().map(|r| r.selector.clone()));
+        let rules = self.all_rule_views();
+        let same = rules == self.page.probed_rules && self.page.classes_of == Some(self.page.doc_version);
+        self.page.probed_rules = rules;
+        // Reunirlas recorre la página entera: solo si cambió ella o alguna hoja.
+        if !same {
+            self.page.classes_of = Some(self.page.doc_version);
+            self.page.classes = page_classes(self.page.doc.class_attrs().into_iter(), self.page.probed_rules.iter().map(|r| r.selector.clone()));
+        }
         let probe: Vec<_> = self
             .page.probed_rules
             .iter()
@@ -7307,7 +7376,7 @@ pub(crate) mod tests {
     #[test]
     fn only_the_panel_gets_the_outline_the_files_and_the_classes() {
         let state = super::PanelState {
-            outline: Some(Vec::new()),
+            outline: Some(OutlineEdit { from: 0, tail: 0, shift: 0, items: Vec::new() }),
             files: Some(Vec::new()),
             classes: Some(vec!["hero".into()]),
             status: "listo".into(),
@@ -11581,6 +11650,7 @@ fn run() -> wry::Result<()> {
     let from_arg = arg_path.is_some();
     let (session_tabs, session_active, session_missing) = tabs::startup_tabs(arg_path, &cfg.session, Path::is_file);
     let new_eol = eol::default_eol(&cfg.prefs);
+    site::set_skip_dirs(&cfg.prefs.skip_dirs);
     let doc = Document::parse(&eol::to_disk(&blank_html(), new_eol));
     let mut status = String::new();
 
@@ -11701,6 +11771,9 @@ fn run() -> wry::Result<()> {
         proxy: event_loop.create_proxy(),
         site_review_run: 0,
         site_search_run: 0,
+        site_assets_run: 0,
+        canvas_held: None,
+        sheet_cache: Default::default(),
         site_checked: None,
         status_seq: 0,
         shared,

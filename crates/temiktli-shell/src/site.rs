@@ -4,12 +4,32 @@
 
 use crate::filekind;
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 use temiktli_core::assets::{self, AssetKind};
 use temiktli_core::{FileEntry, t};
 
 const MAX_DEPTH: usize = 4;
 const MAX_ENTRIES: usize = 800;
-pub(crate) const SKIP_DIRS: &[&str] = &["node_modules", "target"];
+
+/// Las carpetas que no se recorren (`Prefs::skip_dirs`); `None`: las de serie. Es de todo el programa
+/// porque el sitio se recorre desde muchos sitios, también en otros hilos.
+static SKIP_DIRS: RwLock<Option<Vec<String>>> = RwLock::new(None);
+
+/// Pone las carpetas que no se recorren. Devuelve si son otras que las de antes.
+pub(crate) fn set_skip_dirs(names: &[String]) -> bool {
+    let mut now = SKIP_DIRS.write().unwrap_or_else(|e| e.into_inner());
+    let changed = now.as_deref() != Some(names);
+    *now = Some(names.to_vec());
+    changed
+}
+
+/// ¿Es `name` una carpeta que no se recorre?
+pub(crate) fn is_skipped_dir(name: &str) -> bool {
+    match SKIP_DIRS.read().unwrap_or_else(|e| e.into_inner()).as_deref() {
+        Some(names) => names.iter().any(|n| n == name),
+        None => temiktli_core::prefs::SKIP_DIRS.contains(&name),
+    }
+}
 
 /// Archivos y carpetas bajo `root`, en orden de árbol (carpetas antes que archivos).
 /// Se omiten lo oculto, las copias `.bak`, carpetas pesadas y los enlaces simbólicos
@@ -35,7 +55,7 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<FileEntry>) {
             let name = e.file_name().into_string().ok()?;
             let skip = name.starts_with('.')
                 || name.to_ascii_lowercase().ends_with(".bak")
-                || (ty.is_dir() && SKIP_DIRS.contains(&name.as_str()));
+                || (ty.is_dir() && is_skipped_dir(&name));
             (!skip).then_some((name, ty.is_dir()))
         })
         .collect();

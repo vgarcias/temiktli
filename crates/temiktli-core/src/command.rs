@@ -42,6 +42,19 @@ pub trait Command {
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String>;
     /// Deshace lo aplicado por `apply`.
     fn revert(&mut self, doc: &mut Document) -> Vec<Patch>;
+    /// Queda lejos en el historial: que ocupe lo menos posible hasta que haga falta.
+    fn pack(&mut self) {}
+}
+
+/// Cuántos pasos de cada extremo del historial se guardan listos para usar: deshacer y rehacer el
+/// último no espera. Los demás se guardan encogidos (`Command::pack`).
+const READY_STEPS: usize = 2;
+
+/// Encoge el paso que acaba de quedar fuera de los `READY_STEPS` últimos de `steps`.
+fn pack_older(steps: &mut [Box<dyn Command>]) {
+    if let Some(i) = steps.len().checked_sub(READY_STEPS + 1) {
+        steps[i].pack();
+    }
 }
 
 #[derive(Default)]
@@ -58,6 +71,7 @@ impl History {
         self.undo.push(cmd);
         // Una acción nueva invalida el rehacer (se guarda por si se descarta la acción).
         self.redo_before = std::mem::take(&mut self.redo);
+        pack_older(&mut self.undo);
         Ok(patches)
     }
 
@@ -66,6 +80,7 @@ impl History {
         let patches = cmd.revert(doc);
         let name = cmd.name();
         self.redo.push(cmd);
+        pack_older(&mut self.redo);
         Some((name, patches))
     }
 
@@ -84,6 +99,7 @@ impl History {
         let patches = cmd.apply(doc).unwrap_or_default();
         let name = cmd.name();
         self.undo.push(cmd);
+        pack_older(&mut self.undo);
         Some((name, patches))
     }
 
@@ -113,8 +129,28 @@ impl History {
 /// ids de cada uno siguen siendo válidos para los comandos anteriores y posteriores, y el
 /// texto escrito se conserva literalmente al guardar.
 pub struct ReplaceDocument {
-    other: Document,
+    other: Other,
     name: StepName,
+}
+
+/// El documento que `ReplaceDocument` pone o repone.
+enum Other {
+    Whole(Box<Document>),
+    /// Solo su texto: ocupa unas 40 veces menos. Volver a analizarlo da el mismo documento con los
+    /// mismos ids (`Document::into_text`), así que los demás pasos siguen valiendo.
+    Text(String, Dialect),
+}
+
+impl Other {
+    fn whole(&mut self) -> &mut Document {
+        if let Other::Text(html, dialect) = self {
+            *self = Other::Whole(Box::new(Document::parse_in(html, *dialect)));
+        }
+        match self {
+            Other::Whole(doc) => doc,
+            Other::Text(..) => unreachable!("se acaba de analizar"),
+        }
+    }
 }
 
 impl ReplaceDocument {
@@ -122,7 +158,7 @@ impl ReplaceDocument {
     /// `html` se analiza en `dialect` (el del documento al que sustituye): una página de
     /// servidor sigue siéndolo.
     pub fn new(html: &str, dialect: Dialect) -> Self {
-        Self { other: Document::parse_in(html, dialect), name: StepName::new("step.edit_code") }
+        Self { other: Other::Whole(Box::new(Document::parse_in(html, dialect))), name: StepName::new("step.edit_code") }
     }
 
     pub fn named(mut self, name: StepName) -> Self {
@@ -138,16 +174,29 @@ impl Command for ReplaceDocument {
 
     fn apply(&mut self, doc: &mut Document) -> Result<Vec<Patch>, String> {
         // Recorrer un árbol tan hondo desbordaría la pila (`Document::too_deep`).
-        if self.other.too_deep() {
+        let other = self.other.whole();
+        if other.too_deep() {
             return Err(t!("command.page_too_deep", max = crate::MAX_PAGE_DEPTH));
         }
-        std::mem::swap(doc, &mut self.other);
+        std::mem::swap(doc, other);
         Ok(vec![Patch::Reload])
     }
 
     fn revert(&mut self, doc: &mut Document) -> Vec<Patch> {
-        std::mem::swap(doc, &mut self.other);
+        std::mem::swap(doc, self.other.whole());
         vec![Patch::Reload]
+    }
+
+    fn pack(&mut self) {
+        let Other::Whole(doc) = &mut self.other else { return };
+        if !doc.is_pristine() {
+            return;
+        }
+        let doc = std::mem::replace(&mut **doc, Document::parse_plain(""));
+        self.other = match doc.into_text() {
+            Ok((html, dialect)) => Other::Text(html, dialect),
+            Err(doc) => Other::Whole(doc),
+        };
     }
 }
 

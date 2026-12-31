@@ -438,7 +438,7 @@ impl Document {
     pub fn sheets(&self) -> Vec<Sheet> {
         let mut out = Vec::new();
         for (id, _) in self.element_tree() {
-            match self.tag(id).as_deref() {
+            match ["style", "link"].into_iter().find(|t| self.is_tag(id, t)) {
                 Some("style") => {
                     if let Some(css) = self.text(id) {
                         out.push(Sheet::Inline { style: id, css });
@@ -464,7 +464,7 @@ impl Document {
     pub fn linked_refs(&self) -> Vec<String> {
         let mut out = Vec::new();
         for (id, _) in self.element_tree() {
-            let value = match self.tag(id).as_deref() {
+            let value = match ["link", "script"].into_iter().find(|t| self.is_tag(id, t)) {
                 Some("link") if self.attr(id, "rel").is_some_and(|rel| rel.split_whitespace().any(|w| w.eq_ignore_ascii_case("stylesheet"))) => {
                     self.attr(id, "href")
                 }

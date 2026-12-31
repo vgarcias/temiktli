@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// Las carpetas que de serie no se recorren al leer el sitio (`Prefs::skip_dirs`).
+pub const SKIP_DIRS: [&str; 2] = ["node_modules", "target"];
+
 /// Las secciones del panel, en su orden; `Prefs::hidden_sections` es un subconjunto.
 pub const SECTIONS: [&str; 7] = ["props", "dom", "styles", "insert", "assets", "files", "history"];
 
@@ -89,6 +92,8 @@ pub struct Prefs {
     pub code_colors: CodeColors,
     /// Ver los espacios, las tabulaciones y los finales de línea del código.
     pub show_invisibles: bool,
+    /// Las carpetas que no se recorren al leer el sitio, estén donde estén: nombres sueltos.
+    pub skip_dirs: Vec<String>,
 }
 
 impl Default for Prefs {
@@ -129,6 +134,7 @@ impl Default for Prefs {
             code_theme: "default".into(),
             code_colors: CodeColors::default(),
             show_invisibles: false,
+            skip_dirs: SKIP_DIRS.map(String::from).to_vec(),
         }
     }
 }
@@ -165,6 +171,18 @@ fn choice(v: &Value, name: &str, allowed: &[&str], default: &str) -> String {
 
 fn ratio(v: &Value, name: &str, default: f64) -> f64 {
     v.get(name).and_then(Value::as_f64).filter(|n| (0.15..=0.75).contains(n)).unwrap_or(default)
+}
+
+/// Los nombres de carpeta válidos de `list`, sin repetir: ni rutas ni lo que el sistema no admite.
+fn folder_names(list: &[Value]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in list.iter().filter_map(Value::as_str).map(str::trim) {
+        let good = !name.is_empty() && name.len() <= 100 && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) && !name.contains(char::is_control);
+        if good && out.len() < 100 && !out.iter().any(|o| o == name) {
+            out.push(name.to_string());
+        }
+    }
+    out
 }
 
 /// `#rrggbb`, comprobado a mano.
@@ -230,6 +248,7 @@ impl Prefs {
             code_theme: choice(v, "code_theme", &CODE_THEMES, &d.code_theme),
             code_colors: v.get("code_colors").map(CodeColors::from_value).unwrap_or_default(),
             show_invisibles: boolean(v, "show_invisibles", d.show_invisibles),
+            skip_dirs: v.get("skip_dirs").and_then(Value::as_array).map_or(d.skip_dirs, |list| folder_names(list)),
         }
     }
 
@@ -408,6 +427,15 @@ mod tests {
         assert_eq!(Prefs::from_value(&json!({"accent": "#12345"})).accent, None);
         assert_eq!(Prefs::from_value(&json!({"accent": "#12345g"})).accent, None);
         assert_eq!(Prefs::from_value(&json!({"new_file_eol": "xx"})).new_file_eol, None);
+    }
+
+    #[test]
+    fn skipped_folders_are_plain_names() {
+        assert_eq!(Prefs::default().skip_dirs, ["node_modules", "target"]);
+        assert_eq!(Prefs::from_value(&json!({"skip_dirs": "vendor"})).skip_dirs, ["node_modules", "target"]);
+        let p = Prefs::from_value(&json!({"skip_dirs": [" vendor ", "dist", "a/b", "", "vendor", 3, "c*"]}));
+        assert_eq!(p.skip_dirs, ["vendor", "dist"]);
+        assert!(Prefs::from_value(&json!({"skip_dirs": []})).skip_dirs.is_empty(), "ninguna");
     }
 
     #[test]
