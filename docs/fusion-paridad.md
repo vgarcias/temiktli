@@ -604,6 +604,7 @@ indica la versión que las publicó.
 | 41 | Pegar en la página lo copiado en otro programa con títulos, formatos, listas y tablas (incidencia n.º 2) | Hecho, 0.8.2 (`richpaste.rs`; e2e `pegar`). Sin imágenes; sin probar con Word de verdad |
 | 42 | Cambiar el documento del lienzo sin recargarlo, para no perder teclas tras deshacer, rehacer, pegar o escribir en el código | Hecho, 0.8.2 (e2e `sin-recargar` y `marcos`). Se sigue recargando si cambia algo fuera del `<body>` |
 | 43 | Escribir y dar formato en el lienzo: negrita, cursiva, enlace, títulos y quitar formato, un bloque cada vez (incidencia n.º 2) | Hecho, 0.8.3 (`richwrite.js`, `richedit.rs`; e2e `escribir`). Límite: en una página con `shadowrootmode`, Ctrl+S guarda pero cierra la edición, y pueden perderse las teclas de ese instante |
+| 44 | Rendimiento: páginas grandes, operaciones de todo el sitio sin parar la ventana, memoria del historial y carpetas que no se recorren | Hecho, 0.8.4 (medidas en §5.4; `scripts/bench`) |
 
 **Por comprobar a mano** (a 2026-12-30):
 
